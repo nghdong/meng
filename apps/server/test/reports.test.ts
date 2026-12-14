@@ -154,6 +154,20 @@ describe('meng reports', () => {
     assert.equal((await quietly(['reports', 'nope'], { MENG_DB: lane.file })).code, 2);
     assert.equal((await quietly(['reports', 'M-ZZZZZZ'], { MENG_DB: lane.file })).code, 1);
   });
+
+  test('a control character in a report never reaches the terminal of the operator', { timeout: 10_000 }, async () => {
+    const lane = openLane();
+    const token = await guestToken(lane);
+    const evil = '\u001b]8;;https://x.test\u0007click\u001b[2J';
+    const { body } = await json(await lane.send('POST', '/v1/reports', { token, body: { ...draft(), message: evil, details: [{ key: 'errors', value: evil }] } }));
+    lane.store.close();
+    for (const argv of [['reports'], ['reports', String(body.id)]]) {
+      const out = await quietly(argv, { MENG_DB: lane.file });
+      assert.equal(out.code, 0);
+      assert.doesNotMatch(out.lines.join('\n'), /[\u001b\u0007]/);
+      assert.ok(out.lines.some((line) => line.includes('\ufffd]8;;https://x.test\ufffdclick')), out.lines.join('\n'));
+    }
+  });
 });
 
 async function quietly(argv: string[], vars: Record<string, string | undefined>): Promise<{ code: number; lines: string[] }> {

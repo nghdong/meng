@@ -16,7 +16,7 @@ import type { PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../prot
 import type { RecentFiles, RecentSource } from '@meng/store-idb';
 import { openRecentFiles } from '@meng/store-idb';
 import { readExtensionPrefs, readPdfNotes, readPdfView, readPdfViews, writePdfNotes, writePdfView } from '../storage.ts';
-import { codeOf, usePrefs, useTranslate } from './call.ts';
+import { codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
 import type { Menu, Notice, OpenWays } from './pdf/chrome.tsx';
 import { Dock, EmptyScreen, LoadScreen, PasswordForm, StatusPill } from './pdf/chrome.tsx';
 import { DOCK, onGreyArea, scrollRun, scrollStep } from './pdf/dock.ts';
@@ -55,6 +55,7 @@ const start = async (engine: Engine): Promise<Channel> => {
     owns: engine.owns,
     top: true,
     tabId: tab?.id ?? null,
+    where: 'pdf',
     link: {
       marks: (page) => ask<PageMarks>({ type: 'call', method: 'pageMarks', args: [page] }),
       prefs: readExtensionPrefs,
@@ -456,7 +457,10 @@ function Viewer() {
         const code = thrown instanceof Error ? 'viewer_pdf_unreadable' : codeOf(thrown);
         const retry = ['viewer_no_tab', 'viewer_tab_closed', 'viewer_link_gone', 'viewer_file_denied', 'viewer_pdf_locked'].includes(code) ? load : null;
         const text = code === 'viewer_file_access' ? t('viewer.fileAccess', { switch: t(fileSwitchLabel(chrome.i18n.getUILanguage())) }) : errorText(t, code);
-        setError({ text, retry, actions: actionsFor?.(code) ?? [], actionsFor });
+        logError(code, 'pdf');
+        const report = !code.startsWith('viewer_') || code === 'viewer_pdf_unreadable' || code === 'viewer_pdf_invalid'
+          ? [{ label: t('popup.report'), run: () => openReport({ from: 'pdf', kind: 'bug', error: { code, at: Date.now(), surface: 'pdf' }, spot: null, url: null, lookup: null }) }] : [];
+        setError({ text, retry, actions: [...(actionsFor?.(code) ?? []), ...report], actionsFor });
       });
   };
   const file = (picked: File | undefined, handle: Promise<FileSystemHandle | null> | null = null) => {
@@ -877,6 +881,7 @@ function Viewer() {
           {pdf !== null && engine !== null && (
             <Dock t={t} open={dockOpen} engine={engine} pages={pdf.numPages} page={page} chapter={here?.title ?? null} scale={scale} sidebar={sidebar} split={split}
               finding={finding} found={found} menu={menu} title={title} ways={ways}
+              onReport={() => { setMenu(null); openReport({ from: 'pdf', kind: 'bug', error: null, spot: null, url: null, lookup: null }); }}
               onSidebar={() => { jump(); setSidebar(!sidebar); }} onPage={goTo} onFind={() => setFinding(true)} onCloseFind={closeFind}
               onMenu={(next) => {
                 if (next === null) reveal(DOCK.peekKey);

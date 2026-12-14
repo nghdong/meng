@@ -8,7 +8,7 @@ import { PAGE_STYLE } from '@meng/ui/themes';
 import type { PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
 
-export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload';
+export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload' | 'report';
 export interface PopupModel {
   text: string;
   mode: 'word' | 'passage';
@@ -69,8 +69,8 @@ const NOTICES: Partial<Record<ErrorCode, { limit?: boolean; text: MessageKey; bu
   guest_grant_limited: { limit: LIMIT, text: 'popup.notice.guest_grant_limited', buttons: [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']] },
   server_too_old: { text: 'popup.notice.server_too_old', buttons: [['again', 'action.retry']] },
   provider_refused: { text: 'popup.notice.provider_refused', buttons: [] },
-  provider_unavailable: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry']] },
-  internal: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry']] },
+  provider_unavailable: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry'], ['report', 'popup.report']] },
+  internal: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry'], ['report', 'popup.report']] },
   shutting_down: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry']] },
 };
 
@@ -93,7 +93,7 @@ export function noticeOf(error: MengError, fallbacks: PopupModel['fallbacks'], t
   if (error.code === EXTENSION_RELOADED) return { kind: 'error', text: 'popup.notice.reloaded', buttons: [['reload', 'popup.reloadPage']] };
   const known = Object.hasOwn(NOTICES, error.code) ? NOTICES[error.code as ErrorCode] : undefined;
   const keyFailed = (fallbacks ?? []).some((one) => one.to === null);
-  const found = known ?? (keyFailed ? NOTICES.key_rejected! : { text: 'popup.notice.unknown' as const, buttons: [['again', 'action.retry']] as Array<[PopupAction, MessageKey]> });
+  const found = known ?? (keyFailed ? NOTICES.key_rejected! : { text: 'popup.notice.unknown' as const, buttons: [['again', 'action.retry'], ['report', 'popup.report']] as Array<[PopupAction, MessageKey]> });
   return { kind: found.limit === true ? 'limit' : 'error', text: found.text, buttons: found.buttons };
 }
 

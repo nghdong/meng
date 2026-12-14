@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Download, Eye, EyeOff, MousePointer2, Plus, SlidersHorizontal, SquareArrowOutUpRight, User, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Download, Eye, EyeOff, LifeBuoy, MessageSquare, MousePointer2, Plus, SlidersHorizontal, SquareArrowOutUpRight, User, X } from 'lucide-react';
 import type { KeyCheck, PendingSummary } from '@meng/client';
 import { exportFile } from '@meng/client';
 import type { DevicePrefs } from '@meng/client/extension';
@@ -18,13 +18,14 @@ import { LOCALES, LOCALE_NAMES, errorText, providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
 import type { ExtensionPrefs, OptionsSection } from '../protocol.ts';
 import { readByokKeys, readDevicePrefs, writeByokKeys, writeDevicePrefs, writeExtensionPrefs } from '../storage.ts';
-import { call, codeOf, usePrefs, useTranslate } from './call.ts';
+import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
+import { SUPPORT_URL } from './report-state.ts';
 import { SignInCard, useSignIn } from './sign-in.tsx';
 import type { Hero, KeyProvider } from './options-state.ts';
 import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, heroOf, isKeyProvider, maskOf, moveFirst, showsKeyTile, unsentOf } from './options-state.ts';
 import './styles.css';
 
-const SECTIONS: readonly OptionsSection[] = ['keys', 'account', 'lookup', 'advanced'];
+const SECTIONS: readonly OptionsSection[] = ['keys', 'account', 'lookup', 'advanced', 'help'];
 const sectionOf = (hash: string): OptionsSection | null => {
   const name = hash.replace(/^#/, '');
   return (SECTIONS as readonly string[]).includes(name) ? name as OptionsSection : null;
@@ -81,6 +82,7 @@ function Options() {
   const [trouble, setTrouble] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
   const checked = useRef(false);
+  useEffect(() => { if (trouble !== null) logError(trouble, 'options'); }, [trouble]);
 
   const reload = useCallback(async () => {
     const [device, saved, pending, config] = await Promise.all([
@@ -215,6 +217,10 @@ function Options() {
       </Fold>
       <Fold id="advanced" icon={<SlidersHorizontal />} title={t('options.advanced')} sub={t('options.advanced.sub')} open={open === 'advanced'} onToggle={(next) => { setOpen(next ? 'advanced' : null); setForm(null); }}>
         <AdvancedBody t={t} pending={pending} device={device} onDevice={(patch) => void writeDevicePrefs(patch).then(reload)} onMoved={reload} />
+      </Fold>
+      <Fold id="help" icon={<LifeBuoy />} title={t('options.help')} sub={t('options.help.sub')} open={open === 'help'} onToggle={(next) => { setOpen(next ? 'help' : null); setForm(null); }}
+        badge={<span className="text-xs font-bold text-[#9a5b12]">{t('options.help.new')}</span>}>
+        <HelpBody t={t} />
       </Fold>
       <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1.5 pt-1 text-xs font-semibold text-ink-muted">
         <span>Meng {chrome.runtime.getManifest().version}</span>
@@ -541,6 +547,21 @@ function Fold({ id, icon, title, sub, badge = null, open, onToggle, children }: 
       </button>
       {open && <div id={`meng-${id}-body`} className="mx-4 grid gap-4 border-t border-hair pt-4 pb-4.5 text-base leading-5.5">{children}</div>}
     </section>
+  );
+}
+
+function HelpBody({ t }: { t: Translate }) {
+  const row = 'flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-xl bg-surface px-3.5 text-left font-bold outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0';
+  return (
+    <div className="grid gap-2">
+      <button type="button" className={cn(row, 'border border-hair')} data-meng-help-report
+        onClick={() => openReport({ from: 'options', kind: 'bug', error: null, spot: null, url: null, lookup: null })}>
+        <MessageSquare />{t('options.help.report')}
+      </button>
+      <a className={cn(row, 'border border-hair')} href={SUPPORT_URL} target="_blank" rel="noopener" data-meng-help-support>
+        <LifeBuoy /><span className="flex-1">{t('options.help.support')}</span><SquareArrowOutUpRight className="text-ink-muted" />
+      </a>
+    </div>
   );
 }
 

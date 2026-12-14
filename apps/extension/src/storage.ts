@@ -5,9 +5,9 @@ import type { PdfNote } from './pages/pdf/notes.ts';
 import { inReadingOrder, notesKey, notesOf } from './pages/pdf/notes.ts';
 import type { PdfView } from './pages/pdf/view.ts';
 import { viewKey, viewOf } from './pages/pdf/view.ts';
-import type { ExtensionPrefs, PopupTab } from './protocol.ts';
+import type { ErrorLogEntry, ExtensionPrefs, PopupTab, ReportOpening } from './protocol.ts';
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -73,4 +73,26 @@ export const readPdfViews = async (fingerprints: readonly string[]): Promise<Map
   if (fingerprints.length === 0) return new Map();
   const stored = await chrome.storage.local.get(fingerprints.map(viewKey));
   return new Map(fingerprints.map((fingerprint) => [fingerprint, viewOf(stored[viewKey(fingerprint)])]));
+};
+
+/** The device's error log feeds the report page's "recent errors". Only the background writes it (`log_error`), one entry at a time, so no write is lost. */
+export const ERROR_LOG = { size: 20, ms: 24 * 3_600_000 } as const;
+export const errorLogOf = (stored: unknown, now: number): ErrorLogEntry[] => (Array.isArray(stored) ? stored as unknown[] : [])
+  .filter((one): one is ErrorLogEntry => typeof one === 'object' && one !== null && typeof (one as ErrorLogEntry).code === 'string'
+    && typeof (one as ErrorLogEntry).at === 'number' && typeof (one as ErrorLogEntry).surface === 'string')
+  .filter((one) => one.at <= now && now - one.at < ERROR_LOG.ms)
+  .slice(-ERROR_LOG.size);
+export const readErrorLog = async (now = Date.now()): Promise<ErrorLogEntry[]> => errorLogOf(await read<unknown>(KEYS.errorLog), now);
+export const appendErrorLog = async (entry: ErrorLogEntry): Promise<void> => {
+  await chrome.storage.local.set({ [KEYS.errorLog]: errorLogOf([...await readErrorLog(entry.at), entry], entry.at) });
+};
+/** An opening waits in `chrome.storage.session`, which content scripts cannot read, until the report page it names takes it. */
+export const openingKey = (id: string): string => `reportOpening:${id}`;
+export const readReportOpening = async (id: string): Promise<ReportOpening | null> => {
+  const key = openingKey(id);
+  const found = (await chrome.storage.session.get(key))[key] as ReportOpening | undefined;
+  return found ?? null;
+};
+export const putReportOpening = async (id: string, opening: ReportOpening): Promise<void> => {
+  await chrome.storage.session.set({ [openingKey(id)]: opening });
 };

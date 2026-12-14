@@ -7,7 +7,7 @@ import type { Sender } from '../src/background/hub.ts';
 import { createHub, senderOf } from '../src/background/hub.ts';
 import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
-import type { BackgroundNotice, ExtensionPrefs, PageState, PanelRequest, Reply } from '../src/protocol.ts';
+import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
 
 type Listener = (message: unknown, sender: Sender, respond: (reply: unknown) => void) => boolean;
 function world() {
@@ -55,6 +55,8 @@ function fakeView(page: PageRef) {
     focus: (lookupId: LookupId, occurrence: number) => { view.focused = { lookupId, occurrence }; },
     lookedUp: [] as Array<{ lookupId: LookupId; occurrence: number }>,
     lookUpHere: (lookupId: LookupId, occurrence: number) => { view.lookedUp.push({ lookupId, occurrence }); },
+    last: null as LookupSnapshot | null,
+    lastLookup: () => view.last,
   };
   return view satisfies View;
 }
@@ -73,6 +75,8 @@ const CHANGED: ExtensionPrefs = { snapToWord: false, locale: 'en', pinned: 'expl
 
 async function extension() {
   const net = world();
+  const logged: ErrorLogEntry[] = [];
+  const reports: Array<{ opening: ReportOpening; tabId: number | null }> = [];
   const { meng, fire } = fakeMeng();
   let prefs = FIRST;
   const hub = createHub(meng, {
@@ -83,6 +87,8 @@ async function extension() {
     openOptions: () => {},
     savePin: async () => {}, countMTip: async () => {},
     update: () => {},
+    logError: async (entry) => { logged.push(entry); },
+    openReport: async (opening, tabId) => { reports.push({ opening, tabId }); },
   }, async () => prefs);
   net.pages.push({ name: 'background', listener: (message, sender, respond) => hub.message(message, sender, respond) });
 
@@ -120,7 +126,7 @@ async function extension() {
   const top = await contentIn(1, 0, story);
   const frame = await contentIn(1, 7, ad);
   const viewer = await viewerIn(2, pdf);
-  return { net, hub, fire, top, frame, viewer, story, ad, pdf, panelHeard, ask, setPrefs: (next: ExtensionPrefs) => { prefs = next; } };
+  return { net, hub, fire, top, frame, viewer, story, ad, pdf, panelHeard, ask, logged, reports, setPrefs: (next: ExtensionPrefs) => { prefs = next; } };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -199,7 +205,7 @@ test('Test 31: only a page of the extension may send a PageCall; a content scrip
 test('Test 31: the background reads a content script from its sender, whatever id it carries: no PageCall, no change', async () => {
   let changed = 0;
   const meng = { ...fakeMeng().meng, change: async () => { changed++; } } as unknown as Meng;
-  const hub = createHub(meng, { tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {} },
+  const hub = createHub(meng, { tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {} },
     async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5 }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, ours);
@@ -219,6 +225,7 @@ test('Test 31: open_options passes its section to the background, so the popup\'
   const opened: Array<string | null> = [];
   const hub = createHub(fakeMeng().meng, {
     tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, update: () => {},
+    logError: async () => {}, openReport: async () => {},
   }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5 }));
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
   const replies: Array<Reply<unknown>> = [];
@@ -226,4 +233,30 @@ test('Test 31: open_options passes its section to the background, so the popup\'
   hub.message({ type: 'open_options', section: null }, content, (reply) => replies.push(reply));
   assert.deepEqual(opened, ['keys', null]);
   assert.deepEqual(replies, [{ ok: true, value: null }, { ok: true, value: null }]);
+});
+
+test('Test 31: a surface logs its errors through the background, and opens the report page next to its own tab', async () => {
+  const x = await extension();
+  const fromTab = { tabId: 1, page: false };
+  const answered = (message: unknown, sender: Sender) => new Promise<Reply<unknown>>((resolve) => { x.hub.message(message, sender, resolve); });
+  assert.deepEqual(await answered({ type: 'log_error', code: 'provider_unavailable', surface: 'popup' }, fromTab), { ok: true, value: null });
+  await answered({ type: 'log_error', code: 'x'.repeat(200), surface: 'somewhere' }, fromTab);
+  await settle();
+  assert.deepEqual(x.logged.map(({ code, surface }) => [code.length, surface]), [[20, 'popup'], [64, 'popup']], 'codes are capped and an unknown surface reads as the popup');
+  const opening: ReportOpening = { from: 'popup', kind: 'bug', error: null, spot: null, url: 'https://example.com/story', lookup: null };
+  assert.deepEqual(await answered({ type: 'open_report', opening }, fromTab), { ok: true, value: null });
+  assert.deepEqual(x.reports, [{ opening, tabId: 1 }]);
+});
+
+test('Test 31: the panel gets the last lookup of its tab from whichever frame made it, and the viewer answers only for its own tab', async () => {
+  const x = await extension();
+  const ask = async (request: PanelRequest): Promise<unknown> =>
+    (await Promise.all([x.net.tab(request.tabId, request), x.net.runtime('panel', request)])).find((reply) => reply !== undefined);
+  assert.equal(await ask({ type: 'last_lookup', tabId: 1 }), undefined, 'no frame has looked anything up yet');
+  const snapshot: LookupSnapshot = { at: 1, selected: 'length', snapped: 'lengthFile', sentence: 'Message lengthFile size', anchor: null, html: '<li><p>⟦length⟧</p></li>', url: AD.url };
+  x.ad.last = snapshot;
+  assert.deepEqual(await ask({ type: 'last_lookup', tabId: 1 }) , snapshot, 'an iframe answers too: the lookup may have been made there');
+  x.pdf.last = { ...snapshot, url: 'pdf:f00d' };
+  assert.equal(await ask({ type: 'last_lookup', tabId: 3 }), undefined, 'the viewer of tab 2 does not answer for tab 3');
+  assert.equal((await ask({ type: 'last_lookup', tabId: 2 }) as LookupSnapshot).url, 'pdf:f00d');
 });

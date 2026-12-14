@@ -709,20 +709,22 @@ function printUsage(day: string, rows: ReturnType<Store['read']['usage']>): void
 }
 
 const REPORTS_SHOWN = 100;
+/** Report text comes from anyone, so a control character (an escape sequence that rewrites the operator's terminal) is shown as U+FFFD. */
+const shown = (text: string): string => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, '\ufffd');
 function printReports(rows: ReportSummary[]): void {
   console.log(['id', 'at_utc', 'kind', 'sender', 'reply_to', 'images', 'message'].join('\t'));
   for (const row of rows) {
-    const message = row.message.replace(/\s+/g, ' ').slice(0, 80);
-    console.log([row.id, new Date(row.at).toISOString().slice(0, 16), row.kind, row.sender.slice(0, 1) === 'u' ? 'user' : 'guest', row.replyTo ?? '-', row.images, message].join('\t'));
+    const message = shown(row.message.replace(/\s+/g, ' ').slice(0, 80));
+    console.log([row.id, new Date(row.at).toISOString().slice(0, 16), row.kind, row.sender.slice(0, 1) === 'u' ? 'user' : 'guest', shown(row.replyTo ?? '-'), row.images, message].join('\t'));
   }
   if (rows.length === 0) console.log('no reports');
   else console.log(`newest ${rows.length}: read one with meng reports <id> [folder for its images]`);
 }
 function printReport(report: StoredReport, folder: string | null): void {
   console.log(`${report.id}  ${new Date(report.at).toISOString()}  ${report.kind}  ${report.sender}`);
-  console.log(`reply to: ${report.replyTo ?? '-'}`);
-  console.log('', report.message === '' ? '(no message)' : report.message);
-  for (const { key, value } of report.details) console.log(`${key.padEnd(14)}${value.replace(/\n/g, `\n${' '.repeat(14)}`)}`);
+  console.log(`reply to: ${shown(report.replyTo ?? '-')}`);
+  console.log(report.message === '' ? '(no message)' : shown(report.message));
+  for (const { key, value } of report.details) console.log(`${shown(key).padEnd(14)}${shown(value).replace(/\n/g, `\n${' '.repeat(14)}`)}`);
   if (report.images.length === 0) return;
   if (folder === null) {
     console.log(`${report.images.length} images: give a folder to write them`);
@@ -732,7 +734,7 @@ function printReport(report: StoredReport, folder: string | null): void {
   report.images.forEach((image, index) => {
     const file = join(folder, `${report.id}-${index + 1}.${image.type.slice('image/'.length)}`);
     writeFileSync(file, image.bytes);
-    console.log(`image ${index + 1} (${image.name}): ${file}`);
+    console.log(`image ${index + 1} (${shown(image.name)}): ${file}`);
   });
 }
 

@@ -2,7 +2,7 @@ import type { Meng } from '@meng/client';
 import { useEffect, useMemo, useState } from 'react';
 import type { Translate } from '@meng/ui/i18n';
 import { DEFAULT_LOCALE, translator } from '@meng/ui/i18n';
-import type { ExtensionPrefs, PageCall, Reply } from '../protocol.ts';
+import type { ContentRequest, ExtensionPrefs, PageCall, ReportOpening, ReportSurface, Reply } from '../protocol.ts';
 import { KEYS, extensionPrefsOf, readExtensionPrefs } from '../storage.ts';
 
 type Method = PageCall['method'];
@@ -41,3 +41,12 @@ export const useTranslate = (prefs: ExtensionPrefs | null): Translate => {
 
 export const codeOf = (error: unknown): string =>
   typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : 'internal';
+
+/** Adds one line to the device's error log, through the background, which is its only writer. */
+export const logError = (code: string, surface: ReportSurface): void => {
+  void chrome.runtime.sendMessage({ type: 'log_error', code, surface } satisfies ContentRequest).catch(() => {});
+};
+/** Opens the report page in a new tab with what this entry point knows. */
+export const openReport = (opening: ReportOpening): void => {
+  void chrome.runtime.sendMessage({ type: 'open_report', opening } satisfies ContentRequest).catch(() => {});
+};

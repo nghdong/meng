@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@meng/ui/components/pop
 import { Spinner } from '@meng/ui/components/spinner';
 import { Switch } from '@meng/ui/components/switch';
 import type { Translate } from '@meng/ui/i18n';
-import { ChevronDown, ChevronUp, CircleAlert, Columns2, FileText, FolderOpen, Globe, Laptop, Link2, LockKeyhole, Minus, PanelLeft, Plus, RotateCw, Search, TriangleAlert, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, CircleAlert, Columns2, FileText, FolderOpen, Globe, Laptop, Link2, LockKeyhole, MessageSquare, Minus, PanelLeft, Plus, RotateCw, Search, TriangleAlert, X } from 'lucide-react';
 import type { PdfTab } from '../../protocol.ts';
 import type { Engine, FindResult } from './engine.ts';
 import type { Recent } from './recent.ts';
@@ -166,7 +166,7 @@ export interface OpenWays {
 const MENU_RECENT = 5;
 
 /** The file menu, at the end of the dock: the file being read, then the other ways to open a file. */
-function FileMenu({ t, title, pages, page, ways }: { t: Translate; title: string; pages: number; page: number; ways: OpenWays }) {
+function FileMenu({ t, title, pages, page, ways, onReport }: { t: Translate; title: string; pages: number; page: number; ways: OpenWays; onReport: () => void }) {
   const [pasting, setPasting] = useState(false);
   return (
     <div className="grid">
@@ -182,6 +182,8 @@ function FileMenu({ t, title, pages, page, ways }: { t: Translate; title: string
       <MenuItem icon={<Link2 />} onClick={() => setPasting(!pasting)} data-meng-pdf-paste="">{t('viewer.pasteUrl')}</MenuItem>
       {pasting && <div className="px-1 pt-1 pb-1.5"><UrlForm t={t} onOpen={ways.url} /></div>}
       {ways.tabs?.length !== 0 && <><MenuSep /><OtherTabs t={t} tabs={ways.tabs} onPick={ways.tab} variant="menu" /></>}
+      <MenuSep />
+      <MenuItem icon={<MessageSquare />} onClick={onReport} data-meng-report-open="">{t('viewer.report')}</MenuItem>
     </div>
   );
 }
@@ -229,11 +231,11 @@ function FindField({ t, engine, result, onClose, onJump }: { t: Translate; engin
 export type Menu = 'view' | 'file' | null;
 /** The dock: a small floating bar at the bottom centre of the reading area. Collapsed, it shrinks in place to the page number. */
 export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, split, finding, found, menu, title, ways,
-  onSidebar, onPage, onFind, onCloseFind, onMenu, onSplit, onReveal, onJump, onHover }: {
+  onSidebar, onPage, onFind, onCloseFind, onMenu, onSplit, onReveal, onJump, onHover, onReport }: {
   t: Translate; open: boolean; engine: Engine; pages: number; page: number; chapter: string | null; scale: { value: string; percent: number };
   sidebar: boolean; split: boolean; finding: boolean; found: FindResult | null; menu: Menu; title: string; ways: OpenWays;
   onSidebar: () => void; onPage: (page: number) => void; onFind: () => void; onCloseFind: () => void; onMenu: (menu: Menu) => void; onSplit: () => void;
-  onReveal: () => void; onJump: () => void; onHover: (over: boolean) => void;
+  onReveal: () => void; onJump: () => void; onHover: (over: boolean) => void; onReport: () => void;
 }) {
   const [input, setInput] = useState(String(page));
   useEffect(() => setInput(String(page)), [page]);
@@ -271,7 +273,7 @@ export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, sp
               <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label={t('viewer.fileMenu')} title={t('viewer.fileMenu')} data-meng-open-menu=""
                 className={`rounded-full ${menu === 'file' ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)]' : ''}`} />}><FolderOpen className="size-4.5" /></PopoverTrigger>
               <PopoverContent side="top" align="end" sideOffset={14} className="w-86 gap-0 rounded-2xl p-2.5">
-                <FileMenu t={t} title={title} pages={pages} page={page} ways={ways} />
+                <FileMenu t={t} title={title} pages={pages} page={page} ways={ways} onReport={onReport} />
               </PopoverContent>
             </Popover>
           </>

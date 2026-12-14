@@ -121,7 +121,7 @@
     'end.p': 'Free, no account needed. Chrome 120 or newer, on a computer.',
     'end.bird': 'Chim Lạc cheering',
     'foot.tag': 'Meng is short for My English. A free Chrome extension for Vietnamese readers of English.',
-    'foot.c1': 'This page', 'foot.app': 'Your words on the web', 'foot.privacy': 'Privacy',
+    'foot.c1': 'This page', 'foot.app': 'Your words on the web', 'foot.privacy': 'Privacy', 'foot.support': 'Help and reporting problems',
     'foot.legal': 'Fonts: Dela Gothic One and Allo, SIL Open Font License. Bronze drum pattern: Tom Mai, Wikimedia Commons (public domain).'
   };
 

@@ -36,6 +36,7 @@ if (document.body !== null && document.contentType.startsWith('text/html')) {
     owns: (range) => document.body.contains(range.commonAncestorContainer),
     top: window.top === window,
     tabId: null,
+    where: 'popup',
     link: {
       marks: (page) => ask<PageMarks>({ type: 'page_marks', page }),
       prefs: async () => {
