@@ -20,11 +20,14 @@ export function snapshotOf(capture: Capture, range: Range | null, url: string): 
 
 /** The HTML around the selection with every attribute but `class` dropped, whitespace runs shown as one space, cut to `SNAPSHOT_CHARS` around the selection.
  *  It climbs from the selection to the first block that holds a few lines, so neighbouring list items or paragraphs show, as in the old "bullet" bug
- *  where `<li><p>length</p></li><li><p>File` read as "lengthFile". */
+ *  where `<li><p>length</p></li><li><p>File` read as "lengthFile". A passage across a long article climbs from where the selection starts.
+ *  When the walk never reaches the selection it gives '', never HTML from elsewhere on the page. */
 export function skeletonOf(range: Pick<Range, 'commonAncestorContainer' | 'startContainer' | 'startOffset' | 'endContainer' | 'endOffset'>): string {
-  const start = range.commonAncestorContainer;
+  const ancestor = range.commonAncestorContainer;
+  const start = (ancestor.textContent ?? '').length > WALK_CHARS ? range.startContainer : ancestor;
   let root: Element | null = start.nodeType === ELEMENT ? start as Element : start.parentElement;
-  for (let up = 0; root !== null && up < 4 && (root.textContent ?? '').length < SNAPSHOT_CHARS && root.parentElement !== null && root.parentElement.tagName.toUpperCase() !== 'BODY'; up++) {
+  for (let up = 0; root !== null && up < 4 && (root.textContent ?? '').length < SNAPSHOT_CHARS && root.parentElement !== null && root.parentElement.tagName.toUpperCase() !== 'BODY'
+    && (root.parentElement.textContent ?? '').length <= WALK_CHARS; up++) {
     root = root.parentElement;
   }
   if (root === null) return '';
@@ -69,12 +72,13 @@ export function skeletonOf(range: Pick<Range, 'commonAncestorContainer' | 'start
     push(`</${tag}>`);
   };
   walk(root);
-  return windowOf(parts.join(''));
+  const html = parts.join('');
+  return html.includes(OPEN) ? windowOf(html) : '';
 }
 
 function windowOf(html: string): string {
   if (html.length <= SNAPSHOT_CHARS) return html;
-  const mark = Math.max(0, html.indexOf(OPEN));
+  const mark = html.indexOf(OPEN);
   const from = Math.max(0, Math.min(mark - Math.floor(SNAPSHOT_CHARS * 0.4), html.length - SNAPSHOT_CHARS));
   const to = from + SNAPSHOT_CHARS;
   return `${from > 0 ? '…' : ''}${html.slice(from, to)}${to < html.length ? '…' : ''}`;

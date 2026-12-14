@@ -24,3 +24,13 @@ export const REPORT_LIMITS = {
   message: 5000, replyTo: 254, details: 40, detailKey: 40, detailValue: 4000, images: 3, imageName: 200, imageBytes: 5 * 1024 * 1024,
   keepDays: 90, storeBytes: 1024 * 1024 * 1024,
 } as const;
+
+/** The type an image's first bytes show, whatever its file name says. A file saved as `.png` is often JPEG or WebP. */
+export function reportImageTypeOf(bytes: Uint8Array): ReportImageType | null {
+  const starts = (prefix: number[]): boolean => prefix.every((value, index) => bytes[index] === value);
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (starts([0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (starts([0x47, 0x49, 0x46, 0x38])) return 'image/gif';
+  if (starts([0x52, 0x49, 0x46, 0x46]) && [0x57, 0x45, 0x42, 0x50].every((value, index) => bytes[8 + index] === value)) return 'image/webp';
+  return null;
+}

@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { MengError, Page, Principal, ReportDetail, ReportDraft, ReportId, ReportImageType, ReportKind, ReportReceipt, Timestamp } from '@meng/domain';
-import { REPORT_LIMITS } from '@meng/domain';
+import { REPORT_LIMITS, reportImageTypeOf } from '@meng/domain';
 
 /** `sender`: who may delete the report, see `senderOf`. */
 export interface StoredReport {
@@ -34,7 +34,7 @@ export function fileReport(tx: ReportsTx, draft: ReportDraft, sender: string, no
   const images = draft.images.map(({ type, name, data }, index): StoredImage => {
     const bytes = new Uint8Array(Buffer.from(data, 'base64'));
     if (bytes.length > REPORT_LIMITS.imageBytes) throw refused('too_large', `images.${index}: larger than ${REPORT_LIMITS.imageBytes} bytes`);
-    if (!looksLike(type, bytes)) throw refused('invalid_request', `images.${index}: not a ${type} file`);
+    if (reportImageTypeOf(bytes) !== type) throw refused('invalid_request', `images.${index}: not a ${type} file`);
     return { type, name, bytes };
   });
   const text = new TextEncoder();
@@ -56,11 +56,3 @@ const CODE_LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const newReportId = (): ReportId => `M-${Array.from({ length: 6 }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join('')}` as ReportId;
 const refused = (code: MengError['code'], message: string): MengError => ({ code, message });
 
-const MAGIC: Record<ReportImageType, (bytes: Uint8Array) => boolean> = {
-  'image/png': (b) => starts(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  'image/jpeg': (b) => starts(b, [0xff, 0xd8, 0xff]),
-  'image/gif': (b) => starts(b, [0x47, 0x49, 0x46, 0x38]),
-  'image/webp': (b) => starts(b, [0x52, 0x49, 0x46, 0x46]) && String.fromCharCode(...b.subarray(8, 12)) === 'WEBP',
-};
-const looksLike = (type: ReportImageType, bytes: Uint8Array): boolean => MAGIC[type](bytes);
-const starts = (bytes: Uint8Array, prefix: number[]): boolean => prefix.every((value, index) => bytes[index] === value);

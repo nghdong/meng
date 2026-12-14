@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Bug, ChevronDown, ChevronRight, Copy, Flag, ImagePlus, Lightbulb, Puzzle, RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
 import type { ReportId, ReportKind } from '@meng/domain';
-import { REPORT_LIMITS } from '@meng/domain';
+import { REPORT_LIMITS, reportImageTypeOf } from '@meng/domain';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
 import { Button } from '@meng/ui/components/button';
 import { IconProvider } from '@meng/ui/components/icon-provider';
@@ -13,13 +13,16 @@ import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
 import type { ReportOpening } from '../protocol.ts';
-import { readDevicePrefs, readErrorLog, readReportOpening } from '../storage.ts';
+import { readDevicePrefs, readErrorLog, takeReportOpening } from '../storage.ts';
 import { call, codeOf, usePrefs, useTranslate } from './call.ts';
 import type { Facts, ItemId, Picked, Shot } from './report-state.ts';
 import { EMAIL, IMAGE_TYPES, PLAIN_OPENING, SUPPORT_EMAIL, SUPPORT_URL, detailsOf, draftOf, hostOf, itemsOf, pageOf, picksOf, previewOf } from './report-state.ts';
 import './styles.css';
 
 type Phase = { kind: 'form' } | { kind: 'sending' } | { kind: 'failed'; code: string } | { kind: 'sent'; id: ReportId; replied: boolean } | { kind: 'deleted'; id: ReportId };
+/** Failures that a retry now cannot fix: the page says what to do instead of "Try again". After `rate_limited` a retry works later, so its button stays. */
+const STOPS = new Set(['server_too_old', 'rate_limited', 'session_expired', 'invalid_request', 'too_large']);
+const NO_RETRY = new Set(['server_too_old', 'session_expired', 'invalid_request', 'too_large']);
 const KINDS: Array<[ReportKind, ReactNode]> = [['bug', <Bug key="bug" />], ['answer', <Flag key="answer" />], ['idea', <Lightbulb key="idea" />]];
 
 async function factsOf(locale: string): Promise<Facts> {
@@ -81,7 +84,7 @@ function Report() {
 
   useEffect(() => {
     const id = location.hash.replace(/^#/, '');
-    void (id === '' ? Promise.resolve(null) : readReportOpening(id)).catch(() => null).then((found) => {
+    void (id === '' ? Promise.resolve(null) : takeReportOpening(id)).catch(() => null).then((found) => {
       const used = found ?? PLAIN_OPENING;
       setOpening(used);
       setKind(used.kind);
@@ -97,7 +100,9 @@ function Report() {
 
   const signedIn = facts?.account?.kind === 'user';
   const accountEmail = facts?.account?.kind === 'user' ? facts.account.email : null;
-  const replyTo = signedIn ? (reply && accountEmail !== null ? accountEmail : null) : (EMAIL.test(email.trim()) ? email.trim() : null);
+  /** The email is typed when the device has no account, or has one whose email it could not read (offline, expired session). */
+  const typed = !signedIn || accountEmail === null;
+  const replyTo = !typed ? (reply ? accountEmail : null) : (EMAIL.test(email.trim()) ? email.trim() : null);
   const details = useMemo(() => (opening === null || facts === null || picked === null ? [] : detailsOf(opening, facts, picked, share)), [opening, facts, picked, share]);
   const draft = draftOf(kind, text, replyTo, details, shots);
   const fromError = opening?.error !== null && opening?.error !== undefined;
@@ -114,21 +119,23 @@ function Report() {
         break;
       }
       const name = one.name === '' ? `anh-${shots.length + added.length + 1}.png` : one.name;
-      if (!IMAGE_TYPES.includes(one.type)) {
-        setShotError(t('report.shotWrongType', { name }));
-        continue;
-      }
       if (one.size > REPORT_LIMITS.imageBytes) {
         setShotError(t('report.shotTooBig', { name }));
         continue;
       }
-      added.push({ name, type: one.type as Shot['type'], data: base64Of(new Uint8Array(await one.arrayBuffer())), bytes: one.size });
+      const bytes = new Uint8Array(await one.arrayBuffer());
+      const type = reportImageTypeOf(bytes);
+      if (type === null) {
+        setShotError(t('report.shotWrongType', { name }));
+        continue;
+      }
+      added.push({ name, type, data: base64Of(bytes), bytes: one.size });
     }
     if (added.length > 0) setShots((held) => [...held, ...added].slice(0, REPORT_LIMITS.images));
   };
   const send = () => {
     setTried(true);
-    if (needsText || (!signedIn && email.trim() !== '' && replyTo === null)) return;
+    if (needsText || (typed && email.trim() !== '' && replyTo === null)) return;
     setPreview(false);
     setPhase({ kind: 'sending' });
     call('report', draft).then(
@@ -171,15 +178,20 @@ function Report() {
   const summary = !share ? t('report.data.noneSub')
     : chosen.length === 0 ? t('report.data.nothing')
     : t('report.data.summary', { list: chosen.join(', ').replace(/^./, (first) => first.toLocaleUpperCase()) });
+  /** The log entry of the error the page was opened from. The background stamps its own time when it logs, so the two times differ by a few milliseconds. */
+  const sameError = opening.error === null || facts === null ? null
+    : facts.errors.findLast((one) => one.code === opening.error?.code && Math.abs(one.at - opening.error.at) < 10_000) ?? null;
   const errorTime = opening.error === null ? '' : new Date(opening.error.at).toLocaleTimeString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
   const greeting = kind === 'idea' ? t('report.ideaHello') : fromError ? t('report.oops') : t('report.hello');
   const placeholder = t(kind === 'bug' ? (fromError ? 'report.placeholder.bugError' : 'report.placeholder.bug') : kind === 'answer' ? 'report.placeholder.answer' : 'report.placeholder.idea');
-  const emailInvalid = tried && !signedIn && email.trim() !== '' && replyTo === null;
+  const emailInvalid = tried && typed && email.trim() !== '' && replyTo === null;
   const textInvalid = tried && needsText;
 
   const failedTitle = phase.kind !== 'failed' ? null
     : phase.code === 'server_too_old' ? t('report.failed.too_old')
     : phase.code === 'rate_limited' ? t('report.failed.rate_limited')
+    : phase.code === 'session_expired' ? t('report.failed.session_expired')
+    : phase.code === 'invalid_request' || phase.code === 'too_large' ? t('report.failed.refused')
     : phase.code === 'offline' ? t('report.failed.offline') : t('report.failed.other');
 
   return (
@@ -200,9 +212,9 @@ function Report() {
             <div role="alert" data-meng-report-failed={phase.code} className="flex items-start gap-2.5 rounded-xl bg-red-soft p-3.5 text-sm leading-5">
               <WifiOff className="mt-0.5 shrink-0 text-red-press" />
               <div className="grid gap-2">
-                <p><b>{failedTitle}</b> {phase.code === 'server_too_old' || phase.code === 'rate_limited' ? '' : t('report.failed.body')}</p>
+                <p><b>{failedTitle}</b> {STOPS.has(phase.code) ? '' : t('report.failed.body')}</p>
                 <div className="flex flex-wrap gap-2">
-                  {phase.code !== 'server_too_old' && <Button size="sm" variant="secondary" className="bg-surface" onClick={send}><RefreshCw />{t('report.retry')}</Button>}
+                  {!NO_RETRY.has(phase.code) && <Button size="sm" variant="secondary" className="bg-surface" onClick={send}><RefreshCw />{t('report.retry')}</Button>}
                   <Button size="sm" variant="secondary" className="bg-surface" onClick={() => setPreview(true)}><Copy />{t('report.copyForEmail')}</Button>
                 </div>
               </div>
@@ -247,13 +259,13 @@ function Report() {
           {textInvalid && <p className="-mt-2 text-[13px] leading-[18px] font-bold text-red-press" role="alert">{t('report.needText')}</p>}
           {shotError !== null && <p className="-mt-2 text-[13px] leading-[18px] font-bold text-red-press" role="alert">{shotError}</p>}
 
-          {signedIn && accountEmail !== null && (
+          {!typed && (
             <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink-soft">
               <input type="checkbox" checked={reply} onChange={() => setReply(!reply)} className="size-[18px] cursor-pointer accent-red-deep" data-meng-report-reply />
               <span>{t('report.replyVia')} <b className="font-semibold text-ink">{accountEmail}</b></span>
             </label>
           )}
-          {!signedIn && facts !== null && (
+          {typed && facts !== null && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-soft">
               <label htmlFor="meng-report-email">{t('report.guestEmail')}</label>
               <input id="meng-report-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t('report.emailPlaceholder')}
@@ -293,7 +305,7 @@ function Report() {
                         {id === 'errors' && facts !== null && facts.errors.length > 0 && (
                           <More t={t} open={logOpen} onToggle={() => setLogOpen(!logOpen)}>
                             {[...facts.errors].reverse().map((one, index) => (
-                              <div key={index} className={cn(opening.error !== null && one.at === opening.error.at && one.code === opening.error.code && '-mx-1.5 rounded bg-cream px-1.5')}>
+                              <div key={index} className={cn(one === sameError && '-mx-1.5 rounded bg-cream px-1.5')}>
                                 <b className="font-semibold text-ink">{new Date(one.at).toLocaleTimeString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</b>
                                 {'  '}{t.maybe(`error.${one.code}`) ?? one.code}{'  '}<span className="text-ink-muted">{t(`report.surface.${one.surface}`)}</span>
                               </div>

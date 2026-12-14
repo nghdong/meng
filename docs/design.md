@@ -29,7 +29,7 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 |---|---|
 | `Capture`, `Lookup`, `LookupDraft`, `Entity`, `ChangeBody`, `ImportEntity`, `ERRORS`, `LIMITS`, `deriveKeys`, `pageKeyOf`, `entityStamp`, `entityBytes` | [`packages/domain/src/model.ts`](../packages/domain/src/model.ts) |
 | `decideRecall`, `assignLemma`, `reduceChange`, `mergeImported`, `replacesEntry`, `ignoreRulesFor`, `bestPerPlace` | [`packages/domain/src/rules.ts`](../packages/domain/src/rules.ts) |
-| `ReportDraft`, `ReportReceipt`, `ReportDetail`, `ReportImage`, `REPORT_LIMITS` | [`packages/domain/src/report.ts`](../packages/domain/src/report.ts) |
+| `ReportDraft`, `ReportReceipt`, `ReportDetail`, `ReportImage`, `REPORT_LIMITS`, `reportImageTypeOf` | [`packages/domain/src/report.ts`](../packages/domain/src/report.ts) |
 | `LibraryReads`, `SyncPage`, `VaultHead`, `LookupEvent`, `DraftVerdict`, `ImportResult`, `ExportPage`, `UsageReport`, `RemoteConfig` | [`packages/domain/src/views.ts`](../packages/domain/src/views.ts) |
 | `Store`, `Tx`, `VaultTx`, `Reads` | [`packages/core/src/store.ts`](../packages/core/src/store.ts) |
 | `Vault`, `VaultRules`, `createVault`, `commitDraft`, `pullPage` | [`packages/core/src/vault.ts`](../packages/core/src/vault.ts) |

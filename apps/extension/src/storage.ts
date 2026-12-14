@@ -86,12 +86,18 @@ export const readErrorLog = async (now = Date.now()): Promise<ErrorLogEntry[]> =
 export const appendErrorLog = async (entry: ErrorLogEntry): Promise<void> => {
   await chrome.storage.local.set({ [KEYS.errorLog]: errorLogOf([...await readErrorLog(entry.at), entry], entry.at) });
 };
-/** An opening waits in `chrome.storage.session`, which content scripts cannot read, until the report page it names takes it. */
+/** An opening waits in `chrome.storage.session`, which content scripts cannot read, until the report page it names takes it.
+ *  Taking removes it there, so openings do not pile up in the session quota. The page keeps its copy in its own `sessionStorage`, so a reload still finds it. */
 export const openingKey = (id: string): string => `reportOpening:${id}`;
-export const readReportOpening = async (id: string): Promise<ReportOpening | null> => {
+export const takeReportOpening = async (id: string): Promise<ReportOpening | null> => {
   const key = openingKey(id);
+  const kept = sessionStorage.getItem(key);
+  if (kept !== null) return JSON.parse(kept) as ReportOpening;
   const found = (await chrome.storage.session.get(key))[key] as ReportOpening | undefined;
-  return found ?? null;
+  if (found === undefined) return null;
+  sessionStorage.setItem(key, JSON.stringify(found));
+  await chrome.storage.session.remove(key);
+  return found;
 };
 export const putReportOpening = async (id: string, opening: ReportOpening): Promise<void> => {
   await chrome.storage.session.set({ [openingKey(id)]: opening });

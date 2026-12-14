@@ -125,3 +125,16 @@ test('the error log keeps the last 20 errors of the past 24 hours and drops what
   assert.deepEqual([kept[0]!.code, kept.at(-1)!.code], ['e5', 'e24']);
   assert.deepEqual(errorLogOf(undefined, now), []);
 });
+
+test('a passage across a long article climbs from where it starts, and a walk that never reaches the selection gives nothing', () => {
+  const first = textNode('start of the passage');
+  const second = textNode('end of it');
+  const article = el('article', null, el('p', null, 'x'.repeat(30_000)), el('p', null, first), el('p', null, second));
+  el('body', null, article);
+  const html = skeletonOf({ commonAncestorContainer: article as never, startContainer: first as never, startOffset: 0, endContainer: second as never, endOffset: 3 });
+  assert.match(html, /^<p>⟦start of the passage<\/p>$/);
+  const lost = textNode('elsewhere');
+  const far = el('div', null, el('p', null, 'y'.repeat(25_000)), el('p', null, lost));
+  el('body', null, el('main', null, far));
+  assert.equal(skeletonOf({ commonAncestorContainer: far as never, startContainer: lost as never, startOffset: 0, endContainer: lost as never, endOffset: 9 }).includes('y'), false);
+});
