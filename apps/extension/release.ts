@@ -1,0 +1,109 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import type { InlineConfig, Plugin } from 'vite';
+
+export interface Manifest { version: string; host_permissions: string[]; [field: string]: unknown }
+
+export function builtManifest(manifest: Manifest, origins: string[], key: string | null): Manifest {
+  return {
+    ...manifest,
+    host_permissions: [...new Set([...origins.map((origin) => `${new URL(origin).origin}/*`), ...manifest.host_permissions])],
+    ...(key === null ? {} : { key }),
+  };
+}
+
+export const DEFAULT_BACKEND = 'https://meng-app.nguyenhuydong.com';
+/** Pins the unpacked id that `MENG_EXTENSION_IDS` of `deploy/gcp/compose.yaml` lets sign in. Without a key, Chrome derives the id from the folder path, and the server refuses it. */
+export const UNPACKED_KEY = fileURLToPath(new URL('../../deploy/gcp/extension-key.pub', import.meta.url));
+
+export interface BuildArgs { backend?: string; dictionary?: string; key?: string; probe: boolean; store: boolean; out?: string }
+export interface BuildPlan { backend: URL; dictionary: URL | null; keyFile: string | null; probe: boolean; out: string }
+
+/** `store`: the Chrome Web Store upload. The store refuses a manifest with a `key` field and assigns its own id, and the upload is a release build. */
+export function buildPlan(args: BuildArgs, here: string): BuildPlan {
+  if (args.store) {
+    const refused = [args.key !== undefined ? '--key' : null, args.dictionary !== undefined ? '--dictionary' : null, args.probe ? '--probe' : null].filter((flag) => flag !== null);
+    if (refused.length > 0) throw new Error(`--store is the Chrome Web Store upload, which takes no ${refused.join(', ')}`);
+  }
+  return {
+    backend: new URL(args.backend ?? DEFAULT_BACKEND),
+    dictionary: args.dictionary === undefined ? null : new URL(args.dictionary),
+    keyFile: args.store ? null : args.key ?? UNPACKED_KEY,
+    probe: args.probe,
+    out: resolve(args.out ?? join(here, args.store ? 'dist-store' : 'dist')),
+  };
+}
+
+/** Chrome's id for a manifest `key`: the first 32 hex digits of the SHA-256 of the key bytes, with 0-f written as a-p. */
+export const extensionId = (key: string): string =>
+  [...createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex').slice(0, 32)].map((digit) => String.fromCharCode(97 + parseInt(digit, 16))).join('');
+
+/** The Chrome Web Store rejects a file that loads remote code. */
+const REMOTE = String.raw`(?:https?:)?\/\/`;
+export const loadsRemoteCode = (text: string): boolean =>
+  new RegExp(String.raw`<script[^>]+src\s*=\s*["']?${REMOTE}`, 'i').test(text)
+  || new RegExp(String.raw`\b(?:import|importScripts)\s*\(\s*["'\x60]${REMOTE}`).test(text)
+  || new RegExp(String.raw`\bimport\b[^'"()]*\bfrom\s*["']${REMOTE}`).test(text);
+
+export function refuseRemoteCode(files: Array<{ path: string; text: string }>): void {
+  const remote = files.filter(({ path, text }) => /\.(m?js|html)$/.test(path) && loadsRemoteCode(text)).map(({ path }) => path);
+  if (remote.length > 0) throw new Error(`remote code in ${remote.join(', ')}`);
+}
+
+export const BRAND_ICONS = fileURLToPath(new URL('../../assets/brand/app-icon/', import.meta.url));
+
+export function manifestIcons(manifest: Manifest): string[] {
+  const icons = (manifest.icons ?? {}) as Record<string, string>;
+  const action = (manifest.action ?? {}) as { default_icon?: Record<string, string> };
+  return [...new Set([...Object.values(icons), ...Object.values(action.default_icon ?? {})])];
+}
+
+export const PDF_WORKER = { source: fileURLToPath(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), path: 'pdf.worker.min.mjs' };
+
+export function optionsChunks(options: string, optionsOnly: Set<string>): Plugin {
+  return {
+    name: 'options-chunks',
+    // The chunk graph is read before Vite's html plugin, which drops an entry chunk that only imports other chunks: after it, a chunk shared with that page looks like Options' alone.
+    enforce: 'pre',
+    generateBundle(_, bundle) {
+      const chunks = new Map(Object.values(bundle).flatMap((file) => (file.type === 'chunk' ? [[file.fileName, file] as const] : [])));
+      const reached = new Set<string>();
+      const walk = (name: string): void => {
+        if (reached.has(name)) return;
+        reached.add(name);
+        const chunk = chunks.get(name);
+        for (const next of [...(chunk?.imports ?? []), ...(chunk?.dynamicImports ?? [])]) walk(next);
+      };
+      for (const chunk of chunks.values()) if (chunk.isEntry && chunk.facadeModuleId !== options) walk(chunk.fileName);
+      for (const name of chunks.keys()) if (!reached.has(name)) optionsOnly.add(name);
+    },
+  };
+}
+
+export function refusePermissions(files: Array<{ path: string; bytes: Uint8Array }>, optionsOnly: ReadonlySet<string>): void {
+  const allowed = (path: string, bytes: Uint8Array): boolean => optionsOnly.has(path) || path === 'manifest.json'
+    || (path === PDF_WORKER.path && Buffer.from(bytes).equals(readFileSync(PDF_WORKER.source)));
+  const asking = files.filter(({ path, bytes }) => Buffer.from(bytes).includes('permissions') && !allowed(path, bytes)).map(({ path }) => path);
+  if (asking.length > 0) throw new Error(`the permissions API outside Options in ${asking.join(', ')}`);
+}
+
+export const distFiles = (dir: string): Array<{ path: string; bytes: Uint8Array }> =>
+  readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => { const full = join(entry.parentPath, entry.name); return { path: relative(dir, full).split(sep).join('/'), bytes: readFileSync(full) }; });
+
+export interface Settings { out: string; define: Record<string, string> }
+
+export const scriptBuild = ({ out, define }: Settings, entry: string, name: string, format: 'iife' | 'es'): InlineConfig => ({
+  configFile: false, logLevel: 'warn', define, publicDir: false,
+  build: { outDir: out, emptyOutDir: false, minify: true, sourcemap: false, lib: { entry, formats: [format], name: 'meng', fileName: () => name } },
+});
+
+export const pagesBuild = ({ out, define }: Settings, root: string, pages: string[], optionsOnly: Set<string>): InlineConfig => ({
+  configFile: false, logLevel: 'warn', define, root, base: './', publicDir: false,
+  plugins: [react(), tailwindcss(), optionsChunks(realpathSync(join(root, 'options.html')), optionsOnly)],
+  build: { outDir: out, emptyOutDir: false, minify: true, sourcemap: false, rollupOptions: { input: pages.map((page) => join(root, `${page}.html`)) } },
+});

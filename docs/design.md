@@ -1,0 +1,512 @@
+# Meng system design, v1
+
+> Source of the "Constraint" and "Proposal" rows: [product brief](https://claude.ai/artifact/MQyQufh6Qk9ZDKXv8mCecY).
+
+**The server is the only full vault. A device keeps a replica and the things that have not reached the server yet.**
+
+The **vault** is the store of one account. It holds lookups, lemmas, dictionary entries, and ignore rules. Every write rule of the vault lives in the `@meng/core` package and runs only on the server. The extension keeps a **receive-only replica** in IndexedDB, so underlines and hover work without the network. Next to the replica sit the things that have not reached the server: drafts, queued changes, and a few device-only entries.
+
+A guest has no vault. Each guest lookup is a **draft** on the device, which holds what was captured from the page and the AI's answer. A draft is enough to save, underline, hover, and export to a file. When the guest signs in, one transaction attaches every draft on the device to the account. The drafts then go up to the server by the same path a BYOK lookup takes. For a guest, the server still builds the prompt, calls the AI, and writes the ledger, but it saves no text.
+
+A "Constraint" is a hard rule. A "Proposal" may be kept, changed, or replaced, with the reason recorded in [decisions.md](design/decisions.md).
+
+## Document map
+
+The docs keep only what the code cannot tell you. The signatures of every port are real `.ts` files, and the docs point at them instead of copying them. A doc comment there states only a contract that no type, name, test or design document states. Two steps of `bun run check` keep the docs and the code in agreement.
+
+- `tools/check-docs.ts` fails on any of these: a link to a file that does not exist, a section or a test that is mentioned but does not exist, a backticked name that is not in the code, a name in the "Signatures" table that the linked file does not export, or a package table in section 2 that disagrees with `package.json`. A backticked name that starts with a capital letter must be an export. Any other backticked name must appear in the code of a `.ts` file, as an identifier or inside a string. Comments do not count as code, and neither do the planted faults in `tools/check-tools.ts`.
+- `tools/check-tools.ts` plants each kind of fault above, and each kind of import that section 2 forbids, then checks that the checkers report exactly that fault. A checker that misses a planted fault fails `bun run check`.
+
+| To learn | Read |
+|---|---|
+| What the system does and does not do, what the data looks like, which invariants must hold | this file |
+| Endpoints, HTTP conventions, accounts | [design/api.md](design/api.md) |
+| How each flow runs, with diagrams | [design/flows.md](design/flows.md) |
+| Why each choice was made, what was rejected, what is still open | [design/decisions.md](design/decisions.md) |
+| Which tests must exist | [design/tests.md](design/tests.md) |
+
+| Signatures | File |
+|---|---|
+| `Capture`, `Lookup`, `LookupDraft`, `Entity`, `ChangeBody`, `ImportEntity`, `ERRORS`, `LIMITS`, `deriveKeys`, `pageKeyOf`, `entityStamp`, `entityBytes` | [`packages/domain/src/model.ts`](../packages/domain/src/model.ts) |
+| `decideRecall`, `assignLemma`, `reduceChange`, `mergeImported`, `replacesEntry`, `ignoreRulesFor`, `bestPerPlace` | [`packages/domain/src/rules.ts`](../packages/domain/src/rules.ts) |
+| `LibraryReads`, `SyncPage`, `VaultHead`, `LookupEvent`, `DraftVerdict`, `ImportResult`, `ExportPage`, `UsageReport`, `RemoteConfig` | [`packages/domain/src/views.ts`](../packages/domain/src/views.ts) |
+| `Store`, `Tx`, `VaultTx`, `Reads` | [`packages/core/src/store.ts`](../packages/core/src/store.ts) |
+| `Vault`, `VaultRules`, `createVault`, `commitDraft`, `pullPage` | [`packages/core/src/vault.ts`](../packages/core/src/vault.ts) |
+| `runLookup`, `openGate`, `closeGate` | [`packages/core/src/lookup.ts`](../packages/core/src/lookup.ts) |
+| `LedgerTx`, `gatesOf`, `reserve`, `settle`, `release`, `closeStale`, `recordByok`, `recordGuestUsage` | [`packages/core/src/billing.ts`](../packages/core/src/billing.ts) |
+| `AccountsTx`, `Grant`, `quotaKeyOf`, `userIdOf` | [`packages/core/src/accounts.ts`](../packages/core/src/accounts.ts) |
+| `buildPrompt`, `parseAnswer`, `ExplainEvent` | [`packages/prompt/src/index.ts`](../packages/prompt/src/index.ts) |
+| `ProviderAdapter`, `explain` | [`packages/providers/src/index.ts`](../packages/providers/src/index.ts) |
+| `Routes`, `BATCH`, `chunk`, `parseRequest`, `readResponse` | [`packages/wire/src/index.ts`](../packages/wire/src/index.ts) |
+| `openSqliteStore`, `backupSqlite`, `MIGRATIONS` | [`packages/store-sqlite/src/index.ts`](../packages/store-sqlite/src/index.ts) |
+| `openIdbStore`, `dumpIdbStore`, `seedReplica`, `openRecentFiles` | [`packages/store-idb/src/index.ts`](../packages/store-idb/src/index.ts) |
+| `Meng`, `MengLibrary`, `PageMarks`, `MarkView`, `HistoryItem`, `PendingSummary`, `exportFile`, `importFile` | [`packages/client/src/index.ts`](../packages/client/src/index.ts) |
+| `createMeng`, `DeviceStore`, `DeviceSession`, `AuthDriver`, `PrefsDriver`, `DictionaryPort` | [`packages/client/src/extension.ts`](../packages/client/src/extension.ts) |
+| `createWebMeng` | [`packages/client/src/web.ts`](../packages/client/src/web.ts) |
+| `ServerDeps`, `createApp`, `authenticate`, `run`, `COMMANDS`, `RATE_LIMITS` | [`apps/server/src/app.ts`](../apps/server/src/app.ts) |
+| `ServerConfig`, `ENV`, `parseConfig` | [`apps/server/src/config.ts`](../apps/server/src/config.ts) |
+| `Surface` | [`apps/extension/src/content/surface.ts`](../apps/extension/src/content/surface.ts) |
+| `ExtensionPrefs`, `ContentRequest`, `BackgroundNotice`, `PageCall`, `PanelRequest`, `PageState` | [`apps/extension/src/protocol.ts`](../apps/extension/src/protocol.ts) |
+
+Three parts of the extension have no type of their own in the table above, so they are listed here. The PDF viewer is [`apps/extension/src/pages/viewer.tsx`](../apps/extension/src/pages/viewer.tsx). The dictionary source that the extension calls directly is `dictionaryPort` in [`apps/extension/src/background/dictionary.ts`](../apps/extension/src/background/dictionary.ts). The implementations of `AuthDriver` and `PrefsDriver` on the Chrome API are `chromeAuth` and `chromePrefs` in [`apps/extension/src/background/drivers.ts`](../apps/extension/src/background/drivers.ts).
+
+---
+
+## 0. Scope of v1
+
+v1 does four things:
+
+1. Look up a word or a passage on a web page or in a PDF, with streaming. The user makes two independent choices: who pays for the AI (the project's quota or their own key, BYOK), and whether to sign in.
+2. Save lookups, and underline them again when the page is reopened, even offline.
+3. Sync. For a signed-in user, a lookup made on device A shows up when the same page is opened on device B.
+4. Webapp. A signed-in user opens a web page to view and search their data on the server, erase lookups, and download the data as a file.
+
+Two intentions guide the choices below:
+
+- **No lock-in to the project's key.** BYOK calls the AI provider directly in every mode.
+- **No lock-in to the project's server.** There are three ways out: not signing in (the data stays on the device, with the basic features), self-hosting (one container), and an export file that any instance can import. The invariant that comes with it is that a guest on BYOK can look up, save, underline, and export while the server does not answer, even on the first run.
+
+| User | On the device | Features |
+|---|---|---|
+| Guest | drafts, dictionary entries, ignore rules | look up, save, reuse an earlier lookup, underline, hover, the lookups of the open page in the side panel, discard a lookup, turn off underlines on a page or on every page of a host, export a file |
+| Signed in | the vault replica, what is waiting to be sent | adds grouping by lemma, word status, sync, the webapp, importing a file |
+
+**Not built.** v1 does not have these:
+
+- Review: schedules, grading, a due list, rescheduling. `tools/boundaries.ts` already forbids core and the server from importing a review scheduling package.
+- MCP, dynamic client registration, scopes, and a policy for what the AI may do. `Actor` has a `kind` field, though v1 has only one kind of actor.
+- Undo.
+- Merging lemmas ("ran" into "run"). The `lookup.lemma` change sets the lemma of one lookup.
+- Full features for guests (lemmas, word status), which would need core to run in the extension. A user who needs full features without the project's server self-hosts.
+- Importing a file onto the device while signed out.
+- "Sign in for quota, but this device sends no content". The v1 server rejects every unknown request field, so it never silently saves what a client asked it not to save.
+- Mobile, and lookups in the webapp.
+- A history screen in the extension. `Meng.history` returns a time-ordered history with search and a page filter, and only the webapp shows one, to a signed-in user.
+- A control that fixes a lemma, a control that hides a lookup, and a list of ignore rules. `Meng.change` accepts `lookup.lemma` and `lookup.hidden`. The webapp sends `lookup.hidden` only to show again a lookup an older version hid. The screens send `ignore.rule` (the side panel) and `lookup.erase` (the webapp), and the extension erases through `Meng.discard`.
+- Five methods of the extension's `Meng`: `importEntities`, `budget`, `account.delete`, `account.grants` and `account.revokeGrant` throw `not implemented`. The webapp's `Meng` has all five. The extension's `account.me` asks `GET /v1/me` with the session's token, or with the guest token on a device with no session, so Options can show the lookups left.
+- Top-ups, and paying for someone else. The v1 client reads `Receipt.payer` as an open list (`Open`), so a new payer does not break sync.
+- A budget in USD. v1 caps spending with a monthly unit cap (`QuotaConfig.projectPerMonth`) and publishes the amount used at `GET /v1/budget`.
+- Running on Cloudflare.
+
+---
+
+## 1. Three rules, commands, self-hosting
+
+```bash
+bun install
+bun run check            # eslint (including import boundaries) · root tsc · typecheck of each package · self-test of the checkers · docs match the code
+bun run test             # bun test on packages/*/test, apps/*/test and tests
+```
+
+
+Three rules are enough to make a correct change without reading the whole repo:
+
+1. Application code talks only to `Meng` or `MengLibrary` (client), or to `Vault` and `runLookup` (server). Server routes also read through `Store.read` and `pullPage`, because a read has no write rule to uphold. Two groups of routes write directly with one `Store.write`, because they do not touch the vault. Accounts and sessions write through `Tx.accounts`, and `POST /v1/usage` writes through `recordGuestUsage`. No file outside `store-sqlite` writes SQL, no file outside `store-idb` opens IndexedDB, and no file outside `@meng/wire` knows the JSON shape on the wire.
+2. To add a fact that can change, such as word status or hidden, add a branch to `ChangeBody` in `@meng/domain`. The compiler leads you to exactly the two other places, because both are exhaustive `switch` statements: `reduceChange` and the codec of `@meng/wire`.
+3. To add a table, a column, or an index on the server, append an element to the end of `MIGRATIONS` in `store-sqlite`. To add an object store or an index on the device, add it in `store-idb`, and only add. Do not edit a released migration.
+
+**One call site for every combination.** The content script and the popup do not know whether the user is on quota or BYOK, or whether they are signed in:
+
+```ts
+// apps/extension/src/background: the only place that holds Meng
+const meng = createMeng({ store: openIdbStore, auth: chromeAuth(), prefs: chromePrefs(), dictionary: dictionaryPort(config, sources), providers: { anthropic: anthropicAdapter, google: googleAdapter } });
+
+for await (const event of meng.lookup(capture)) port.postMessage(event);          // look up, streamed
+reply(await meng.pageMarks(page)); void meng.sync({ maxAge: 30_000 });             // underlines: answer from the device at once, then pull in the background
+meng.onChange((notice) => broadcast({ type: 'marks_changed', pages: notice.pages }));   // to every tab and every extension page
+```
+
+```ts
+// apps/web: static files served by the server itself, on the same origin as /v1
+const meng = createWebMeng({ baseUrl: location.origin });
+const page = await meng.words({ cursor: null, limit: 50, sort: 'recent' });
+```
+
+`createMeng` returns at once. It waits for neither the network nor the store, and it reads `DevicePrefs` on every lookup, so changing the key or turning the AI off in Options takes effect on the next lookup.
+
+**Self-hosting.** One container, one volume. The server is one Bun process running Hono. It reads and writes one SQLite file through `bun:sqlite` in WAL mode. It needs no Postgres, no Redis, and no queue. The same container serves the webapp at `MENG_PUBLIC_URL`. Each data file has exactly one server process.
+
+```bash
+docker run -d --name meng -p 8787:8787 --stop-timeout 40 \
+  -v meng-data:/data -v meng-backup:/backup \
+  -e MENG_PUBLIC_URL=https://meng.example.org -e MENG_SIGNING_KEY=… \
+  -e GOOGLE_CLIENT_ID=… -e GOOGLE_CLIENT_SECRET=… \
+  -e ANTHROPIC_API_KEY=… -e MENG_PROJECT_UNITS_PER_MONTH=20000 \
+  -e MENG_TRUSTED_PROXY_HOPS=1 -e MENG_EXTENSION_IDS=… \
+  ghcr.io/nghdong/meng-server
+```
+
+- **Configuration.** `ENV` in [`config.ts`](../apps/server/src/config.ts) lists every environment variable, which ones are required, and the default of each. Without `ANTHROPIC_API_KEY`, the instance serves only BYOK. With the key but without `MENG_PROJECT_UNITS_PER_MONTH`, the server does not start, because the spending cap never defaults to unlimited. `MENG_TRUSTED_PROXY_HOPS` is also required, even when it is 0. A wrong guess puts every client in one rate-limit bucket. `MENG_EXTENSION_IDS` holds the ids of the extensions that may sign in. It is required until the extension has a Chrome Web Store id, because `DEFAULT_EXTENSION_IDS` is empty.
+- **Storage.** Each vault takes at most `MENG_VAULT_BYTES`, 256 MiB by default. The size of a lookup includes the raw text `raw` that the server keeps next to the AI answer. That cap holds about 60,000 lookups of an average 4 KB. The cap stops one account from filling the disk of the whole instance.
+- **Units.** Every quota counts units. A word lookup costs 1 unit and a passage translation costs 3. `MENG_UNITS_PER_WORD` and `MENG_UNITS_PER_PASSAGE` change these. By default, each account has 30 units per day, each guest has 10 units for life, and all guests together have 1,000 units per day. `GET /v1/config` publishes these numbers.
+- **The public instance.** [deploy/gcp](../deploy/gcp/README.md) runs this image on a free-tier Google Cloud VM, with a Cloudflare tunnel as the TLS proxy and the secrets in Secret Manager.
+- **HTTPS.** The server listens on plain HTTP. Google accepts only HTTPS redirects, and the session cookie needs `Secure`, so every public instance sits behind a proxy that handles TLS. `MENG_TRUSTED_PROXY_HOPS` tells the server where to read the client address from ([api.md](design/api.md), "Rate limits"). The proxy needs no configuration for streams, because the server already sends the header that turns buffering off.
+- **First run and upgrades.** The server creates the file if it does not exist and runs the missing migrations before it listens on the port. A server build older than the file refuses to start.
+- **Stopping.** On SIGTERM, the server stops accepting new lookups, waits up to 30 seconds for the running ones, then checkpoints and closes the file. After that the volume holds only one file. By default Docker waits only 10 seconds and then kills the process, so the command above sets `--stop-timeout 40`. Without that flag, a lookup that is still streaming after 10 seconds is cut off. The user loses the answer, the units are still charged, and the `-wal` file stays behind.
+- **Backup.** `docker exec meng meng backup /backup/meng.sqlite` copies a consistent snapshot while the server keeps running. The command writes to a temporary file and then renames it, so running it every night to the same path always leaves one fresh, complete file. Keep the backup outside the data volume, like the `/backup` volume above, because the restore step deletes every file in the data volume.
+- **Restore.** Stop the container, delete every file in the data volume, put the backup file in place under the name `meng.sqlite`, then start the container again. The image runs as the user `bun` (uid 1000), so that file must belong to uid 1000. A file copied in with `docker cp` or as root does not, and the server stops at once with `attempt to write a readonly database`. Before you start again, run `chown 1000:1000` on the file in the volume from a container that runs as root, such as `docker run --rm -u 0 --entrypoint chown -v meng-data:/data <image> 1000:1000 /data/meng.sqlite`. Do not copy only the main file over a volume that still has a `-wal` file, because SQLite would merge two different states into one corrupt file. Clients need no step. Each extension notices on its own that the server rolled back (section 3.3). It sends back the lookups, words, dictionary entries, and ignore rules that the server no longer holds, and it erases again what the user had erased. A device that signed in after the backup point reports an expired session. The user signs in again, and the data on the device is intact.
+
+  A restore still loses a few things, listed in full under "Tradeoffs accepted" in [decisions.md](design/decisions.md). Edits made after the backup point on rows that the backup still holds (hiding, fixing a lemma, word status, turning an ignore rule on or off) return to the backup's values. Every quota and budget counter rolls back to the backup point. Sessions or accounts revoked or deleted after the backup point become valid again. A user who deleted their account and created it again after the backup point must export a file from the extension before signing out, then import that file into the restored account.
+- **On the extension.** In Options, the user enters the backend URL. The extension calls `chrome.permissions.request` for that origin, calls `GET /v1/config`, then saves `backendUrl`. The Options page allows changing `backendUrl` only when the device has no device session. After the change, it calls `Meng.switchBackend`. That call drops the guest token, the usage reports not yet sent, and the stored `RemoteConfig`, because they belong to the old server. It then records the new origin as the guest origin. The first report queued while the device had no origin recorded the `backendUrl` of that moment as its origin. So once the queue holds reports, a quota lookup or a `sync` that runs before the call still goes to the old server. A guest token for the old server that arrives after the call is not stored, and the report of a BYOK lookup that started before the call does not enter the queue, so nothing of the old server reaches the new one. Drafts are not tied to any server, and they stay. The Options rule is not the only guard. Each device session and each secret records the origin that issued it, and talks only to that origin (section 3.3).
+
+---
+
+## 2. Packages
+
+| Package | Job | May import |
+|---|---|---|
+| `@meng/domain` | Types, branded IDs and keys, normalization functions, pure rules, query and response types, `ERRORS`, `LIMITS` | (nothing) |
+| `@meng/prompt` | Prompt templates, section headings, a parser for each `ContractId` | domain |
+| `@meng/providers` | The protocol of each AI vendor, token prices, the `explain` function that quota and BYOK share | domain, prompt |
+| `@meng/wire` | The `Routes` table, JSON shapes, stream event names, the export file format | domain |
+| `@meng/core` | Vault semantics, the server-side lookup flow, budget rules, the `Store` port | domain, prompt |
+| `@meng/store-sqlite` | SQL, migrations, the mapping between columns and entities, transactions. Implements `Store` | core, domain |
+| `@meng/client` | `createMeng` holds the device-side lookup flow, sync, sign-in, and the `DeviceStore` port. `createWebMeng` is HTTP only | domain, prompt, providers, wire |
+| `@meng/store-idb` | IndexedDB transactions, owner labels, fingerprints, the change signal. Implements `DeviceStore` | client, domain |
+| `@meng/ui` | Components shared by the extension and the webapp, built with shadcn on React, Base UI, and Tailwind CSS (decisions.md, open question 10). Takes its data through props | domain |
+| `apps/server` | The HTTP boundary, OAuth, rate limits, the project key, operator commands, the static files of the webapp | core, domain, prompt, providers, store-sqlite, wire |
+| `apps/extension` | The UI, the DOM, the direct dictionary, the PDF viewer, the device's secrets and preferences | client, domain, providers, store-idb, ui |
+| `apps/web` | The webapp UI | client, domain, ui |
+
+Code that runs in the browser does not import `@meng/core`. The two lookup flows, on the server and on the device, are two separate functions. They share the pure rules of `@meng/domain` and the `explain` function of `@meng/providers`.
+
+The boundaries are enforced at two levels:
+
+- **`package.json`.** A package can import only the packages it declares as dependencies, and the `exports` of each package point only at its public files. `@meng/client` has three entry points: the shared types, `./extension`, and `./web`.
+- **Lint**, from `tools/boundaries.ts`, with eleven edges. Seven edges say which package may not import which. Code that runs in the browser does not import `@meng/core` or `@meng/store-sqlite`. Only `@meng/client` and `apps/server` use `@meng/wire`. The content script imports only types from `@meng/client`. Only `store-sqlite` sees `bun:sqlite` (or `node:sqlite`). `apps/web` does not import `@meng/store-idb` or the `./extension` entry point. `apps/extension` does not import the `./web` entry point. Core and the server do not import the review scheduling package.
+  The other four edges keep those seven from being bypassed. A file reaches another package only by its package name, never by a relative path. The content script imports only files in its own folder and `protocol.ts`. `protocol.ts` only imports and re-exports types, so it cannot pass any value to the content script. The module name of every import is a fixed string. The rule reads both `import()` and `export … from`. The lint stops mistakes, not deliberate evasion. Code that builds a module name at run time, in a way the rule does not read, still gets through.
+
+Each piece of state and its only writer:
+
+| State | Writer | What others do |
+|---|---|---|
+| Vault entities and the `changes` log | the functions of `Vault` and `runLookup`, inside `Store.write` | read, or send drafts, changes, and imported entities |
+| The ledger, budget counters | `reserve`, `settle`, `release`, `closeStale`, and `recordByok`. `openGate`, `closeGate`, and `commitDraft` call them inside `Store.write`. The `serve` command of `run` also calls `closeStale` once at start-up | read through `GET /v1/me` and `GET /v1/budget` |
+| Guest usage counters | `recordGuestUsage`, which the `POST /v1/usage` route calls inside `Store.write` | the operator reads them with the `meng usage` command |
+| Accounts, identities, sessions | the sign-in, token exchange, revocation, and account deletion routes of `apps/server`, through `Tx.accounts` inside `Store.write` | read through `GET /v1/me` and `GET /v1/grants` |
+| The device session, the replica, drafts, the change queue | `DeviceStore`, one transaction per method | the content script and the extension pages read through `Meng` |
+| Tokens, BYOK keys, preferences | `apps/extension`, in `chrome.storage.local` | `@meng/client` reads them through `AuthDriver` and `PrefsDriver`. BYOK keys never leave the device, because the `Routes` table has no field that holds a key |
+
+---
+
+## 3. Data model
+
+### 3.1 Domain types (`@meng/domain`)
+
+Types are in [`model.ts`](../packages/domain/src/model.ts). Pure rules, with no I/O, are in [`rules.ts`](../packages/domain/src/rules.ts).
+
+There are two kinds of data, and they do not mix:
+
+- **Append-only facts.** `LookupFacts`, `changes` rows, and `ledger` rows. They are written once. A ledger row is inserted once and closed once.
+- **Current-state entities.** `Word`, the two assigned fields `lemma` and `hidden` on `Lookup`, `IgnoreRule`, and `DictionaryEntry`. `Word`, the two assigned fields, and `IgnoreRule` change only through a `Change`, or are inserted on import by `mergeImported`. `DictionaryEntry` has no change. The import path inserts it, and replaces a whole entry by `replacesEntry`. The incoming entry must be fetched later, lose no source the old one had, and have different content.
+
+Two things can delete facts. `lookup.erase` erases the content of one lookup and leaves a tombstone, and deleting the account deletes the whole vault.
+
+A draft (`LookupDraft`) is neither kind. It is the input of a `commitDraft` that has not happened yet, and it carries its own answer. The server needs nothing else to save it.
+
+**Four ways to make a thing disappear.** They are four separate concepts:
+
+| Concept | Applies to | Meaning | Reversible |
+|---|---|---|---|
+| `Word.status` | a lemma | the learning stance. `learning` means being learned, `known` means already known, `skipped` means not to be learned. A new word starts at `learning`, because a lookup signals "not understood yet" | yes |
+| `Lookup.hidden` | a lookup | removes that lookup from underlines, hover, and lists, unless the user turns on "Hiện mục đã ẩn". Its answer is still reused for the same word in the same sentence | yes |
+| `IgnoreRule` | a page or a host | no underlines and no hover there. The M button still works, and lookups are still saved | yes |
+| `lookup.erase` | a lookup | erases the content for good from the server, from every replica, and from every later export file. Only a tombstone with the id remains | no |
+
+`skipped` does not mean hidden. A `skipped` word still has its history and still shows on hover. For now the screens do not show it, and the underline does not depend on it (open question 7 in [decisions.md](design/decisions.md)). Hiding is the everyday cleanup tool. Erasing is for when it is really needed, for example after a mistaken click on private text.
+
+**Rules of `Change`.** These five statements are the contract of `Vault.append`.
+
+1. Each `Change` is a command with an `id`. Changes apply in the order they reach the server. There is no compare-and-write.
+2. One `append` call is one transaction. Core reduces the changes in order, each on the state that already includes the changes before it in the same call.
+3. The verdict is `applied`, `duplicate`, or `rejected`. All three are final verdicts, and a change leaves the queue when it gets any of them.
+4. A bad change does not fail the whole batch. It gets `rejected`, and the other changes in the batch still apply.
+5. Every `applied` change leaves a row in `changes`, even when the value does not change. Once an `id` is in `changes`, every resend of it is `duplicate` and writes nothing.
+
+`rejected` depends on the state when the change arrives. `lookup.hidden` for a lookup that does not exist yet gets `not_found`. So the device never queues a change that targets a lookup that is still a draft. A draft can only be discarded, and discarding comes with a `lookup.erase`. That change is always `applied`, because an id that never existed also gets a tombstone, so the erase wins whether it arrives before or after the draft.
+
+**Recall.** `decideRecall` decides whether a new lookup calls the AI. If the lookup is at the same place on the same page, and the old lookup has an answer or the AI cannot be called right now, it returns the old lookup and creates no record. If it is the same word in the same sentence at another place, it creates a new record that copies the answer, with no AI call and no quota spent. The same function runs in two places. On the device, it runs over the replica and the drafts, for every user, guests included. On the server, it runs in the gate of `runLookup`, over the candidates that `related` returns. Each half of `related`, same place and same word or passage, holds only the 250 lookups with the newest rev. So on the server, an old lookup outside that window is neither returned nor copied, and the new lookup may call the AI and spend quota.
+
+**Two kinds of keys.**
+
+- **Name keys** (`LemmaKey`, `WordKey`) are the name of a word after normalization. They are in entities, on the wire, and in export files. Their normalization rule is frozen in v1. A change could fold two lemmas into one key, and that would need lemma merging, which is not built.
+- **Index keys** (`PageKey`, `PlaceKey`, `SpotKey`) are derived by `deriveKeys` from the facts of a lookup. They are not in entities and not on the wire. The server keeps them as columns next to the lookup, and the device keeps them as indexes. `KEYS_VERSION` is the version of this rule. Each store records that number next to its indexes, and when it opens and finds a different number, it rebuilds the indexes from the facts. So the server and the extension do not need the same version of the key rule, because each side is consistent on its own. A page ignore rule is the only thing about a page that must travel on the wire. It holds the page URL, or `pdf:` plus the fingerprint, and does not hold a `PageKey`. When comparing, `ignoreRulesFor` computes `pageKeyOf` for both the URL in the rule and the open page, with the key rule of the side that is running.
+
+| Rule | Definition |
+|---|---|
+| text normalization | lowercase, then remove every control character that is not whitespace, NFC, collapse every run of whitespace (the Unicode White_Space set) into one space, and trim both ends |
+| `WordKey`, `LemmaKey` | text normalization, curly quotes changed to straight quotes, then characters that are not letters or digits removed from both ends. Combining marks count as part of a letter |
+| mode | `word` when `text` after text normalization has at least one letter or digit, at most 3 words, at most 40 characters counted in code points, and none of the marks in `. ! ? ; :`. Anything else is `passage` |
+| `PageKey` of a web page | the URL without the part after `#`, without the parameters listed in `TRACKING_PARAMS` (`utm_*`, `fbclid`, `gclid`), keeping every other parameter in order and exactly as written. With no parameter left, the `?` goes too. It does not go through a URL parser |
+| `PageKey` of a PDF | `pdf:` plus the fingerprint of the file, so the same file opened from two URLs is one page |
+| `SpotKey` | in word mode, `WordKey`, the character U+0001, then the hash of the normalized sentence. An empty sentence hashes the lookup id instead, so it matches no other lookup. In passage mode, U+0002 then the hash of the normalized `text` |
+| `PlaceKey` | the hash of `PageKey`, the page number for a PDF, and the anchor. Without an anchor, the hash of `PageKey` and `SpotKey` |
+| hash | synchronous SHA-256, the first 16 bytes, base64url. The hash of several parts is the hash of the JSON of the array of parts |
+
+`@meng/domain` has a [golden vectors](../packages/domain/test/golden-vectors.json) file for these rules and for `entityStamp`. The tests run that file.
+
+**Limits.** `LIMITS` holds the maximum length of each field of `Capture`, of the raw text, and of the model name, the largest token count a client may send, and the number of surface forms returned for a word. `Surface` truncates to it at capture time. The server rejects anything over it. Raising a limit changes the contract, because a new client then sends what an old server rejects.
+
+**Open lists.** A field whose value comes from a list that can grow (payer, provider, error code, word status, dictionary source) has the type `Open` where it is read. The codec keeps an unknown value as it is, and the UI shows a generic label. So a newer server that adds a value does not stop an older extension from syncing, and an older server can still import a file from a newer build.
+
+The entity type (`Entity.type`) has one more rule. A new type must open a new entity family (`EntityFamily`) rather than join an existing one. An old client skips types it does not know, and compares only the fingerprints of the families it knows (section 3.3). A new type inside an old family would make that family's fingerprint never match on an old client.
+
+### 3.2 Storage on the server (one SQLite file)
+
+The DDL is the first element of `MIGRATIONS` in [`store-sqlite`](../packages/store-sqlite/src/index.ts). The file opens with `journal_mode = WAL`, on one connection. Every write is one `Store.write`: `BEGIN IMMEDIATE`, the synchronous code of core, `COMMIT`. There is no `await` between a read and a write, so what a transaction reads is what it overwrites, and there is no retry loop.
+
+| Table | Primary key | Holds |
+|---|---|---|
+| `settings` | `key` | the salt for `QuotaKey` and `UserId`, the version of the key rule that the indexes use |
+| `users` | `id` | `quota_key`, email, the head `rev` of the vault, the bytes the vault takes, one fingerprint per entity family |
+| `identities` | `(provider, subject)` | which Google account is which user |
+| `grants` | `id` | one session: the hash of the secret, the client, the last use, the revocation time |
+| `lookups` | `(user_id, id)` | `rev`, `mode`, `lemma`, `hidden`, three index keys, `facts` (the JSON of `LookupFacts`), `raw`. A tombstone has `erased_at` not NULL and every content column NULL |
+| `words` | `(user_id, lemma)` | `rev`, `status` |
+| `dictionary` | `(user_id, word_key)` | `rev`, `entry` (JSON) |
+| `ignore_rules` | `(user_id, scope, value)` | `rev`, `subdomains`, `ignored` |
+| `changes` (append-only) | `(user_id, id)` | `kind`, the client that sent it, the time recorded on the change, the change body |
+| `ledger` | `lookup_id` | the day, the owner, the payer, the model, the contract, `outcome`, `units`, four token counts, the cost |
+| `funds` | `(owner, period)` | `used`, the gate counter derived from `ledger` |
+| `usage_daily` | `(day, provider, model)` | the count and the four token counts of the BYOK lookups that guests report |
+| `closed_accounts` | `quota_key` | the number of accounts that an identity has deleted |
+
+Notes on invariants:
+
+- `rev` is an increasing number per account. Each entity written gets its own `rev` in the write transaction. Write transactions run one after another, so `rev` order is commit order, and a cursor on `rev` misses no row.
+- A `rev` is never issued twice. `VaultTx.nextRev` takes the larger of the head rev plus 1 and the server clock in milliseconds. So a server that just rolled back to a backup does not reissue a number it already issued for other content, and every write after the restore has a `rev` larger than every lost write. This rule needs one condition. The server clock must not go back past the backup time.
+- `lookups.facts` has no `UPDATE` statement except the erase. Only `lemma`, `hidden`, and `rev` are updated. `raw` is the raw text of the answer. It stays on the server and is not synced. `answer` in `facts` is its parsed form, and it can be rebuilt when the parser is wrong.
+- The fingerprint of an entity family is the sum of `entityStamp` over every row of that family. Each write function of `VaultTx` moves it in the same transaction. The last sync page carries it to the device (section 3.3).
+- No row of the four entity tables is deleted while the account exists. An erased lookup leaves a tombstone. A removed ignore rule is a row with `ignored` equal to 0.
+- Deleting an account deletes its `users` row, and every table that points at it follows. `ledger`, `funds`, and `closed_accounts` do not point at `users`, because they are owned by a `QuotaKey`. `usage_daily` belongs to no one.
+- `ledger` has one row for each AI call the project pays for, and one row for each BYOK lookup of a signed-in user. A guest BYOK lookup has no row there. It only adds to `usage_daily`.
+- `ledger.day` and `ledger.at` come from the server clock. The server does not compare a lookup `id` with its clock, so a device with a wrong clock can still look things up.
+
+**Ledger and counters.** The ledger is the source of truth about money. `funds.used` is the gate counter derived from the ledger, and it exists only to block atomically before tokens are spent. A lookup the project pays for passes through every one of its counters, and each counter can be rebuilt from the columns of the ledger:
+
+| Counter (`owner`, `period`) | Cap | Rebuilt from the ledger, as the sum of `units` over the rows with… |
+|---|---|---|
+| `q_<quotaKey>`, UTC day | `personalPerDay` | payer `personal_quota`, owned by that `QuotaKey`, on the same day |
+| `g_<guestId>`, `lifetime` | `guestLifetime` | payer `anonymous_pool`, owned by that guest |
+| `pool`, UTC day | `anonymousPoolPerDay` | payer `anonymous_pool`, on the same day |
+| `project`, UTC month | `projectPerMonth` | any payer other than `byok`, with a day in that month |
+
+A user's lookup passes two counters, and a guest's lookup passes three. `gatesOf` returns exactly that list from a ledger row. The gate and the close both call it with the time recorded on the row, so a refund goes back to exactly the counters that were charged, even when the lookup spans UTC midnight.
+
+**Two ids derived from the identity.** `QuotaKey` is a one-way hash of the Google identity (`quotaKeyOf`). The personal quota belongs to it, not to the account, so deleting the account and signing in again does not reset the day's quota.
+
+`UserId` is also a hash of that identity (`userIdOf`), which also takes in the number of accounts the identity has deleted. This has two consequences, and both are deliberate:
+
+- An account that the server lost when it rolled back to a backup is created again under the same old `UserId` at the next sign-in. That user's device recognizes the account, and the replica on the device returns to the server (section 3.3).
+- An account that the user deleted and then created again has a new `UserId`. A replica left behind on another device belongs to the old id, so it cannot be sent back into the new account.
+
+**The gate** (`openGate`) is one transaction. In order, it checks whether the vault already has a lookup with this id, runs `decideRecall`, checks whether the ledger already has a row for this id, checks that the user's vault has room, and then runs `reserve`, which either inserts a `reserved` row and adds to every one of its counters, or writes nothing. No transaction spans the call to the AI provider. The gate commits, then the stream runs, then `closeGate` opens a new transaction that saves the lookup and closes the ledger row together. `closeGate` saves through `commitDraft`, so it stops at a tombstone. A lookup discarded while it is still streaming is not saved when the stream ends. If the account is deleted mid-stream, nothing is saved, and the ledger row is still closed.
+
+**Counting units.** The gate reserves the units of the lookup by `QuotaConfig.weights`. The default is 1 for a word lookup and 3 for a passage translation. One question decides how a ledger row is closed: did the request reach the provider?
+
+| Outcome | `outcome` | `units` |
+|---|---|---|
+| The provider finished answering, including a refusal or a cut for length | `completed` | full |
+| The request was sent but gave no usable result: the guest's client disconnected, 120 seconds passed, or the process died | `aborted` | full |
+| The provider did not accept the request: no connection, or an error with no charge | none, because `release` removes the ledger row | the counters are refunded, and a counter that drops to 0 loses its row too |
+
+Once the request has gone out, the units recorded are never lower than what the provider may have charged. Disconnecting at the right moment does not buy a free lookup. On the other hand, a lookup that the provider did not accept leaves no row in the store. So a guest cannot pile up rows with failed lookups, and the client can resend the same id.
+
+**Abandoned rows.** A stream is cut after 120 seconds (`STREAM_DEADLINE_MS`), so a `reserved` row older than 240 seconds is certainly held by no one. `closeStale` closes such rows as `aborted` and keeps their units. It runs at start-up for every `reserved` row, and in both the gate and `commitDraft`, right before the ledger row of the id is read. There is no scheduled job.
+
+**The storage cap of a vault.** Each row an account holds has a size, computed by `entityBytes` as a fixed 128 bytes plus its JSON. A lookup also counts the UTF-8 length of `raw`, the raw-text column outside that JSON. Entities, tombstones, and change log rows all count. `users.bytes` is the total, and each write function of `VaultTx` moves it in the same transaction. A write that would push the total over `VaultRules.vaultBytes` gets `vault_full` and writes nothing, except `lookup.erase`. An erase always applies, even when the tombstone for an id that does not exist, or its change log row, pushes the total over the cap. Erasing a live lookup gives back the size of its content, `raw` included. The fixed 128 bytes give both tombstones and change log rows a cost, so every other write stops at the cap. Only `lookup.erase` has no total cap. The tombstone for an unknown id and the change log row of each erase are still written, and only `RATE_LIMITS` slows that growth.
+
+**`byok` rows have a daily cap.** Ledger rows outlive the account. So one identity can write at most `BYOK_ROWS_PER_DAY` `byok` rows per UTC day, which is 2,000. A lookup over the cap is still saved and still carries its receipt. Only the ledger row is not written.
+
+**Guest usage.** A guest BYOK lookup costs the project nothing. The extension reports it only so the project knows how much it is used. Anyone can get a guest token, so this route must not make the store grow with the number of requests. `recordGuestUsage` adds each report to one row of `usage_daily`, keyed by day, provider, and model. A model whose price the server does not know is counted together under the name `other` (`OTHER_MODEL`). So the number of rows per day is bounded by the number of models the server knows, not by the number of requests.
+
+`projectPerMonth` is the only spending cap that v1 has for the project key. After a restore, every counter rolls back to the backup point, and v1 has no command to reset them. A counter must always equal the total rebuilt from the ledger, and the ledger rolled back too. The operator has two safeguards for that case. One is the spending limit on the admin page of the AI provider. The other is lowering `MENG_PROJECT_UNITS_PER_MONTH` until the month ends.
+
+### 3.3 Storage on the device
+
+The whole device has one IndexedDB database named `meng`, managed by `store-idb`. Each method of `DeviceStore` is one transaction. The PDF viewer's list of recent files lives in the same database, in a store no `DeviceStore` transaction touches, because a `FileSystemFileHandle` can be kept only in IndexedDB. IndexedDB has transactions only within one database, so everything that must change together lives in this database, including whose data the device holds.
+
+| Object store | Key | Holds | Source |
+|---|---|---|---|
+| `session` | one row | `DeviceSession`: the account whose data the device holds, the origin of the server that issued the session, the session in use, and the `leaving` and `expired` marks | sign-in, sign-out |
+| `lookups` | `id` | the replica of lookups and tombstones. Indexes: `rev`, `pageKey`, `placeKey`, `spotKey`, `lemma`, `gen`, and `lemmaForm` on the lemma plus `WordKey`, for the surface forms of `pageMarks` | server |
+| `words` | `lemma` | the replica. Indexes: `rev`, `gen` | server |
+| `dictionary` | `wordKey` | the replica of dictionary entries. Index: `gen` | server |
+| `ignore` | `[scope, value]` | the replica of ignore rules. Index: `gen` | server |
+| `local` | type and key | device-only entries: dictionary entries the device fetched itself, and guest ignore rules | device |
+| `drafts` | `id` | `StoredDraft`: the draft, the owner label, the state, the failure count. Indexes: `pageKey`, `placeKey`, `spotKey` | device |
+| `changes` | an increasing number | `QueuedChange`: the changes of the signed-in account that wait to be sent, in the order they entered, with at most one `lookup.erase` per id. Index: `lookupId` | device |
+| `usage` | an increasing number | usage reports of guest BYOK lookups | device |
+| `meta` | name | the cursor, the pull generation number, the fingerprint of each family, the result of the last comparison, the key rule version. The time of the last sync lives in the memory of `Meng`, not here | sync |
+| `recentFiles` | `id` | `RecentFile`: the files the PDF viewer opened, at most `RECENT_FILES_CAP`, read through `openRecentFiles`. A web file keeps its URL, a file on this computer keeps the `FileSystemFileHandle` Chrome gave when it was picked or dropped, never its bytes. Index: `openedAt`. Not vault data: no sync, no export, kept after sign-out | device |
+
+The four replica stores hold only what the server has issued. Each of their rows also carries the number of the pull generation that confirmed it ("Replica and pull generations" below). The `gen` index lets the comparison and the send-back read only the rows of old generations.
+
+`chrome.storage.local` holds what does not need to share a transaction with the data: `backendUrl`, the BYOK keys (one per provider), `DevicePrefs`, `ExtensionPrefs`, the session secret, the guest token, the last `RemoteConfig` received, and the PDF highlights and notes (`readPdfNotes`). The extension sets the access level of this area to trusted contexts only, so the content script cannot read it (section 3.5).
+
+Secrets and the device session both record the origin of the server that issued them. The client takes the URL of a request from the same record that holds the token of that request, not from `backendUrl`. So a token never goes to a server other than the one that issued it, even when the user changes `backendUrl` in the middle of a sign-in. Every operation on a secret (marking it expired, deleting it, revoking it) targets one session by its id, so a late answer for an old session does not touch the new one.
+
+**Three things called a session.** The docs give them three separate names.
+
+| Name in the docs | Type | Lives in | Meaning |
+|---|---|---|---|
+| device session | `DeviceSession` | the IndexedDB of the device | which account's data this device holds |
+| session | `Grant` | the `grants` table of the server | one sign-in of one extension or one browser. Each one can be revoked on its own |
+| `Session` | `Session` | one request | who is behind this request, built by `authenticate` |
+
+**The device session and owner labels.** `session` says whose data the device holds. Each draft carries an owner label, either `guest` or a `UserId`. The label is read from `session` in the same transaction that creates the draft, so there is no gap between reading the owner and writing. Four rules keep the labels right:
+
+- Sign-in sets `session` and gives every `guest` draft to that account, in one transaction. This is what the constraint row "signing in attaches the data on the device to the account" requires.
+- While an account is signed in and not in the middle of signing out, the device has no `guest` draft. At start-up, `session.recover` reattaches the drafts created during a sign-out that was cut off.
+- Sign-out ends with one transaction. The account's drafts become `guest` drafts or are deleted, the change queue is dropped, and the replica and `session` are deleted. After that the device has no row under the name of that account.
+- Only sign-out deletes the replica. An expired session deletes nothing. Replica rows left on a device with no session belong to no account, and no read path sees them, so the next sign-in deletes them in the transaction that sets the session.
+
+Every method that writes the replica takes the account that the caller believes it is serving, and does nothing when `session` is no longer that account. A late response can never write into the data of another account.
+
+**Expired session.** The server returns `session_expired` when it no longer holds the session of the device. There are four causes: the session was revoked, the session went unused for more than 180 days, the account was deleted, or the server just rolled back to a backup older than the session. The device cannot tell these four causes apart, and in the last case the replica may be the only copy of the data left. So the device only sets the `expired` mark and drops the broken secret. The replica, the drafts, and the change queue stay where they are.
+
+While the device session has the `expired` mark, underlines and hover still work. BYOK lookups still work, and their drafts wait. A quota lookup gets the `session_expired` error without calling the server. Sync stops, and the UI invites the user to sign in again.
+
+When the user signs in again to the same account, the `expired` mark is cleared, and everything resumes where it stopped. `UserId` is a function of the Google identity (section 3.2), so an account that the server lost in a restore comes back under the same old id, and the device recognizes it. The next sync sends back what the server is missing. To sign in with a different account, the user signs out of the old one first. Sign-out deletes the replica, so before that step the UI offers to export the data on the device to a file.
+
+**Drafts** have three states:
+
+| State | Meaning | Sent | Underlined |
+|---|---|---|---|
+| `open` | the lookup is running and has only its `Capture`. It is written before the AI call, so a process killed mid-stream does not lose track of the lookup | no | yes, with no meaning yet |
+| `ready` | the lookup has an outcome (`DraftResult`) | yes, when signed in | yes |
+| `rejected` | the server refused it with a final code, or sending it alone failed 5 times, counted as in [api.md](design/api.md), "Verdicts for what the device sends" | no, until the user clicks to send it again | yes |
+
+A result completes only the `open` draft that its own lookup created. If the draft was discarded or already saved by the server, a late result is ignored and does not recreate the draft. An `open` draft older than 15 minutes belongs to a dead lookup. The next start-up and every sync turn it into `ready` with the error `interrupted`, unless its lookup is still running on the `Meng` that runs the sweep.
+
+**Replica and pull generations.** `replica.adopt` is the method that writes the replica, together with `drafts.settle`, `changes.settle`, and `replica.confirm` for the entities the server returns when it accepts a draft, a change, or a sent-back row. All four copy by the same rule. A pull generation is one pull from the start, and each replica row carries the number of the generation that confirmed it. When an entity arrives, `adopt` does the following, in one transaction:
+
+- If the existing row belongs to the current generation, it is overwritten when the incoming `rev` is larger.
+- If the existing row belongs to an old generation, it is overwritten whatever its `rev`. The server decides, and the device sends no change to bring the server back to the version the device once held.
+- One exception, because an erase is final. If the incoming version is a live lookup and the row it would replace is a tombstone, the device keeps the tombstone, gives it the incoming `rev`, and queues a `lookup.erase` again, unless the queue already holds an erase for that id.
+- A second exception, for a word of an old generation that the device still owes the server. The answer to this device's own lookup (`drafts.settle`, and `replica.adopt` called with `'lookup'`) does not overwrite that word, because the server creates the lemma at `learning` when it saves the lookup. The row stays and records the `rev` of the version it did not copy. A pull page in the same generation that carries exactly that version does not overwrite it either, so the word waits for its own send-back. A version with a different `rev` still overwrites it, as in the rule above.
+- When a lookup arrives, the draft with the same id is deleted. When an ignore rule or a dictionary entry arrives, the entry with the same key in `local` is deleted, unless the dictionary entry in `local` can replace the incoming one by `replacesEntry`.
+- The fingerprint of that entity family moves. The fingerprint counts only rows of the current generation.
+
+After the last sync page, `replica.compare` compares the replica with the `VaultHead` of the server, which is the head rev and the fingerprint of each family. The device compares only the families it knows. The comparison checks these cases in exactly this order.
+
+1. Rows of an old generation have not been sent back yet. The device sends them back first. It finishes the open generation before it opens another one.
+2. The highest rev that the device confirmed before this pull is larger than the head rev of the server. The server rolled back to a backup, and the device opens a new generation.
+3. The device has a row newer than the head rev it just read, because one of its own sends finished during the pull. The device treats this as a match, and the next sync compares again.
+4. The fingerprints of every family match. Both sides hold the same set of (key, rev).
+5. The fingerprints differ. The device opens a new generation. If the previous comparison also differed, with no match in between, the fault is in the comparison and not on the server. The device stops comparing fingerprints, and `PendingSummary.replica` reports `diverged`. Steps 3 to 5 run again only when the client version changes, because the device cannot see the server version (decisions.md).
+
+Opening a new generation deletes nothing. It resets the cursor to the start, and every existing row becomes "not confirmed". The new pull confirms each row the server still holds. A row that is not confirmed is a row the server lost, and the device sends it back. Lookups, words, dictionary entries, and ignore rules go through `POST /v1/vault/import`. A tombstone cannot be imported, so the device queues a `lookup.erase` again for it. The server may create an entity on its own when it receives another row, because importing a lookup creates its lemma in the `learning` state. So the device sends back words first, then dictionary entries, then ignore rules, and lookups last, and it sends no lookup while it still owes a word that is not parked. While the replica still owes rows (`owing`), the draft-push step sends nothing. An entity that the server returns for a different row in `replica.confirm` does not overwrite a row the device still owes. That row waits for its own send-back. A quota lookup during that time is still saved by the server, and the second exception above holds the owed word until its send-back. Once the send-back is done, the same sync pulls again and compares once more. If that comparison matches, a later restore is the first mismatch. A wrong fingerprint computation mismatches at that same comparison, and the device stops comparing after exactly one more pull.
+
+A row that the server will not take back must not block everything after it. Each time sending back that row alone fails, it gets one count, counted the same way as for drafts. After 5 counts, or when the server refuses it with a final code, the row is parked. It stays in the replica, still shows, is still in export files, and `PendingSummary.unreturned` counts it. The device never deletes a row because the server refused it.
+
+The signals in step 2 and step 5 play different roles. The rev is certain proof, because the head rev of a server cannot be lower than a rev it has issued unless it rolled back. Step 2 does not rely on the fingerprint computation, and it cannot repeat unless the server rolls back again. So the stop rule of step 5 does not block step 2. The fingerprint catches the case the rev cannot see: the server rolled back and then accepted more writes, so its head rev has passed the rev of the device. This comparison is sound only because a `rev` is never issued twice (section 3.2). The same key with the same `rev` is certainly the same content. The fingerprint computation may be wrong, so it has a stop rule. A bug in the computation does not turn into a reload of the whole vault on every sync.
+
+This mechanism replaces the server announcing that it was just restored. The operator runs no command. After a restore, three things return to the server from each extension: rows the server no longer holds, erases, and changes still in the queue. What does not return is an edit the server accepted after the backup point on a row the backup still holds, such as a hide, a lemma fix, a word status change, or an ignore rule toggle. The `rev` of a row cannot tell which of its fields is newer, so the device does not guess. The full list is under "Tradeoffs accepted" in [decisions.md](design/decisions.md).
+
+The pull generation number and the result of the last comparison belong to the replica. The sign-out transaction deletes them with the replica, so a `diverged` state cannot carry over to the next account.
+
+**Device-only entries** are the dictionary entries the device fetched itself and the guest ignore rules. They live in the `local` store, apart from the replica. A dictionary entry is on the device before the server knows about it, because the extension itself fetches it. Clicking "Tra lại" calls the dictionary source again and writes the fetched entry, with a new `fetchedAt`, into `local` by the rule in the next paragraph. A guest ignore rule applies on the spot.
+
+On read, the device merges the two places. For dictionary entries, the entry in `local` wins when it can replace the entry of the replica by `replacesEntry`. For ignore rules, the rule in the replica wins over the rule with the same key in `local`. The same `replacesEntry` rule decides whether a refetched entry is written to `local`. A "Tra lại" while Google is blocked does not replace an entry that has a translation, and a "Tra lại" that returns the same content writes nothing.
+
+When signed in, every sync sends the entries in `local` through the import path. That path only adds what the account does not have yet, so a guest rule never overwrites a rule the account has set. Dictionary entries are the exception, and they can replace an older entry by `replacesEntry`. The version the server returns goes to the replica, and the entry in `local` stays only when it can replace that version, again by `replacesEntry`. So an entry with the same content as the server's entry leaves `local` after one sync, even when the server clamped its `fetchedAt`. When sending an entry fails 5 times, the device stops sending it. It is still used on the device and is still in export files. The ignore rules of a signed-in user do not go into `local`. They go through the change queue like every other change.
+
+**The change signal.** After every write, `store-idb` calls the functions registered through `onChange` with a `ChangeNotice`. It carries the list of `PageKey` values of the lookups and drafts that just changed, or `all` when what changed is not tied to one page: a word status, an ignore rule, a dictionary entry, or the device session. The background turns it into a `BackgroundNotice` to every tab and every extension page (section 3.5).
+
+Each `store-idb` transaction does `await` only on its own IndexedDB requests. An `await` on any other promise closes the transaction partway through.
+
+### 3.4 Access patterns
+
+| Access pattern | Path | Cost |
+|---|---|---|
+| Underlines on page open | content → `meng.pageMarks(page)` → one read-only transaction over `session`, `ignore`, `local`, `lookups` and `drafts` by `pageKey`, then `words` and `dictionary` by key | 0 requests |
+| Recall, on the device | `reads.recall(keys)` → `lookups` and `drafts` by `placeKey` and `spotKey` → `decideRecall` | the number of lookups of that exact word |
+| Recall, on the server | `VaultTx.related(keys)`, one range on `ix_lookups_spot` plus `ix_lookups_place` | same as above |
+| Word list | `words(query)` of `LibraryReads`. On the server, it groups by `lemma` on `ix_lookups_lemma`, a covering index with enough columns to count without reading `facts`. It sorts and cuts the page with `wordPage`, then reads `meaning` only for the rows of the page, with one seek per word on `ix_lookups_meaning`. On the device, it reads the values of every lookup in the `lemma` index, because the index key does not give `spots` or the hidden flag, then uses the same `wordPage` | the number of lookups of that user |
+| Word detail | `word(lemma)` reads `words` by key, counts on the `lemma` index, and reads at most 50 surface forms (on the server, a scan of `ix_lookups_lemma_id` by descending `id`) with their dictionary entries. The lookups of the word are read page by page with `lookups({ lemma })` | the number of lookups of that word |
+| Time-ordered history | The webapp uses `lookups(query)` by descending `id`. The extension uses `meng.history(query)`, which merges `lookups` with `drafts`. Both can filter by a page, by mode, and by the hidden flag. On the server each filter has its own index, pinned with `INDEXED BY`: `ix_lookups_page`, `ix_lookups_lemma_id`, `ix_lookups_hidden`, `ix_lookups_passage` | one page |
+| Search | `words` or `lookups` with `search` scans for a substring over the vault of one user. It goes through the `search` bucket | the whole vault of that user |
+| Quota check (the gate) | one transaction that reads one `lookups` row, the recall candidates, one `ledger` row, and two or three `funds` rows, then writes or does not | atomic |
+| Sync, pull | `pullPage` → `Reads.changedSince`, the union of four ranges by `rev`, with `VaultHead` in the same snapshot | 1 row read when nothing is new |
+| Export | The webapp uses `GET /v1/vault/export`, page by page in key order. The extension uses `reads.exportPage`, page by page in key order over the union of the replica, the drafts, and `local`. Each key gives exactly one row, even if the store changes during the export | everything, in pages |
+| Cost report | the `meng usage` command calls `Reads.usage`, which reads `ledger` by `ix_ledger_day` plus the `usage_daily` rows of that day | the number of AI calls that day |
+
+The word list groups at read time, over the data of one user. `lookups` is an ordinary table with a rowid, because its rows are a few KB long, and a rough measurement showed a table without rowid about nine times slower at 50,000 lookups. All write transactions run one after another in one process, and each transaction has only a few statements by key.
+
+Reads also run synchronously on that same connection, so a read request must not hold the process for long. Three limits handle this. No route returns a list without a cap. Every list comes in pages, including ignore rules and the lookups of one word, and a page holds at most `BATCH.page` rows, which is 500. Every filter that the `read` bucket serves runs on an index. Every read request goes through the `read` bucket, and a request with `search` goes through the narrower `search` bucket. On the real schema with 50,000 lookups, a page of 500 rows takes 3 ms, a search takes about 120 ms, and a page of 50,000 rows takes 714 ms.
+
+When the store cannot write (a full disk), the gate transaction fails before any token is spent. The server returns `capacity_exhausted`, and the dictionary still works because it does not go through the backend.
+
+### 3.5 Extension contexts
+
+The types of every message are in [`protocol.ts`](../apps/extension/src/protocol.ts). The extension runs in four kinds of context, and only the background holds `Meng`. A "surface" is a place with text to look up, either the content script of a web page or the PDF viewer.
+
+| Context | Does | Calls the background with |
+|---|---|---|
+| Background (service worker) | holds `Meng`, the store, the network, and the secrets | |
+| Content script of a web page | captures the selection, underlines, shows the popup. Implements `Surface` | the `lookup` port and `ContentRequest` |
+| PDF viewer, an extension page | like the content script, on a PDF file. Implements `Surface` | the `lookup` port and `PageCall` |
+| Side panel, history, Options | shows and edits data | `PageCall` |
+
+The other message flows:
+
+- **Notices.** The background sends each `BackgroundNotice` two ways: `chrome.tabs.sendMessage` to each tab, and `chrome.runtime.sendMessage` to every extension page. The first way reliably reaches only content scripts, so the PDF viewer and the side panel listen on the second.
+- **Preferences.** The content script cannot read `chrome.storage.local`. It asks for `ExtensionPrefs` with the `prefs` request and listens for the `prefs_changed` notice.
+- **Actions the popup offers.** When a lookup fails, the popup offers to sign in or to open the keys of Options, according to `actionsFor` of the error code. The content script cannot do either on its own, so `ContentRequest` has `sign_in` and `open_options`, whose `section` names the part of Options that opens by itself (`OptionsSection`).
+- **The side panel and the page.** The side panel takes the id of the active tab and sends a `PanelRequest` to the surface of that tab. It gets back a `PageState`: which page is open, how many places on the page each lookup matches, and which place is highlighted. The panel gets the data of each lookup with `pageMarks`. A request to the content script targets the top frame of the tab (`frameId: 0`), because content scripts also run in iframes. Every `PanelRequest` is idempotent, because a surface may receive the same request twice.
+
+**Redrawing.** When a page renders text after it opens, the content script redraws the marks it holds onto the new text, at a capped rate, without asking the background (`Channel.redraw`, [decisions.md](design/decisions.md)). It reads `pageMarks` again when the URL changes, after a lookup, and when `marks_changed` names the page.
+
+**Manifest permissions.** `storage`, `unlimitedStorage`, `sidePanel`, `identity`, and `alarms`. The extension does not request the `tabs` permission, because that permission shows a warning about browsing history, and the extension does not need it. The origins of the default backend, of the two AI providers (Anthropic and Google's Gemini API), and of the three dictionary sources are host permissions. The origin of a self-hosted backend is requested at run time (`optional_host_permissions`).
+
+**Files on this computer.** The content script also matches `file:///*`, so an HTML file opened from disk can be looked up like a web page. Chrome runs it there only once the user turns on "Allow access to file URLs" for Meng on `chrome://extensions`; the switch is off by default and adds no install warning. Without the `tabs` permission Chrome hides the URL of a file tab, as of a `chrome://` page. So when the active tab gives the side panel no answer, shows no web URL, and `chrome.extension.isAllowedFileSchemeAccess` is false, the panel's "no text" screen puts a note first (`fileHint`): it names the switch as Chrome labels it in Chrome's own language (`fileSwitchLabel`) and opens Meng's row on `chrome://extensions`. It may also show on a `chrome://` page, so it asks whether a file is open. With the switch on, a file page answers, so the note stays hidden. The page URL of a lookup on a file is its path on disk; the privacy page says so. A PDF that Chrome's own viewer shows from disk answers `PdfTabRequest` too, so the side panel's button opens it in Meng in one click like a web file; the content script answers `PdfRequest` only on `http` and `https` pages, because its `fetch` fails on a `file://` URL. The viewer reads that file itself (`fromPath` in the viewer), which Chrome allows an extension page under the same switch. No permission is asked and no host permission is added. Without the switch the tab never answers, and the user picks or drops the file as before.
+
+**Sync timing.** The background sets a 30-minute `chrome.alarms` alarm that calls `meng.sync()`. `pageMarks` also calls `sync({ maxAge: 30_000 })` in the background each time a page opens. Each user write calls the sender at once.
+
+**PDF.** The extension does not intercept opening a PDF file. The user opens the viewer from the side panel, with the button beside ⋯. On a tab where Chrome's own viewer shows a PDF, the side panel asks the tab's content script for its file (`PdfTabRequest`), names the file in its header, says it is a PDF with "Mở file này bằng Meng", and the same button opens the viewer next to that tab on that file (`viewerUrl`), read from the tab as below. Otherwise the user gives the empty viewer a file in one of two ways: by choosing a file on disk, or by pasting the URL of a file on the web. The user can also drop a file onto the viewer. With a URL, the viewer does not download the file itself and does not request permission for its origin. The user opens that URL in a Chrome tab, then the viewer asks the content script of that tab for the bytes of the file (`PdfRequest`). The content script fetches the URL of its own tab again, from the same origin, so it needs no host permission. If no tab has that file open, the viewer tells the user to open it in a tab, or to download it and choose it. A `file://` URL, from a tab or pasted, is read by the viewer itself once "Allow access to file URLs" is on (see "Files on this computer"); with the switch off it says so, names the switch as Chrome labels it (`fileSwitchLabel`), and offers Meng's row on `chrome://extensions`. Such a file opens with no URL in its `PageRef`, as a picked file does, so a lookup in it sends no path on disk to the server; only the device's "Gần đây" keeps the URL. The viewer also lists the PDF files open in other tabs (`PdfTabRequest`), so the user can pick one instead of pasting its URL. It lists the files it opened before under "Gần đây", on the empty screen and in the dock's file menu, each with its name, where it came from, the page it was left on and when it was last opened, and a button to remove it (`RecentFile`). A file on this computer that was opened from its tab opens again by its `file://` URL; one that was picked or dropped opens again through the handle Chrome gave when it was picked with `showOpenFilePicker` or dropped; Chrome asks once to allow reading it again, and a file that was moved or deleted is reported with a button to pick it again. A web file opens again by its URL: through a tab that has it open, or else through a background tab the viewer opens and closes itself, reading the bytes from that tab as above. A link that no longer leads to a PDF (expired, or behind a sign-in) is reported with a button that opens it in a visible tab. The list stays on the device and the file opens on the page it was left on (`PdfView`). The viewer is pdf.js's `PDFViewer`: it renders only the pages near the view, and has page navigation, zoom, fit to page or width, rotation, find, and a sidebar with the outline (with the page of each entry, `chaptersOf`), thumbnails and the notes. Its tools sit in a small dock floating at the bottom centre; scrolling down collapses the dock in place to the page number and scrolling up brings it back (`DOCK` holds the rules). It has no download and no print. A selection on a page can be highlighted in one of four colors, with an optional note (`PdfNote`); the sidebar lists them. They stay on the device, in `chrome.storage.local` under the file's fingerprint (`notesKey`), so the same file shows them again however it is opened. They are not vault data: they do not sync, are not in the export, and stay after sign-out. The original file is never changed. The dock's view menu can split the view into two panes on the same open file, each with its own page, zoom and scroll, and a divider to resize them. The pane last clicked or scrolled is the active one: the dock, find, the sidebar and the side panel's "go to" act on it. A page rendered in both panes shows its underlines and highlights in both (`Region` mirrors). The split, the share of the width and the page of each pane are remembered per file on the device (`PdfView`). While a file loads, the viewer shows what it is doing (fetching from the tab, opening, reading the text of page x of y), in a small card above the dock once a file is open. A text layer exists only for a rendered page, so the viewer also reads the text of every page with `getTextContent` (`textOfContent`), in the order the text layer would hold it. Each PDF page is a `Region`: a rendered page is searched in its DOM, any other page in that text, where its places are found and counted but have no range until the page renders. Going to such a place from the side panel scrolls to its page first.
+
+---
+
+## 4. Invariants
+
+The statements below must hold at all times. Most are enforced by a type or by a transaction. The rest need tests in [design/tests.md](design/tests.md).
+
+**Content and money**
+
+- The client cannot send a prompt. `Capture` has no prompt, mode, or key field. `PromptInput` has no URL field.
+- The server saves content only for signed-in users. `Tx.vault` needs a `UserId`, and the `Principal` of a guest has no such field.
+- A BYOK key does not leave the device. `UsageReport` has no content field and no lookup id.
+- No route that a guest can call leaves a new row per request. `POST /v1/usage` only adds to a daily counter. A quota lookup that the provider did not accept leaves no row.
+- Each account has a storage cap, and each identity has a cap on ledger rows per day. No account can fill the disk of the whole instance.
+- No route returns a list without a cap.
+- Each AI call the project pays for has a ledger row, inserted before the call, in the transaction that checked every counter. That row is removed only when the provider did not accept the request.
+- A budget counter always equals the total rebuilt from the ledger (the table in section 3.2).
+- Once a request has reached the provider, the units recorded never drop to 0.
+- The personal quota does not reset when an account is deleted and created again.
+
+**Vault**
+
+- Every write rule of the vault runs in one place, inside `Store.write`. Code that runs in the browser cannot import `@meng/core`.
+- A `rev` is never issued twice for two different contents, even after a restore.
+- `LookupFacts` is written once and is `readonly` throughout.
+- No synced entity is deleted without leaving a tombstone, unless the whole account is deleted. The device sends back every row the server lacks, so a row that vanishes without a trace comes back to life.
+- An id with a tombstone never comes back to life. The three paths that write a lookup all stop at a tombstone: `commitDraft` (including when `closeGate` calls it at the end of a stream), `openGate`, and `mergeImported`.
+- `Lookup` is a union, and in `word` mode `lemma` is not null.
+- Entities on the wire and `ImportEntity` carry no index keys, and `ImportEntity` carries no `rev`, so the server cannot wrongly accept either from a file.
+- For a file with no two rows under the same key, the result of an import depends only on the set of entities in the file and the state of the vault, not on the row order or the batching. That holds while the vault is under its storage cap. When a batch hits `vault_full`, which rows get in depends on the order. Every file that Meng exports has exactly one row per key.
+
+**Device**
+
+- The replica is never read or written under an account other than the one in `session`.
+- Only sign-out deletes the replica of an account. An expired session, a mismatch with the server, or a pull from the start deletes no row. Replica rows left on a device with no session are deleted at the next sign-in ([flows.md](design/flows.md), "Sign-in").
+- A lookup that has started has a draft on disk before the AI call goes out. A result that has arrived is on disk before any request carries it to Meng.
+- A draft leaves the device only when the server has returned a final verdict for it, or when the user discards it, one at a time or through the discard choice at sign-out. Sign-out never silently deletes a draft, in any state.
+- A guest draft belongs to the first account that signs in after it. The attachment is part of the sign-in transaction, and does not depend on whether any sync runs.
+- The changes of a device reach the server in exactly the order the user clicked. A change or a draft that the server never accepts does not block the ones after it for more than 5 syncs.
+- A guest on BYOK can look up, save, underline, and export while the server does not answer or hangs, even on the first run.
+- After a sync whose comparison ends at step 4 (section 3.3), the replica and the vault hold the same set of (key, rev) in every entity family the device knows.
+- After a server restore, three things return to the server from each extension: rows the server no longer holds, erases, and changes still in the queue. An edit accepted after the backup point on a row the backup still holds does not return.
+- The device never deletes a replica row because the server refused to take it back.
+- A change leaves the device only after the pull of the same sync has settled, so it does not reach the server before the row it targets.
+- A token goes only to the server that issued it.

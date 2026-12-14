@@ -1,0 +1,70 @@
+import type { PendingSummary } from '@meng/client';
+import type { FundView, Me, ProviderId } from '@meng/domain';
+import type { MascotPose } from '@meng/ui/components/mascot';
+
+/** The vendors a person can hold a key for, in the order the page offers them: Gemini first, because it has a free tier. */
+export const KEY_PROVIDERS = ['google', 'anthropic'] as const satisfies readonly ProviderId[];
+export type KeyProvider = (typeof KEY_PROVIDERS)[number];
+export const isKeyProvider = (value: unknown): value is KeyProvider => (KEY_PROVIDERS as readonly unknown[]).includes(value);
+
+export const KEY_PAGES: Record<KeyProvider, string> = {
+  google: 'https://aistudio.google.com/apikey',
+  anthropic: 'https://console.anthropic.com/settings/keys',
+};
+
+/** What the status card says, from the most urgent down: a key that fails, an ended session, keys in use, then the free lookups. */
+export type HeroKind = 'fault' | 'expired' | 'own' | 'none' | 'unknown' | 'out' | 'trial_out' | 'guest' | 'user';
+
+/** `me`: null while it is not known, because the server did not answer or the session ended. */
+export interface HeroInput {
+  session: PendingSummary['session'];
+  keys: readonly KeyProvider[];
+  faults: ReadonlySet<KeyProvider>;
+  me: Me | null;
+}
+export interface Hero {
+  kind: HeroKind;
+  /** The key that fails, for 'fault'. */
+  fault: KeyProvider | null;
+  /** The fund the free tile shows. Null when the server keeps none for this person, or `me` is not known. */
+  fund: FundView | null;
+  left: number | null;
+  pose: MascotPose;
+}
+
+const POSES: Record<HeroKind, MascotPose> = {
+  fault: 'think', expired: 'think', own: 'happy', none: 'normal', unknown: 'sleep', out: 'sleep', trial_out: 'sleep', guest: 'normal', user: 'happy',
+};
+
+export function heroOf({ session, keys, faults, me }: HeroInput): Hero {
+  const owner = session === 'none' ? 'guest' : 'personal';
+  const fund = me?.funds.find((one) => one.owner === owner) ?? null;
+  const left = fund === null ? null : Math.max(0, fund.limit - fund.used);
+  const fault = keys.find((key) => faults.has(key)) ?? null;
+  const kind: HeroKind = fault !== null ? 'fault'
+    : session === 'expired' ? 'expired'
+    : keys.length > 0 ? 'own'
+    : me === null ? 'unknown'
+    : fund === null ? 'none'
+    : left === 0 ? (session === 'none' ? 'trial_out' : 'out')
+    : session === 'none' ? 'guest' : 'user';
+  return { kind, fault, fund, left, pose: POSES[kind] };
+}
+
+/**
+ * Whether the status card shows the own-AI tile beside the free one. A newcomer with free lookups left sees only the free tile and a
+ * one-line way in: the tile comes back once keys exist, or when the free lookups cannot serve them (used up, or none on this server).
+ */
+export const showsKeyTile = (hero: Hero, keys: readonly KeyProvider[]): boolean =>
+  keys.length > 0 || hero.kind === 'none' || hero.kind === 'out' || hero.kind === 'trial_out';
+
+/** What a key of each vendor starts with, so a newcomer can tell they copied the right string. */
+export const KEY_SHAPES: Record<KeyProvider, string> = { google: 'AIzaSy…', anthropic: 'sk-ant-…' };
+
+/** The keys move as a list: `first` goes to the front, and the order of the others stays. */
+export const moveFirst = (keys: readonly KeyProvider[], first: KeyProvider): KeyProvider[] => [first, ...keys.filter((key) => key !== first)];
+
+/** Lookups on this device that have not reached the account yet. */
+export const unsentOf = (summary: Pick<PendingSummary, 'drafts'>): number => summary.drafts.open + summary.drafts.ready;
+
+export const maskOf = (key: string): string => `••••${key.slice(-4)}`;

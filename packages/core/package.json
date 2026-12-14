@@ -1,0 +1,17 @@
+{
+  "name": "@meng/core",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./billing": "./src/billing.ts",
+    "./accounts": "./src/accounts.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@meng/domain": "workspace:*",
+    "@meng/prompt": "workspace:*"
+  }
+}

@@ -1,0 +1,294 @@
+import type { Capture, PageRef, TextQuoteAnchor } from '@meng/domain';
+import { LIMITS, newLookupId } from '@meng/domain';
+
+/** `captureSelection` clips every field to `LIMITS`. It returns null for a selection that is empty, longer than `LIMITS.text`, without Latin letters, or in a password field. */
+export interface Surface {
+  pageRef(): PageRef;
+  captureSelection(range: Range): Capture | null;
+  /** `pageIndex` is the PDF page the anchor belongs to. Web pages ignore it. Null when the page no longer holds the place (`findQuote`). */
+  locate(spot: Spot, pageIndex: number | null): Range | null;
+}
+
+export interface TextIndex { root: Node; text: string; nodes: Text[]; starts: number[] }
+const BLOCK = /^(P|LI|TD|TH|DD|DT|BLOCKQUOTE|H[1-6]|PRE|ARTICLE|SECTION|DIV|BODY|FIGCAPTION|CAPTION)$/;
+const BREAKS = /^(P|LI|TD|TH|DD|DT|BLOCKQUOTE|H[1-6]|PRE|ARTICLE|SECTION|DIV|BODY|FIGCAPTION|CAPTION|UL|OL|DL|TR|TABLE|THEAD|TBODY|TFOOT|HEADER|FOOTER|NAV|MAIN|ASIDE|FIGURE|FORM|FIELDSET|LEGEND|DETAILS|SUMMARY|ADDRESS|HR)$/;
+const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'TEMPLATE', 'SVG', 'MENG-ROOT']);
+export function bringsText(record: MutationRecord): boolean {
+  const hasLetters = (node: Node): boolean => {
+    const element = node.nodeType === 1 ? node as Element : node.nodeType === 3 ? node.parentElement ?? record.target as Element : null;
+    return element !== null && !SKIP.has(element.tagName.toUpperCase()) && /\p{L}/u.test(node.textContent ?? '');
+  };
+  return record.type === 'characterData' ? hasLetters(record.target) : [...record.addedNodes, ...record.removedNodes].some(hasLetters);
+}
+/** Linear in the size of the page: the pieces are joined once at the end. Reading the end of a string that grows by `+=` flattens it each time, which made long pages
+ *  quadratic. */
+export function indexText(root: Node): TextIndex {
+  const nodes: Text[] = [];
+  const starts: number[] = [];
+  const parts: string[] = [];
+  let length = 0;
+  let endsInBreak = true;
+  let lastBlock: Node | null = null;
+  const add = (piece: string): void => {
+    if (piece === '') return;
+    parts.push(piece);
+    length += piece.length;
+    endsInBreak = piece.endsWith('\n');
+  };
+  const brk = (): void => {
+    if (!endsInBreak) add('\n');
+  };
+  const visit = (node: Node, block: Node): void => {
+    for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+      if (child.nodeType === 3) {
+        if (lastBlock !== null && lastBlock !== block) brk();
+        lastBlock = block;
+        nodes.push(child as Text);
+        starts.push(length);
+        add((child as Text).data);
+      } else if (child.nodeType === 1) {
+        const tag = (child as Element).tagName.toUpperCase();
+        if (SKIP.has(tag)) continue;
+        if (tag === 'BR') {
+          brk();
+          continue;
+        }
+        visit(child, BREAKS.test(tag) ? child : block);
+      }
+    }
+  };
+  visit(root, root);
+  return { root, text: parts.join(''), nodes, starts };
+}
+/** The caret under a point, as a boundary point a `Range` accepts. Over an input or a textarea, Chrome answers the field with an offset into its value, which
+ *  is not a boundary point of the field, and `isPointInRange` throws on it. Such a caret, and one on a doctype, is null. */
+export function caretAt(x: number, y: number): { node: Node; offset: number } | null {
+  const caret = document.caretPositionFromPoint(x, y);
+  if (caret === null) return null;
+  const node = caret.offsetNode;
+  if (node.nodeType === Node.DOCUMENT_TYPE_NODE) return null;
+  const size = node instanceof CharacterData ? node.length : node.childNodes.length;
+  return caret.offset <= size ? { node, offset: caret.offset } : null;
+}
+export function offsetOf(index: TextIndex, node: Node, offset: number): number | null {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const at = index.nodes.indexOf(node as Text);
+    return at === -1 ? null : index.starts[at]! + offset;
+  }
+  const probe = document.createRange();
+  probe.setStart(node, offset);
+  for (let i = 0; i < index.nodes.length; i++) {
+    const text = index.nodes[i]!;
+    if (probe.comparePoint(text, 0) >= 0) return index.starts[i]!;
+  }
+  return index.text.length;
+}
+export function rangeOf(index: TextIndex, start: number, end: number): Range | null {
+  const point = (at: number, isEnd: boolean): [Text, number] | null => {
+    let low = 0;
+    let high = index.nodes.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (index.starts[mid]! < at || (!isEnd && index.starts[mid] === at)) low = mid;
+      else high = mid - 1;
+    }
+    const node = index.nodes[low];
+    return node === undefined ? null : [node, Math.min(at - index.starts[low]!, node.data.length)];
+  };
+  const from = point(start, false);
+  const to = point(end, true);
+  if (from === null || to === null) return null;
+  const range = document.createRange();
+  range.setStart(from[0], from[1]);
+  range.setEnd(to[0], to[1]);
+  return range;
+}
+
+const LETTER = /[\p{L}\p{M}'’-]/u;
+const LATIN = /\p{Script=Latin}/u;
+const clip = (text: string, limit: number): string => (text.length <= limit ? text : text.slice(0, limit));
+const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+export function snap(text: string, start: number, end: number): [number, number] {
+  let from = start;
+  let to = end;
+  while (from > 0 && LETTER.test(text[from - 1]!)) from--;
+  while (to < text.length && LETTER.test(text[to]!)) to++;
+  return [from, to];
+}
+const sentenceAround = (text: string, start: number, end: number): string => {
+  const before = text.slice(0, start);
+  const after = text.slice(end);
+  const opened = Math.max(before.lastIndexOf('. '), before.lastIndexOf('! '), before.lastIndexOf('? '), before.lastIndexOf('\n'));
+  const closes = after.search(/[.!?](\s|$)|\n/);
+  return squash(text.slice(opened === -1 ? 0 : opened + 1, closes === -1 ? text.length : end + closes + 1));
+};
+
+/** With `version`, the caller says when the text under `root` changed, and the surface watches nothing itself. */
+export function textSurface(root: () => Element, page: () => PageRef, options: { snapToWord: () => boolean; changed?: (records: MutationRecord[]) => void; version?: () => number }): Surface & { index(): TextIndex } {
+  let cached: { root: Element; index: TextIndex; version: number } | null = null;
+  let version = 0;
+  const current = options.version ?? (() => version);
+  if (options.version === undefined) {
+    new MutationObserver((records) => {
+      version++;
+      options.changed?.(records);
+    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  }
+  const index = (): TextIndex => {
+    const at = root();
+    if (cached === null || cached.root !== at || cached.version !== current()) cached = { root: at, index: indexText(at), version: current() };
+    return cached.index;
+  };
+  return {
+    pageRef: page,
+    index,
+    captureSelection(range) {
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement && field.type === 'password') return null;
+      const all = index();
+      const start = offsetOf(all, range.startContainer, range.startOffset);
+      const end = offsetOf(all, range.endContainer, range.endOffset);
+      if (start === null || end === null || end <= start) return null;
+      let [from, to] = [start, end];
+      while (from < to && /\s/.test(all.text[from]!)) from++;
+      while (to > from && /\s/.test(all.text[to - 1]!)) to--;
+      if (options.snapToWord()) [from, to] = snap(all.text, from, to);
+      const text = all.text.slice(from, to).trim();
+      if (text === '' || text.length > LIMITS.text || !LATIN.test(text)) return null;
+      let block: Element | null = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer as Element : range.startContainer.parentElement;
+      while (block !== null && !BLOCK.test(block.tagName.toUpperCase())) block = block.parentElement;
+      const blockIndex = block === null ? null : indexText(block);
+      const inBlock = blockIndex === null ? null : offsetOf(blockIndex, range.startContainer, range.startOffset);
+      const paragraphText = blockIndex?.text ?? all.text;
+      const local = inBlock === null ? from : inBlock + (from - start);
+      const at = Date.now();
+      const ref = page();
+      return {
+        id: newLookupId(at as never), text,
+        context: {
+          sentence: clip(sentenceAround(paragraphText, local, local + (to - from)), LIMITS.sentence),
+          paragraph: clip(squash(paragraphText), LIMITS.paragraph),
+          before: squash(all.text.slice(Math.max(0, from - LIMITS.neighbor), from)).slice(-LIMITS.neighbor),
+          after: clip(squash(all.text.slice(to, to + LIMITS.neighbor)), LIMITS.neighbor),
+        },
+        page: ref.kind === 'web' ? { ...ref, url: clip(ref.url, LIMITS.url), title: clip(ref.title, LIMITS.title) } : { ...ref, title: clip(ref.title, LIMITS.title) },
+        anchor: { exact: all.text.slice(from, to), prefix: all.text.slice(Math.max(0, from - LIMITS.anchorContext), from), suffix: all.text.slice(to, to + LIMITS.anchorContext) },
+        capturedAt: at as never,
+      };
+    },
+    locate(spot) {
+      const all = index();
+      const at = findQuote(all.text, spot);
+      return at === null ? null : rangeOf(all, at[0], at[1]);
+    },
+  };
+}
+
+/** What `locate` looks for: the anchor saved at lookup time, the sentence around it, and the other surface forms of its lemma (empty in passage mode). */
+export interface Spot { anchor: TextQuoteAnchor; sentence: string; forms: readonly string[] }
+
+const fold = (text: string): string => text.replace(/\s+/g, ' ').toLowerCase();
+const LETTER_AT_EDGE = /[\p{L}\p{M}]/u;
+/** `open[0]` lets a match start inside a word, `open[1]` lets it end inside one. */
+const quotePattern = (quote: string, open: [boolean, boolean]): RegExp | null => {
+  const parts = quote.trim().split(/\s+/).filter((part) => part !== '').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (parts.length === 0) return null;
+  return new RegExp(`${open[0] ? '' : '(?<![\\p{L}\\p{M}])'}${parts.join('\\s+')}${open[1] ? '' : '(?![\\p{L}\\p{M}])'}`, 'giu');
+};
+/** 1 for equal strings, 0 for strings with nothing in common, from the edit distance. */
+export function likeness(a: string, b: string): number {
+  if (a === b) return 1;
+  if (a.length === 0 || b.length === 0) return 0;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return 1 - row[b.length]! / Math.max(a.length, b.length);
+}
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{M}\p{N}'’]+/gu) ?? [];
+/** The share of the words of `sentence` found in the text around the candidate. */
+const sentenceScore = (text: string, start: number, end: number, sentence: string): number => {
+  const words = wordsOf(sentence);
+  if (words.length === 0) return 0;
+  const near = new Set(wordsOf(text.slice(Math.max(0, start - sentence.length), end + sentence.length)));
+  return words.filter((word) => near.has(word)).length / words.length;
+};
+/** The lowest score at which `findQuote` still places a mark. Below it, the page has changed too much and no place is better than a wrong one. */
+export const QUOTE_THRESHOLD = 0.6;
+const FORM_PENALTY = 0.9;
+/** How many candidates, the best by `edgeMatch`, get the full score. A short word looked up on a long page can match thousands of times. */
+const SHORTLIST = 16;
+
+const SPACE = /\s/;
+/** How many characters of `folded` match the text going away from `from` in direction `step`, a run of whitespace counting as one space. */
+const edgeMatch = (text: string, from: number, step: 1 | -1, folded: string): number => {
+  let i = step === 1 ? from : from - 1;
+  let matched = 0;
+  while (matched < folded.length && i >= 0 && i < text.length) {
+    const want = folded[step === 1 ? matched : folded.length - 1 - matched]!;
+    const have = text[i]!;
+    if (SPACE.test(have)) {
+      if (want !== ' ') break;
+      while (i >= 0 && i < text.length && SPACE.test(text[i]!)) i += step;
+    } else {
+      if (have.toLowerCase() !== want) break;
+      i += step;
+    }
+    matched++;
+  }
+  return matched;
+};
+
+/**
+ * Finds the place of a lookup in `text`, as [start, end], or null. Every match of the quote, case and whitespace aside, is a candidate. It may cut a
+ * word only where the saved quote did, so the quote "vote" does not match inside "votes". So is every
+ * whole-word match of another form of the lemma. A candidate whose surroundings match the saved prefix and suffix exactly is the place. Otherwise the
+ * candidates that match them furthest are scored by how much the text around them looks like the prefix and suffix, and how many words of the saved
+ * sentence are near them. A candidate below `QUOTE_THRESHOLD` is never returned.
+ */
+export function findQuote(text: string, spot: Spot): [number, number] | null {
+  const { anchor, sentence } = spot;
+  const prefix = fold(anchor.prefix).trimStart();
+  const suffix = fold(anchor.suffix).trimEnd();
+  const patterns: { pattern: RegExp; weight: number }[] = [];
+  const exact = quotePattern(anchor.exact, [LETTER_AT_EDGE.test(anchor.prefix.slice(-1)), LETTER_AT_EDGE.test(anchor.suffix.slice(0, 1))]);
+  if (exact !== null) patterns.push({ pattern: exact, weight: 1 });
+  const seen = new Set([fold(anchor.exact).trim()]);
+  for (const form of spot.forms) {
+    const folded = fold(form).trim();
+    if (seen.has(folded)) continue;
+    seen.add(folded);
+    const pattern = quotePattern(form, [false, false]);
+    if (pattern !== null) patterns.push({ pattern, weight: FORM_PENALTY });
+  }
+  const candidates: { start: number; end: number; weight: number; edge: number }[] = [];
+  for (const { pattern, weight } of patterns) {
+    for (const found of text.matchAll(pattern)) {
+      const start = found.index;
+      const end = start + found[0].length;
+      const edge = edgeMatch(text, start, -1, prefix) + edgeMatch(text, end, 1, suffix);
+      if (weight === 1 && edge === prefix.length + suffix.length && (edge > 0 || sentence.trim() === '')) return [start, end];
+      candidates.push({ start, end, weight, edge });
+    }
+  }
+  candidates.sort((a, b) => b.edge * b.weight - a.edge * a.weight || a.start - b.start);
+  let best: [number, number] | null = null;
+  let bestScore = QUOTE_THRESHOLD;
+  for (const { start, end, weight } of candidates.slice(0, SHORTLIST)) {
+    const before = fold(text.slice(Math.max(0, start - anchor.prefix.length * 2 - 8), start)).slice(-prefix.length);
+    const after = fold(text.slice(end, end + anchor.suffix.length * 2 + 8)).slice(0, suffix.length);
+    const sides = [prefix.trim() === '' ? null : likeness(prefix, before), suffix.trim() === '' ? null : likeness(suffix, after)].filter((one) => one !== null);
+    const around = sides.length === 0 ? null : sides.reduce((sum, one) => sum + one, 0) / sides.length;
+    const inSentence = sentence.trim() === '' ? null : sentenceScore(text, start, end, sentence);
+    const context = around === null ? inSentence ?? 1 : inSentence === null ? around : 0.6 * around + 0.4 * inSentence;
+    const score = context * weight;
+    if (score > bestScore || (best === null && score === bestScore)) {
+      best = [start, end];
+      bestScore = score;
+    }
+  }
+  return best;
+}

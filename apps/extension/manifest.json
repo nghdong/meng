@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Meng",
+  "version": "0.2.0",
+  "description": "__MSG_description__",
+  "default_locale": "vi",
+  "minimum_chrome_version": "120",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*", "file:///*"], "js": ["content.js"], "all_frames": true, "run_at": "document_idle" }
+  ],
+  "side_panel": { "default_path": "panel.html" },
+  "options_page": "options.html",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "action": { "default_title": "Meng", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
+  "permissions": ["storage", "unlimitedStorage", "sidePanel", "identity", "alarms"],
+  "host_permissions": [
+    "https://api.anthropic.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://translate.googleapis.com/*",
+    "https://clients5.google.com/*",
+    "https://api.dictionaryapi.dev/*"
+  ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
+}

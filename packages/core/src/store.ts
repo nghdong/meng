@@ -1,0 +1,47 @@
+import type {
+  Budget, ChangeId, DictionaryEntry, Entity, ErasedLookup, ExportPage, FundView, IgnoreRule, LedgerPrincipal, LemmaKey, LibraryReads, LoggedChange, Lookup,
+  LookupId, LookupKeys, PayerSource, QuotaConfig, RecallCandidate, Rev, Timestamp, TokenUsage, UserId, VaultHead, Word, WordKey,
+} from '@meng/domain';
+import type { Account, AccountsTx, Grant } from './accounts.ts';
+import type { LedgerTx } from './billing.ts';
+
+type NotPromise<T> = T extends PromiseLike<unknown> ? never : T;
+
+export interface Store {
+  write<T>(work: (tx: Tx) => NotPromise<T>): T;
+  readonly read: Reads;
+  close(): void;
+}
+export interface Tx { vault(owner: UserId): VaultTx; ledger: LedgerTx; accounts: AccountsTx }
+
+export interface VaultTx {
+  head(): VaultHead;
+  bytes(): number;
+  nextRev(now: Timestamp): Rev;
+  lookup(id: LookupId): Lookup | ErasedLookup | null;
+  word(lemma: LemmaKey): Word | null;
+  dictionary(word: WordKey): DictionaryEntry | null;
+  ignoreRule(scope: 'page' | 'host', value: string): IgnoreRule | null;
+  hasChange(id: ChangeId): boolean;
+  related(keys: LookupKeys): RecallCandidate[];
+  putLookup(lookup: Lookup, index: LookupIndex): void;
+  assignLookup(id: LookupId, assigned: { lemma: LemmaKey | null; hidden: boolean }, rev: Rev): void;
+  eraseLookup(tombstone: ErasedLookup): void;
+  putWord(word: Word): void;
+  putDictionary(entry: DictionaryEntry): void;
+  putIgnoreRule(rule: IgnoreRule): void;
+  log(change: LoggedChange): void;
+}
+export interface LookupIndex { keys: LookupKeys; raw: string | null }
+
+export interface Reads {
+  account(user: UserId): Account | null;
+  grantBySecret(secretHash: string): Grant | null;
+  grants(user: UserId): Grant[];
+  changedSince(owner: UserId, after: Rev, limit: number): { entities: Entity[]; head: VaultHead };
+  library(owner: UserId): LibraryReads;
+  exportPage(owner: UserId, cursor: string | null, limit: number): ExportPage;
+  funds(principal: LedgerPrincipal, quota: QuotaConfig, now: Timestamp): FundView[];
+  budget(quota: QuotaConfig, now: Timestamp): Budget;
+  usage(day: string): Array<{ payer: PayerSource; model: string; lookups: number; usage: TokenUsage; costMicroUsd: number | null }>;
+}

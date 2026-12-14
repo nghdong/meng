@@ -1,0 +1,689 @@
+import { existsSync } from 'node:fs';
+import { isIP } from 'node:net';
+import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { Clock, LookupDeps, Store } from '@meng/core';
+import { createVault, pullPage, runLookup } from '@meng/core';
+import { closeStale, recordGuestUsage } from '@meng/core/billing';
+import { quotaKeyOf } from '@meng/core/accounts';
+import type { Grant } from '@meng/core/accounts';
+import type { GrantId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, Session, Timestamp, UserId } from '@meng/domain';
+import { CURRENT } from '@meng/prompt';
+import type { ProviderAdapter } from '@meng/providers';
+import { ANTHROPIC_API_URL, anthropicAt, explain, googleAdapter } from '@meng/providers';
+import { backupSqlite, openSqliteStore } from '@meng/store-sqlite';
+import type { RouteName, Routes, TokenResponse } from '@meng/wire';
+import { BATCH, encodeEvent, parseRequest, writeError, writeResponse } from '@meng/wire';
+import { Hono } from 'hono';
+import type { Context } from 'hono';
+import type { ServerConfig } from './config.ts';
+import { ENV, parseConfig } from './config.ts';
+import { listen } from './node.ts';
+import type { IdentityProvider } from './oauth.ts';
+import { ACCESS_TOKEN_MS, GRANT_IDLE_MS, OneTimeCodes, googleIdp, hashSecret, isSecret, newSecret, randomCode, s256, signToken, verifyToken } from './oauth.ts';
+import { OAUTH_PAGE_CSP, bridgePage, farewellPage, pageLocaleOf } from './oauth-pages.ts';
+import type { PageLocale } from './oauth-pages.ts';
+import type { WebFiles } from './web.ts';
+import { loadWebFiles } from './web.ts';
+
+export type { IdentityProvider } from './oauth.ts';
+export { googleIdp } from './oauth.ts';
+export { listen } from './node.ts';
+export type { WebFiles } from './web.ts';
+export { loadWebFiles } from './web.ts';
+
+export interface ServerDeps {
+  config: ServerConfig; store: Store; providers: Partial<Record<ProviderId, ProviderAdapter>>; clock: Clock; rateLimiter: RateLimiter; idp: IdentityProvider;
+  web?: WebFiles;
+}
+
+export const RATE_LIMITS = {
+  anonymous: { per: 'minute', max: 60 },
+  guest_grant: { per: 'hour', max: 60 },
+  lookup: { per: 'minute', max: 20 },
+  write: { per: 'minute', max: 60 },
+  read: { per: 'minute', max: 120 },
+  search: { per: 'minute', max: 20 },
+  usage: { per: 'minute', max: 30 },
+} as const;
+export type RateBucket = keyof typeof RATE_LIMITS;
+export interface RateLimiter { check(bucket: RateBucket, key: string): boolean }
+const PERIOD_MS = { minute: 60_000, hour: 3_600_000 } as const;
+const windowEnd = (bucket: RateBucket, now: number): Timestamp => {
+  const period = PERIOD_MS[RATE_LIMITS[bucket].per];
+  return ((Math.floor(now / period) + 1) * period) as Timestamp;
+};
+export function memoryRateLimiter(clock: Clock): RateLimiter {
+  const counts = new Map<RateBucket, { window: number; keys: Map<string, number> }>();
+  return {
+    check(bucket, key) {
+      const window = windowEnd(bucket, clock.now());
+      let current = counts.get(bucket);
+      if (current === undefined || current.window !== window) counts.set(bucket, current = { window, keys: new Map() });
+      const used = (current.keys.get(key) ?? 0) + 1;
+      current.keys.set(key, used);
+      return used <= RATE_LIMITS[bucket].max;
+    },
+  };
+}
+
+export interface App {
+  fetch(request: Request, peer: string): Promise<Response>;
+  drain(timeoutMs: number): Promise<void>;
+}
+
+type RouteSpec = { method: 'GET' | 'POST' | 'DELETE'; path: string; bucket: (query: URLSearchParams, body: unknown) => RateBucket } & (
+  | { access: 'public'; serve: (call: PublicCall) => Promise<Response> }
+  | { access: 'session' | 'session_by_address'; takes: 'user' | 'guest' | 'both'; serve: ((call: Call) => Promise<Response>) | null }
+);
+interface PublicCall { request: Request; query: URLSearchParams; body: unknown }
+interface Call extends PublicCall { session: Session }
+const read = () => 'read' as const;
+const readOrSearch = (query: URLSearchParams): RateBucket => (query.has('search') ? 'search' : 'read');
+
+export function createApp(deps: ServerDeps): App {
+  const { config, store, clock } = deps;
+  const lookups = lookupDepsOf(deps);
+  const web: WebFiles = deps.web ?? new Map();
+  const running = new Set<Promise<void>>();
+  let draining = false;
+  const logins = new OneTimeCodes<{ client: 'extension'; redirectUri: string; challenge: string; state: string | null; ui: PageLocale | null } | { client: 'web' }>(LOGIN_MS);
+  const codes = new OneTimeCodes<{ user: UserId; challenge: string }>(60_000);
+  const callbackUrl = `${config.publicUrl}/oauth/idp/google/callback`;
+  const publicHost = new URL(config.publicUrl).host;
+
+  async function streamLookup({ session, request, body }: Call): Promise<Response> {
+    if (draining) throw error('shutting_down', 'the server is stopping');
+    const { capture, force } = body as Routes['POST /v1/lookups']['request'];
+    let opened = () => {};
+    const gateOpen = new Promise<void>((resolve) => { opened = resolve; });
+    const { explain: port } = lookups;
+    const deps: LookupDeps = port === null ? lookups : { ...lookups, explain: (call) => { opened(); return port(call); } };
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => { finish = resolve; });
+    running.add(finished);
+    void finished.then(() => running.delete(finished));
+    const events = runLookup(deps, session, capture, { force, signal: request.signal })[Symbol.asyncIterator]();
+    const first = events.next();
+    try {
+      await Promise.race([first, gateOpen]);
+    } catch (thrown) {
+      finish();
+      throw thrown;
+    }
+    const encoder = new TextEncoder();
+    let open = true;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const send = (text: string) => { if (open) controller.enqueue(encoder.encode(text)); };
+        send(': ping\n\n');
+        const ping = setInterval(() => send(': ping\n\n'), 15_000);
+        void (async () => {
+          try {
+            for (let next = await first; !next.done; next = await events.next()) send(encodeEvent(next.value));
+          } catch (thrown) {
+            console.error(`lookup stream failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
+          } finally {
+            clearInterval(ping);
+            if (open) controller.close();
+            open = false;
+            finish();
+          }
+        })();
+      },
+      cancel() { open = false; },
+    });
+    return new Response(stream, {
+      status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' },
+    });
+  }
+
+  const ROUTES: Record<RouteName, RouteSpec> = {
+    'POST /v1/lookups': { method: 'POST', path: '/v1/lookups', access: 'session', takes: 'both', bucket: () => 'lookup', serve: streamLookup },
+    'POST /v1/drafts': {
+      method: 'POST', path: '/v1/drafts', access: 'session', takes: 'user', bucket: () => 'write',
+      async serve({ session, body }) {
+        const { drafts } = body as Routes['POST /v1/drafts']['request'];
+        return json('POST /v1/drafts', createVault(store, { owner: userOf(session), actor: session.actor }, clock, lookups).commitDrafts(drafts));
+      },
+    },
+    'POST /v1/usage': {
+      method: 'POST', path: '/v1/usage', access: 'session_by_address', takes: 'guest', bucket: () => 'usage',
+      serve: async ({ body }) => {
+        const { entries } = body as Routes['POST /v1/usage']['request'];
+        store.write((tx) => recordGuestUsage(tx.ledger, entries, lookups.knownModels, clock.now()));
+        return empty();
+      },
+    },
+    'POST /v1/changes': {
+      method: 'POST', path: '/v1/changes', access: 'session', takes: 'user', bucket: () => 'write',
+      async serve({ session, body }) {
+        const { changes } = body as Routes['POST /v1/changes']['request'];
+        return json('POST /v1/changes', createVault(store, { owner: userOf(session), actor: session.actor }, clock, lookups).append(changes));
+      },
+    },
+    'GET /v1/sync': {
+      method: 'GET', path: '/v1/sync', access: 'session', takes: 'user', bucket: read,
+      async serve({ session, body }) {
+        const { cursor, limit } = body as Routes['GET /v1/sync']['request'];
+        return json('GET /v1/sync', pullPage(store.read, userOf(session), cursor, limit));
+      },
+    },
+    'GET /v1/words': {
+      method: 'GET', path: '/v1/words', access: 'session', takes: 'user', bucket: readOrSearch,
+      serve: async ({ session, body }) => json('GET /v1/words', await store.read.library(userOf(session)).words(body as Routes['GET /v1/words']['request'])),
+    },
+    'GET /v1/words/{lemma}': {
+      method: 'GET', path: '/v1/words/:lemma', access: 'session', takes: 'user', bucket: read,
+      async serve({ session, body }) {
+        const { lemma } = body as Routes['GET /v1/words/{lemma}']['request'];
+        const detail = await store.read.library(userOf(session)).word(lemma);
+        if (detail === null) throw error('not_found', 'no lookup of this word');
+        return json('GET /v1/words/{lemma}', detail);
+      },
+    },
+    'GET /v1/lookups': {
+      method: 'GET', path: '/v1/lookups', access: 'session', takes: 'user', bucket: readOrSearch,
+      serve: async ({ session, body }) => json('GET /v1/lookups', await store.read.library(userOf(session)).lookups(body as Routes['GET /v1/lookups']['request'])),
+    },
+    'GET /v1/ignore-rules': {
+      method: 'GET', path: '/v1/ignore-rules', access: 'session', takes: 'user', bucket: read,
+      serve: async ({ session, body }) => json('GET /v1/ignore-rules', await store.read.library(userOf(session)).ignoreRules(body as Routes['GET /v1/ignore-rules']['request'])),
+    },
+    'GET /v1/vault/export': {
+      method: 'GET', path: '/v1/vault/export', access: 'session', takes: 'user', bucket: read,
+      async serve({ session, body }) {
+        const { cursor } = body as Routes['GET /v1/vault/export']['request'];
+        return json('GET /v1/vault/export', store.read.exportPage(userOf(session), cursor, BATCH.page));
+      },
+    },
+    'POST /v1/vault/import': {
+      method: 'POST', path: '/v1/vault/import', access: 'session', takes: 'user', bucket: () => 'write',
+      async serve({ session, body }) {
+        const { entities } = body as Routes['POST /v1/vault/import']['request'];
+        return json('POST /v1/vault/import', createVault(store, { owner: userOf(session), actor: session.actor }, clock, lookups).importEntities(entities));
+      },
+    },
+    'GET /v1/me': {
+      method: 'GET', path: '/v1/me', access: 'session', takes: 'both', bucket: read,
+      async serve({ session }) {
+        const { principal } = session;
+        const quota = config.project?.quota ?? null;
+        const funds = quota === null ? [] : store.read.funds(principal.kind === 'guest' ? principal : { kind: 'user', quota: principal.quota }, quota, clock.now());
+        const email = principal.kind === 'user' ? store.read.account(principal.user)?.email ?? null : null;
+        return json('GET /v1/me', { principal: principal.kind === 'guest' ? { kind: 'guest' } : { kind: 'user', email }, funds });
+      },
+    },
+    'POST /v1/me/delete': {
+      method: 'POST', path: '/v1/me/delete', access: 'session', takes: 'user', bucket: () => 'write',
+      async serve({ session }) {
+        const user = userOf(session);
+        store.write((tx) => tx.accounts.deleteUser(user));
+        return empty();
+      },
+    },
+    'GET /v1/grants': {
+      method: 'GET', path: '/v1/grants', access: 'session', takes: 'user', bucket: read,
+      async serve({ session }) {
+        const now = clock.now();
+        const live = store.read.grants(userOf(session)).filter((grant) => isLive(grant, now));
+        return json('GET /v1/grants', live.map(({ id, client, createdAt, lastUsedAt }) => ({ id, client, createdAt, lastUsedAt, current: id === session.grant })));
+      },
+    },
+    'DELETE /v1/grants/{id}': {
+      method: 'DELETE', path: '/v1/grants/:id', access: 'session', takes: 'user', bucket: () => 'write',
+      async serve({ session, body }) {
+        const user = userOf(session);
+        const { id } = body as Routes['DELETE /v1/grants/{id}']['request'];
+        store.write((tx) => {
+          if (tx.accounts.grant(id)?.user !== user) throw error('not_found', 'no such sign-in on this account');
+          tx.accounts.revokeGrant(id, clock.now());
+        });
+        return empty();
+      },
+    },
+    'GET /v1/budget': {
+      method: 'GET', path: '/v1/budget', access: 'public', bucket: () => 'anonymous',
+      async serve() {
+        const quota = config.project?.quota ?? null;
+        const now = clock.now();
+        return json('GET /v1/budget', quota === null ? { period: new Date(now).toISOString().slice(0, 7), used: 0, limit: 0 } : store.read.budget(quota, now));
+      },
+    },
+    'GET /v1/config': {
+      method: 'GET', path: '/v1/config', access: 'public', bucket: () => 'anonymous',
+      async serve() {
+        const remote: RemoteConfig = {
+          api: { version: 1, features: [] }, server: { version: SERVER_VERSION }, minClient: { extension: config.minExtension },
+          payers: { project: config.project !== null }, dictionary: config.dictionary, contracts: CURRENT, quota: config.project?.quota ?? null,
+        };
+        return json('GET /v1/config', remote);
+      },
+    },
+    'POST /oauth/token': {
+      method: 'POST', path: '/oauth/token', access: 'public',
+      bucket: (_query, body) => ((body as Routes['POST /oauth/token']['request'] | null)?.grant_type === 'urn:meng:grant:guest' ? 'guest_grant' : 'anonymous'),
+      async serve({ body }) {
+        const grant = body as Routes['POST /oauth/token']['request'];
+        const now = clock.now();
+        switch (grant.grant_type) {
+          case 'urn:meng:grant:guest':
+            return json('POST /oauth/token', {
+              access_token: signToken({ typ: 'guest', sub: randomUUID() as GuestId, iat: Math.floor(now / 1000) }, config.signingKey),
+              expires_in: null, refresh_token: null, user: null, grant: null,
+            });
+          case 'authorization_code': {
+            const code = codes.take(grant.code, now);
+            if (code === null || s256(grant.code_verifier) !== code.challenge) throw error('invalid_request', 'the authorization code or its verifier is not valid');
+            const secret = newSecret();
+            const id = randomUUID() as GrantId;
+            store.write((tx) => {
+              if (tx.accounts.account(code.user) === null) throw error('unauthenticated', 'this account no longer exists');
+              tx.accounts.createGrant({ id, user: code.user, client: 'extension', createdAt: now, lastUsedAt: now, revokedAt: null }, hashSecret(secret));
+            });
+            return json('POST /oauth/token', { ...accessToken(code.user, id, now), refresh_token: secret });
+          }
+          case 'refresh_token': {
+            const found = isSecret(grant.refresh_token) ? store.read.grantBySecret(hashSecret(grant.refresh_token)) : null;
+            if (found === null || found.client !== 'extension' || !isLive(found, now) || store.read.account(found.user) === null) {
+              throw error('session_expired', 'this sign-in is no longer valid: sign in again');
+            }
+            store.write((tx) => tx.accounts.touchGrant(found.id, now));
+            return json('POST /oauth/token', { ...accessToken(found.user, found.id, now), refresh_token: null });
+          }
+        }
+      },
+    },
+    'POST /oauth/revoke': {
+      method: 'POST', path: '/oauth/revoke', access: 'session', takes: 'user', bucket: () => 'write',
+      async serve({ session }) {
+        const { grant } = session;
+        if (grant !== null) store.write((tx) => tx.accounts.revokeGrant(grant, clock.now()));
+        return session.client === 'web' ? withCookies(empty(), [cookie(SESSION_COOKIE, '', 0)]) : empty();
+      },
+    },
+  };
+  const accessToken = (user: UserId, grant: GrantId, now: number): Omit<TokenResponse, 'refresh_token'> => ({
+    access_token: signToken({ typ: 'access', sub: user, grant, iat: Math.floor(now / 1000), exp: Math.floor((now + ACCESS_TOKEN_MS) / 1000) }, config.signingKey),
+    expires_in: ACCESS_TOKEN_MS / 1000, user, grant,
+  });
+
+  const hono = new Hono<Env>();
+  const address = (c: Ctx) => clientAddress(c.req.raw, c.env.peer, config.trustedProxyHops);
+  const metered = (handler: (c: Ctx, limit: (bucket: RateBucket, key: string) => void) => Promise<Response>) => guarded(async (c) => {
+    let charged = false;
+    const limit = (bucket: RateBucket, key: string) => {
+      charged = true;
+      if (!deps.rateLimiter.check(bucket, key)) throw { ...error('rate_limited', `too many requests in the ${bucket} bucket`), retryAt: windowEnd(bucket, clock.now()) };
+    };
+    try {
+      return await handler(c, limit);
+    } catch (thrown) {
+      if (!charged) limit('anonymous', address(c));
+      throw thrown;
+    }
+  });
+  for (const [name, spec] of Object.entries(ROUTES) as Array<[RouteName, RouteSpec]>) {
+    hono.on(spec.method, spec.path, metered(async (c, limit) => {
+      const request = c.req.raw;
+      const query = new URL(request.url).searchParams;
+      tooOld(request, config.minExtension);
+      if (spec.access === 'public') {
+        const parsed = parseRequest(name, { params: {}, query, body: spec.method === 'GET' ? null : await readBody(request) });
+        limit(spec.bucket(query, parsed), address(c));
+        return spec.serve({ request, query, body: parsed });
+      }
+      const session = authenticate(request, deps);
+      if (spec.takes !== 'both' && spec.takes !== session.principal.kind) {
+        throw session.principal.kind === 'guest' ? error('unauthenticated', 'sign in first') : error('forbidden', 'this route takes a guest token only');
+      }
+      limit(spec.bucket(query, null), spec.access === 'session_by_address' ? address(c) : principalKey(session));
+      const body = spec.method === 'GET' ? null : await readBody(request);
+      const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body });
+      if (spec.serve === null) throw error('not_found', `${name} is not served yet`);
+      const response = await spec.serve({ session, request, query, body: parsed });
+      const secret = session.client === 'web' ? cookieOf(request, SESSION_COOKIE) : null;
+      return secret === null || response.headers.has('set-cookie') ? response : withCookies(response, [cookie(SESSION_COOKIE, secret, GRANT_IDLE_MS / 1000)]);
+    }));
+  }
+  /** A cookie belongs only to the host that set it, and Google always returns to `publicUrl`, so a webapp opened at another host
+   *  moves to `publicUrl` before the login cookie is set. It moves once (`moved`), because a proxy may rewrite `Host`. */
+  hono.get('/oauth/authorize', metered(async (c, limit) => {
+    limit('anonymous', address(c));
+    const query = new URL(c.req.url).searchParams;
+    const nonce = randomCode();
+    const google = () => deps.idp.authorizeUrl({ state: nonce, redirectUri: callbackUrl, loginHint: query.get('login_hint') });
+    if (query.get('client') === 'web') {
+      const host = c.req.header('host')?.toLowerCase();
+      if (host !== undefined && host !== publicHost && !query.has('moved')) {
+        query.set('moved', '1');
+        return c.redirect(`${config.publicUrl}/oauth/authorize?${query}`, 302);
+      }
+      logins.issue(nonce, { client: 'web' }, clock.now());
+      return withCookies(c.redirect(google(), 302), [cookie(LOGIN_COOKIE, nonce, LOGIN_MS / 1000)]);
+    }
+    const redirectUri = query.get('redirect_uri') ?? '';
+    const challenge = query.get('code_challenge') ?? '';
+    if (query.get('client') !== 'extension') throw error('invalid_request', 'client must be extension or web');
+    if (!allowedRedirect(redirectUri, config.extensionIds)) {
+      const back = extensionRedirect(redirectUri);
+      if (back === null) throw error('invalid_request', 'redirect_uri is not an allowed extension');
+      back.searchParams.set('error', EXTENSION_NOT_ALLOWED);
+      const state = query.get('state');
+      if (state !== null) back.searchParams.set('state', state);
+      return c.redirect(back.toString(), 302);
+    }
+    if (query.get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43,128}$/.test(challenge)) throw error('invalid_request', 'PKCE with S256 is required');
+    const ui = pageLocaleOf(query.get('ui'));
+    logins.issue(nonce, { client: 'extension', redirectUri, challenge, state: query.get('state'), ui }, clock.now());
+    return ui === null ? c.redirect(google(), 302) : oauthPage(bridgePage(ui, google()));
+  }));
+  hono.get('/oauth/idp/google/callback', metered(async (c, limit) => {
+    limit('anonymous', address(c));
+    const query = new URL(c.req.url).searchParams;
+    const state = query.get('state') ?? '';
+    const login = logins.take(state, clock.now());
+    if (login === null) throw error('invalid_request', 'this sign-in has expired: start again');
+    const code = query.get('code');
+    if (login.client === 'web') {
+      if (cookieOf(c.req.raw, LOGIN_COOKIE) !== state) throw error('invalid_request', 'this sign-in did not start in this browser: start again');
+      const home = `${config.publicUrl}/`;
+      const clearLogin = cookie(LOGIN_COOKIE, '', 0);
+      if (code === null) return withCookies(c.redirect(home, 302), [clearLogin]);
+      const { identity, email } = await deps.idp.identify({ code, redirectUri: callbackUrl });
+      const secret = newSecret();
+      const now = clock.now();
+      store.write((tx) => {
+        const account = tx.accounts.findOrCreateUser(identity, quotaKeyOf(tx.accounts.quotaSalt(), identity), email);
+        tx.accounts.createGrant({ id: randomUUID() as GrantId, user: account.user, client: 'web', createdAt: now, lastUsedAt: now, revokedAt: null }, hashSecret(secret));
+      });
+      return withCookies(c.redirect(home, 302), [cookie(SESSION_COOKIE, secret, GRANT_IDLE_MS / 1000), clearLogin]);
+    }
+    const back = new URL(login.redirectUri);
+    if (login.state !== null) back.searchParams.set('state', login.state);
+    if (code === null) {
+      back.searchParams.set('error', 'access_denied');
+      return c.redirect(back.toString(), 302);
+    }
+    const { identity, email } = await deps.idp.identify({ code, redirectUri: callbackUrl });
+    const account = store.write((tx) => tx.accounts.findOrCreateUser(identity, quotaKeyOf(tx.accounts.quotaSalt(), identity), email));
+    const issued = randomCode();
+    codes.issue(issued, { user: account.user, challenge: login.challenge }, clock.now());
+    back.searchParams.set('code', issued);
+    return login.ui === null ? c.redirect(back.toString(), 302) : oauthPage(farewellPage(login.ui, back.toString()));
+  }));
+  hono.get('/healthz', metered(async (c, limit) => {
+    limit('anonymous', address(c));
+    store.read.account('' as UserId);
+    return c.text('ok', 200);
+  }));
+  hono.notFound(metered(async (c, limit) => {
+    const file = c.req.method === 'GET' ? web.get(new URL(c.req.url).pathname) : undefined;
+    if (file === undefined) throw error('not_found', 'no such route');
+    limit('anonymous', address(c));
+    return new Response(file.body, { status: 200, headers: { 'content-type': file.type, 'content-security-policy': WEB_CSP } });
+  }));
+
+  return {
+    fetch: async (request, peer) => hono.fetch(request, { peer }),
+    async drain(timeoutMs) {
+      draining = true;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.allSettled([...running]), new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+      clearTimeout(timer);
+    },
+  };
+}
+
+type Env = { Bindings: { peer: string } };
+type Ctx = Context<Env>;
+const SERVER_VERSION = '0.1.0';
+function lookupDepsOf({ config, store, clock, providers }: ServerDeps): LookupDeps {
+  const project = config.project;
+  const adapter = project === null ? undefined : providers[project.provider];
+  if (project !== null && adapter === undefined) throw new Error(`no adapter for the project provider ${project.provider}`);
+  const priced = (provider: Receipt['provider']): ProviderAdapter | undefined => (Object.hasOwn(providers, provider) ? providers[provider as ProviderId] : undefined);
+  return {
+    store, clock, quota: project?.quota ?? null, vaultBytes: config.vaultBytes,
+    price: ({ provider, model, usage }) => priced(provider)?.costMicroUsd(model, usage) ?? null,
+    knownModels: new Set(Object.values(providers).flatMap((one) => one?.models ?? [])),
+    explain: project === null || adapter === undefined ? null
+      : ({ capture, keys, signal }) => explain({ adapter, apiKey: project.apiKey, model: project.model, capture, keys, signal }),
+    model: { provider: project?.provider ?? 'anthropic', model: project?.model ?? '' },
+  };
+}
+
+const error = (code: MengError['code'], message: string): MengError => ({ code, message });
+const guarded = (handler: (c: Ctx) => Promise<Response>) => async (c: Ctx): Promise<Response> => {
+  try {
+    return await handler(c);
+  } catch (thrown) {
+    if (isMengError(thrown)) return failure(thrown);
+    console.error(`internal error: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
+    return failure(error('internal', 'internal error'));
+  }
+};
+const isMengError = (value: unknown): value is MengError =>
+  typeof value === 'object' && value !== null && typeof (value as MengError).code === 'string' && typeof (value as MengError).message === 'string' && !(value instanceof Error);
+function failure(thrown: MengError): Response {
+  const { status, body } = writeError(thrown);
+  return new Response(body, { status, headers: { 'content-type': 'application/json' } });
+}
+function json<R extends RouteName>(route: R, value: Routes[R]['response']): Response {
+  return new Response(writeResponse(route, value), { status: 200, headers: { 'content-type': 'application/json' } });
+}
+const empty = (): Response => new Response(null, { status: 204 });
+const withCookies = (response: Response, cookies: string[]): Response => {
+  for (const one of cookies) response.headers.append('set-cookie', one);
+  return response;
+};
+const userOf = ({ principal }: Session): UserId => {
+  if (principal.kind !== 'user') throw error('unauthenticated', 'sign in first');
+  return principal.user;
+};
+
+const SESSION_COOKIE = '__Host-meng';
+const LOGIN_COOKIE = '__Host-meng-login';
+const LOGIN_MS = 10 * 60_000;
+const cookie = (name: string, value: string, maxAgeSeconds: number): string => `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+function cookieOf(request: Request, name: string): string | null {
+  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+    const at = part.indexOf('=');
+    if (at !== -1 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
+  }
+  return null;
+}
+export const WEB_CSP = "script-src 'self'; frame-ancestors 'none'";
+const isLive = (grant: Grant, now: number): boolean => grant.revokedAt === null && now - grant.lastUsedAt <= GRANT_IDLE_MS;
+const utcDay = (at: number): number => Math.floor(at / 86_400_000);
+const principalKey = ({ principal }: Session): string => (principal.kind === 'guest' ? `g:${principal.guest}` : `u:${principal.user}`);
+
+async function readBody(request: Request): Promise<Json | null> {
+  const declared = Number(request.headers.get('content-length') ?? '0');
+  if (declared > BATCH.bodyBytes) throw error('too_large', `the body is over ${BATCH.bodyBytes} bytes`);
+  if (request.body === null) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = request.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > BATCH.bodyBytes) {
+      await reader.cancel().catch(() => {});
+      throw error('too_large', `the body is over ${BATCH.bodyBytes} bytes`);
+    }
+    chunks.push(value);
+  }
+  if (size === 0) return null;
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Json;
+  } catch {
+    throw error('invalid_request', 'the body is not JSON');
+  }
+}
+
+function tooOld(request: Request, minExtension: string): void {
+  const client = /^extension\/([0-9]+)\.([0-9]+)\.([0-9]+)$/.exec(request.headers.get('meng-client') ?? '');
+  if (client === null) return;
+  const floor = minExtension.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const part = Number(client[i + 1]);
+    if (part !== floor[i]) {
+      if (part < (floor[i] ?? 0)) throw error('client_too_old', `this server needs extension ${minExtension} or newer`);
+      return;
+    }
+  }
+}
+/** The value of `error` on the redirect back to an extension whose id `MENG_EXTENSION_IDS` lacks. */
+export const EXTENSION_NOT_ALLOWED = 'extension_not_allowed';
+/** A Chrome extension's own redirect address, `https://<32 letters a-p>.chromiumapp.org/…`. Only Chrome's sign-in window opens it,
+ *  so sending such an extension back with an error, and nothing else, leaks nothing and lets it tell its user why. */
+function extensionRedirect(uri: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    return null;
+  }
+  return url.protocol === 'https:' && url.port === '' && url.username === '' && url.password === '' && /^[a-p]{32}\.chromiumapp\.org$/.test(url.hostname) ? url : null;
+}
+const oauthPage = (html: string): Response =>
+  new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': OAUTH_PAGE_CSP, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+function allowedRedirect(uri: string, extensionIds: readonly string[]): boolean {
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    return false;
+  }
+  return url.protocol === 'https:' && url.port === '' && url.username === '' && extensionIds.some((id) => url.hostname === `${id}.chromiumapp.org`);
+}
+
+export function authenticate(request: Request, deps: ServerDeps): Session {
+  const header = request.headers.get('authorization');
+  const secret = header === null ? cookieOf(request, SESSION_COOKIE) : null;
+  if (secret !== null) return cookieSession(request, secret, deps);
+  const bearer = /^Bearer (\S+)$/.exec(header ?? '');
+  const claims = bearer === null ? null : verifyToken(bearer[1], deps.config.signingKey, deps.clock.now());
+  if (claims === null) throw error('unauthenticated', 'a valid access token or guest token is required');
+  if (claims.typ === 'guest') return { principal: { kind: 'guest', guest: claims.sub }, client: 'extension', actor: { kind: 'user', client: 'extension' }, grant: null };
+  const account = deps.store.read.account(claims.sub);
+  if (account === null) throw error('unauthenticated', 'this account no longer exists');
+  return { principal: { kind: 'user', user: account.user, quota: account.quota }, client: 'extension', actor: { kind: 'user', client: 'extension' }, grant: claims.grant };
+}
+function cookieSession(request: Request, secret: string, { config, store, clock }: ServerDeps): Session {
+  const now = clock.now();
+  const grant = isSecret(secret) ? store.read.grantBySecret(hashSecret(secret)) : null;
+  const account = grant === null || grant.client !== 'web' || !isLive(grant, now) ? null : store.read.account(grant.user);
+  if (grant === null || account === null) throw error('session_expired', 'this sign-in is no longer valid: sign in again');
+  if (request.method !== 'GET' && request.headers.get('origin') !== config.publicUrl) throw error('forbidden', 'a request with the session cookie must come from the webapp origin');
+  if (utcDay(grant.lastUsedAt) !== utcDay(now)) store.write((tx) => tx.accounts.touchGrant(grant.id, now));
+  return { principal: { kind: 'user', user: account.user, quota: account.quota }, client: 'web', actor: { kind: 'user', client: 'web' }, grant: grant.id };
+}
+
+export function clientAddress(request: Request, peer: string, trustedProxyHops: number): string {
+  let address = peer;
+  if (trustedProxyHops > 0) {
+    const forwarded = (request.headers.get('x-forwarded-for') ?? '').split(',').map((part) => part.trim()).filter((part) => part !== '');
+    if (forwarded.length >= trustedProxyHops) address = forwarded[forwarded.length - trustedProxyHops];
+  }
+  return groupOf(address);
+}
+function groupOf(raw: string): string {
+  const address = raw.replace(/^\[|\](:[0-9]+)?$/g, '').replace(/%.*$/, '');
+  const mapped = /^::ffff:([0-9.]+)$/i.exec(address);
+  if (mapped !== null && isIP(mapped[1]) === 4) return mapped[1];
+  if (isIP(address) !== 6) return address;
+  const [head, tail = ''] = address.toLowerCase().split('::');
+  const left = head === '' ? [] : head.split(':');
+  const right = tail === '' ? [] : tail.split(':');
+  const groups = address.includes('::') ? [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right] : left;
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+export const COMMANDS = ['serve', 'backup', 'usage'] as const;
+export async function run(argv: string[], env: Record<string, string | undefined>): Promise<number> {
+  const [command = 'serve', ...args] = argv;
+  const dbFile = env.MENG_DB || ENV.MENG_DB.default;
+  try {
+    switch (command) {
+      case 'backup': {
+        const [target] = args;
+        if (target === undefined) {
+          console.error('usage: meng backup <file>');
+          return 2;
+        }
+        backupSqlite(dbFile, target);
+        console.log(`meng: backup written to ${resolve(target)}`);
+        return 0;
+      }
+      case 'usage': {
+        const day = args[0] ?? new Date().toISOString().slice(0, 10);
+        if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day)) {
+          console.error(`usage: meng usage [YYYY-MM-DD], got ${day}`);
+          return 2;
+        }
+        if (!existsSync(dbFile)) throw new Error(`no data file at ${dbFile}`);
+        const store = openSqliteStore(dbFile);
+        try {
+          printUsage(day, store.read.usage(day));
+        } finally {
+          store.close();
+        }
+        return 0;
+      }
+      case 'serve': {
+        let config: ServerConfig;
+        try {
+          config = parseConfig(env);
+        } catch (thrown) {
+          console.error(`meng: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
+          return 2;
+        }
+        const webDir = join(import.meta.dirname, '../../web/dist');
+        await serve(config, { providers: { anthropic: anthropicAt(config.project?.baseUrl ?? ANTHROPIC_API_URL), google: googleAdapter }, idp: googleIdp(config.idp), webDir });
+        return 0;
+      }
+      default:
+        console.error(`unknown command ${command}: use one of ${COMMANDS.join(', ')}`);
+        return 2;
+    }
+  } catch (thrown) {
+    console.error(`meng: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
+    return 1;
+  }
+}
+function printUsage(day: string, rows: ReturnType<Store['read']['usage']>): void {
+  console.log(`usage on ${day} (UTC)`);
+  console.log(['payer', 'model', 'lookups', 'input', 'output', 'cache_read', 'cache_write', 'cost_usd'].join('\t'));
+  for (const { payer, model, lookups, usage, costMicroUsd } of rows) {
+    const cost = costMicroUsd === null ? '-' : (costMicroUsd / 1_000_000).toFixed(6);
+    console.log([payer, model, lookups, usage.input, usage.output, usage.cacheRead, usage.cacheWrite, cost].join('\t'));
+  }
+  if (rows.length === 0) console.log('no lookups on this day');
+}
+
+export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'providers' | 'idp'> & { host?: string; webDir?: string }): Promise<void> {
+  const stopping = new Promise<void>((resolve) => { process.once('SIGTERM', resolve); process.once('SIGINT', resolve); });
+  const store = openSqliteStore(config.dbFile);
+  const clock: Clock = { now: () => Date.now() as Timestamp };
+  const closed = store.write((tx) => closeStale(tx.ledger, Number.MAX_SAFE_INTEGER as Timestamp));
+  if (closed > 0) console.log(`closed ${closed} reserved ledger rows left by the last run`);
+  const web = parts.webDir === undefined ? undefined : loadWebFiles(parts.webDir);
+  const app = createApp({ config, store, providers: parts.providers, clock, rateLimiter: memoryRateLimiter(clock), idp: parts.idp, web });
+  const host = parts.host ?? '0.0.0.0';
+  const { server, port } = await listen(app, config.port, host);
+  console.log(`meng listening on ${host}:${port}`);
+  console.log(`meng webapp at ${config.publicUrl}`);
+  await stopping;
+  console.log('meng stopping: waiting for running lookups');
+  await app.drain(30_000);
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([new Promise<void>((resolve) => server.close(() => resolve())), new Promise<void>((resolve) => { grace = setTimeout(resolve, STOP_GRACE_MS); })]);
+  clearTimeout(grace);
+  server.closeAllConnections();
+  store.close();
+  console.log('meng stopped');
+}
+const STOP_GRACE_MS = 1_000;

@@ -1,0 +1,1609 @@
+{
+  "about": "Frozen outputs of the key rules in docs/design.md section 3.1 and of entityStamp. Changing one changes the contract between stores and versions.",
+  "keysVersion": 1,
+  "names": [
+    {
+      "name": "plain word",
+      "text": "Hello",
+      "wordKey": "hello",
+      "lemmaKey": "hello"
+    },
+    {
+      "name": "curly apostrophe",
+      "text": "Don\u2019t",
+      "wordKey": "don't",
+      "lemmaKey": "don't"
+    },
+    {
+      "name": "straight apostrophe",
+      "text": "don't",
+      "wordKey": "don't",
+      "lemmaKey": "don't"
+    },
+    {
+      "name": "curly apostrophes inside a word",
+      "text": "rock\u2019n\u2019roll",
+      "wordKey": "rock'n'roll",
+      "lemmaKey": "rock'n'roll"
+    },
+    {
+      "name": "opening curly apostrophe at the start is stripped",
+      "text": "\u2018tis",
+      "wordKey": "tis",
+      "lemmaKey": "tis"
+    },
+    {
+      "name": "trailing punctuation",
+      "text": "Ran,",
+      "wordKey": "ran",
+      "lemmaKey": "ran"
+    },
+    {
+      "name": "guillemets and decomposed accent",
+      "text": "\u00abCafe\u0301\u00bb",
+      "wordKey": "caf\u00e9",
+      "lemmaKey": "caf\u00e9"
+    },
+    {
+      "name": "whitespace collapses",
+      "text": "  New\tYork\n  City ",
+      "wordKey": "new york city",
+      "lemmaKey": "new york city"
+    },
+    {
+      "name": "vietnamese capitals",
+      "text": "\u0110\u01af\u1edcNG",
+      "wordKey": "\u0111\u01b0\u1eddng",
+      "lemmaKey": "\u0111\u01b0\u1eddng"
+    },
+    {
+      "name": "devanagari word ending in a combining vowel sign",
+      "text": "\u0928\u092e\u0938\u094d\u0924\u0947",
+      "wordKey": "\u0928\u092e\u0938\u094d\u0924\u0947",
+      "lemmaKey": "\u0928\u092e\u0938\u094d\u0924\u0947"
+    },
+    {
+      "name": "digits survive",
+      "text": "42!",
+      "wordKey": "42",
+      "lemmaKey": "42"
+    },
+    {
+      "name": "a run of trailing punctuation is stripped",
+      "text": "Ran?!\u2026",
+      "wordKey": "ran",
+      "lemmaKey": "ran"
+    },
+    {
+      "name": "a no-break space collapses like any whitespace",
+      "text": "New\u00a0York",
+      "wordKey": "new york",
+      "lemmaKey": "new york"
+    },
+    {
+      "name": "next line U+0085 is Unicode whitespace and collapses",
+      "text": "New\u0085York",
+      "wordKey": "new york",
+      "lemmaKey": "new york"
+    },
+    {
+      "name": "U+FEFF is not Unicode whitespace and stays inside a word",
+      "text": "New\ufeffYork",
+      "wordKey": "new\ufeffyork",
+      "lemmaKey": "new\ufeffyork"
+    },
+    {
+      "name": "a C0 control inside a word is dropped",
+      "text": "a\u0001b",
+      "wordKey": "ab",
+      "lemmaKey": "ab"
+    },
+    {
+      "name": "C0 controls at the edges are dropped",
+      "text": "\u0002Run\u0000",
+      "wordKey": "run",
+      "lemmaKey": "run"
+    },
+    {
+      "name": "DEL and C1 controls are dropped",
+      "text": "x\u007fy\u009fz",
+      "wordKey": "xyz",
+      "lemmaKey": "xyz"
+    },
+    {
+      "name": "a control between a letter and its mark is dropped before NFC",
+      "text": "e\u0001\u0301",
+      "wordKey": "\u00e9",
+      "lemmaKey": "\u00e9"
+    },
+    {
+      "name": "a control is dropped after lowercasing, so it still ends a word for the final sigma",
+      "text": "\u0391\u03a3\u0001\u0392",
+      "wordKey": "\u03b1\u03c2\u03b2",
+      "lemmaKey": "\u03b1\u03c2\u03b2"
+    },
+    {
+      "name": "controls that are whitespace become a space",
+      "text": "a\tb\u000bc\u0085d",
+      "wordKey": "a b c d",
+      "lemmaKey": "a b c d"
+    },
+    {
+      "name": "controls are dropped before whitespace collapses",
+      "text": "a \u0001 b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "NFC, not NFKC: a ligature stays",
+      "text": "\ufb01le",
+      "wordKey": "\ufb01le",
+      "lemmaKey": "\ufb01le"
+    },
+    {
+      "name": "an opening curly apostrophe inside a word is straightened",
+      "text": "rock\u2018n\u2019roll",
+      "wordKey": "rock'n'roll",
+      "lemmaKey": "rock'n'roll"
+    },
+    {
+      "name": "capital J and a combining caron compose after lowercasing",
+      "text": "J\u030c",
+      "wordKey": "\u01f0",
+      "lemmaKey": "\u01f0"
+    },
+    {
+      "name": "precomposed j with caron",
+      "text": "\u01f0",
+      "wordKey": "\u01f0",
+      "lemmaKey": "\u01f0"
+    },
+    {
+      "name": "capital H and a combining macron below compose after lowercasing",
+      "text": "H\u0331",
+      "wordKey": "\u1e96",
+      "lemmaKey": "\u1e96"
+    },
+    {
+      "name": "Greek capital iota with dialytika and a combining tonos",
+      "text": "\u03aa\u0301",
+      "wordKey": "\u0390",
+      "lemmaKey": "\u0390"
+    },
+    {
+      "name": "only punctuation",
+      "text": "\u2026,",
+      "wordKey": "",
+      "lemmaKey": ""
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "wordKey": "",
+      "lemmaKey": ""
+    },
+    {
+      "name": "White_Space U+0009 collapses to one space",
+      "text": "a\tb",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+000A collapses to one space",
+      "text": "a\nb",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+000B collapses to one space",
+      "text": "a\u000bb",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+000C collapses to one space",
+      "text": "a\fb",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+000D collapses to one space",
+      "text": "a\rb",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+0020 collapses to one space",
+      "text": "a b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+0085 collapses to one space",
+      "text": "a\u0085b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+00A0 collapses to one space",
+      "text": "a\u00a0b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+1680 collapses to one space",
+      "text": "a\u1680b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2000 collapses to one space",
+      "text": "a\u2000b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2001 collapses to one space",
+      "text": "a\u2001b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2002 collapses to one space",
+      "text": "a\u2002b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2003 collapses to one space",
+      "text": "a\u2003b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2004 collapses to one space",
+      "text": "a\u2004b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2005 collapses to one space",
+      "text": "a\u2005b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2006 collapses to one space",
+      "text": "a\u2006b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2007 collapses to one space",
+      "text": "a\u2007b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2008 collapses to one space",
+      "text": "a\u2008b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2009 collapses to one space",
+      "text": "a\u2009b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+200A collapses to one space",
+      "text": "a\u200ab",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2028 collapses to one space",
+      "text": "a\u2028b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+2029 collapses to one space",
+      "text": "a\u2029b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+202F collapses to one space",
+      "text": "a\u202fb",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+205F collapses to one space",
+      "text": "a\u205fb",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    },
+    {
+      "name": "White_Space U+3000 collapses to one space",
+      "text": "a\u3000b",
+      "wordKey": "a b",
+      "lemmaKey": "a b"
+    }
+  ],
+  "pages": [
+    {
+      "name": "web page with a real parameter",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/article?id=7",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/article?id=7"
+    },
+    {
+      "name": "three utm parameters",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/article?utm_source=x&id=7&utm_medium=y&utm_campaign=z",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/article?id=7"
+    },
+    {
+      "name": "fbclid and a fragment",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/article?id=7&fbclid=IwAR0abc#comments",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/article?id=7"
+    },
+    {
+      "name": "only tracking parameters",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a?utm_source=x&gclid=1",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a"
+    },
+    {
+      "name": "fragment only",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a#top",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a"
+    },
+    {
+      "name": "empty query",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a?",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a"
+    },
+    {
+      "name": "a name that only starts like utm is kept",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a?utmost=1",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a?utmost=1"
+    },
+    {
+      "name": "empty parameters are dropped",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a?&x=1&&y=2&",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a?x=1&y=2"
+    },
+    {
+      "name": "kept parameters keep their order",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a?b=2&a=1",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a?b=2&a=1"
+    },
+    {
+      "name": "kept parameters keep their spelling",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/A?Q=1&x=A%20b+c",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/A?Q=1&x=A%20b+c"
+    },
+    {
+      "name": "no URL parser: the host case and a default port are kept",
+      "page": {
+        "kind": "web",
+        "url": "https://Example.COM:443/a?q=A%20b&flag&utm_source=1",
+        "title": "Example"
+      },
+      "pageKey": "https://Example.COM:443/a?q=A%20b&flag"
+    },
+    {
+      "name": "a tracking name matches only as written",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a?UTM_source=x&utm%5Fsource=y&fbclid",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a?UTM_source=x&utm%5Fsource=y"
+    },
+    {
+      "name": "a string that is not a URL is cut the same way",
+      "page": {
+        "kind": "web",
+        "url": "not a url?utm_source=1&x#y",
+        "title": "Example"
+      },
+      "pageKey": "not a url?x"
+    },
+    {
+      "name": "pdf from the web",
+      "page": {
+        "kind": "pdf",
+        "fingerprint": "5f1c0a9e7b",
+        "url": "https://example.com/files/paper.pdf",
+        "title": "Paper",
+        "pageIndex": 3
+      },
+      "pageKey": "pdf:5f1c0a9e7b"
+    },
+    {
+      "name": "same pdf from disk",
+      "page": {
+        "kind": "pdf",
+        "fingerprint": "5f1c0a9e7b",
+        "url": "file:///Users/me/Downloads/paper.pdf",
+        "title": "Paper",
+        "pageIndex": 3
+      },
+      "pageKey": "pdf:5f1c0a9e7b"
+    },
+    {
+      "name": "pdf without url",
+      "page": {
+        "kind": "pdf",
+        "fingerprint": "5f1c0a9e7b",
+        "url": null,
+        "title": "Paper",
+        "pageIndex": 3
+      },
+      "pageKey": "pdf:5f1c0a9e7b"
+    },
+    {
+      "name": "the pdf fingerprint keeps its case",
+      "page": {
+        "kind": "pdf",
+        "fingerprint": "ABCDEF0123",
+        "url": null,
+        "title": "Paper",
+        "pageIndex": 0
+      },
+      "pageKey": "pdf:ABCDEF0123"
+    },
+    {
+      "name": "the cut is at the first #",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a?id=1#x#y",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a?id=1"
+    },
+    {
+      "name": "every utm_ name is tracking",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a?id=1&utm_term=x&utm_content=y&utm_id=z&utm_=w",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a?id=1"
+    },
+    {
+      "name": "fbclid and gclid match only the whole name",
+      "page": {
+        "kind": "web",
+        "url": "https://example.com/a?fbclid2=1&gclidx=2&xfbclid=3",
+        "title": "Example"
+      },
+      "pageKey": "https://example.com/a?fbclid2=1&gclidx=2&xfbclid=3"
+    }
+  ],
+  "captures": [
+    {
+      "name": "word on a web page",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000001",
+        "text": "Ran",
+        "context": {
+          "sentence": "The dog  ran home.",
+          "paragraph": "The dog  ran home.",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/article?id=7",
+          "title": "Example"
+        },
+        "anchor": {
+          "exact": "ran",
+          "prefix": "The dog ",
+          "suffix": " home"
+        },
+        "capturedAt": 1763800000000
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/article?id=7",
+        "placeKey": "AeSKBP_xhFFNggg5MzUlcg",
+        "spotKey": "ran\u0001ZXnIdp3et1GOULYWE079oA",
+        "wordKey": "ran"
+      }
+    },
+    {
+      "name": "same word, same sentence, other page with utm and fbclid",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000002",
+        "text": "ran",
+        "context": {
+          "sentence": "The dog ran home.",
+          "paragraph": "The dog ran home.",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/other?utm_source=news&fbclid=x",
+          "title": "Example"
+        },
+        "anchor": {
+          "exact": "ran",
+          "prefix": "The dog ",
+          "suffix": " home"
+        },
+        "capturedAt": 1763800000001
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/other",
+        "placeKey": "5eTpHwDMdK6uzldzIR0pnA",
+        "spotKey": "ran\u0001ZXnIdp3et1GOULYWE079oA",
+        "wordKey": "ran"
+      }
+    },
+    {
+      "name": "curly apostrophe word",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000003",
+        "text": "don\u2019t",
+        "context": {
+          "sentence": "I don\u2019t know",
+          "paragraph": "I don\u2019t know",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": {
+          "exact": "don\u2019t",
+          "prefix": "I ",
+          "suffix": " know"
+        },
+        "capturedAt": 1763800000002
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "64S1jvm9erzSB0MneGP7Sw",
+        "spotKey": "don't\u0001csIiaQZX2XG0yKXyD58-6A",
+        "wordKey": "don't"
+      }
+    },
+    {
+      "name": "straight apostrophe word in the same sentence",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000004",
+        "text": "don't",
+        "context": {
+          "sentence": "I don't know",
+          "paragraph": "I don't know",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000003
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "cyAUGtHjMUQ2avczjJ6LGQ",
+        "spotKey": "don't\u0001jDdBdwUJrsZWBA07GrRodA",
+        "wordKey": "don't"
+      }
+    },
+    {
+      "name": "empty sentence hashes the lookup id",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000005",
+        "text": "hello",
+        "context": {
+          "sentence": "   ",
+          "paragraph": "   ",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/form",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000004
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/form",
+        "placeKey": "3vZzJE3CkZm2SUKvUciNHA",
+        "spotKey": "hello\u0001y0ar5pxnIuyVdITN4nmMDw",
+        "wordKey": "hello"
+      }
+    },
+    {
+      "name": "another empty sentence does not share the spot",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000006",
+        "text": "hello",
+        "context": {
+          "sentence": "",
+          "paragraph": "",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/form",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000005
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/form",
+        "placeKey": "oWTsEzP6lo-bGJ-45_Fl1w",
+        "spotKey": "hello\u0001LpgqkhhTFuXE0DBt7hXJAg",
+        "wordKey": "hello"
+      }
+    },
+    {
+      "name": "three words is still a word",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000007",
+        "text": "look it up",
+        "context": {
+          "sentence": "Please look it up now",
+          "paragraph": "Please look it up now",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000006
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "e_H_eND46cAdxmB9JlxA-g",
+        "spotKey": "look it up\u0001kq0xhO5KTJbIfU2qlgaBew",
+        "wordKey": "look it up"
+      }
+    },
+    {
+      "name": "four words is a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000008",
+        "text": "Please look it up",
+        "context": {
+          "sentence": "Please look it up now",
+          "paragraph": "Please look it up now",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000007
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "JP_pX47pSPZIr5JvZj_DHg",
+        "spotKey": "\u0002dTDKl10iOMASy7mmc1VTIQ"
+      }
+    },
+    {
+      "name": "a period makes a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000009",
+        "text": "Go now.",
+        "context": {
+          "sentence": "Go now.",
+          "paragraph": "Go now.",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": {
+          "exact": "Go now.",
+          "prefix": "",
+          "suffix": ""
+        },
+        "capturedAt": 1763800000008
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "jLMknQf5-zS2eVuwB50Mdg",
+        "spotKey": "\u0002vfqPKKZ9HVtYbDZrmvzJzQ"
+      }
+    },
+    {
+      "name": "more than 40 characters is a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000010",
+        "text": "Pneumonoultramicroscopicsilicovolcanoconiosis",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000009
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "AenVtoYRwpWvQGCY3UD4tA",
+        "spotKey": "\u0002h3qBm0nQ3egJJBJ-n1N2Yw"
+      }
+    },
+    {
+      "name": "pdf from the web",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000011",
+        "text": "ran",
+        "context": {
+          "sentence": "The dog ran home.",
+          "paragraph": "The dog ran home.",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "pdf",
+          "fingerprint": "5f1c0a9e7b",
+          "url": "https://example.com/files/paper.pdf",
+          "title": "Paper",
+          "pageIndex": 3
+        },
+        "anchor": {
+          "exact": "ran",
+          "prefix": "The dog ",
+          "suffix": " home"
+        },
+        "capturedAt": 1763800000010
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "pdf:5f1c0a9e7b",
+        "placeKey": "yvWvhg_ZnGRzr_6jOLsWBQ",
+        "spotKey": "ran\u0001ZXnIdp3et1GOULYWE079oA",
+        "wordKey": "ran"
+      }
+    },
+    {
+      "name": "same pdf from disk",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000012",
+        "text": "ran",
+        "context": {
+          "sentence": "The dog ran home.",
+          "paragraph": "The dog ran home.",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "pdf",
+          "fingerprint": "5f1c0a9e7b",
+          "url": "file:///Users/me/Downloads/paper.pdf",
+          "title": "Paper",
+          "pageIndex": 3
+        },
+        "anchor": {
+          "exact": "ran",
+          "prefix": "The dog ",
+          "suffix": " home"
+        },
+        "capturedAt": 1763800000011
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "pdf:5f1c0a9e7b",
+        "placeKey": "yvWvhg_ZnGRzr_6jOLsWBQ",
+        "spotKey": "ran\u0001ZXnIdp3et1GOULYWE079oA",
+        "wordKey": "ran"
+      }
+    },
+    {
+      "name": "an exclamation mark makes a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000013",
+        "text": "Go!",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000013
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "lMNcY6WOn6OVQ4aPx5qDNw",
+        "spotKey": "\u00021ITs-XPMuFTQrbkPmTGxRw"
+      }
+    },
+    {
+      "name": "a question mark makes a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000014",
+        "text": "Why?",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000014
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "xVUgWedKJAPU_rW4TZMtNw",
+        "spotKey": "\u00029bK5i_RLYIgahkmdmFkdeQ"
+      }
+    },
+    {
+      "name": "a semicolon makes a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000015",
+        "text": "yes;no",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000015
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "EMOJvP08S97AfsuYcJzmtw",
+        "spotKey": "\u0002IdZNk0fR8ixaucNjSOJ75Q"
+      }
+    },
+    {
+      "name": "a colon makes a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000016",
+        "text": "Note:",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000016
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "qQhHRpBmYDHOELoHbO9EXw",
+        "spotKey": "\u0002ckjyHsWDWkNp5qC6wcyVww"
+      }
+    },
+    {
+      "name": "40 characters is a word",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000017",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000017
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "oapSpkRE3S9mCVMj2vF4FA",
+        "spotKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u0001LXEWQrcmsEQBYnyp-6wy9Q",
+        "wordKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "41 characters is a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000018",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000018
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "ORCuNMw9J9aUxc0ObyPSrA",
+        "spotKey": "\u0002wPi9TbwrDAMQfBw3kT8qdQ"
+      }
+    },
+    {
+      "name": "40 astral letters are 40 characters, not 80 UTF-16 units",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000019",
+        "text": "\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000019
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "XUhfaaXm4kh-xs3fwG9iOQ",
+        "spotKey": "\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\u0001LXEWQrcmsEQBYnyp-6wy9Q",
+        "wordKey": "\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00\ud840\udc00"
+      }
+    },
+    {
+      "name": "words and characters are counted after whitespace collapses",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000020",
+        "text": "a                                        b\t\n",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000020
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "Ta5sOq8rt-KX_AaJSUXh0Q",
+        "spotKey": "a b\u0001LXEWQrcmsEQBYnyp-6wy9Q",
+        "wordKey": "a b"
+      }
+    },
+    {
+      "name": "characters are counted after NFC",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000021",
+        "text": "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000021
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "QdqzKtAYukoYpnY3GTyVnA",
+        "spotKey": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u0001LXEWQrcmsEQBYnyp-6wy9Q",
+        "wordKey": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      }
+    },
+    {
+      "name": "text with no letter or digit is a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000022",
+        "text": "\u2026,",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000022
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "7shTY-blNMkfOK4suBkeiA",
+        "spotKey": "\u0002tVE12M_A0Nu5U6p8wagWlg"
+      }
+    },
+    {
+      "name": "empty text is a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000023",
+        "text": "  ",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000023
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "wt1JLfVgU19-K-2l3nhKPg",
+        "spotKey": "\u000247DEQpj8HBSa-_TImW-5JA"
+      }
+    },
+    {
+      "name": "the word key in the spot is NFC after lowercasing",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000024",
+        "text": "J\u030c",
+        "context": {
+          "sentence": "J\u030c OK",
+          "paragraph": "J\u030c OK",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000024
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "d9WOyLEKjqNJ-AmzV7K-NQ",
+        "spotKey": "\u01f0\u0001RA0X9fctTfLQiVCvHRi1qg",
+        "wordKey": "\u01f0"
+      }
+    },
+    {
+      "name": "U+0085 between words separates them",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000025",
+        "text": "one\u0085two\u0085three\u0085four",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000025
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "5RyYfU36mVHPyi3Ll5jb5w",
+        "spotKey": "\u0002ET9pzPCPgKY766L0khjqpw"
+      }
+    },
+    {
+      "name": "a U+FEFF at either end is not cut",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000026",
+        "text": "\ufeffGo now.\ufeff",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000026
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "uKZ_RNDJ7Ls4FwlDs9YK8g",
+        "spotKey": "\u0002oI1sJJavtjCmRmfDpp1KMw"
+      }
+    },
+    {
+      "name": "controls are dropped from the word and from the sentence",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000027",
+        "text": "ran\u0001",
+        "context": {
+          "sentence": "The dog ran\u0001 home.\u0002",
+          "paragraph": "The dog ran\u0001 home.\u0002",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000027
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "vcImLok4J4a15c0Pd4IhoQ",
+        "spotKey": "ran\u0001ZXnIdp3et1GOULYWE079oA",
+        "wordKey": "ran"
+      }
+    },
+    {
+      "name": "controls are dropped from a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000028",
+        "text": "Go\u0000 now.",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000028
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "ks1fRalPDI5-pUefTKqOKQ",
+        "spotKey": "\u0002vfqPKKZ9HVtYbDZrmvzJzQ"
+      }
+    },
+    {
+      "name": "leading whitespace is cut before words are counted",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000029",
+        "text": " \tlook it up",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000029
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "WR9IaLmrw7h2rEcSMsY5pA",
+        "spotKey": "look it up\u0001LXEWQrcmsEQBYnyp-6wy9Q",
+        "wordKey": "look it up"
+      }
+    },
+    {
+      "name": "trailing whitespace is cut before words are counted",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000030",
+        "text": "look it up \n",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000030
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "WR9IaLmrw7h2rEcSMsY5pA",
+        "spotKey": "look it up\u0001LXEWQrcmsEQBYnyp-6wy9Q",
+        "wordKey": "look it up"
+      }
+    },
+    {
+      "name": "a passage is cut at both ends before it is hashed",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000031",
+        "text": "  Go now.\n",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000031
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "ks1fRalPDI5-pUefTKqOKQ",
+        "spotKey": "\u0002vfqPKKZ9HVtYbDZrmvzJzQ"
+      }
+    },
+    {
+      "name": "digits alone are a word",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000032",
+        "text": "2026",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000032
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "https://example.com/a",
+        "placeKey": "Z5ugdHNK1Yq86-aRF0Ki4Q",
+        "spotKey": "2026\u0001LXEWQrcmsEQBYnyp-6wy9Q",
+        "wordKey": "2026"
+      }
+    },
+    {
+      "name": "a lone combining mark is not a letter",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000033",
+        "text": "\u0301",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000033
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "g0yDxLQUzwWlsoFQ0u526A",
+        "spotKey": "\u00026Yx5Z-iIADIW64DgP1O22g"
+      }
+    },
+    {
+      "name": "the 40 characters count spaces",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000034",
+        "text": "aaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbb",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000034
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "vBJu_ovruDzzdEN4XZ8sow",
+        "spotKey": "\u0002zVKmfpkF_nUdSqtj0ir7Yw"
+      }
+    },
+    {
+      "name": "the 40 characters are code points, not graphemes",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000035",
+        "text": "\u0928\u092e\u0938\u094d\u0924\u0947\u0928\u092e\u0938\u094d\u0924\u0947\u0928\u092e\u0938\u094d\u0924\u0947\u0928\u092e\u0938\u094d\u0924\u0947\u0928\u092e\u0938\u094d\u0924\u0947\u0928\u092e\u0938\u094d\u0924\u0947\u0928\u092e\u0938\u094d\u0924\u0947",
+        "context": {
+          "sentence": "x",
+          "paragraph": "x",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "https://example.com/a",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000035
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "https://example.com/a",
+        "placeKey": "hYUUK0LME5F2jos65XnJ2A",
+        "spotKey": "\u0002f6b58PZ3GRGp5Y2z4OtnBA"
+      }
+    },
+    {
+      "name": "anchorless word on pdf page 0",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000036",
+        "text": "ran",
+        "context": {
+          "sentence": "The dog ran home.",
+          "paragraph": "The dog ran home.",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "pdf",
+          "fingerprint": "5f1c0a9e7b",
+          "url": null,
+          "title": "Paper",
+          "pageIndex": 0
+        },
+        "anchor": null,
+        "capturedAt": 1763800000035
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "pdf:5f1c0a9e7b",
+        "placeKey": "1D27GL5lQHd8lyxIg5jfmA",
+        "spotKey": "ran\u0001ZXnIdp3et1GOULYWE079oA",
+        "wordKey": "ran"
+      }
+    },
+    {
+      "name": "anchorless word on pdf page 5, same sentence",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000037",
+        "text": "ran",
+        "context": {
+          "sentence": "The dog ran home.",
+          "paragraph": "The dog ran home.",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "pdf",
+          "fingerprint": "5f1c0a9e7b",
+          "url": null,
+          "title": "Paper",
+          "pageIndex": 5
+        },
+        "anchor": null,
+        "capturedAt": 1763800000036
+      },
+      "keys": {
+        "mode": "word",
+        "pageKey": "pdf:5f1c0a9e7b",
+        "placeKey": "1D27GL5lQHd8lyxIg5jfmA",
+        "spotKey": "ran\u0001ZXnIdp3et1GOULYWE079oA",
+        "wordKey": "ran"
+      }
+    }
+  ],
+  "stamps": [
+    {
+      "name": "lookup",
+      "ref": {
+        "family": "lookup",
+        "id": "0196a3b2-0000-7000-8000-000000000001"
+      },
+      "rev": 1763800000000,
+      "stamp": 275828011452872
+    },
+    {
+      "name": "lookup tombstone keeps the lookup family",
+      "ref": {
+        "family": "lookup",
+        "id": "0196a3b2-0000-7000-8000-000000000001"
+      },
+      "rev": 1763800000123,
+      "stamp": 137235085432479
+    },
+    {
+      "name": "word",
+      "ref": {
+        "family": "word",
+        "lemma": "run"
+      },
+      "rev": 7,
+      "stamp": 80871990461722
+    },
+    {
+      "name": "word with non-ASCII lemma",
+      "ref": {
+        "family": "word",
+        "lemma": "\u0111\u01b0\u1eddng"
+      },
+      "rev": 8,
+      "stamp": 259020679539176
+    },
+    {
+      "name": "dictionary",
+      "ref": {
+        "family": "dictionary",
+        "wordKey": "don't"
+      },
+      "rev": 9,
+      "stamp": 278174676169200
+    },
+    {
+      "name": "ignore page rule",
+      "ref": {
+        "family": "ignore",
+        "scope": "page",
+        "value": "https://example.com/a"
+      },
+      "rev": 10,
+      "stamp": 144429860118766
+    },
+    {
+      "name": "ignore host rule",
+      "ref": {
+        "family": "ignore",
+        "scope": "host",
+        "value": "example.com"
+      },
+      "rev": 11,
+      "stamp": 249277787163738
+    }
+  ]
+}

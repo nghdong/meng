@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { test } from 'node:test';
+import type { WordKey } from '@meng/domain';
+import { ANTHROPIC_API_URL, GOOGLE_API_URL } from '@meng/providers';
+import { build } from 'vite';
+import type { Manifest } from '../release.ts';
+import { BRAND_ICONS, DEFAULT_BACKEND, PDF_WORKER, UNPACKED_KEY, buildPlan, builtManifest, distFiles, extensionId, loadsRemoteCode, manifestIcons, pagesBuild, refusePermissions, refuseRemoteCode, scriptBuild } from '../release.ts';
+import { GOOGLE_SOURCE_URLS } from '../src/background/dictionary.ts';
+
+const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as Manifest & {
+  permissions: string[]; optional_host_permissions: string[]; content_security_policy: { extension_pages: string };
+  icons: Record<string, string>; action: { default_icon: Record<string, string> };
+};
+
+const CALLED = [ANTHROPIC_API_URL, GOOGLE_API_URL, ...Object.values(GOOGLE_SOURCE_URLS).map((url) => url('word' as WordKey))].map((url) => `${new URL(url).origin}/*`);
+
+test('the manifest asks for the five permissions of design.md 3.5, never tabs, and host access only to the origins it calls', () => {
+  assert.deepEqual([...manifest.permissions].sort(), ['alarms', 'identity', 'sidePanel', 'storage', 'unlimitedStorage']);
+  assert.deepEqual([...manifest.host_permissions].sort(), [...CALLED].sort(), 'the two AI providers and the three dictionary sources, nothing else');
+  assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*'], 'only a self-hosted backend is asked for at run time');
+  assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self'; object-src 'self'");
+});
+
+const ASK = `export const ask = () => chrome.permissions.request({ origins: ['https://x/*'] });\n`;
+const OPTIONS = `${ASK}document.body.onclick = () => void ask();\n`;
+const page = (name: string): string => `<!doctype html><html><body><script type="module" src="./${name}.ts"></script></body></html>\n`;
+async function buildPages(viewer: string, extra: Record<string, string> = {}, pages = ['options', 'viewer']): Promise<string[]> {
+  const root = mkdtempSync(join(tmpdir(), 'meng-pages-'));
+  try {
+    const files = { 'options.html': page('options'), 'options.ts': OPTIONS, 'viewer.html': page('viewer'), 'viewer.ts': viewer, ...extra };
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), text);
+    }
+    const out = join(root, 'dist');
+    const optionsOnly = new Set<string>();
+    await build({ ...pagesBuild({ out, define: {} }, root, pages, optionsOnly), logLevel: 'silent' });
+    const built = distFiles(out);
+    refusePermissions(built, optionsOnly);
+    return built.filter(({ bytes }) => Buffer.from(bytes).includes('permissions')).map(({ path }) => path);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('the build lets only the chunks that the Options entry alone reaches mention the permissions API', async () => {
+  assert.deepEqual((await buildPages('document.title = "viewer";\n')).map((name) => name.replace(/-[\w-]+\.js$/, '')), ['assets/options']);
+});
+
+test('the build copies nothing from a public directory', async () => {
+  assert.deepEqual((await buildPages('document.title = "viewer";\n', { 'public/ask.js': ASK })).map((name) => name.replace(/-[\w-]+\.js$/, '')), ['assets/options']);
+  const root = mkdtempSync(join(tmpdir(), 'meng-script-'));
+  const cwd = process.cwd();
+  try {
+    mkdirSync(join(root, 'public'));
+    writeFileSync(join(root, 'public/ask.js'), ASK);
+    writeFileSync(join(root, 'index.ts'), 'console.log(1);\n');
+    process.chdir(root);
+    await build({ ...scriptBuild({ out: join(root, 'dist'), define: {} }, join(root, 'index.ts'), 'content.js', 'iife'), logLevel: 'silent' });
+    assert.deepEqual(distFiles(join(root, 'dist')).map(({ path }) => path), ['content.js'], 'a one-file script build, whose root is the working directory');
+  } finally {
+    process.chdir(cwd);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the build refuses a page other than Options that reaches the permissions API through the module graph', async () => {
+  for (const [why, viewer, extra] of [
+    ['a static import of the Options module', `import { ask } from './options.ts';\ndocument.body.onclick = () => void ask();\n`, {}],
+    ['a dynamic import of the Options module', `document.body.onclick = () => void import('./options.ts').then((m) => m.ask());\n`, {}],
+    ['a module whose chunk is named like Options', `document.body.onclick = () => void import('./options-ask.ts').then((m) => m.ask());\n`, { 'options-ask.ts': ASK }],
+    ['a module shared with Options by a page that only imports it', `import './shared.ts';\n`, { 'shared.ts': 'void chrome.permissions.contains({ origins: [] });\n', 'options.ts': `import './shared.ts';\n${OPTIONS}` }],
+    ['a key the minifier folds', `const k = 'perm' + 'issions';\ndocument.body.onclick = () => void (chrome as any)[k].request({ origins: [] });\n`, {}],
+  ] as const) {
+    await assert.rejects(buildPages(viewer, extra), /the permissions API outside Options in assets\//, why);
+  }
+});
+
+test('the build refuses an emitted script that is not a chunk of the Options entry, even when no chunk imports it', async () => {
+  const script = (name: string): string => `const s = document.createElement('script');\ns.src = new URL('./${name}', import.meta.url).href;\ndocument.head.append(s);\n`;
+  for (const ext of ['js', 'mjs', 'cjs', 'txt']) {
+    const pattern = new RegExp(String.raw`the permissions API outside Options in assets/ask-[\w-]+\.${ext}`);
+    await assert.rejects(buildPages(script(`ask.${ext}`), { [`ask.${ext}`]: `${ASK}// ${'x'.repeat(5000)}\n` }), pattern, `a .${ext} asset too large to inline`);
+  }
+  await assert.rejects(buildPages('document.title = "viewer";\n', { 'viewer.html': page('viewer').replace('<body>', '<body><script>void chrome.permissions;</script>') }), /the permissions API outside Options in viewer\.html/, 'an HTML page');
+});
+
+test('the build exempts the Options entry by its path, not a page whose name contains options', async () => {
+  await assert.rejects(
+    buildPages('document.title = "viewer";\n', { 'options-extra.html': page('options-extra'), 'options-extra.ts': OPTIONS }, ['options', 'options-extra', 'viewer']),
+    /the permissions API outside Options in assets\/options-extra-[\w-]+\.js/,
+  );
+});
+
+test('the build refuses a one-file script that mentions the permissions API', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'meng-script-'));
+  try {
+    writeFileSync(join(root, 'index.ts'), `const { permissions } = chrome;\nvoid permissions.contains({ origins: [] });\n`);
+    await build({ ...scriptBuild({ out: join(root, 'dist'), define: {} }, join(root, 'index.ts'), 'content.js', 'iife'), logLevel: 'silent' });
+    assert.throws(() => refusePermissions(distFiles(join(root, 'dist')), new Set()), /the permissions API outside Options in content\.js/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the final scan judges every file by its bytes and allows only the Options chunks, the root manifest and the copied pdf.js worker', () => {
+  const asks = Buffer.from('chrome.permissions.request({ origins: [] })');
+  const worker = readFileSync(PDF_WORKER.source);
+  const sameSize = Buffer.from(worker);
+  sameSize[0] = sameSize[0]! ^ 1;
+  const optionsOnly = new Set(['assets/options-1.js']);
+  for (const [path, bytes] of [
+    ['panel.html', asks], ['assets/a.js', asks], ['assets/a.mjs', asks], ['assets/a.cjs', asks], ['assets/a.txt', asks], ['assets/a.png', asks],
+    ['ask', asks], ['data.json', asks], ['assets/manifest.json', asks], ['assets/options-2.js', asks],
+    [PDF_WORKER.path, Buffer.concat([worker, Buffer.from('\n')])], [PDF_WORKER.path, sameSize], [`assets/${PDF_WORKER.path}`, worker],
+  ] as const) {
+    assert.throws(() => refusePermissions([{ path, bytes }], optionsOnly), new RegExp(`the permissions API outside Options in ${path.replace(/\./g, '\\.')}$`), path);
+  }
+  assert.doesNotThrow(() => refusePermissions([
+    { path: 'assets/options-1.js', bytes: asks }, { path: 'manifest.json', bytes: asks }, { path: PDF_WORKER.path, bytes: worker }, { path: 'content.js', bytes: Buffer.from('console.log(1)') },
+  ], optionsOnly));
+});
+
+test('the build adds the default backend origin to the host permissions, and nothing else', () => {
+  const built = builtManifest(manifest, ['https://meng.example/some/path'], null);
+  assert.deepEqual(built.host_permissions, ['https://meng.example/*', ...manifest.host_permissions]);
+  assert.equal('key' in built, false, 'a release build has no key: the Chrome Web Store assigns the id');
+  assert.equal(builtManifest(manifest, [], 'AAAA').key, 'AAAA');
+});
+
+const here = join(import.meta.dirname, '..');
+const plain = { probe: false, store: false };
+
+test('a build with no flag loads unpacked against the project server, with the id that server lets sign in', () => {
+  const plan = buildPlan(plain, here);
+  assert.equal(plan.backend.origin, DEFAULT_BACKEND);
+  assert.equal(plan.keyFile, UNPACKED_KEY);
+  assert.equal(plan.out, join(here, 'dist'));
+  const allowed = /MENG_EXTENSION_IDS:\s*(\S+)/.exec(readFileSync(join(here, '../../deploy/gcp/compose.yaml'), 'utf8'))?.[1].split(',') ?? [];
+  assert.ok(allowed.includes(extensionId(readFileSync(UNPACKED_KEY, 'utf8').trim())), 'the unpacked id is one the deployed server lets sign in');
+  assert.equal(buildPlan({ ...plain, key: '/lane/key.b64' }, here).keyFile, '/lane/key.b64', 'an explicit key wins');
+});
+
+test('the store upload has no key, and refuses the flags of a lane build', () => {
+  const plan = buildPlan({ ...plain, store: true }, here);
+  assert.equal(plan.keyFile, null);
+  assert.equal(plan.out, join(here, 'dist-store'));
+  assert.throws(() => buildPlan({ ...plain, store: true, key: 'k', dictionary: 'http://localhost:1', probe: true }, here), /takes no --key, --dictionary, --probe$/);
+});
+
+test('the extension id is the one Chrome shows for the key', () => {
+  assert.equal(extensionId(readFileSync(UNPACKED_KEY, 'utf8').trim()), 'heejibmbojlpipmejnbbhpdfnefehckn', 'the id of deploy/gcp/README.md');
+});
+
+test('remote code is caught in every form a bundle can load it', () => {
+  for (const text of [
+    '<script type="module" src="https://cdn.example/app.js"></script>',
+    'await import("https://cdn.example/x.js")',
+    "importScripts('http://cdn.example/w.js')",
+    'import{a as b}from"https://cdn.example/m.js";',
+    '<script src="//cdn.example/app.js"></script>',
+    '<script src=https://cdn.example/app.js></script>',
+    '<script defer src = //cdn.example/app.js></script>',
+    'import("//cdn.example/x.js")',
+    'importScripts("//cdn.example/w.js")',
+    'import{a}from"//cdn.example/m.js";',
+  ]) assert.equal(loadsRemoteCode(text), true, text);
+  for (const text of [
+    '<script type="module" crossorigin src="./assets/panel.js"></script>',
+    'import("./chunk.js"); fetch("https://api.anthropic.com/v1/messages")',
+    'import{a}from"./shared.js";',
+    '<script src=./assets/panel.js></script>',
+    'import("./x.js") // see https://example.com',
+  ]) assert.equal(loadsRemoteCode(text), false, text);
+});
+
+test('the build refuses a bundle with remote code and names the file', () => {
+  assert.throws(() => refuseRemoteCode([
+    { path: 'dist/content.js', text: 'console.log(1)' },
+    { path: 'dist/panel.html', text: '<script src="https://cdn.example/x.js"></script>' },
+  ]), /remote code in dist\/panel\.html/);
+  assert.doesNotThrow(() => refuseRemoteCode([{ path: 'dist/content.js', text: 'console.log(1)' }, { path: 'dist/notes.txt', text: 'import("https://x")' }]));
+});
+
+test('every icon the manifest names is a PNG in assets/brand/app-icon whose size matches its key', () => {
+  const sized = [...Object.entries(manifest.icons), ...Object.entries(manifest.action.default_icon)];
+  assert.ok(sized.some(([size]) => size === '128'), 'Chrome Web Store needs a 128 icon');
+  for (const [size, path] of sized) {
+    const png = readFileSync(join(BRAND_ICONS, basename(path)));
+    assert.equal(png.subarray(1, 4).toString('latin1'), 'PNG', path);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [Number(size), Number(size)], path);
+  }
+  assert.deepEqual(manifestIcons(manifest), [...new Set(sized.map(([, path]) => path))]);
+});
+
+test('every __MSG_ name in the manifest has a message in each language, and the default language is Vietnamese', () => {
+  const text = readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8');
+  assert.equal(manifest.default_locale, 'vi');
+  const names = [...text.matchAll(/__MSG_(\w+)__/g)].map((match) => match[1]!);
+  assert.ok(names.includes('description'));
+  for (const locale of ['vi', 'en']) {
+    const messages = JSON.parse(readFileSync(join(import.meta.dirname, `../_locales/${locale}/messages.json`), 'utf8')) as Record<string, { message: string }>;
+    for (const name of names) assert.ok((messages[name]?.message ?? '').trim() !== '', `${locale} ${name}`);
+    assert.ok(messages.description!.message.length <= 132, `${locale} description fits the store limit of 132 characters`);
+  }
+});

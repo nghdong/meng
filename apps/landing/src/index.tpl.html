@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meng: tra từ tiếng Anh bằng AI cho người Việt</title>
+<meta name="description" content="Tiện ích Chrome giải thích từ và đoạn văn tiếng Anh bằng tiếng Việt theo đúng câu bạn đang đọc, ngay trên trang web và file PDF. Miễn phí, không cần đăng ký.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Meng: tra từ tiếng Anh bằng AI cho người Việt">
+<meta property="og:description" content="Bôi đen một từ trên trang web hay PDF, Meng giải thích bằng tiếng Việt theo đúng câu bạn đang đọc.">
+<meta property="og:image" content="https://meng.nguyenhuydong.com/share.jpg">
+<meta property="og:url" content="https://meng.nguyenhuydong.com/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png?v=2">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2">
+<link rel="canonical" href="https://meng.nguyenhuydong.com/">
+<meta name="theme-color" content="#c62a1a">
+<link rel="preload" href="fonts/DelaGothicOne-VietLatin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/AlloVariableFriendly.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="landing.css">
+<link rel="stylesheet" href="remix.css">
+</head>
+<body>
+<!--ICONS-->
+
+<a class="l-skip" href="#noi-dung" data-i18n="skip">Đến nội dung chính</a>
+
+<div class="m-marquee" id="top">
+  <div>
+    <!--MQ-->
+  </div>
+</div>
+
+<header class="l-header">
+  <div class="l-wrap l-header__bar">
+    <a class="l-logo" href="#top" id="logo"><img src="img/meng-logo.svg" width="128" height="38" alt="Meng"></a>
+    <nav class="l-nav" data-i18n-attr="aria-label:nav.label" aria-label="Chính">
+      <a class="m-btn m-btn--ghost" href="#cach-dung" data-i18n="nav.how">Cách dùng</a>
+      <a class="m-btn m-btn--ghost" href="#tinh-nang" data-i18n="nav.feat">Tính năng</a>
+      <a class="m-btn m-btn--ghost" href="#key-rieng" data-i18n="nav.key">AI riêng</a>
+      <a class="m-btn m-btn--ghost" href="#hoi-dap" data-i18n="nav.faq">Hỏi đáp</a>
+    </nav>
+    <div class="l-header__end">
+      <div class="m-seg l-lang" role="radiogroup" data-i18n-attr="aria-label:lang.label" aria-label="Ngôn ngữ">
+        <button type="button" role="radio" aria-checked="true" data-lang="vi" aria-label="Tiếng Việt">VI</button>
+        <button type="button" role="radio" aria-checked="false" data-lang="en" aria-label="English">EN</button>
+      </div>
+      <a class="m-btn l-header__app" href="https://meng-app.nguyenhuydong.com/" rel="noopener" data-i18n="btn.app">Mở kho từ</a>
+      <a class="m-btn m-btn--primary l-header__cta" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener" data-i18n="btn.add">Thêm vào Chrome</a>
+      <button class="m-btn m-btn--icon l-menu-toggle" type="button" aria-expanded="false" aria-controls="l-menu" data-i18n-attr="aria-label:menu.open" aria-label="Mở menu"><svg class="i i--20" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    </div>
+    <div class="m-card l-menu" id="l-menu" hidden>
+      <a class="l-menu__link" href="#cach-dung" data-i18n="nav.how">Cách dùng</a>
+      <a class="l-menu__link" href="#tinh-nang" data-i18n="nav.feat">Tính năng</a>
+      <a class="l-menu__link" href="#key-rieng" data-i18n="nav.key">AI riêng</a>
+      <a class="l-menu__link" href="#hoi-dap" data-i18n="nav.faq">Hỏi đáp</a>
+      <hr class="l-menu__sep">
+      <a class="m-btn m-btn--primary" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener" data-i18n="btn.add">Thêm vào Chrome</a>
+      <a class="m-btn" href="https://meng-app.nguyenhuydong.com/" rel="noopener" data-i18n="btn.app">Mở kho từ</a>
+    </div>
+  </div>
+</header>
+
+<main id="noi-dung">
+
+<!-- ============ Hero ============ -->
+<section class="l-hero x-hero" data-section="hero" aria-labelledby="hero-h">
+  <div class="l-wrap x-hero__grid">
+    <div class="x-hero__text">
+      <h1 class="x-hero__title" id="hero-h">
+        <span class="x-hero__pre" data-i18n="hero.pre">Đọc tiếng Anh,</span>
+        <span class="m-display x-hero__big" data-i18n="hero.big">Hết đoán <span class="m-red">mò.</span></span>
+      </h1>
+      <div class="x-hero__stickers">
+        <span class="m-badge m-sticker m-badge--yellow x-tilt-l" data-i18n="hero.s1">0 đồng. Thật.</span>
+        <span class="m-badge m-sticker x-tilt-r"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="hero.s2">Không cần đăng ký.</span></span>
+      </div>
+      <p class="x-hero__lead" data-i18n="hero.lead">Bôi đen một từ trên trang web hay file PDF. Meng giải thích bằng tiếng Việt theo <span class="m-mark">đúng câu</span> bạn đang đọc, rồi tự lưu lại. Không quảng cáo. Không cần thẻ. Không bắt đăng ký.</p>
+      <div class="l-cta" id="hero-cta">
+        <a class="m-btn m-btn--primary m-btn--lg" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener"><svg class="i i--20" aria-hidden="true"><use href="#i-chrome"/></svg><span data-i18n="btn.add">Thêm vào Chrome</span></a>
+        <button class="m-btn m-btn--lg" type="button" id="demo-replay" data-i18n="hero.see">Xem nó chạy</button>
+      </div>
+      <div class="l-hero__phone">
+        <span data-i18n="hero.phone">Meng chạy trên Chrome máy tính. Chép link để mở lại trên máy tính.</span>
+        <button class="m-btn m-btn--sm" type="button" id="copy-link"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span data-i18n="hero.copy">Chép link</span></button>
+      </div>
+      <p class="l-hero__micro" data-i18n="hero.micro">30 lượt đầu tiên khỏi đăng ký. Đăng nhập Google thì 1.000 lượt mỗi ngày, vẫn 0 đồng.</p>
+    </div>
+
+    <div class="l-demo x-demo" id="demo">
+      <svg class="l-demo__sun" viewBox="0 0 420 420" aria-hidden="true"><polygon points="210.0,10.0 243.8,61.8 296.8,29.8 304.8,91.2 366.4,85.3 346.9,144.0 405.0,165.5 362.0,210.0 405.0,254.5 346.9,276.0 366.4,334.7 304.8,328.8 296.8,390.2 243.8,358.2 210.0,410.0 176.2,358.2 123.2,390.2 115.2,328.8 53.6,334.7 73.1,276.0 15.0,254.5 58.0,210.0 15.0,165.5 73.1,144.0 53.6,85.3 115.2,91.2 123.2,29.8 176.2,61.8" fill="#ffd23f" stroke="#1f0b05" stroke-width="6" stroke-linejoin="round"/><circle cx="210" cy="210" r="96" fill="#f0a820" stroke="#1f0b05" stroke-width="5"/><circle cx="210" cy="210" r="70" fill="none" stroke="#1f0b05" stroke-width="3" stroke-dasharray="2 12" stroke-linecap="round"/></svg>
+      <button type="button" class="l-demo__bird m-bob x-poke" data-pose="normal" data-cameo="hero" data-i18n-attr="aria-label:demo.bird" aria-label="Chim Lạc, linh vật của Meng, đậu trên khung trình duyệt. Bấm để chọc.">
+        <picture class="pose-normal"><source media="(max-width: 760px)" srcset="img/chim-lac-normal-m.svg"><img class="pose-normal" src="img/chim-lac-normal-l.svg" width="176" height="176" alt=""></picture>
+        <picture class="pose-think"><source media="(max-width: 760px)" srcset="img/chim-lac-think-m.svg"><img class="pose-think" src="img/chim-lac-think-l.svg" width="176" height="176" alt=""></picture>
+        <picture class="pose-happy"><source media="(max-width: 760px)" srcset="img/chim-lac-happy-m.svg"><img class="pose-happy" src="img/chim-lac-happy-l.svg" width="176" height="176" alt=""></picture>
+      </button>
+      <p class="l-say x-say x-say--hero" data-say="hero" data-i18n="say.hero">Bấm vào chữ có gạch chấm. Tôi giải thích cho, khỏi đoán.</p>
+      <div class="l-demo__frame">
+      <div class="m-window x-win l-demo__win">
+        <div class="m-window__bar x-bar--sky"><i></i><i></i><i></i><span class="l-demo__tab"><b>matchday.example</b><span class="x-quip" data-i18n="bar.hero">đang đọc, mới gặp 3 chữ lạ</span></span></div>
+        <!--P:demo-->
+      </div>
+      <span class="m-badge m-sticker m-badge--jade l-demo__saved" id="demo-saved"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="demo.saved">Đã lưu lại</span></span>
+      </div>
+      <span class="x-hand x-hand--hero1" aria-hidden="true"><span data-i18n="hand.hero1">nghĩa theo đúng câu này</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      <span class="x-hand x-hand--hero2" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.hero2">tự lưu, khỏi chép</span></span>
+      <p class="l-demo__hint"><svg class="i" aria-hidden="true"><use href="#i-pointer"/></svg><span data-i18n="demo.hint">Bản mô phỏng. Bấm thử vào một từ có gạch chân trong bài.</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Honest brag: where the customer logos usually go ============ -->
+<section class="l-brag x-brag" data-section="brag" aria-labelledby="brag-h">
+  <div class="l-wrap">
+    <h2 class="m-display x-brag__h" id="brag-h" data-i18n="brag.h"><span class="l-nb">Đoạn này lẽ ra</span> <span class="l-nb">để khoe khách hàng.</span></h2>
+    <div class="x-brag__sub">
+      <p data-i18n="brag.p">Nhưng Meng mới ra mắt, chưa có logo công ty nào để dán lên. Nên Meng khoe tạm những thứ mình không có:</p>
+      <div class="x-cameo x-cameo--brag">
+        <p class="l-say x-say" data-say="brag" data-i18n="say.brag">Logo khách hàng á? Có tôi đứng đây rồi còn gì.</p>
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="brag" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-happy-m.svg" width="120" height="120" alt=""></button>
+      </div>
+    </div>
+    <ul class="l-zero x-zero">
+      <li class="l-rise"><span class="l-zero__n" aria-hidden="true">0</span><h3><span class="l-sr">0 </span><span data-i18n="z1.h">quảng cáo</span></h3><p data-i18n="z1.p">Không banner, không cửa sổ mời mua.</p></li>
+      <li class="l-rise"><span class="l-zero__n" aria-hidden="true">0</span><h3><span class="l-sr">0 </span><span data-i18n="z2.h">gói trả phí</span></h3><p data-i18n="z2.p">Không Pro, không Premium, không “dùng thử 7 ngày”.</p></li>
+      <li class="l-rise"><span class="l-zero__n" aria-hidden="true">0</span><h3><span class="l-sr">0 </span><span data-i18n="z3.h">công cụ theo dõi</span></h3><p data-i18n="z3.p">Bạn không tra thì nội dung trang không đi đâu cả.</p></li>
+      <li class="l-rise"><span class="l-zero__n" aria-hidden="true">0</span><h3><span class="l-sr">0 </span><span data-i18n="z4.h">lần bắt đăng ký</span></h3><p data-i18n="z4.p">Cài xong là tra. 30 lượt đầu khỏi cần tài khoản.</p></li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Context: one word, two meanings ============ -->
+<section class="x-ctx" data-section="context" aria-labelledby="ctx-h">
+  <span class="x-ghost" aria-hidden="true">charge</span>
+  <div class="l-wrap">
+    <div class="x-ctx__head">
+      <h2 class="m-display" id="ctx-h" data-i18n="ctx.h"><span class="l-nb">Dịch từng chữ</span> <span class="l-nb">thì đoán mò.</span> <span class="l-nb x-ctx__h2">Meng đọc cả câu.</span></h2>
+      <p data-i18n="ctx.p">Một từ có năm bảy nghĩa. Meng đọc cả câu rồi chỉ nói nghĩa đang dùng ở đây, kèm lời giải thích và bản dịch của cả câu. Câu trả lời luôn bằng tiếng Việt.</p>
+    </div>
+    <div class="x-ctx__stage">
+      <div class="m-window x-win x-win--cream x-ctx__win" aria-hidden="true">
+        <div class="m-window__bar x-bar--sky"><i></i><i></i><i></i><span class="l-demo__tab"><b data-i18n="ctx.tab">Một từ, hai câu, hai nghĩa</b><span class="x-quip" data-i18n="bar.ctx">từ điển thì đưa cả chục</span></span></div>
+        <div class="x-win__body x-win__body--paper">
+          <!--P:ctx-->
+        </div>
+      </div>
+      <span class="x-hand x-hand--ctx1" aria-hidden="true"><span data-i18n="hand.ctx1">câu này: sạc pin</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      <span class="x-hand x-hand--ctx2" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.ctx2">câu kia: thu tiền</span></span>
+      <div class="x-cameo x-cameo--ctx">
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="ctx" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-think-m.svg" width="120" height="120" alt=""></button>
+        <p class="l-say x-say" data-say="ctx" data-i18n="say.ctx">Năm bảy nghĩa, tôi chọn đúng một. Không cần cảm ơn đâu. Cảm ơn cũng được.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Steps ============ -->
+<section class="l-steps x-steps" id="cach-dung" data-section="steps" aria-labelledby="steps-h">
+  <div class="l-wrap">
+    <div class="l-head">
+      <h2 class="m-display" id="steps-h" data-i18n="steps.h"><span class="l-nb">Ba bước.</span> <span class="l-nb">Không có bước bốn.</span></h2>
+    </div>
+    <ol class="l-steps__grid x-steps__grid">
+      <li class="m-card l-step l-rise">
+        <span class="x-step__n" aria-hidden="true">1</span>
+        <div class="l-step__art" aria-hidden="true"><p class="l-step__line">a <span class="m-sel">relentless</span> press<svg class="i"><use href="#i-pointer"/></svg></p></div>
+        <h3 data-i18n="s1.h">Bôi đen</h3>
+        <p data-i18n="s1.p">Kéo chuột qua một từ, một câu hay cả đoạn. Nhấp đúp vào một từ cũng được.</p>
+      </li>
+      <li class="m-card l-step l-rise">
+        <span class="x-step__n" aria-hidden="true">2</span>
+        <div class="l-step__art l-step__art--m" aria-hidden="true"><p class="l-step__line">a <span class="m-sel">relentless</span><span class="l-mdot-at"><span class="l-mdot l-mdot--lg is-bloom"><span class="l-mdot__v">M</span><svg class="i"><use href="#i-pointer"/></svg></span></span> press</p><div class="l-step__keys"><em data-i18n="s2.or">hoặc</em><span class="l-kbd l-kbd--sm" data-alt-key>Alt</span><span class="l-kbd l-kbd--sm">M</span></div></div>
+        <h3 data-i18n="s2.h">Bấm nút M</h3>
+        <p data-i18n="s2.p">Một chấm đỏ nhỏ hiện ở cuối chữ bạn chọn. Rê chuột tới là nó nở thành nút M. Lười với chuột thì nhấn <span data-alt-m>Alt+M</span>.</p>
+      </li>
+      <li class="m-card l-step l-rise">
+        <span class="x-step__n" aria-hidden="true">3</span>
+        <div class="l-step__art" aria-hidden="true"><!--P:step3--></div>
+        <h3 data-i18n="s3.h">Đọc nghĩa, đọc tiếp</h3>
+        <p data-i18n="s3.p">Nghĩa hiện ngay tại chỗ, bằng tiếng Việt. Từ tự lưu lại, bạn khỏi phải chép.</p>
+      </li>
+    </ol>
+    <div class="x-cameo x-cameo--steps">
+      <button type="button" class="x-cameo__bird x-poke" data-cameo="steps" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-cheer-m.svg" width="120" height="120" alt=""></button>
+      <p class="l-say x-say" data-say="steps" data-i18n="say.steps">Thật ra có bước bốn: khoe Meng với bạn bè. Không bắt buộc. Nhưng tôi sẽ nhớ ai không khoe.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Features ============ -->
+<section class="x-feat" id="tinh-nang" data-section="features" aria-labelledby="feat-h">
+  <div class="l-wrap">
+    <div class="l-head x-feat__head">
+      <h2 class="m-display" id="feat-h" data-i18n="feat.h"><span class="l-nb">Đọc tới đâu,</span> <span class="l-nb">tra tới đó.</span></h2>
+      <p data-i18n="feat.sub">Khỏi mở tab mới, khỏi dán sang trang dịch, khỏi chép từ ra sổ.</p>
+    </div>
+
+    <article class="x-row" data-card="passage">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker m-badge--yellow x-tilt-l" data-i18n="fb.tag">Cả đoạn</span>
+        <h3 data-i18n="fb.h">Bí cả đoạn? Bôi đen cả đoạn.</h3>
+        <p data-i18n="fb.p">Meng không chê dài: một câu dài hay cả đoạn văn tới 3.000 ký tự. Bản dịch tiếng Việt hiện dần ngay khi AI viết.</p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win" aria-hidden="true">
+          <div class="m-window__bar x-bar--sky"><i></i><i></i><i></i><span class="l-demo__tab"><b>learning-science.example</b><span class="x-quip" data-i18n="bar.pass">đoạn dài, khỏi sợ</span></span></div>
+          <div class="x-win__body x-win__body--paper x-win__body--page">
+            <div class="x-page x-page--top" aria-hidden="true"><div class="x-page__nav"><b>learning<span>science</span></b><i></i><i></i><i></i></div><p class="x-page__kick">Memory · Study habits</p><p class="x-page__h">Why cramming feels good and works badly</p></div>
+            <!--P:passage-->
+            <div class="x-page x-page--after" aria-hidden="true"><p>Researchers call this the <u>spacing</u> effect. Each short session forces you to recall what you half forgot, and that small struggle is what makes the memory <u>durable</u>.</p></div>
+          </div>
+        </div>
+        <span class="x-hand x-hand--pass" aria-hidden="true"><span data-i18n="hand.pass">hiện dần, chưa xong đã đọc được</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      </div>
+    </article>
+
+    <article class="x-row x-row--flip" data-card="revisit">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker x-tilt-r" data-i18n="fc.tag">Mất mạng vẫn chạy</span>
+        <h3 data-i18n="fc.h">Tra một lần. Gặp lại là nhớ.</h3>
+        <p data-i18n="fc.p">Quay lại trang cũ, chỗ bạn từng tra đã gạch chân sẵn. Rê chuột là thấy nghĩa, kể cả khi mất mạng.</p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win" aria-hidden="true">
+          <div class="m-window__bar x-bar--mint"><i></i><i></i><i></i><span class="l-demo__tab"><b>matchday.example</b><span class="x-quip" data-i18n="bar.rev">tra hôm qua, hôm nay mất mạng</span></span></div>
+          <div class="x-win__body x-win__body--paper x-win__body--page">
+            <div class="x-page x-page--top" aria-hidden="true"><div class="x-page__nav"><b>match<span>day</span></b><i></i><i></i><i></i></div><p class="x-page__kick">Football · Match report</p><p class="x-page__h">Three points nobody saw coming</p></div>
+            <!--P:revisit-->
+          </div>
+        </div>
+        <span class="x-hand x-hand--rev" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.rev">rê chuột là nhớ lại</span></span>
+      </div>
+    </article>
+
+    <article class="x-row" data-card="pdf">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker m-badge--yellow x-tilt-r" data-i18n="fd.tag">PDF</span>
+        <h3 data-i18n="fd.h">PDF cũng tra. Khỏi chép ra trang dịch.</h3>
+        <p data-i18n="fd.p">Giáo trình, bài báo khoa học, đề IELTS: mở bằng trình đọc PDF của Meng rồi tra như trên web. Tô màu, ghi chú, chia đôi màn hình để vừa đọc vừa đối chiếu.</p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win" aria-hidden="true">
+          <div class="m-window__bar x-bar--pink"><i></i><i></i><i></i><span class="l-demo__tab"><b>ielts-reading.pdf</b><span class="x-quip" data-i18n="bar.pdf">còn 40 phút, bình tĩnh</span></span></div>
+          <div class="x-win__body"><!--P:pdf--></div>
+        </div>
+        <span class="x-tape x-tape--tr" aria-hidden="true"></span>
+        <div class="x-loupe" data-loupe-for=".l-rd__sheet .m-mark" data-loupe-scale="1.7" data-loupe-dx="0" data-loupe-dy="0" aria-hidden="true"><div class="x-loupe__lens"><div class="x-loupe__view"></div></div><span class="x-loupe__handle"></span></div>
+        <span class="x-hand x-hand--pdf" aria-hidden="true"><span data-i18n="hand.pdf">bài đọc bên trái, câu hỏi bên phải</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      </div>
+    </article>
+
+    <article class="x-row x-row--flip" data-card="panel">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker x-tilt-l" data-i18n="fe.tag">Side panel</span>
+        <h3 data-i18n="fe.h">Cả trang trong một cột.</h3>
+        <p data-i18n="fe.p">Side panel gom mọi từ bạn đã tra trên trang đang mở. Bấm một từ để mở lời giải thích và nhảy tới đúng chỗ. Trang nào rối mắt thì tắt gạch chân riêng trang đó, ngay trong nút ⋯.</p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win x-win--narrow" aria-hidden="true">
+          <div class="m-window__bar x-bar--sky"><i></i><i></i><i></i><span class="l-demo__tab"><b>Meng · side panel</b><span class="x-quip" data-i18n="bar.panel">cả trang trong một cột</span></span></div>
+          <div class="x-win__body"><!--P:panel--></div>
+        </div>
+        <span class="x-hand x-hand--panel1" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.panel1">bấm là nhảy tới đúng chỗ</span></span>
+        <span class="x-hand x-hand--panel2" aria-hidden="true"><span data-i18n="hand.panel2">tắt gạch chân ở đây</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      </div>
+    </article>
+
+    <article class="x-row" data-card="vault">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker m-badge--yellow x-tilt-l" data-i18n="ff.tag">Khi đăng nhập</span>
+        <h3 data-i18n="ff.h">Kho từ của bạn, trên web.</h3>
+        <p data-i18n="ff.p">Đăng nhập là mọi từ đã tra gom về một chỗ, xếp theo từ gốc, kèm từng câu bạn đã gặp. Tìm, xếp, bỏ tuỳ ý.</p>
+        <p><a class="m-btn m-btn--yellow" href="https://meng-app.nguyenhuydong.com/" rel="noopener"><span data-i18n="btn.app">Mở kho từ</span><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win x-win--salmon" aria-hidden="true">
+          <div class="m-window__bar x-bar--yellow"><i></i><i></i><i></i><span class="l-demo__tab"><b>meng-app.nguyenhuydong.com</b><span class="x-quip" data-i18n="bar.vault">kho từ của bạn</span></span></div>
+          <div class="x-win__body"><!--P:vault--></div>
+        </div>
+        <span class="x-tape x-tape--tl" aria-hidden="true"></span>
+      </div>
+    </article>
+
+    <div class="x-cameo x-cameo--feat">
+      <button type="button" class="x-cameo__bird x-poke" data-cameo="feat" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img class="m-halo--sm" src="img/chim-lac-happy-m.svg" width="120" height="120" alt=""></button>
+      <p class="l-say x-say" data-say="feat" data-i18n="say.feat">Năm tính năng, không cái nào bắt trả tiền. Tôi kiểm tra kỹ rồi.</p>
+    </div>
+  </div>
+</section>
+
+<div class="x-band-wrap"><div class="m-marquee x-band x-band--red" aria-hidden="true">
+  <div>
+    <!--MQ2-->
+  </div>
+</div></div>
+
+<!-- ============ Free ============ -->
+<section class="l-free x-free" id="mien-phi" data-section="free" aria-labelledby="free-h">
+  <div class="l-wrap">
+    <div class="x-free__head">
+      <h2 class="m-display" id="free-h"><span class="x-free__big" data-i18n="free.big"><span class="x-digit">0</span> đồng.</span> <span class="x-free__rest" data-i18n="free.h"><span class="l-nb">Không phải dùng thử.</span> <span class="l-nb">Không có gói Pro.</span> <span class="l-nb">Thật.</span></span></h2>
+      <p data-i18n="free.sub">Meng không bán gói, không khoá tính năng nào sau bức tường trả tiền. Meng trả tiền AI cho lượt miễn phí. Ai cần nhiều hơn thì dùng AI riêng.</p>
+    </div>
+    <div class="x-tags">
+      <div class="x-tag l-rise"><span class="x-tag__hole" aria-hidden="true"></span><span class="x-tag__big">30</span><span class="x-tag__unit" data-i18n="free.c1.u">lượt thử</span><h3 data-i18n="free.c1.h">Khỏi đăng ký</h3><p data-i18n="free.c1.p">Cài xong là tra. 30 lượt đầu không cần tài khoản.</p></div>
+      <div class="x-tag x-tag--cream l-rise"><span class="x-tag__hole" aria-hidden="true"></span><span class="x-tag__big" data-i18n="free.c2.n">1.000</span><span class="x-tag__unit" data-i18n="free.c2.u">lượt mỗi ngày</span><h3 data-i18n="free.c2.h">Đăng nhập Google</h3><p data-i18n="free.c2.p">Kho từ theo bạn sang máy khác. Vẫn 0 đồng.</p></div>
+      <div class="x-tag x-tag--red l-rise"><span class="x-tag__hole" aria-hidden="true"></span><span class="x-tag__big x-tag__big--word" data-i18n="free.c3.n">Không đếm</span><span class="x-tag__unit" data-i18n="free.c3.u">với AI riêng</span><h3 data-i18n="free.c3.h">Tài khoản Gemini hoặc Claude của bạn</h3><p data-i18n="free.c3.p">Gemini có gói miễn phí. Meng không tính lượt nào của bạn.</p></div>
+    </div>
+    <div class="x-free__foot">
+      <p data-i18n="free.foot">Tiền AI cho lượt miễn phí do người làm Meng tự trả. Nên mới có giới hạn, và không có cái bẫy nào.</p>
+      <a class="l-link" href="#faq-free"><span data-i18n="free.why">Vì sao miễn phí được?</span><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="x-cameo x-cameo--free">
+      <p class="l-say x-say" data-say="free" data-i18n="say.free">Tôi đi tìm gói Pro khắp nơi rồi. Không có thật. Tôi cũng sốc.</p>
+      <button type="button" class="x-cameo__bird x-poke" data-cameo="free" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-cheer-m.svg" width="120" height="120" alt=""></button>
+    </div>
+  </div>
+</section>
+
+<div class="x-band-wrap"><div class="m-marquee m-marquee--yellow x-band x-band--tilt" aria-hidden="true">
+  <div>
+    <!--KQ-->
+  </div>
+</div></div>
+
+<!-- ============ Own key ============ -->
+<section class="l-key x-key" id="key-rieng" data-section="key" aria-labelledby="key-h">
+  <div class="l-wrap">
+    <div class="x-key__head">
+      <div class="l-head">
+        <h2 class="m-display" id="key-h" data-i18n="key.h"><span class="l-nb">AI của bạn.</span> <span class="l-nb">Tiền của bạn.</span> <span class="l-nb">Luật của bạn.</span></h2>
+        <p data-i18n="key.sub">Phần này không bắt buộc: lượt miễn phí đủ cho hầu hết mọi người. Nhưng nếu muốn tra không giới hạn, bạn có thể đưa Meng key của tài khoản Gemini hoặc Claude. Meng gọi thẳng tới AI, không qua server Meng, và vẫn không lấy đồng nào.</p>
+        <div class="x-what">
+          <svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg>
+          <div>
+            <h3 data-i18n="what.h">Key là gì?</h3>
+            <p data-i18n="what.p">Giống mật khẩu Wi-Fi. Google hoặc Anthropic cấp cho bạn một dãy chữ dài, kiểu <code>AIzaSy…</code>. Dán vào Meng thì Meng tra bằng tài khoản AI của bạn thay vì lượt của Meng. Key Gemini lấy miễn phí ở Google AI Studio trong khoảng một phút.</p>
+          </div>
+        </div>
+      </div>
+      <div class="x-cameo x-cameo--key">
+        <p class="l-say x-say" data-say="key" data-i18n="say.key">Bỏ qua phần này vẫn dùng Meng bình thường. Nhưng cuộn nhanh quá là tôi dỗi.</p>
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="key" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-normal-m.svg" width="120" height="120" alt=""></button>
+      </div>
+    </div>
+    <div class="l-key__grid x-key__grid">
+      <!--P:route-->
+
+      <div class="x-key__art">
+        <div class="m-window x-win l-optwin" role="img" data-i18n-attr="aria-label:opts.alt" aria-label="Trang Tuỳ chọn của Meng khi đang dùng AI riêng: lượt miễn phí để dành, hai key Gemini và Claude, key 1 thử trước, key 2 dự phòng">
+          <div class="m-window__bar x-bar--yellow"><i></i><i></i><i></i><span class="l-demo__tab"><b data-i18n="opts.title">Tuỳ chọn của Meng</b><span class="x-quip" data-i18n="bar.opts">AI riêng đang chạy</span></span></div>
+          <!--P:opts-->
+        </div>
+        <div class="x-loupe x-loupe--label-left" data-loupe-for=".l-opt__krow .m-count, .l-opt__krow b" data-loupe-scale="1.7" data-loupe-at="left" data-loupe-ring="pill" data-loupe-dx="-12" data-loupe-dy="90" aria-hidden="true"><div class="x-loupe__lens"><div class="x-loupe__view"></div></div><span class="x-loupe__handle"></span><span class="x-loupe__label" data-i18n="hand.key">key 1 lỗi? key 2 vào thay</span></div>
+        <span class="x-hand x-hand--key" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.key">key 1 lỗi? key 2 vào thay</span></span>
+      </div>
+    </div>
+
+    <ul class="l-key__cards x-key__cards">
+      <li class="m-card l-kcard l-rise"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg><h3 data-i18n="k1.h">Key nằm trên máy bạn</h3><p data-i18n="k1.p">Meng lưu key trong trình duyệt của bạn, không gửi về server Meng.</p></li>
+      <li class="m-card l-kcard l-rise"><svg class="i" aria-hidden="true"><use href="#i-shuffle"/></svg><h3 data-i18n="k2.h">Hai key, tự đổi khi cần</h3><p data-i18n="k2.p">Nhập cả hai và chọn key nào thử trước. Key đầu trục trặc thì Meng thử key sau ngay trong lượt tra đó.</p></li>
+      <li class="m-card l-kcard l-rise"><svg class="i" aria-hidden="true"><use href="#i-road"/></svg><h3 data-i18n="k3.h">Hết lượt miễn phí vẫn tra tiếp</h3><p data-i18n="k3.p">Lượt của Meng và key của bạn là hai đường riêng. Đường này tắc thì đi đường kia.</p></li>
+      <li class="m-card l-kcard l-rise"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg><h3 data-i18n="k4.h">Không muốn AI? Tắt đi</h3><p data-i18n="k4.p">Tắt giải thích bằng AI cho từ đơn, Meng vẫn tra từ điển: có phiên âm và nghĩa tiếng Việt, không tốn lượt nào.</p></li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Data ============ -->
+<section class="l-data x-data" id="du-lieu" data-section="data" aria-labelledby="data-h">
+  <div class="l-wrap">
+    <div class="l-head">
+      <h2 class="m-display" id="data-h" data-i18n="data.h"><span class="l-nb">Từ của bạn,</span> <span class="l-nb">ở nơi bạn chọn.</span></h2>
+      <p data-i18n="data.sub">Meng không giữ chân bạn bằng dữ liệu. Muốn đi lúc nào cũng được, từ đi theo bạn.</p>
+    </div>
+    <ul class="l-data__grid x-data__grid">
+      <li class="m-card l-dcard l-rise"><div class="l-dcard__top"><span class="l-dcard__icon"><svg class="i i--20" aria-hidden="true"><use href="#i-laptop"/></svg></span><span class="m-badge m-badge--jade" data-i18n="d1.b">Luôn có</span></div><h3 data-i18n="d1.h">Máy này</h3><p data-i18n="d1.p">Chưa đăng nhập, mọi lượt tra được lưu trên máy bạn. Dùng lượt miễn phí thì server Meng chỉ chuyển chữ bạn tra tới AI, không giữ lại.</p></li>
+      <li class="m-card l-dcard l-rise"><div class="l-dcard__top"><span class="l-dcard__icon"><svg class="i i--20" aria-hidden="true"><use href="#i-file"/></svg></span><span class="m-badge" data-i18n="d2.b">Không cần mạng</span></div><h3 data-i18n="d2.h">Một file</h3><p data-i18n="d2.p">Xuất mọi thứ trên máy ra một file. Nhập lại được vào Meng ở bất kỳ server nào.</p></li>
+      <li class="m-card l-dcard l-rise"><div class="l-dcard__top"><span class="l-dcard__icon"><svg class="i i--20" aria-hidden="true"><use href="#i-cloud"/></svg></span><span class="m-badge" data-i18n="d3.b">Tuỳ chọn</span></div><h3 data-i18n="d3.h">Tài khoản Google</h3><p data-i18n="d3.p">Đăng nhập để đồng bộ giữa các máy và mở kho từ trên web. Xoá tài khoản là xoá kho từ trên server.</p></li>
+      <li class="m-card l-dcard l-rise"><div class="l-dcard__top"><span class="l-dcard__icon"><svg class="i i--20" aria-hidden="true"><use href="#i-server"/></svg></span><span class="m-badge" data-i18n="d4.b">Cho dân kỹ thuật</span></div><h3 data-i18n="d4.h">Server của riêng bạn</h3><p data-i18n="d4.p">Chạy Meng bằng một container Docker, rồi trỏ tiện ích về địa chỉ đó.</p></li>
+    </ul>
+    <p class="l-data__foot"><a class="l-link" href="https://meng-app.nguyenhuydong.com/privacy.html" rel="noopener"><span data-i18n="data.privacy">Đọc chính sách quyền riêng tư</span><svg class="i" aria-hidden="true"><use href="#i-ext"/></svg></a></p>
+  </div>
+</section>
+
+<!-- ============ Chim Lạc: a short opening of the story told in full at /chim-lac ============ -->
+<section class="x-lac" id="chim-lac" data-section="chim-lac" aria-labelledby="lac-h">
+  <div class="l-wrap x-lac__grid">
+    <div class="x-lac__text">
+      <span class="m-badge m-sticker m-badge--yellow x-tilt-l" data-i18n="lac.tag">Linh vật của Meng</span>
+      <h2 class="m-display x-lac__h" id="lac-h" data-i18n="lac.h"><span class="l-nb">Tôi không phải</span> <span class="l-nb x-lac__red">gà con.</span></h2>
+      <p class="x-lac__p" data-i18n="lac.p">Con chim tròn bạn gặp khắp trang này là chim Lạc. Cụ tổ nhà nó bay trên mặt trống đồng Đông Sơn từ hơn 2.000 năm trước. Nó có cả một câu chuyện, và rất muốn kể.</p>
+      <ol class="x-lac__beats" aria-hidden="true">
+        <li data-i18n="lac.b1">Mặt trống đồng</li>
+        <li data-i18n="lac.b2">Phóng to vào cụ tổ</li>
+        <li data-i18n="lac.b3">Nghe nó cà khịa</li>
+      </ol>
+      <div class="l-cta">
+        <a class="m-btn m-btn--yellow m-btn--lg" href="/chim-lac"><span data-i18n="lac.cta">Nghe đủ chuyện</span><svg class="i i--20" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <p class="x-lac__note" data-i18n="lac.note">Chừng hai phút cuộn. Có trống đồng, có sổ hộ khẩu, có câu đố.</p>
+    </div>
+    <div class="x-lac__art">
+      <figure class="x-lac__photo">
+        <div class="x-lac__frame" role="img" data-i18n-attr="aria-label:lac.alt" aria-label="Ảnh thật mặt trống đồng Đông Sơn, phóng to dần vào một con chim Lạc đang bay ở vành ngoài: cổ dài, cánh xoè như răng lược, đuôi xoè">
+          <img class="x-lac__drum" src="img/trong-dong.jpg" width="1600" height="1200" alt="" loading="lazy" decoding="async">
+          <img class="x-lac__close" src="img/cu-to.jpg" width="480" height="360" alt="" loading="lazy" decoding="async">
+          <span class="m-badge m-sticker x-lac__tag" data-i18n="lac.cuto">Cụ tổ nhà tôi</span>
+          <span class="x-lac__zoom" aria-hidden="true">× 1</span>
+        </div>
+        <figcaption class="x-lac__credit" data-i18n="lac.credit">Ảnh thật: trống đồng Đông Sơn ở Bảo tàng Lịch sử Quốc gia. Bình Giang (2009), Wikimedia Commons, phạm vi công cộng.</figcaption>
+      </figure>
+      <div class="x-cameo x-cameo--lac">
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="lac" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img class="m-halo--sm" src="img/chim-lac-normal-m.svg" width="120" height="120" alt=""></button>
+        <p class="l-say x-say" data-say="lac" data-i18n="say.lac">Gà con á? Nhìn kỹ cái trống này đi.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="l-faq x-faq" id="hoi-dap" data-section="faq" aria-labelledby="faq-h">
+  <div class="l-wrap l-faq__grid">
+    <div class="l-faq__side">
+      <h2 class="m-display" id="faq-h" data-i18n="faq.h"><span class="l-nb">Hỏi thẳng.</span> <span class="l-nb">Đáp thật.</span></h2>
+      <div class="l-faq__bird">
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="faq" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-think-m.svg" width="132" height="132" alt=""></button>
+        <p class="l-say x-say" data-say="faq" data-i18n="faq.say">Câu nào khó quá thì… tôi tra.</p>
+      </div>
+    </div>
+    <div class="l-faq__list">
+<!--P:faq-->
+      <details class="l-qa">
+        <summary><span data-i18n="q9.q">Con chim kia là gà con à?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q9.a">Không. Đó là chim Lạc, loài chim bay trên mặt trống đồng Đông Sơn, vẽ lại cho tròn trịa. Nó nghe câu hỏi này nhiều lắm rồi, và lần nào cũng dỗi.</p><p><a class="l-link" href="/chim-lac"><span data-i18n="q9.link">Nghe nó tự kể đủ chuyện</span><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a></p></div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Closing call ============ -->
+<section class="l-end x-end" data-section="end" aria-labelledby="end-h">
+  <div class="l-wrap l-end__grid">
+    <div class="l-end__text">
+      <h2 class="m-display" id="end-h" data-i18n="end.h">Tra từ đầu tiên trong một phút.</h2>
+      <p data-i18n="end.p">0 đồng, không cần tài khoản. Chrome 120 trở lên, trên máy tính.</p>
+      <div class="l-cta">
+        <a class="m-btn m-btn--yellow m-btn--lg" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener"><svg class="i i--20" aria-hidden="true"><use href="#i-chrome"/></svg><span data-i18n="btn.add">Thêm vào Chrome</span></a>
+        <a class="m-btn m-btn--lg" href="https://meng-app.nguyenhuydong.com/" rel="noopener" data-i18n="btn.app">Mở kho từ</a>
+      </div>
+    </div>
+    <div class="l-end__art x-end__art">
+      <svg viewBox="0 0 420 420" aria-hidden="true"><polygon points="210.0,10.0 243.8,61.8 296.8,29.8 304.8,91.2 366.4,85.3 346.9,144.0 405.0,165.5 362.0,210.0 405.0,254.5 346.9,276.0 366.4,334.7 304.8,328.8 296.8,390.2 243.8,358.2 210.0,410.0 176.2,358.2 123.2,390.2 115.2,328.8 53.6,334.7 73.1,276.0 15.0,254.5 58.0,210.0 15.0,165.5 73.1,144.0 53.6,85.3 115.2,91.2 123.2,29.8 176.2,61.8" fill="#ffd23f" stroke="#1f0b05" stroke-width="6" stroke-linejoin="round"/><circle cx="210" cy="210" r="96" fill="#f0a820" stroke="#1f0b05" stroke-width="5"/></svg>
+      <button type="button" class="x-end__bird x-poke" data-cameo="end" data-pose="cheer" data-i18n-attr="aria-label:end.bird" aria-label="Chim Lạc reo mừng. Bấm để chọc.">
+        <img class="m-bob pose-cheer" src="img/chim-lac-cheer-l.svg" width="224" height="224" alt="">
+        <img class="pose-sleep" src="img/chim-lac-sleep-l.svg" width="224" height="224" alt="">
+      </button>
+      <p class="l-say x-say x-say--end" data-say="end" data-i18n="say.end">Cài đi. Tôi chờ ở bài báo tiếng Anh tiếp theo của bạn.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="l-foot" data-section="footer">
+  <!--BAND-->
+  <div class="l-wrap">
+    <div class="l-foot__main">
+      <div class="l-foot__brand">
+        <a class="l-foot__logo" href="#top" aria-label="Meng"><img class="m-halo--sm" src="img/meng-mark.svg" width="44" height="44" alt=""><img src="img/meng-wordmark-cream.svg" width="92" height="30" alt=""></a>
+        <p data-i18n="foot.tag">Meng là viết tắt của My English. Một tiện ích Chrome miễn phí cho người Việt đọc tiếng Anh.</p>
+        <img class="x-nap" src="img/chim-lac-sleep-m.svg" width="72" height="72" alt="">
+        <p class="x-foot__tip" data-i18n="foot.tip">Mẹo: gõ thử một từ tiếng Anh bất kỳ trên trang này.</p>
+      </div>
+      <div class="l-foot__col">
+        <h3 data-i18n="foot.c1">Trang này</h3>
+        <ul>
+          <li><a href="#cach-dung" data-i18n="nav.how">Cách dùng</a></li>
+          <li><a href="#tinh-nang" data-i18n="nav.feat">Tính năng</a></li>
+          <li><a href="#key-rieng" data-i18n="nav.key">AI riêng</a></li>
+          <li><a href="#hoi-dap" data-i18n="nav.faq">Hỏi đáp</a></li>
+        </ul>
+      </div>
+      <div class="l-foot__col">
+        <h3>Meng</h3>
+        <ul>
+          <li><a href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener">Chrome Web Store</a></li>
+          <li><a href="https://meng-app.nguyenhuydong.com/" rel="noopener" data-i18n="foot.app">Kho từ trên web</a></li>
+          <li><a href="/chim-lac" data-i18n="foot.lac">Chuyện chim Lạc</a></li>
+          <li><a href="https://meng-app.nguyenhuydong.com/privacy.html" rel="noopener" data-i18n="foot.privacy">Quyền riêng tư</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="l-foot__legal">
+      <span>© 2026 Meng</span>
+      <span data-i18n="foot.legal">Chữ: Dela Gothic One, Allo, Sriracha (SIL OFL). Trống đồng: hoa văn Tom Mai, ảnh Bình Giang, Wikimedia Commons, phạm vi công cộng.</span>
+    </div>
+  </div>
+</footer>
+
+<div class="x-toast" id="x-toast" role="status" aria-live="polite" hidden><img src="img/chim-lac-normal-m.svg" width="56" height="56" alt=""><div class="x-toast__body"><p></p><a class="x-toast__go" href="/chim-lac" hidden data-i18n="toast.go">Nghe chuyện chim Lạc</a></div></div>
+
+
+<script src="remix.js"></script>
+<script src="landing.js"></script>
+</body>
+</html>

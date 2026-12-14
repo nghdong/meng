@@ -1,0 +1,30 @@
+{
+  "name": "meng",
+  "private": true,
+  "packageManager": "bun@1.4.4",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "bun tests/dev/start.ts",
+    "test": "bun test --timeout 60000 ./packages ./apps ./tests",
+    "check": "eslint . --max-warnings 0 && tsc -p tsconfig.json && bun run --filter '*' typecheck && bun tools/check-tools.ts && bun tools/check-docs.ts"
+  },
+  "devDependencies": {
+    "@meng/client": "workspace:*",
+    "@meng/core": "workspace:*",
+    "@meng/domain": "workspace:*",
+    "@meng/prompt": "workspace:*",
+    "@meng/providers": "workspace:*",
+    "@meng/server": "workspace:*",
+    "@meng/store-idb": "workspace:*",
+    "@meng/store-sqlite": "workspace:*",
+    "@types/node": "^26.6.6",
+    "eslint": "^10.15.0",
+    "fake-indexeddb": "^6.2.8",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.72.2"
+  }
+}

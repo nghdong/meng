@@ -1,0 +1,200 @@
+
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Each app's own stylesheet adds an @source for its files, so one surface does not carry the other's classes. */
+@source "../";
+
+/* Meng is light only. No element carries `.dark`, so the components' `dark:` classes never apply, even when the system is dark. */
+@custom-variant dark (&:is(.dark *));
+
+/* Meng 2, the Product surface: one look, light only. Values from the design system's tokens.json. */
+@font-face {
+  font-family: "Allo";
+  src: url("../assets/fonts/AlloVariableFriendly.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-cream: var(--cream);
+  --color-cream-line: var(--cream-line);
+  --color-sunk: var(--sunk);
+  --color-sunk-hover: var(--sunk-hover);
+  --color-sunk-press: var(--sunk-press);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-muted: var(--ink-muted);
+  --color-hair: var(--hair);
+  --color-hair-soft: var(--hair-soft);
+  --color-field-line: var(--field-line);
+  --color-red: var(--red);
+  --color-red-deep: var(--red-deep);
+  --color-red-press: var(--red-press);
+  --color-red-soft: var(--red-soft);
+  --color-yellow: var(--yellow);
+  --color-amber: var(--amber);
+  --color-jade: var(--jade);
+  --color-jade-soft: var(--jade-soft);
+  --color-night: var(--night);
+  --color-primary-active: var(--red-press);
+  --font-sans: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-heading: var(--font-sans);
+  --font-page: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@theme {
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 20px;
+  --radius-4xl: 999px;
+  --shadow-float: 0 1px 2px rgba(31, 11, 5, 0.06), 0 8px 24px rgba(31, 11, 5, 0.12);
+  --shadow-dialog: 0 2px 6px rgba(31, 11, 5, 0.08), 0 18px 44px rgba(31, 11, 5, 0.2);
+  --shadow-bubble: 0 1px 2px rgba(31, 11, 5, 0.18), 0 4px 10px rgba(31, 11, 5, 0.18);
+}
+
+:root {
+  color-scheme: light;
+  --paper: #f3eee6;
+  --surface: #ffffff;
+  --cream: #fdf4db;
+  --cream-line: #f0dfa8;
+  --sunk: #ece4d6;
+  --sunk-hover: #e3d9c9;
+  --sunk-press: #d9cdba;
+  --ink: #1f0b05;
+  --ink-soft: #5c3a2a;
+  --ink-muted: #6f6154;
+  --hair: #e4dacb;
+  --hair-soft: #eee7dc;
+  --field-line: #958470;
+  --red: #e03523;
+  --red-deep: #c62a1a;
+  --red-press: #a3200f;
+  --red-soft: #fbe0d6;
+  --yellow: #ffd23f;
+  --amber: #f0a820;
+  --jade: #1d6b55;
+  --jade-soft: #d9eedf;
+  --night: #2e1309;
+
+  --radius: 8px;
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface);
+  --popover-foreground: var(--ink);
+  --primary: var(--red-deep);
+  --primary-foreground: #ffffff;
+  --secondary: var(--sunk);
+  --secondary-foreground: var(--ink);
+  --muted: var(--sunk);
+  --muted-foreground: var(--ink-soft);
+  --accent: var(--sunk);
+  --accent-foreground: var(--ink);
+  --destructive: var(--red-deep);
+  --border: var(--hair);
+  --input: var(--field-line);
+  --ring: var(--ink);
+  --chart-1: var(--red);
+  --chart-2: var(--yellow);
+  --chart-3: var(--amber);
+  --chart-4: var(--jade);
+  --chart-5: var(--ink-soft);
+  --sidebar: var(--paper);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--red-deep);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--sunk);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--hair);
+  --sidebar-ring: var(--ink);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-heading);
+    font-weight: 800;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--yellow) 55%, transparent);
+  }
+}
+
+/* Chrome adds an unlayered `body { font-family: system-ui; font-size: 75% }` to extension pages, which beats any layered rule.
+   So the font and its size sit outside the layers, on a selector that outweighs `body`. */
+html body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Actions get a solid 2px ink outline, 2px out. It sits outside the layers so it beats `outline-none`. */
+:is(button, a[href], [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+/* Lucide in Meng: 2.5px strokes. */
+svg.lucide {
+  stroke-width: 2.5px;
+}
+
+/* The AI wait sign: the same rules as AI_WAIT_CSS of @meng/ui/icons, for the React pages. */
+.meng-ai { display: inline-grid; flex: none; vertical-align: -3px; color: inherit; }
+.meng-ai svg { overflow: visible; }
+.meng-ai .big { fill: var(--yellow); }
+.meng-ai .big, .meng-ai .tw1, .meng-ai .tw2 { transform-box: fill-box; transform-origin: center; }
+@keyframes meng-ai-grow { 0%, 100% { scale: 0.6; } 55% { scale: 1; } }
+@keyframes meng-ai-pop { 0%, 100% { scale: 0; opacity: 0; } 45% { scale: 1.15; opacity: 1; } 60% { scale: 1; opacity: 1; } 85% { scale: 0; opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .meng-ai .big { animation: meng-ai-grow 1.6s -0.9s ease-in-out infinite; }
+  .meng-ai .tw1 { animation: meng-ai-pop 1.6s -0.75s ease-out infinite; }
+  .meng-ai .tw2 { animation: meng-ai-pop 1.6s -1.55s ease-out infinite; }
+}

@@ -1,0 +1,8 @@
+# Scripts run on Bun even where a tool's shebang names node (eslint, tsc, vite). Bun does not load a .env from the repo root; bunfig.toml is read only from the folder a command starts in, so the `meng` command also passes --no-env-file.
+env = false
+
+[run]
+bun = true
+
+[install]
+linker = "isolated"

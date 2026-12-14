@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, TriangleAlert } from 'lucide-react';
+import { Button } from '@meng/ui/components/button';
+import { Mascot } from '@meng/ui/components/mascot';
+import type { Translate } from '@meng/ui/i18n';
+import { errorText } from '@meng/ui/i18n';
+import { KEYS } from '../storage.ts';
+import { call, codeOf } from './call.ts';
+
+/** Where one sign-in started on this page stands. `opening` until Chrome shows the window, `google` while the user picks an account,
+ *  `connecting` from Google's yes to the end of the first sync. */
+export type SignIn =
+  | { kind: 'idle' }
+  | { kind: 'opening' | 'google' | 'connecting'; since: number; brought: number }
+  | { kind: 'done'; email: string | null; brought: number }
+  | { kind: 'refused'; email: string | null }
+  | { kind: 'failed'; code: string; extensionId: string | null };
+
+/** After this long in the Google step, say where the window may be hiding. */
+export const SLOW_MS = 15_000;
+const DONE_MS = 8_000;
+const STORE_URL = 'https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh';
+
+const extensionIdOf = (error: unknown): string | null => {
+  const detail = typeof error === 'object' && error !== null && 'detail' in error ? (error as { detail?: unknown }).detail : null;
+  const id = typeof detail === 'object' && detail !== null && 'extensionId' in detail ? (detail as { extensionId?: unknown }).extensionId : null;
+  return typeof id === 'string' && id !== '' ? id : null;
+};
+
+/** Runs one sign-in and follows its steps. The background writes the step to `chrome.storage.session` as the window moves on. */
+export function useSignIn(onSignedIn: () => void): { state: SignIn; start: () => void; dismiss: () => void } {
+  const [state, setState] = useState<SignIn>({ kind: 'idle' });
+  const started = useRef(0);
+  const after = useRef(onSignedIn);
+  after.current = onSignedIn;
+
+  useEffect(() => {
+    const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      const changed = changes[KEYS.signInStep]?.newValue as { step?: unknown; at?: unknown } | undefined;
+      if (area !== 'session' || changed === undefined || typeof changed.at !== 'number' || changed.at < started.current) return;
+      const kind = changed.step === 'google' ? 'google' : changed.step === 'connecting' ? 'connecting' : null;
+      if (kind !== null) setState((now) => (now.kind === 'opening' || now.kind === 'google' ? { kind, since: Date.now(), brought: now.brought } : now));
+    };
+    chrome.storage.onChanged.addListener(listener);
+    return () => chrome.storage.onChanged.removeListener(listener);
+  }, []);
+  useEffect(() => {
+    if (state.kind !== 'done') return;
+    const timer = setTimeout(() => setState({ kind: 'idle' }), DONE_MS);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  const start = useCallback(() => {
+    started.current = Date.now();
+    setState({ kind: 'opening', since: started.current, brought: 0 });
+    // The guest's lookups are drafts until the first sync after sign-in sends them, so their count is what goes up to the library.
+    void call('pending').then(({ drafts }) => setState((now) => (signingIn(now) ? { ...now, brought: drafts.open + drafts.ready } : now)), () => {});
+    const emailOf = async (): Promise<string | null> => {
+      const me = await call('account.me').catch(() => null);
+      return me?.principal.kind === 'user' ? me.principal.email : null;
+    };
+    call('account.signIn').then(async (result) => {
+      if (result.status === 'refused') return setState({ kind: 'refused', email: await emailOf() });
+      const email = await emailOf();
+      setState((now) => ({ kind: 'done', email, brought: signingIn(now) ? now.brought : 0 }));
+      after.current();
+    }, (error: unknown) => setState({ kind: 'failed', code: codeOf(error), extensionId: extensionIdOf(error) }));
+  }, []);
+  const dismiss = useCallback(() => setState({ kind: 'idle' }), []);
+  return { state, start, dismiss };
+}
+
+export const signingIn = (state: SignIn): state is Extract<SignIn, { since: number }> => state.kind === 'opening' || state.kind === 'google' || state.kind === 'connecting';
+
+/** The sign-in in words: what is happening, what the user does next, and how it ended. `hero`: the top card of the options page, which this
+ *  card replaces while it speaks, so it has no frame of its own while it waits. `extra`: one more sentence when it is done. */
+export function SignInCard({ t, state, hero = false, extra = null, library, onRetry, onDismiss, onChangeServer, onOpenOptions }: {
+  t: Translate; state: SignIn; hero?: boolean; extra?: string | null; library: string | null;
+  onRetry: () => void; onDismiss: () => void; onChangeServer: () => void; onOpenOptions: (() => void) | null;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const since = state.kind === 'google' ? state.since : null;
+  useEffect(() => {
+    if (since === null) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, since + SLOW_MS - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [since]);
+  if (state.kind === 'idle') return null;
+
+  const bird = hero ? 96 : 64;
+  const title = hero ? 'text-xl leading-[26px]' : 'text-base leading-[22px]';
+  const frame = `meng-sign-in flex gap-3 rounded-xl px-4 py-4 ${hero ? 'gap-[18px] px-5 py-5' : ''}`;
+  const beside = hero ? 'items-center' : 'items-start';
+  const white = 'bg-surface hover:bg-[#fff7f4]';
+
+  if (signingIn(state)) {
+    const at = state.kind === 'opening' ? 0 : state.kind === 'google' ? 1 : 2;
+    const slow = since !== null && now - since >= SLOW_MS;
+    return (
+      <section role="status" aria-live="polite" className={hero ? `meng-sign-in flex items-center gap-5 max-sm:flex-col max-sm:items-start` : `${frame} ${beside} border border-hair bg-surface`} data-meng-sign-in-state={state.kind}>
+        <Mascot pose={at === 2 ? 'normal' : 'think'} size={hero ? 104 : bird} className="meng-bob max-sm:size-[72px]" />
+        <div className="min-w-0 flex-1">
+          <h2 className={`font-extrabold ${title}`}>{t(at === 2 ? 'signIn.connectTitle' : 'signIn.waitTitle')}</h2>
+          <p className="mt-1 text-ink-soft">{at === 2 ? (state.brought > 0 ? t('signIn.connectBodyCount', { n: state.brought }) : t('signIn.connectBody')) : t('signIn.waitBody')}</p>
+          <ol className={`mt-3 flex text-[13px] leading-[18px] font-semibold ${hero ? 'flex-wrap gap-x-5 gap-y-1.5' : 'flex-col gap-1.5'}`}>
+            {(['signIn.stepOpen', 'signIn.stepPick', 'signIn.stepBring'] as const).map((key, index) => (
+              <li key={key} className={`flex items-center gap-2.5 ${index < at ? 'text-jade' : index > at ? 'text-ink-muted' : ''}`} data-meng-sign-in-step={index < at ? 'done' : index === at ? 'now' : 'later'}>
+                {index < at ? <span className="grid size-5 place-items-center rounded-full bg-jade-soft"><Check className="size-3" aria-hidden /></span>
+                  : index === at ? <span className="grid size-5 place-items-center rounded-full bg-yellow"><span className="meng-dots scale-[.6]" aria-hidden><i /><i /><i /></span></span>
+                  : <span className="size-5 rounded-full border border-line" />}
+                {t(key)}
+              </li>
+            ))}
+          </ol>
+          {slow && <p className="mt-3 rounded-lg bg-cream px-3 py-2 text-[13px] leading-[18px] text-ink-soft" data-meng-sign-in-slow>{t('signIn.slow')}</p>}
+        </div>
+        {hero && <Button size="lg" variant="secondary" disabled className="self-center max-sm:self-start">{t('signIn.waiting')} <span className="meng-dots" aria-hidden><i /><i /><i /></span></Button>}
+      </section>
+    );
+  }
+  if (state.kind === 'done') {
+    return (
+      <section role="status" className={`${frame} flex-col items-center border border-cream-line bg-cream text-center ${hero ? 'sm:flex-row sm:text-left' : ''}`} data-meng-sign-in-state="done">
+        <Mascot pose="cheer" size={hero ? 96 : 88} />
+        <div className="min-w-0 flex-1">
+          <h2 className={`font-extrabold ${title}`}>{t('signIn.doneTitle')}</h2>
+          <p className="mt-1 text-ink-soft">{[
+            state.email === null ? null : t('signIn.doneAs', { email: state.email }),
+            state.brought > 0 ? t('signIn.doneBrought', { n: state.brought }) : t('signIn.doneBroughtNone'),
+            extra,
+          ].filter((part) => part !== null).join(' ')}</p>
+          <div className={`mt-2.5 flex gap-2 ${hero ? 'justify-center sm:justify-start' : 'justify-center'}`}>
+            {library !== null && <Button size="sm" variant="secondary" className={white} render={<a href={`${library}/`} target="_blank" rel="noopener" />} nativeButton={false}>{t('signIn.openLibrary')}</Button>}
+            <Button size="sm" variant="ghost" onClick={onDismiss}>{t('signIn.close')}</Button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+  if (state.kind === 'refused') {
+    return (
+      <section role="alert" className={`${frame} bg-cream`} data-meng-sign-in-state="refused">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] leading-5 font-extrabold">{t('signIn.refusedTitle')}</h2>
+          <p className="mt-0.5 text-ink-soft">{state.email === null ? t('signIn.refusedBody') : t('signIn.refusedBodyEmail', { email: state.email })}</p>
+          {onOpenOptions !== null && <Button size="sm" variant="secondary" className={`mt-2.5 ${white}`} onClick={onOpenOptions}>{t('signIn.openOptions')}</Button>}
+        </div>
+      </section>
+    );
+  }
+  if (state.code === 'extension_not_allowed') {
+    return (
+      <section role="alert" className={`${frame} items-start bg-red-soft`} data-meng-sign-in-state="not_allowed">
+        <TriangleAlert className="mt-0.5 shrink-0 text-red-press" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] leading-5 font-extrabold text-red-press">{errorText(t, state.code)}</h2>
+          <p className="mt-0.5">{t('signIn.notAllowedBody')}</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" className={white} render={<a href={STORE_URL} target="_blank" rel="noopener" />} nativeButton={false}>{t('signIn.store')}</Button>
+            <Button size="sm" variant="ghost" onClick={onChangeServer}>{t('signIn.changeServer')}</Button>
+          </div>
+          {state.extensionId !== null && <p className="mt-2 text-xs text-ink-muted select-all" data-meng-extension-id>{t('signIn.extensionId', { id: state.extensionId })}</p>}
+        </div>
+      </section>
+    );
+  }
+  const offline = state.code === 'offline';
+  const cancelled = state.code === 'sign_in_cancelled';
+  return (
+    <section role={cancelled ? 'status' : 'alert'} className={`${frame} ${beside} ${offline ? 'border border-hair bg-surface' : 'bg-cream'}`} data-meng-sign-in-state={cancelled ? 'cancelled' : offline ? 'offline' : 'failed'} data-meng-error={state.code}>
+      <Mascot pose={offline ? 'sleep' : 'normal'} size={hero ? 80 : 56} />
+      <div className="min-w-0 flex-1">
+        <h2 className="text-[15px] leading-5 font-extrabold">{t(cancelled ? 'signIn.cancelledTitle' : offline ? 'signIn.offlineTitle' : 'signIn.failedTitle')}</h2>
+        <p className="mt-0.5 text-ink-soft">{cancelled ? t('signIn.cancelledBody') : offline ? t('signIn.offlineBody') : errorText(t, state.code)}</p>
+        <Button size="sm" variant="secondary" className={`mt-2.5 ${offline ? '' : white}`} onClick={onRetry} data-meng-sign-in-retry>{t(cancelled ? 'signIn.again' : 'action.retry')}</Button>
+      </div>
+    </section>
+  );
+}

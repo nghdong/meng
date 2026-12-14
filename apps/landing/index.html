@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meng: tra từ tiếng Anh bằng AI cho người Việt</title>
+<meta name="description" content="Tiện ích Chrome giải thích từ và đoạn văn tiếng Anh bằng tiếng Việt theo đúng câu bạn đang đọc, ngay trên trang web và file PDF. Miễn phí, không cần đăng ký.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Meng: tra từ tiếng Anh bằng AI cho người Việt">
+<meta property="og:description" content="Bôi đen một từ trên trang web hay PDF, Meng giải thích bằng tiếng Việt theo đúng câu bạn đang đọc.">
+<meta property="og:image" content="https://meng.nguyenhuydong.com/share.jpg">
+<meta property="og:url" content="https://meng.nguyenhuydong.com/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png?v=2">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2">
+<link rel="canonical" href="https://meng.nguyenhuydong.com/">
+<meta name="theme-color" content="#c62a1a">
+<link rel="preload" href="fonts/DelaGothicOne-VietLatin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/AlloVariableFriendly.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="landing.css">
+<link rel="stylesheet" href="remix.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol><symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol><symbol id="i-sidebar" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol><symbol id="i-again" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol><symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></symbol><symbol id="i-book" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></symbol>
+  <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-chrome" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><path d="M21.17 8H12"/><path d="M3.95 6.06 8.54 14"/><path d="M10.88 21.94 15.46 14"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></symbol>
+  <symbol id="i-pointer" viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22"/><path d="M2 6h1.972a4 4 0 0 1 3.6 2.2"/><path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"/></symbol>
+  <symbol id="i-road" viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="h-arrow" viewBox="0 0 90 60"><path d="M5 10c20-6 46 0 64 30"/><path d="M53 37l17 6 2-18"/></symbol>
+</svg>
+
+<a class="l-skip" href="#noi-dung" data-i18n="skip">Đến nội dung chính</a>
+
+<div class="m-marquee" id="top">
+  <div>
+    <span data-i18n="mq1">Đã có trên Chrome Web Store</span><span data-i18n="mq2">0 đồng</span><span data-i18n="mq3">Không quảng cáo</span><span data-i18n="mq4">Không cần đăng ký</span><span data-i18n="mq5">Giải thích bằng tiếng Việt</span><span data-i18n="mq6">PDF cũng tra</span><span data-i18n="mq7">Không phải gà con</span>
+    <span data-i18n="mq1" aria-hidden="true">Đã có trên Chrome Web Store</span><span data-i18n="mq2" aria-hidden="true">0 đồng</span><span data-i18n="mq3" aria-hidden="true">Không quảng cáo</span><span data-i18n="mq4" aria-hidden="true">Không cần đăng ký</span><span data-i18n="mq5" aria-hidden="true">Giải thích bằng tiếng Việt</span><span data-i18n="mq6" aria-hidden="true">PDF cũng tra</span><span data-i18n="mq7" aria-hidden="true">Không phải gà con</span>
+    <span data-i18n="mq1" aria-hidden="true">Đã có trên Chrome Web Store</span><span data-i18n="mq2" aria-hidden="true">0 đồng</span><span data-i18n="mq3" aria-hidden="true">Không quảng cáo</span><span data-i18n="mq4" aria-hidden="true">Không cần đăng ký</span><span data-i18n="mq5" aria-hidden="true">Giải thích bằng tiếng Việt</span><span data-i18n="mq6" aria-hidden="true">PDF cũng tra</span><span data-i18n="mq7" aria-hidden="true">Không phải gà con</span>
+    <span data-i18n="mq1" aria-hidden="true">Đã có trên Chrome Web Store</span><span data-i18n="mq2" aria-hidden="true">0 đồng</span><span data-i18n="mq3" aria-hidden="true">Không quảng cáo</span><span data-i18n="mq4" aria-hidden="true">Không cần đăng ký</span><span data-i18n="mq5" aria-hidden="true">Giải thích bằng tiếng Việt</span><span data-i18n="mq6" aria-hidden="true">PDF cũng tra</span><span data-i18n="mq7" aria-hidden="true">Không phải gà con</span>
+  </div>
+</div>
+
+<header class="l-header">
+  <div class="l-wrap l-header__bar">
+    <a class="l-logo" href="#top" id="logo"><img src="img/meng-logo.svg" width="128" height="38" alt="Meng"></a>
+    <nav class="l-nav" data-i18n-attr="aria-label:nav.label" aria-label="Chính">
+      <a class="m-btn m-btn--ghost" href="#cach-dung" data-i18n="nav.how">Cách dùng</a>
+      <a class="m-btn m-btn--ghost" href="#tinh-nang" data-i18n="nav.feat">Tính năng</a>
+      <a class="m-btn m-btn--ghost" href="#key-rieng" data-i18n="nav.key">AI riêng</a>
+      <a class="m-btn m-btn--ghost" href="#hoi-dap" data-i18n="nav.faq">Hỏi đáp</a>
+    </nav>
+    <div class="l-header__end">
+      <div class="m-seg l-lang" role="radiogroup" data-i18n-attr="aria-label:lang.label" aria-label="Ngôn ngữ">
+        <button type="button" role="radio" aria-checked="true" data-lang="vi" aria-label="Tiếng Việt">VI</button>
+        <button type="button" role="radio" aria-checked="false" data-lang="en" aria-label="English">EN</button>
+      </div>
+      <a class="m-btn l-header__app" href="https://meng-app.nguyenhuydong.com/" rel="noopener" data-i18n="btn.app">Mở kho từ</a>
+      <a class="m-btn m-btn--primary l-header__cta" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener" data-i18n="btn.add">Thêm vào Chrome</a>
+      <button class="m-btn m-btn--icon l-menu-toggle" type="button" aria-expanded="false" aria-controls="l-menu" data-i18n-attr="aria-label:menu.open" aria-label="Mở menu"><svg class="i i--20" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    </div>
+    <div class="m-card l-menu" id="l-menu" hidden>
+      <a class="l-menu__link" href="#cach-dung" data-i18n="nav.how">Cách dùng</a>
+      <a class="l-menu__link" href="#tinh-nang" data-i18n="nav.feat">Tính năng</a>
+      <a class="l-menu__link" href="#key-rieng" data-i18n="nav.key">AI riêng</a>
+      <a class="l-menu__link" href="#hoi-dap" data-i18n="nav.faq">Hỏi đáp</a>
+      <hr class="l-menu__sep">
+      <a class="m-btn m-btn--primary" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener" data-i18n="btn.add">Thêm vào Chrome</a>
+      <a class="m-btn" href="https://meng-app.nguyenhuydong.com/" rel="noopener" data-i18n="btn.app">Mở kho từ</a>
+    </div>
+  </div>
+</header>
+
+<main id="noi-dung">
+
+<!-- ============ Hero ============ -->
+<section class="l-hero x-hero" data-section="hero" aria-labelledby="hero-h">
+  <div class="l-wrap x-hero__grid">
+    <div class="x-hero__text">
+      <h1 class="x-hero__title" id="hero-h">
+        <span class="x-hero__pre" data-i18n="hero.pre">Đọc tiếng Anh,</span>
+        <span class="m-display x-hero__big" data-i18n="hero.big">Hết đoán <span class="m-red">mò.</span></span>
+      </h1>
+      <div class="x-hero__stickers">
+        <span class="m-badge m-sticker m-badge--yellow x-tilt-l" data-i18n="hero.s1">0 đồng. Thật.</span>
+        <span class="m-badge m-sticker x-tilt-r"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="hero.s2">Không cần đăng ký.</span></span>
+      </div>
+      <p class="x-hero__lead" data-i18n="hero.lead">Bôi đen một từ trên trang web hay file PDF. Meng giải thích bằng tiếng Việt theo <span class="m-mark">đúng câu</span> bạn đang đọc, rồi tự lưu lại. Không quảng cáo. Không cần thẻ. Không bắt đăng ký.</p>
+      <div class="l-cta" id="hero-cta">
+        <a class="m-btn m-btn--primary m-btn--lg" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener"><svg class="i i--20" aria-hidden="true"><use href="#i-chrome"/></svg><span data-i18n="btn.add">Thêm vào Chrome</span></a>
+        <button class="m-btn m-btn--lg" type="button" id="demo-replay" data-i18n="hero.see">Xem nó chạy</button>
+      </div>
+      <div class="l-hero__phone">
+        <span data-i18n="hero.phone">Meng chạy trên Chrome máy tính. Chép link để mở lại trên máy tính.</span>
+        <button class="m-btn m-btn--sm" type="button" id="copy-link"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span data-i18n="hero.copy">Chép link</span></button>
+      </div>
+      <p class="l-hero__micro" data-i18n="hero.micro">30 lượt đầu tiên khỏi đăng ký. Đăng nhập Google thì 1.000 lượt mỗi ngày, vẫn 0 đồng.</p>
+    </div>
+
+    <div class="l-demo x-demo" id="demo">
+      <svg class="l-demo__sun" viewBox="0 0 420 420" aria-hidden="true"><polygon points="210.0,10.0 243.8,61.8 296.8,29.8 304.8,91.2 366.4,85.3 346.9,144.0 405.0,165.5 362.0,210.0 405.0,254.5 346.9,276.0 366.4,334.7 304.8,328.8 296.8,390.2 243.8,358.2 210.0,410.0 176.2,358.2 123.2,390.2 115.2,328.8 53.6,334.7 73.1,276.0 15.0,254.5 58.0,210.0 15.0,165.5 73.1,144.0 53.6,85.3 115.2,91.2 123.2,29.8 176.2,61.8" fill="#ffd23f" stroke="#1f0b05" stroke-width="6" stroke-linejoin="round"/><circle cx="210" cy="210" r="96" fill="#f0a820" stroke="#1f0b05" stroke-width="5"/><circle cx="210" cy="210" r="70" fill="none" stroke="#1f0b05" stroke-width="3" stroke-dasharray="2 12" stroke-linecap="round"/></svg>
+      <button type="button" class="l-demo__bird m-bob x-poke" data-pose="normal" data-cameo="hero" data-i18n-attr="aria-label:demo.bird" aria-label="Chim Lạc, linh vật của Meng, đậu trên khung trình duyệt. Bấm để chọc.">
+        <picture class="pose-normal"><source media="(max-width: 760px)" srcset="img/chim-lac-normal-m.svg"><img class="pose-normal" src="img/chim-lac-normal-l.svg" width="176" height="176" alt=""></picture>
+        <picture class="pose-think"><source media="(max-width: 760px)" srcset="img/chim-lac-think-m.svg"><img class="pose-think" src="img/chim-lac-think-l.svg" width="176" height="176" alt=""></picture>
+        <picture class="pose-happy"><source media="(max-width: 760px)" srcset="img/chim-lac-happy-m.svg"><img class="pose-happy" src="img/chim-lac-happy-l.svg" width="176" height="176" alt=""></picture>
+      </button>
+      <p class="l-say x-say x-say--hero" data-say="hero" data-i18n="say.hero">Bấm vào chữ có gạch chấm. Tôi giải thích cho, khỏi đoán.</p>
+      <div class="l-demo__frame">
+      <div class="m-window x-win l-demo__win">
+        <div class="m-window__bar x-bar--sky"><i></i><i></i><i></i><span class="l-demo__tab"><b>matchday.example</b><span class="x-quip" data-i18n="bar.hero">đang đọc, mới gặp 3 chữ lạ</span></span></div>
+        <div class="l-demo__article" id="demo-stage">
+          <div class="l-art-kicker">Football · Match report</div>
+          <div class="l-art-title">The comeback nobody saw coming</div>
+          <p>Two goals down at half-time, the youngest side in the league looked finished. Few fans had <button type="button" class="l-w is-marked" data-w="anticipated">anticipated</button> what came next: a <button type="button" class="l-w" data-w="relentless">relentless</button> press and an equaliser in the 89th minute.</p>
+          <p>“We showed how <button type="button" class="l-w" data-w="resilient">resilient</button> this team is,” the captain said. The coach kept it short: nobody stopped running for ninety minutes.</p>
+          <p>By the final whistle the home crowd was on its feet, and the visitors were still working out what had happened.</p>
+          <span class="l-mdot" id="demo-bubble" hidden aria-hidden="true"><span class="l-mdot__v">M</span><svg class="i l-mdot__ptr"><use href="#i-pointer"/></svg><span class="l-mdot__tip"><span class="l-mdot__label">Tra với Meng</span><kbd data-alt-m>Alt+M</kbd></span></span>
+          <div class="m-pop l-demo__pop" id="demo-pop" hidden aria-live="polite"></div>
+        </div>
+      </div>
+      <span class="m-badge m-sticker m-badge--jade l-demo__saved" id="demo-saved"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="demo.saved">Đã lưu lại</span></span>
+      </div>
+      <span class="x-hand x-hand--hero1" aria-hidden="true"><span data-i18n="hand.hero1">nghĩa theo đúng câu này</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      <span class="x-hand x-hand--hero2" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.hero2">tự lưu, khỏi chép</span></span>
+      <p class="l-demo__hint"><svg class="i" aria-hidden="true"><use href="#i-pointer"/></svg><span data-i18n="demo.hint">Bản mô phỏng. Bấm thử vào một từ có gạch chân trong bài.</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Honest brag: where the customer logos usually go ============ -->
+<section class="l-brag x-brag" data-section="brag" aria-labelledby="brag-h">
+  <div class="l-wrap">
+    <h2 class="m-display x-brag__h" id="brag-h" data-i18n="brag.h"><span class="l-nb">Đoạn này lẽ ra</span> <span class="l-nb">để khoe khách hàng.</span></h2>
+    <div class="x-brag__sub">
+      <p data-i18n="brag.p">Nhưng Meng mới ra mắt, chưa có logo công ty nào để dán lên. Nên Meng khoe tạm những thứ mình không có:</p>
+      <div class="x-cameo x-cameo--brag">
+        <p class="l-say x-say" data-say="brag" data-i18n="say.brag">Logo khách hàng á? Có tôi đứng đây rồi còn gì.</p>
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="brag" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-happy-m.svg" width="120" height="120" alt=""></button>
+      </div>
+    </div>
+    <ul class="l-zero x-zero">
+      <li class="l-rise"><span class="l-zero__n" aria-hidden="true">0</span><h3><span class="l-sr">0 </span><span data-i18n="z1.h">quảng cáo</span></h3><p data-i18n="z1.p">Không banner, không cửa sổ mời mua.</p></li>
+      <li class="l-rise"><span class="l-zero__n" aria-hidden="true">0</span><h3><span class="l-sr">0 </span><span data-i18n="z2.h">gói trả phí</span></h3><p data-i18n="z2.p">Không Pro, không Premium, không “dùng thử 7 ngày”.</p></li>
+      <li class="l-rise"><span class="l-zero__n" aria-hidden="true">0</span><h3><span class="l-sr">0 </span><span data-i18n="z3.h">công cụ theo dõi</span></h3><p data-i18n="z3.p">Bạn không tra thì nội dung trang không đi đâu cả.</p></li>
+      <li class="l-rise"><span class="l-zero__n" aria-hidden="true">0</span><h3><span class="l-sr">0 </span><span data-i18n="z4.h">lần bắt đăng ký</span></h3><p data-i18n="z4.p">Cài xong là tra. 30 lượt đầu khỏi cần tài khoản.</p></li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Context: one word, two meanings ============ -->
+<section class="x-ctx" data-section="context" aria-labelledby="ctx-h">
+  <span class="x-ghost" aria-hidden="true">charge</span>
+  <div class="l-wrap">
+    <div class="x-ctx__head">
+      <h2 class="m-display" id="ctx-h" data-i18n="ctx.h"><span class="l-nb">Dịch từng chữ</span> <span class="l-nb">thì đoán mò.</span> <span class="l-nb x-ctx__h2">Meng đọc cả câu.</span></h2>
+      <p data-i18n="ctx.p">Một từ có năm bảy nghĩa. Meng đọc cả câu rồi chỉ nói nghĩa đang dùng ở đây, kèm lời giải thích và bản dịch của cả câu. Câu trả lời luôn bằng tiếng Việt.</p>
+    </div>
+    <div class="x-ctx__stage">
+      <div class="m-window x-win x-win--cream x-ctx__win" aria-hidden="true">
+        <div class="m-window__bar x-bar--sky"><i></i><i></i><i></i><span class="l-demo__tab"><b data-i18n="ctx.tab">Một từ, hai câu, hai nghĩa</b><span class="x-quip" data-i18n="bar.ctx">từ điển thì đưa cả chục</span></span></div>
+        <div class="x-win__body x-win__body--paper">
+          <div class="l-two">
+            <div class="l-ctx">
+              <p class="l-paper">The phone needs a full <span class="m-mark">charge</span> before the trip.</p>
+              <div class="m-pop" aria-hidden="true"><div class="hd"><span class="hd-txt"><span class="m-pop__word">charge</span><span class="m-pop__ipa">/tʃɑːdʒ/</span></span><span class="hd-acts"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></span><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-again"/></svg></span><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></span></span></div><div class="m-pop__mean">lần sạc pin</div><div class="sg"><span aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-bulb"/></svg><span data-i18n="pt.expl">Giải thích</span></span><span><svg class="i" aria-hidden="true"><use href="#i-lang"/></svg><span data-i18n="pt.sent">Dịch câu</span></span><span><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span data-i18n="pt.dict">Từ điển</span></span></div><div class="m-pop__panel">Ở đây là danh từ: một lần nạp đầy pin cho điện thoại trước khi lên đường.</div></div>
+            </div>
+            <div class="l-ctx">
+              <p class="l-paper">The museum does not <span class="m-mark">charge</span> students on Mondays.</p>
+              <div class="m-pop" aria-hidden="true"><div class="hd"><span class="hd-txt"><span class="m-pop__word">charge</span><span class="m-pop__ipa">/tʃɑːdʒ/</span></span><span class="hd-acts"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></span><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-again"/></svg></span><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></span></span></div><div class="m-pop__mean">thu tiền, tính phí</div><div class="sg"><span><svg class="i" aria-hidden="true"><use href="#i-bulb"/></svg><span data-i18n="pt.expl">Giải thích</span></span><span aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-lang"/></svg><span data-i18n="pt.sent">Dịch câu</span></span><span><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span data-i18n="pt.dict">Từ điển</span></span></div><div class="m-pop__panel">Bảo tàng không thu vé sinh viên vào các ngày thứ Hai.</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="x-hand x-hand--ctx1" aria-hidden="true"><span data-i18n="hand.ctx1">câu này: sạc pin</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      <span class="x-hand x-hand--ctx2" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.ctx2">câu kia: thu tiền</span></span>
+      <div class="x-cameo x-cameo--ctx">
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="ctx" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-think-m.svg" width="120" height="120" alt=""></button>
+        <p class="l-say x-say" data-say="ctx" data-i18n="say.ctx">Năm bảy nghĩa, tôi chọn đúng một. Không cần cảm ơn đâu. Cảm ơn cũng được.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Steps ============ -->
+<section class="l-steps x-steps" id="cach-dung" data-section="steps" aria-labelledby="steps-h">
+  <div class="l-wrap">
+    <div class="l-head">
+      <h2 class="m-display" id="steps-h" data-i18n="steps.h"><span class="l-nb">Ba bước.</span> <span class="l-nb">Không có bước bốn.</span></h2>
+    </div>
+    <ol class="l-steps__grid x-steps__grid">
+      <li class="m-card l-step l-rise">
+        <span class="x-step__n" aria-hidden="true">1</span>
+        <div class="l-step__art" aria-hidden="true"><p class="l-step__line">a <span class="m-sel">relentless</span> press<svg class="i"><use href="#i-pointer"/></svg></p></div>
+        <h3 data-i18n="s1.h">Bôi đen</h3>
+        <p data-i18n="s1.p">Kéo chuột qua một từ, một câu hay cả đoạn. Nhấp đúp vào một từ cũng được.</p>
+      </li>
+      <li class="m-card l-step l-rise">
+        <span class="x-step__n" aria-hidden="true">2</span>
+        <div class="l-step__art l-step__art--m" aria-hidden="true"><p class="l-step__line">a <span class="m-sel">relentless</span><span class="l-mdot-at"><span class="l-mdot l-mdot--lg is-bloom"><span class="l-mdot__v">M</span><svg class="i"><use href="#i-pointer"/></svg></span></span> press</p><div class="l-step__keys"><em data-i18n="s2.or">hoặc</em><span class="l-kbd l-kbd--sm" data-alt-key>Alt</span><span class="l-kbd l-kbd--sm">M</span></div></div>
+        <h3 data-i18n="s2.h">Bấm nút M</h3>
+        <p data-i18n="s2.p">Một chấm đỏ nhỏ hiện ở cuối chữ bạn chọn. Rê chuột tới là nó nở thành nút M. Lười với chuột thì nhấn <span data-alt-m>Alt+M</span>.</p>
+      </li>
+      <li class="m-card l-step l-rise">
+        <span class="x-step__n" aria-hidden="true">3</span>
+        <div class="l-step__art" aria-hidden="true"><div class="m-pop l-step__pop"><div class="hd"><span class="hd-txt"><span class="m-pop__word">relentless</span></span><span class="hd-acts"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></span><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-again"/></svg></span><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></span></span></div><div class="m-pop__mean">dồn dập, không ngừng nghỉ</div><div class="sg"><span aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-bulb"/></svg><span data-i18n="pt.expl">Giải thích</span></span><span><svg class="i" aria-hidden="true"><use href="#i-lang"/></svg><span data-i18n="pt.sent">Dịch câu</span></span><span><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span data-i18n="pt.dict">Từ điển</span></span></div></div></div>
+        <h3 data-i18n="s3.h">Đọc nghĩa, đọc tiếp</h3>
+        <p data-i18n="s3.p">Nghĩa hiện ngay tại chỗ, bằng tiếng Việt. Từ tự lưu lại, bạn khỏi phải chép.</p>
+      </li>
+    </ol>
+    <div class="x-cameo x-cameo--steps">
+      <button type="button" class="x-cameo__bird x-poke" data-cameo="steps" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-cheer-m.svg" width="120" height="120" alt=""></button>
+      <p class="l-say x-say" data-say="steps" data-i18n="say.steps">Thật ra có bước bốn: khoe Meng với bạn bè. Không bắt buộc. Nhưng tôi sẽ nhớ ai không khoe.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Features ============ -->
+<section class="x-feat" id="tinh-nang" data-section="features" aria-labelledby="feat-h">
+  <div class="l-wrap">
+    <div class="l-head x-feat__head">
+      <h2 class="m-display" id="feat-h" data-i18n="feat.h"><span class="l-nb">Đọc tới đâu,</span> <span class="l-nb">tra tới đó.</span></h2>
+      <p data-i18n="feat.sub">Khỏi mở tab mới, khỏi dán sang trang dịch, khỏi chép từ ra sổ.</p>
+    </div>
+
+    <article class="x-row" data-card="passage">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker m-badge--yellow x-tilt-l" data-i18n="fb.tag">Cả đoạn</span>
+        <h3 data-i18n="fb.h">Bí cả đoạn? Bôi đen cả đoạn.</h3>
+        <p data-i18n="fb.p">Meng không chê dài: một câu dài hay cả đoạn văn tới 3.000 ký tự. Bản dịch tiếng Việt hiện dần ngay khi AI viết.</p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win" aria-hidden="true">
+          <div class="m-window__bar x-bar--sky"><i></i><i></i><i></i><span class="l-demo__tab"><b>learning-science.example</b><span class="x-quip" data-i18n="bar.pass">đoạn dài, khỏi sợ</span></span></div>
+          <div class="x-win__body x-win__body--paper x-win__body--page">
+            <div class="x-page x-page--top" aria-hidden="true"><div class="x-page__nav"><b>learning<span>science</span></b><i></i><i></i><i></i></div><p class="x-page__kick">Memory · Study habits</p><p class="x-page__h">Why cramming feels good and works badly</p></div>
+            <div class="l-passage">
+            <p class="l-paper"><span class="m-sel">Students who space out their revision over several weeks tend to remember far more than those who cram the night before. The gap shows up even when both groups study for the same number of hours.</span></p>
+            <div class="m-pop" aria-hidden="true">
+              <div class="hd"><span class="hd-txt"><span class="m-pop__label" data-i18n="ui.translation">Bản dịch</span></span></div>
+              <div class="m-pop__text">Học sinh chia việc ôn bài ra nhiều tuần thường nhớ được nhiều hơn hẳn những bạn dồn hết vào đêm trước ngày thi. Khoảng cách này vẫn xuất hiện ngay cả khi hai nhóm học<span class="m-pop__caret"></span></div>
+            </div>
+          </div>
+            <div class="x-page x-page--after" aria-hidden="true"><p>Researchers call this the <u>spacing</u> effect. Each short session forces you to recall what you half forgot, and that small struggle is what makes the memory <u>durable</u>.</p></div>
+          </div>
+        </div>
+        <span class="x-hand x-hand--pass" aria-hidden="true"><span data-i18n="hand.pass">hiện dần, chưa xong đã đọc được</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      </div>
+    </article>
+
+    <article class="x-row x-row--flip" data-card="revisit">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker x-tilt-r" data-i18n="fc.tag">Mất mạng vẫn chạy</span>
+        <h3 data-i18n="fc.h">Tra một lần. Gặp lại là nhớ.</h3>
+        <p data-i18n="fc.p">Quay lại trang cũ, chỗ bạn từng tra đã gạch chân sẵn. Rê chuột là thấy nghĩa, kể cả khi mất mạng.</p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win" aria-hidden="true">
+          <div class="m-window__bar x-bar--mint"><i></i><i></i><i></i><span class="l-demo__tab"><b>matchday.example</b><span class="x-quip" data-i18n="bar.rev">tra hôm qua, hôm nay mất mạng</span></span></div>
+          <div class="x-win__body x-win__body--paper x-win__body--page">
+            <div class="x-page x-page--top" aria-hidden="true"><div class="x-page__nav"><b>match<span>day</span></b><i></i><i></i><i></i></div><p class="x-page__kick">Football · Match report</p><p class="x-page__h">Three points nobody saw coming</p></div>
+            <div class="l-revisit">
+            <div class="l-paper">
+              <span class="l-offline"><svg class="i" style="width:13px;height:13px" aria-hidden="true"><use href="#i-wifi-off"/></svg><span data-i18n="fc.offline">Không có mạng</span></span>
+              <p>Few fans had <span class="m-mark m-sel">anticipated</span> a point, let alone three. The <span class="m-mark">relentless</span> press kept going until the final whistle, and the <span class="m-mark">resilient</span> back line held on.</p>
+            </div>
+            <div class="m-pop l-hov" aria-hidden="true"><div class="hd"><span class="hd-txt"><span class="m-pop__word">anticipated</span><span class="m-pop__lemma"><span data-i18n="pt.lemma">từ gốc</span> <b>anticipate</b></span></span><span class="hd-acts"><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></span><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-again"/></svg></span><span class="ib"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></span></span></div><div class="m-pop__mean">ngờ tới, trông đợi</div><div class="sg"><span aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-bulb"/></svg><span data-i18n="pt.expl">Giải thích</span></span><span><svg class="i" aria-hidden="true"><use href="#i-lang"/></svg><span data-i18n="pt.sent">Dịch câu</span></span><span><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span data-i18n="pt.dict">Từ điển</span></span></div><div class="m-pop__panel">Ít cổ động viên nào dám nghĩ tới một điểm, nói gì đến cả ba điểm.</div></div>
+          </div>
+          </div>
+        </div>
+        <span class="x-hand x-hand--rev" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.rev">rê chuột là nhớ lại</span></span>
+      </div>
+    </article>
+
+    <article class="x-row" data-card="pdf">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker m-badge--yellow x-tilt-r" data-i18n="fd.tag">PDF</span>
+        <h3 data-i18n="fd.h">PDF cũng tra. Khỏi chép ra trang dịch.</h3>
+        <p data-i18n="fd.p">Giáo trình, bài báo khoa học, đề IELTS: mở bằng trình đọc PDF của Meng rồi tra như trên web. Tô màu, ghi chú, chia đôi màn hình để vừa đọc vừa đối chiếu.</p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win" aria-hidden="true">
+          <div class="m-window__bar x-bar--pink"><i></i><i></i><i></i><span class="l-demo__tab"><b>ielts-reading.pdf</b><span class="x-quip" data-i18n="bar.pdf">còn 40 phút, bình tĩnh</span></span></div>
+          <div class="x-win__body"><div class="l-rd" aria-hidden="true">
+            <div class="l-rd__panes">
+              <div class="l-rd__pane">
+                <div class="l-rd__head is-on"><span data-i18n="fd.pg4">Trang 4</span><small>/ 12</small></div>
+                <div class="l-rd__well"><div class="l-rd__sheet">
+                  <span class="l-rd__kick">Reading passage 2</span>
+                  <b>Urban heat islands</b>
+                  Planting trees is one of the most <span class="m-mark">feasible</span> ways to cool a street, and <span class="hl-y">the outcome is measurable within a single summer</span>.<span class="l-rd__noteic"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></span> Shade also cuts the cost of air conditioning.
+                </div></div>
+              </div>
+              <span class="l-rd__div"></span>
+              <div class="l-rd__pane">
+                <div class="l-rd__head"><span data-i18n="fd.pg9">Trang 9</span><small>/ 12</small><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></div>
+                <div class="l-rd__well"><div class="l-rd__sheet">
+                  <span class="l-rd__kick">Questions 14–19</span>
+                  Do the statements agree with the passage? <span class="hl-g">Write TRUE, FALSE or NOT GIVEN.</span><br>14. Shaded streets <span class="hl-p">stayed cooler at night</span>.
+                </div></div>
+              </div>
+            </div>
+            <div class="l-rd__dock">
+              <span><svg class="i i--18" aria-hidden="true"><use href="#i-sidebar"/></svg></span><span class="l-rd__sep"></span>
+              <span class="l-rd__page"><span class="l-rd__num">4</span>/ 12</span><span class="l-rd__sep"></span>
+              <span><svg class="i i--18" aria-hidden="true"><use href="#i-search"/></svg></span><span class="l-rd__zoom">118%<svg class="i" aria-hidden="true"><use href="#i-chevron"/></svg></span><span><svg class="i i--18" aria-hidden="true"><use href="#i-folder"/></svg></span>
+            </div>
+          </div>
+          <p class="l-swatches" aria-hidden="true"><i class="hl-y"></i><i class="hl-g"></i><i class="hl-b"></i><i class="hl-p"></i><span data-i18n="fd.local">Highlight và ghi chú lưu trên máy bạn.</span></p></div>
+        </div>
+        <span class="x-tape x-tape--tr" aria-hidden="true"></span>
+        <div class="x-loupe" data-loupe-for=".l-rd__sheet .m-mark" data-loupe-scale="1.7" data-loupe-dx="0" data-loupe-dy="0" aria-hidden="true"><div class="x-loupe__lens"><div class="x-loupe__view"></div></div><span class="x-loupe__handle"></span></div>
+        <span class="x-hand x-hand--pdf" aria-hidden="true"><span data-i18n="hand.pdf">bài đọc bên trái, câu hỏi bên phải</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      </div>
+    </article>
+
+    <article class="x-row x-row--flip" data-card="panel">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker x-tilt-l" data-i18n="fe.tag">Side panel</span>
+        <h3 data-i18n="fe.h">Cả trang trong một cột.</h3>
+        <p data-i18n="fe.p">Side panel gom mọi từ bạn đã tra trên trang đang mở. Bấm một từ để mở lời giải thích và nhảy tới đúng chỗ. Trang nào rối mắt thì tắt gạch chân riêng trang đó, ngay trong nút ⋯.</p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win x-win--narrow" aria-hidden="true">
+          <div class="m-window__bar x-bar--sky"><i></i><i></i><i></i><span class="l-demo__tab"><b>Meng · side panel</b><span class="x-quip" data-i18n="bar.panel">cả trang trong một cột</span></span></div>
+          <div class="x-win__body"><div class="l-sp" aria-hidden="true">
+            <div class="l-sp__head">
+              <div class="l-sp__titles"><div class="l-sp__title"><span data-i18n="sp.title">Trang này</span><span class="m-count">3</span></div><div class="l-sp__page">The comeback nobody saw coming · matchday.example</div></div>
+              <span class="l-sp__acts"><span class="ib"><svg class="i i--20" aria-hidden="true"><use href="#i-file-text"/></svg></span><span class="ib"><svg class="i i--20" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+            </div>
+            <div class="l-sp__body"><div class="l-sheet">
+              <div class="l-wd is-open">
+                <div class="l-wd__row"><span class="l-wd__main"><b>relentless <small>/rɪˈlent.ləs/</small></b><span>dồn dập, không ngừng nghỉ</span></span></div>
+                <div class="l-wd__detail"><span class="l-wd__label" data-i18n="pt.expl">Giải thích</span>Ép sân liên tục, không cho đối thủ kịp thở. Ở đây là lời khen.</div>
+                <div class="l-wd__bar"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-i18n="sp.more">4 chỗ khác</span><span class="l-wd__trash"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></span></div>
+              </div>
+              <div class="l-wd"><div class="l-wd__row"><span class="l-wd__main"><b>anticipated</b><span>ngờ tới, trông đợi</span></span></div></div>
+              <div class="l-wd"><div class="l-wd__row"><span class="l-wd__main"><b>resilient</b><span>kiên cường, không gục ngã</span></span><span class="m-count">2</span></div></div>
+            </div></div>
+          </div></div>
+        </div>
+        <span class="x-hand x-hand--panel1" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.panel1">bấm là nhảy tới đúng chỗ</span></span>
+        <span class="x-hand x-hand--panel2" aria-hidden="true"><span data-i18n="hand.panel2">tắt gạch chân ở đây</span><svg class="x-hand__arrow"><use href="#h-arrow"/></svg></span>
+      </div>
+    </article>
+
+    <article class="x-row" data-card="vault">
+      <div class="x-row__text">
+        <span class="m-badge m-sticker m-badge--yellow x-tilt-l" data-i18n="ff.tag">Khi đăng nhập</span>
+        <h3 data-i18n="ff.h">Kho từ của bạn, trên web.</h3>
+        <p data-i18n="ff.p">Đăng nhập là mọi từ đã tra gom về một chỗ, xếp theo từ gốc, kèm từng câu bạn đã gặp. Tìm, xếp, bỏ tuỳ ý.</p>
+        <p><a class="m-btn m-btn--yellow" href="https://meng-app.nguyenhuydong.com/" rel="noopener"><span data-i18n="btn.app">Mở kho từ</span><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+      </div>
+      <div class="x-row__art">
+        <div class="m-window x-win x-win--salmon" aria-hidden="true">
+          <div class="m-window__bar x-bar--yellow"><i></i><i></i><i></i><span class="l-demo__tab"><b>meng-app.nguyenhuydong.com</b><span class="x-quip" data-i18n="bar.vault">kho từ của bạn</span></span></div>
+          <div class="x-win__body"><div class="l-vault">
+            <div class="l-vault__nav"><span class="is-on" data-i18n="ff.n1">Từ</span><span data-i18n="ff.n2">Lịch sử</span><span data-i18n="ff.n3">Phiên đăng nhập</span><span data-i18n="ff.n4">Dữ liệu</span></div>
+            <div class="l-vault__bar"><span class="l-vault__search"><span data-i18n="ff.search">Từ hoặc chữ đã tra</span><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></span><span class="l-vault__sort"><span data-i18n="ff.sort">Tra gần nhất</span><svg class="i" aria-hidden="true"><use href="#i-chevron"/></svg></span></div>
+            <div class="l-vrow"><span class="l-vrow__main"><b>relentless</b><span>dồn dập, không ngừng nghỉ</span></span><span class="l-vrow__meta" data-i18n="ff.r1">2 chỗ · 3 lượt · 12/12</span></div>
+            <div class="l-vrow"><span class="l-vrow__main"><b>resilient</b><span>kiên cường, không gục ngã</span></span><span class="l-vrow__meta" data-i18n="ff.r2">2 chỗ · 2 lượt · 11/12</span></div>
+            <div class="l-vrow"><span class="l-vrow__main"><b>feasible</b><span>khả thi, làm được</span></span><span class="l-vrow__meta" data-i18n="ff.r3">1 chỗ · 1 lượt · 09/12</span></div>
+            <div class="l-vrow"><span class="l-vrow__main"><b>anticipated</b><span>lường trước, ngờ tới</span></span><span class="l-vrow__meta" data-i18n="ff.r4">1 chỗ · 1 lượt · 08/12</span></div>
+          </div></div>
+        </div>
+        <span class="x-tape x-tape--tl" aria-hidden="true"></span>
+      </div>
+    </article>
+
+    <div class="x-cameo x-cameo--feat">
+      <button type="button" class="x-cameo__bird x-poke" data-cameo="feat" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img class="m-halo--sm" src="img/chim-lac-happy-m.svg" width="120" height="120" alt=""></button>
+      <p class="l-say x-say" data-say="feat" data-i18n="say.feat">Năm tính năng, không cái nào bắt trả tiền. Tôi kiểm tra kỹ rồi.</p>
+    </div>
+  </div>
+</section>
+
+<div class="x-band-wrap"><div class="m-marquee x-band x-band--red" aria-hidden="true">
+  <div>
+    <span data-i18n="bq1" aria-hidden="true">0 đồng</span><span data-i18n="bq2" aria-hidden="true">Không gói Pro</span><span data-i18n="bq3" aria-hidden="true">Không “dùng thử 7 ngày”</span><span data-i18n="bq4" aria-hidden="true">Không quảng cáo</span><span data-i18n="bq5" aria-hidden="true">Không bắt đăng ký</span>
+    <span data-i18n="bq1" aria-hidden="true">0 đồng</span><span data-i18n="bq2" aria-hidden="true">Không gói Pro</span><span data-i18n="bq3" aria-hidden="true">Không “dùng thử 7 ngày”</span><span data-i18n="bq4" aria-hidden="true">Không quảng cáo</span><span data-i18n="bq5" aria-hidden="true">Không bắt đăng ký</span>
+    <span data-i18n="bq1" aria-hidden="true">0 đồng</span><span data-i18n="bq2" aria-hidden="true">Không gói Pro</span><span data-i18n="bq3" aria-hidden="true">Không “dùng thử 7 ngày”</span><span data-i18n="bq4" aria-hidden="true">Không quảng cáo</span><span data-i18n="bq5" aria-hidden="true">Không bắt đăng ký</span>
+    <span data-i18n="bq1" aria-hidden="true">0 đồng</span><span data-i18n="bq2" aria-hidden="true">Không gói Pro</span><span data-i18n="bq3" aria-hidden="true">Không “dùng thử 7 ngày”</span><span data-i18n="bq4" aria-hidden="true">Không quảng cáo</span><span data-i18n="bq5" aria-hidden="true">Không bắt đăng ký</span>
+  </div>
+</div></div>
+
+<!-- ============ Free ============ -->
+<section class="l-free x-free" id="mien-phi" data-section="free" aria-labelledby="free-h">
+  <div class="l-wrap">
+    <div class="x-free__head">
+      <h2 class="m-display" id="free-h"><span class="x-free__big" data-i18n="free.big"><span class="x-digit">0</span> đồng.</span> <span class="x-free__rest" data-i18n="free.h"><span class="l-nb">Không phải dùng thử.</span> <span class="l-nb">Không có gói Pro.</span> <span class="l-nb">Thật.</span></span></h2>
+      <p data-i18n="free.sub">Meng không bán gói, không khoá tính năng nào sau bức tường trả tiền. Meng trả tiền AI cho lượt miễn phí. Ai cần nhiều hơn thì dùng AI riêng.</p>
+    </div>
+    <div class="x-tags">
+      <div class="x-tag l-rise"><span class="x-tag__hole" aria-hidden="true"></span><span class="x-tag__big">30</span><span class="x-tag__unit" data-i18n="free.c1.u">lượt thử</span><h3 data-i18n="free.c1.h">Khỏi đăng ký</h3><p data-i18n="free.c1.p">Cài xong là tra. 30 lượt đầu không cần tài khoản.</p></div>
+      <div class="x-tag x-tag--cream l-rise"><span class="x-tag__hole" aria-hidden="true"></span><span class="x-tag__big" data-i18n="free.c2.n">1.000</span><span class="x-tag__unit" data-i18n="free.c2.u">lượt mỗi ngày</span><h3 data-i18n="free.c2.h">Đăng nhập Google</h3><p data-i18n="free.c2.p">Kho từ theo bạn sang máy khác. Vẫn 0 đồng.</p></div>
+      <div class="x-tag x-tag--red l-rise"><span class="x-tag__hole" aria-hidden="true"></span><span class="x-tag__big x-tag__big--word" data-i18n="free.c3.n">Không đếm</span><span class="x-tag__unit" data-i18n="free.c3.u">với AI riêng</span><h3 data-i18n="free.c3.h">Tài khoản Gemini hoặc Claude của bạn</h3><p data-i18n="free.c3.p">Gemini có gói miễn phí. Meng không tính lượt nào của bạn.</p></div>
+    </div>
+    <div class="x-free__foot">
+      <p data-i18n="free.foot">Tiền AI cho lượt miễn phí do người làm Meng tự trả. Nên mới có giới hạn, và không có cái bẫy nào.</p>
+      <a class="l-link" href="#faq-free"><span data-i18n="free.why">Vì sao miễn phí được?</span><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="x-cameo x-cameo--free">
+      <p class="l-say x-say" data-say="free" data-i18n="say.free">Tôi đi tìm gói Pro khắp nơi rồi. Không có thật. Tôi cũng sốc.</p>
+      <button type="button" class="x-cameo__bird x-poke" data-cameo="free" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-cheer-m.svg" width="120" height="120" alt=""></button>
+    </div>
+  </div>
+</section>
+
+<div class="x-band-wrap"><div class="m-marquee m-marquee--yellow x-band x-band--tilt" aria-hidden="true">
+  <div>
+    <span data-i18n="kq1" aria-hidden="true">Không cần key vẫn dùng được</span><span data-i18n="kq2" aria-hidden="true">Key giống mật khẩu Wi-Fi</span><span data-i18n="kq3" aria-hidden="true">Key nằm trên máy bạn</span><span data-i18n="kq4" aria-hidden="true">Gọi thẳng, không qua server Meng</span><span data-i18n="kq5" aria-hidden="true">Không tính lượt</span>
+    <span data-i18n="kq1" aria-hidden="true">Không cần key vẫn dùng được</span><span data-i18n="kq2" aria-hidden="true">Key giống mật khẩu Wi-Fi</span><span data-i18n="kq3" aria-hidden="true">Key nằm trên máy bạn</span><span data-i18n="kq4" aria-hidden="true">Gọi thẳng, không qua server Meng</span><span data-i18n="kq5" aria-hidden="true">Không tính lượt</span>
+    <span data-i18n="kq1" aria-hidden="true">Không cần key vẫn dùng được</span><span data-i18n="kq2" aria-hidden="true">Key giống mật khẩu Wi-Fi</span><span data-i18n="kq3" aria-hidden="true">Key nằm trên máy bạn</span><span data-i18n="kq4" aria-hidden="true">Gọi thẳng, không qua server Meng</span><span data-i18n="kq5" aria-hidden="true">Không tính lượt</span>
+    <span data-i18n="kq1" aria-hidden="true">Không cần key vẫn dùng được</span><span data-i18n="kq2" aria-hidden="true">Key giống mật khẩu Wi-Fi</span><span data-i18n="kq3" aria-hidden="true">Key nằm trên máy bạn</span><span data-i18n="kq4" aria-hidden="true">Gọi thẳng, không qua server Meng</span><span data-i18n="kq5" aria-hidden="true">Không tính lượt</span>
+  </div>
+</div></div>
+
+<!-- ============ Own key ============ -->
+<section class="l-key x-key" id="key-rieng" data-section="key" aria-labelledby="key-h">
+  <div class="l-wrap">
+    <div class="x-key__head">
+      <div class="l-head">
+        <h2 class="m-display" id="key-h" data-i18n="key.h"><span class="l-nb">AI của bạn.</span> <span class="l-nb">Tiền của bạn.</span> <span class="l-nb">Luật của bạn.</span></h2>
+        <p data-i18n="key.sub">Phần này không bắt buộc: lượt miễn phí đủ cho hầu hết mọi người. Nhưng nếu muốn tra không giới hạn, bạn có thể đưa Meng key của tài khoản Gemini hoặc Claude. Meng gọi thẳng tới AI, không qua server Meng, và vẫn không lấy đồng nào.</p>
+        <div class="x-what">
+          <svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg>
+          <div>
+            <h3 data-i18n="what.h">Key là gì?</h3>
+            <p data-i18n="what.p">Giống mật khẩu Wi-Fi. Google hoặc Anthropic cấp cho bạn một dãy chữ dài, kiểu <code>AIzaSy…</code>. Dán vào Meng thì Meng tra bằng tài khoản AI của bạn thay vì lượt của Meng. Key Gemini lấy miễn phí ở Google AI Studio trong khoảng một phút.</p>
+          </div>
+        </div>
+      </div>
+      <div class="x-cameo x-cameo--key">
+        <p class="l-say x-say" data-say="key" data-i18n="say.key">Bỏ qua phần này vẫn dùng Meng bình thường. Nhưng cuộn nhanh quá là tôi dỗi.</p>
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="key" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-normal-m.svg" width="120" height="120" alt=""></button>
+      </div>
+    </div>
+    <div class="l-key__grid x-key__grid">
+      <div class="m-card l-route">
+        <div class="l-route__q">
+          <h3 id="route-q" data-i18n="key.q">Ai trả tiền cho AI?</h3>
+          <div class="m-seg" role="tablist" aria-labelledby="route-q">
+            <button type="button" role="tab" id="rt-meng" aria-controls="rp-meng" aria-selected="true" data-route="meng" data-i18n="key.o1">Meng</button>
+            <button type="button" role="tab" id="rt-anthropic" aria-controls="rp-anthropic" aria-selected="false" tabindex="-1" data-route="anthropic" data-i18n="key.o2">Claude của bạn</button>
+            <button type="button" role="tab" id="rt-google" aria-controls="rp-google" aria-selected="false" tabindex="-1" data-route="google" data-i18n="key.o3">Gemini của bạn</button>
+          </div>
+        </div>
+        <div role="tabpanel" id="rp-meng" aria-labelledby="rt-meng" class="l-route__panel">
+          <div class="l-route__map">
+            <span class="l-node"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg><span data-i18n="node.you">Trình duyệt của bạn</span></span>
+            <svg class="l-arrow" viewBox="0 0 30 16" aria-hidden="true"><path d="M2 8h25"/><path d="m21 2 6 6-6 6"/></svg>
+            <span class="l-node"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg><span data-i18n="node.meng">Server Meng</span></span>
+            <svg class="l-arrow" viewBox="0 0 30 16" aria-hidden="true"><path d="M2 8h25"/><path d="m21 2 6 6-6 6"/></svg>
+            <span class="l-node l-node--ai"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg>Claude<small class="l-node__by" data-i18n="by.anthropic">của Anthropic</small></span>
+          </div>
+          <div class="l-route__tags"><span class="m-badge m-badge--yellow" data-i18n="pay.meng">Người trả: Meng</span><span class="m-badge" data-i18n="cost.meng">Meng tính: 1 lượt mỗi từ, 3 lượt mỗi đoạn</span></div>
+          <p class="l-route__note" data-i18n="key.n1">Meng trả tiền AI. Bạn có 30 lượt thử, đăng nhập thì 1.000 lượt mỗi ngày.</p>
+        </div>
+        <div role="tabpanel" id="rp-anthropic" aria-labelledby="rt-anthropic" class="l-route__panel" hidden>
+          <div class="l-route__map l-route__map--direct">
+            <span class="l-node"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg><span data-i18n="node.you">Trình duyệt của bạn</span></span>
+            <svg class="l-arrow" viewBox="0 0 30 16" aria-hidden="true"><path d="M2 8h25"/><path d="m21 2 6 6-6 6"/></svg>
+            <span class="l-node l-node--ai"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg>Claude<small class="l-node__by" data-i18n="by.anthropic">của Anthropic</small></span>
+            <span class="l-route__skip"><span class="l-node l-node--off"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg><s data-i18n="node.meng">Server Meng</s></span><span data-i18n="node.skip">không đi qua</span></span>
+          </div>
+          <div class="l-route__tags"><span class="m-badge m-badge--yellow" data-i18n="pay.you">Người trả: bạn, theo lượng dùng</span><span class="m-badge" data-i18n="cost.zero">Meng tính: 0 lượt</span></div>
+          <p class="l-route__note" data-i18n="key.n2">Bạn trả tiền Claude theo lượng dùng. Lượt tra đi thẳng từ trình duyệt tới Claude, không qua server Meng.</p>
+        </div>
+        <div role="tabpanel" id="rp-google" aria-labelledby="rt-google" class="l-route__panel" hidden>
+          <div class="l-route__map l-route__map--direct">
+            <span class="l-node"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg><span data-i18n="node.you">Trình duyệt của bạn</span></span>
+            <svg class="l-arrow" viewBox="0 0 30 16" aria-hidden="true"><path d="M2 8h25"/><path d="m21 2 6 6-6 6"/></svg>
+            <span class="l-node l-node--ai"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg>Gemini<small class="l-node__by" data-i18n="by.google">của Google</small></span>
+            <span class="l-route__skip"><span class="l-node l-node--off"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg><s data-i18n="node.meng">Server Meng</s></span><span data-i18n="node.skip">không đi qua</span></span>
+          </div>
+          <div class="l-route__tags"><span class="m-badge m-badge--yellow" data-i18n="pay.google">Người trả: gói miễn phí của Gemini, hoặc bạn</span><span class="m-badge" data-i18n="cost.zero">Meng tính: 0 lượt</span></div>
+          <p class="l-route__note" data-i18n="key.n3">Key Gemini có gói miễn phí, kèm giới hạn số lượt gọi. Lượt tra đi thẳng tới Gemini. Với key miễn phí, Google có thể dùng nội dung bạn tra để cải thiện sản phẩm của họ.</p>
+        </div>
+      </div>
+
+      <div class="x-key__art">
+        <div class="m-window x-win l-optwin" role="img" data-i18n-attr="aria-label:opts.alt" aria-label="Trang Tuỳ chọn của Meng khi đang dùng AI riêng: lượt miễn phí để dành, hai key Gemini và Claude, key 1 thử trước, key 2 dự phòng">
+          <div class="m-window__bar x-bar--yellow"><i></i><i></i><i></i><span class="l-demo__tab"><b data-i18n="opts.title">Tuỳ chọn của Meng</b><span class="x-quip" data-i18n="bar.opts">AI riêng đang chạy</span></span></div>
+          <div class="l-opt" aria-hidden="true">
+          <div class="l-opt__card">
+            <div class="l-opt__status"><img src="img/chim-lac-happy-m.svg" width="60" height="60" alt=""><div><p class="l-opt__h" data-i18n="opts.h">Đang tra bằng AI riêng của bạn.</p><p class="l-opt__p" data-i18n="opts.p">Không giới hạn lượt, Meng không thu thêm gì. Lượt miễn phí để dành cho lúc key gặp lỗi.</p></div></div>
+            <div class="l-opt__tiles">
+              <div class="l-opt__tile"><div class="l-opt__top"><b data-i18n="opts.tA">Lượt miễn phí của Meng</b><span class="m-badge" data-i18n="opts.standby">Để dành</span></div><div class="l-opt__big">963 <small data-i18n="opts.of">/ 1.000 lượt hôm nay</small></div><span class="l-opt__meter"><i></i></span></div>
+              <span class="l-opt__or" data-i18n="opts.or">hoặc</span>
+              <div class="l-opt__tile is-on"><div class="l-opt__top"><b data-i18n="opts.tB">AI riêng của bạn</b><span class="m-badge m-badge--yellow" data-i18n="opts.inUse">Đang dùng</span></div>
+                <div class="l-opt__krow"><span class="m-count">1</span><b>Gemini</b><small class="l-opt__by" data-i18n="by.google">của Google</small><span class="l-opt__role" data-i18n="opts.first">Thử trước</span></div>
+                <div class="l-opt__krow"><span class="m-count">2</span><b>Claude</b><small class="l-opt__by" data-i18n="by.anthropic">của Anthropic</small><span class="l-opt__up"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><span data-i18n="opts.up">Đưa lên trước</span></span></div>
+              </div>
+            </div>
+            <p class="l-opt__note" data-i18n="opts.note">Key 1 gặp lỗi thì Meng thử key 2 ngay trong lượt tra đó.</p>
+          </div>
+        </div>
+        </div>
+        <div class="x-loupe x-loupe--label-left" data-loupe-for=".l-opt__krow .m-count, .l-opt__krow b" data-loupe-scale="1.7" data-loupe-at="left" data-loupe-ring="pill" data-loupe-dx="-12" data-loupe-dy="90" aria-hidden="true"><div class="x-loupe__lens"><div class="x-loupe__view"></div></div><span class="x-loupe__handle"></span><span class="x-loupe__label" data-i18n="hand.key">key 1 lỗi? key 2 vào thay</span></div>
+        <span class="x-hand x-hand--key" aria-hidden="true"><svg class="x-hand__arrow"><use href="#h-arrow"/></svg><span data-i18n="hand.key">key 1 lỗi? key 2 vào thay</span></span>
+      </div>
+    </div>
+
+    <ul class="l-key__cards x-key__cards">
+      <li class="m-card l-kcard l-rise"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg><h3 data-i18n="k1.h">Key nằm trên máy bạn</h3><p data-i18n="k1.p">Meng lưu key trong trình duyệt của bạn, không gửi về server Meng.</p></li>
+      <li class="m-card l-kcard l-rise"><svg class="i" aria-hidden="true"><use href="#i-shuffle"/></svg><h3 data-i18n="k2.h">Hai key, tự đổi khi cần</h3><p data-i18n="k2.p">Nhập cả hai và chọn key nào thử trước. Key đầu trục trặc thì Meng thử key sau ngay trong lượt tra đó.</p></li>
+      <li class="m-card l-kcard l-rise"><svg class="i" aria-hidden="true"><use href="#i-road"/></svg><h3 data-i18n="k3.h">Hết lượt miễn phí vẫn tra tiếp</h3><p data-i18n="k3.p">Lượt của Meng và key của bạn là hai đường riêng. Đường này tắc thì đi đường kia.</p></li>
+      <li class="m-card l-kcard l-rise"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg><h3 data-i18n="k4.h">Không muốn AI? Tắt đi</h3><p data-i18n="k4.p">Tắt giải thích bằng AI cho từ đơn, Meng vẫn tra từ điển: có phiên âm và nghĩa tiếng Việt, không tốn lượt nào.</p></li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ Data ============ -->
+<section class="l-data x-data" id="du-lieu" data-section="data" aria-labelledby="data-h">
+  <div class="l-wrap">
+    <div class="l-head">
+      <h2 class="m-display" id="data-h" data-i18n="data.h"><span class="l-nb">Từ của bạn,</span> <span class="l-nb">ở nơi bạn chọn.</span></h2>
+      <p data-i18n="data.sub">Meng không giữ chân bạn bằng dữ liệu. Muốn đi lúc nào cũng được, từ đi theo bạn.</p>
+    </div>
+    <ul class="l-data__grid x-data__grid">
+      <li class="m-card l-dcard l-rise"><div class="l-dcard__top"><span class="l-dcard__icon"><svg class="i i--20" aria-hidden="true"><use href="#i-laptop"/></svg></span><span class="m-badge m-badge--jade" data-i18n="d1.b">Luôn có</span></div><h3 data-i18n="d1.h">Máy này</h3><p data-i18n="d1.p">Chưa đăng nhập, mọi lượt tra được lưu trên máy bạn. Dùng lượt miễn phí thì server Meng chỉ chuyển chữ bạn tra tới AI, không giữ lại.</p></li>
+      <li class="m-card l-dcard l-rise"><div class="l-dcard__top"><span class="l-dcard__icon"><svg class="i i--20" aria-hidden="true"><use href="#i-file"/></svg></span><span class="m-badge" data-i18n="d2.b">Không cần mạng</span></div><h3 data-i18n="d2.h">Một file</h3><p data-i18n="d2.p">Xuất mọi thứ trên máy ra một file. Nhập lại được vào Meng ở bất kỳ server nào.</p></li>
+      <li class="m-card l-dcard l-rise"><div class="l-dcard__top"><span class="l-dcard__icon"><svg class="i i--20" aria-hidden="true"><use href="#i-cloud"/></svg></span><span class="m-badge" data-i18n="d3.b">Tuỳ chọn</span></div><h3 data-i18n="d3.h">Tài khoản Google</h3><p data-i18n="d3.p">Đăng nhập để đồng bộ giữa các máy và mở kho từ trên web. Xoá tài khoản là xoá kho từ trên server.</p></li>
+      <li class="m-card l-dcard l-rise"><div class="l-dcard__top"><span class="l-dcard__icon"><svg class="i i--20" aria-hidden="true"><use href="#i-server"/></svg></span><span class="m-badge" data-i18n="d4.b">Cho dân kỹ thuật</span></div><h3 data-i18n="d4.h">Server của riêng bạn</h3><p data-i18n="d4.p">Chạy Meng bằng một container Docker, rồi trỏ tiện ích về địa chỉ đó.</p></li>
+    </ul>
+    <p class="l-data__foot"><a class="l-link" href="https://meng-app.nguyenhuydong.com/privacy.html" rel="noopener"><span data-i18n="data.privacy">Đọc chính sách quyền riêng tư</span><svg class="i" aria-hidden="true"><use href="#i-ext"/></svg></a></p>
+  </div>
+</section>
+
+<!-- ============ Chim Lạc: a short opening of the story told in full at /chim-lac ============ -->
+<section class="x-lac" id="chim-lac" data-section="chim-lac" aria-labelledby="lac-h">
+  <div class="l-wrap x-lac__grid">
+    <div class="x-lac__text">
+      <span class="m-badge m-sticker m-badge--yellow x-tilt-l" data-i18n="lac.tag">Linh vật của Meng</span>
+      <h2 class="m-display x-lac__h" id="lac-h" data-i18n="lac.h"><span class="l-nb">Tôi không phải</span> <span class="l-nb x-lac__red">gà con.</span></h2>
+      <p class="x-lac__p" data-i18n="lac.p">Con chim tròn bạn gặp khắp trang này là chim Lạc. Cụ tổ nhà nó bay trên mặt trống đồng Đông Sơn từ hơn 2.000 năm trước. Nó có cả một câu chuyện, và rất muốn kể.</p>
+      <ol class="x-lac__beats" aria-hidden="true">
+        <li data-i18n="lac.b1">Mặt trống đồng</li>
+        <li data-i18n="lac.b2">Phóng to vào cụ tổ</li>
+        <li data-i18n="lac.b3">Nghe nó cà khịa</li>
+      </ol>
+      <div class="l-cta">
+        <a class="m-btn m-btn--yellow m-btn--lg" href="/chim-lac"><span data-i18n="lac.cta">Nghe đủ chuyện</span><svg class="i i--20" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <p class="x-lac__note" data-i18n="lac.note">Chừng hai phút cuộn. Có trống đồng, có sổ hộ khẩu, có câu đố.</p>
+    </div>
+    <div class="x-lac__art">
+      <figure class="x-lac__photo">
+        <div class="x-lac__frame" role="img" data-i18n-attr="aria-label:lac.alt" aria-label="Ảnh thật mặt trống đồng Đông Sơn, phóng to dần vào một con chim Lạc đang bay ở vành ngoài: cổ dài, cánh xoè như răng lược, đuôi xoè">
+          <img class="x-lac__drum" src="img/trong-dong.jpg" width="1600" height="1200" alt="" loading="lazy" decoding="async">
+          <img class="x-lac__close" src="img/cu-to.jpg" width="480" height="360" alt="" loading="lazy" decoding="async">
+          <span class="m-badge m-sticker x-lac__tag" data-i18n="lac.cuto">Cụ tổ nhà tôi</span>
+          <span class="x-lac__zoom" aria-hidden="true">× 1</span>
+        </div>
+        <figcaption class="x-lac__credit" data-i18n="lac.credit">Ảnh thật: trống đồng Đông Sơn ở Bảo tàng Lịch sử Quốc gia. Bình Giang (2009), Wikimedia Commons, phạm vi công cộng.</figcaption>
+      </figure>
+      <div class="x-cameo x-cameo--lac">
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="lac" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img class="m-halo--sm" src="img/chim-lac-normal-m.svg" width="120" height="120" alt=""></button>
+        <p class="l-say x-say" data-say="lac" data-i18n="say.lac">Gà con á? Nhìn kỹ cái trống này đi.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="l-faq x-faq" id="hoi-dap" data-section="faq" aria-labelledby="faq-h">
+  <div class="l-wrap l-faq__grid">
+    <div class="l-faq__side">
+      <h2 class="m-display" id="faq-h" data-i18n="faq.h"><span class="l-nb">Hỏi thẳng.</span> <span class="l-nb">Đáp thật.</span></h2>
+      <div class="l-faq__bird">
+        <button type="button" class="x-cameo__bird x-poke" data-cameo="faq" data-i18n-attr="aria-label:cameo.poke" aria-label="Chọc chim Lạc"><img src="img/chim-lac-think-m.svg" width="132" height="132" alt=""></button>
+        <p class="l-say x-say" data-say="faq" data-i18n="faq.say">Câu nào khó quá thì… tôi tra.</p>
+      </div>
+    </div>
+    <div class="l-faq__list">
+<details class="l-qa" id="faq-free" open>
+        <summary><span data-i18n="q1.q">Meng miễn phí thật à? Có bẫy gì không?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q1.a1">Thật 100%. Meng không có gói trả phí nào. Tiền AI cho các lượt miễn phí do người làm Meng tự trả, nên mới có giới hạn: 30 lượt thử khi chưa đăng nhập, 1.000 lượt mỗi ngày khi đã đăng nhập.</p><p data-i18n="q1.a2">Meng cũng có một trần chung cho mỗi tháng. Nếu mọi người dùng chạm trần, lượt miễn phí tạm nghỉ tới tháng sau, còn AI riêng của bạn vẫn chạy như thường.</p></div>
+      </details>
+      <details class="l-qa">
+        <summary><span data-i18n="q3.q">Key AI là gì? Tôi có cần không?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q3.a0">Không cần. Lượt miễn phí của Meng đủ cho hầu hết mọi người. Key chỉ dành cho ai muốn tra không giới hạn.</p><p data-i18n="q3.a1">Key là một dãy chữ dài, kiểu AIzaSy…, mà Google hoặc Anthropic cấp khi bạn tạo tài khoản AI ở họ. Nó giống mật khẩu Wi-Fi: đưa cho Meng thì Meng tra bằng tài khoản của bạn. Key Gemini lấy ở Google AI Studio, có gói miễn phí kèm giới hạn. Key Claude lấy ở Anthropic Console, trả tiền theo lượng dùng. Dán key vào trang Tuỳ chọn của Meng là xong.</p><p data-i18n="q3.a2">Lưu ý: với key Gemini miễn phí, Google có thể dùng nội dung bạn tra để cải thiện sản phẩm của họ.</p></div>
+      </details>
+      <details class="l-qa">
+        <summary><span data-i18n="q2.q">Một “lượt” là gì?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q2.a">Tra một từ tính 1 lượt. Dịch một câu dài hay cả đoạn tính 3 lượt. Tra bằng AI riêng, hoặc tra từ điển khi đã tắt AI, thì không tính lượt nào.</p></div>
+      </details>
+      <details class="l-qa">
+        <summary><span data-i18n="q4.q">Dùng Meng có cần tài khoản không?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q4.a">Không. Chưa đăng nhập bạn vẫn tra, lưu, gạch chân và xuất file. Đăng nhập Google khi muốn thêm lượt, đồng bộ giữa các máy và mở kho từ trên web. Những từ đã tra trước đó sẽ theo bạn vào tài khoản.</p></div>
+      </details>
+      <details class="l-qa">
+        <summary><span data-i18n="q5.q">Meng có đọc các trang tôi mở không?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q5.a1">Meng chạy trên mọi trang để bắt thao tác bôi đen và gạch chân lại chỗ bạn đã tra. Việc so khớp diễn ra ngay trên máy bạn.</p><p data-i18n="q5.a2">Chỉ khi bạn tra, Meng mới gửi đi chữ bạn chọn, câu và đoạn văn quanh nó, tiêu đề và địa chỉ trang: qua server Meng tới Claude nếu bạn dùng lượt miễn phí, hoặc thẳng tới Claude hay Gemini nếu bạn dùng AI riêng. Không quảng cáo, không công cụ theo dõi. Chi tiết nằm trong <a href="https://meng-app.nguyenhuydong.com/privacy.html" rel="noopener">chính sách quyền riêng tư</a>.</p></div>
+      </details>
+      <details class="l-qa">
+        <summary><span data-i18n="q6.q">Server của Meng lưu những gì?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q6.a1">Chưa đăng nhập: không lưu chữ nào bạn tra (server chỉ chuyển nó tới AI), chỉ giữ một mã khách ngẫu nhiên và bộ đếm lượt.</p><p data-i18n="q6.a2">Đã đăng nhập: lưu các lượt tra để đồng bộ. Bạn xuất file hoặc xoá cả tài khoản bất cứ lúc nào ở mục Dữ liệu của kho từ. Sau khi xoá, server chỉ giữ một mã băm của danh tính Google và số lần xoá, để hạn mức miễn phí không bị đặt lại.</p></div>
+      </details>
+      <details class="l-qa">
+        <summary><span data-i18n="q7.q">Dùng được trên trình duyệt và thiết bị nào?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q7.a">Chrome 120 trở lên, trên máy tính. Chưa có bản cho điện thoại, Firefox hay Safari.</p></div>
+      </details>
+      <details class="l-qa">
+        <summary><span data-i18n="q8.q">AI có giải thích sai không?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q8.a">Có thể. AI đôi khi nhầm, nhất là khi câu thiếu ngữ cảnh. Vì thế với từ đơn, Meng hiện nghĩa từ điển trước rồi mới tới lời giải thích của AI, và lượt nào cũng có nút Tra lại. Lượt miễn phí chạy bằng Claude. Dùng AI riêng thì bạn chọn Claude hoặc Gemini.</p></div>
+      </details>
+      <details class="l-qa">
+        <summary><span data-i18n="q9.q">Con chim kia là gà con à?</span><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+        <div class="l-qa__a"><p data-i18n="q9.a">Không. Đó là chim Lạc, loài chim bay trên mặt trống đồng Đông Sơn, vẽ lại cho tròn trịa. Nó nghe câu hỏi này nhiều lắm rồi, và lần nào cũng dỗi.</p><p><a class="l-link" href="/chim-lac"><span data-i18n="q9.link">Nghe nó tự kể đủ chuyện</span><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a></p></div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Closing call ============ -->
+<section class="l-end x-end" data-section="end" aria-labelledby="end-h">
+  <div class="l-wrap l-end__grid">
+    <div class="l-end__text">
+      <h2 class="m-display" id="end-h" data-i18n="end.h">Tra từ đầu tiên trong một phút.</h2>
+      <p data-i18n="end.p">0 đồng, không cần tài khoản. Chrome 120 trở lên, trên máy tính.</p>
+      <div class="l-cta">
+        <a class="m-btn m-btn--yellow m-btn--lg" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener"><svg class="i i--20" aria-hidden="true"><use href="#i-chrome"/></svg><span data-i18n="btn.add">Thêm vào Chrome</span></a>
+        <a class="m-btn m-btn--lg" href="https://meng-app.nguyenhuydong.com/" rel="noopener" data-i18n="btn.app">Mở kho từ</a>
+      </div>
+    </div>
+    <div class="l-end__art x-end__art">
+      <svg viewBox="0 0 420 420" aria-hidden="true"><polygon points="210.0,10.0 243.8,61.8 296.8,29.8 304.8,91.2 366.4,85.3 346.9,144.0 405.0,165.5 362.0,210.0 405.0,254.5 346.9,276.0 366.4,334.7 304.8,328.8 296.8,390.2 243.8,358.2 210.0,410.0 176.2,358.2 123.2,390.2 115.2,328.8 53.6,334.7 73.1,276.0 15.0,254.5 58.0,210.0 15.0,165.5 73.1,144.0 53.6,85.3 115.2,91.2 123.2,29.8 176.2,61.8" fill="#ffd23f" stroke="#1f0b05" stroke-width="6" stroke-linejoin="round"/><circle cx="210" cy="210" r="96" fill="#f0a820" stroke="#1f0b05" stroke-width="5"/></svg>
+      <button type="button" class="x-end__bird x-poke" data-cameo="end" data-pose="cheer" data-i18n-attr="aria-label:end.bird" aria-label="Chim Lạc reo mừng. Bấm để chọc.">
+        <img class="m-bob pose-cheer" src="img/chim-lac-cheer-l.svg" width="224" height="224" alt="">
+        <img class="pose-sleep" src="img/chim-lac-sleep-l.svg" width="224" height="224" alt="">
+      </button>
+      <p class="l-say x-say x-say--end" data-say="end" data-i18n="say.end">Cài đi. Tôi chờ ở bài báo tiếng Anh tiếp theo của bạn.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="l-foot" data-section="footer">
+  <svg class="l-band" viewBox="0 0 1920 72" preserveAspectRatio="xMinYMid slice" aria-hidden="true" focusable="false"><defs><path id="l-band-bird" class="l-band__bird" d="M-20.1-10c2.3 2.3 4.7 4.4 7.3 6.3c2.3 1.7 4.9 3.3 7.6 4.4c1.5.6 3.1 1.1 4.7 1.2c1.3.1 2.6-.3 3.7-.9c.8-.5 1.4-1.2 1.8-2c.5-.8.8-1.7 1.4-2.4c.8-.7 1.9-.9 2.9-.5c.4.2.8.5 1.1.8c.3.1.7.2 1 .2c3.1.4 6.2.5 9.3.2c1.8-.1 3.5-.4 5.3-.8c0 .1 0 .2 0 .3c-.9.4-1.8.6-2.7.8c-3.6.8-7.3 1.2-11.1 1.5c-.7.1-1.4.1-2.1.2c-.6.1-1.2.2-1.8.4c-.9.2-1.7.8-2.3 1.5c-1 1.1-2.2 1.9-3.6 2.4c-.7.2-1.4.4-2.1.4c-1.6.2-3.3 0-5-.5c-1.3-.3-2.6-.8-3.9-1.3c-3.6-1.3-7-3-10.1-5c-1.9-1.2-3.7-2.5-5.3-4c.2-.2.4-.3.6-.5c1 .9 2.1 1.7 3.2 2.6c.1 0 .2.2.4.2c.1 0 .1-.1.2-.2c-.6-.4-1.2-.9-1.7-1.3c-.6-.5-1.2-1-1.8-1.5c.2-.2.4-.3.6-.5c1 1 2.1 2 3.3 2.9c0-.1.1-.2.2-.2c-1.1-1-2.2-1.9-3.3-2.9c.2-.1.4-.3.5-.4c.6.6 1.3 1.1 1.9 1.7c.4.4.8.8 1.3 1.1c0-.1.1-.1.2-.2c-.6-.5-1.1-1-1.7-1.4c-.4-.5-.9-.9-1.4-1.4c.1-.1.3-.3.4-.4c.1.1.2.2.3.3c.9.9 1.8 1.7 2.8 2.5c0 0 .1-.2.1-.2c-.6-.7-1.3-1.2-1.9-1.9c-.3-.3-.7-.6-1-.9c.3-.2.5-.4.7-.6zm15.4 1.2c.3.1.5.2.7.3c.1.9.1 1.8.2 2.8c.2 0 .3.1.4.1c0-.9-.2-1.8-.3-2.8c.2.1.4.1.6.2c.1.1.1.3.1.4c.1.8.2 1.6.3 2.5c.1 0 .3.1.4.1c-.1-.9-.2-1.8-.3-2.8c.2.1.4.2.6.3c.1.8.2 1.7.3 2.5c0 .3 0 .5-.1.7c-.6 1.8-1.2 3.5-1.9 5.2c-1-.3-1.9-.7-2.9-1.2c.1-.1.1-.3.2-.4c.7.2 1.3.5 2 .8c.1-.1.1-.3.1-.4c-.6-.2-1.3-.5-2-.8c.1-.2.2-.4.3-.6c.7.2 1.3.5 2 .7c.1-.1.1-.2.1-.3c-.6-.3-1.3-.5-1.9-.8c0-.2.1-.4.2-.6c.7.2 1.3.5 2 .7c0-.1.1-.2.1-.3c-.6-.3-1.3-.5-1.9-.8c0-.2.1-.4.2-.7c.7.3 1.3.6 2 .8c0-.1.1-.3.1-.4c-.6-.2-1.3-.5-1.9-.7c.1-.2.2-.5.2-.7c.7.3 1.3.5 1.9.8c.1-.2.1-.3.2-.5c-.6-.2-1.2-.5-1.9-.7c.1-.3.3-.5.2-.8c-.1-.9-.2-1.7-.3-2.6zm3.1 1.2c.2.1.5.2.7.3c.1.8.2 1.5.3 2.3c.1.3 0 .6-.1.8c-.6 1.8-1.2 3.5-1.8 5.3c-.2-.1-.4-.2-.7-.2c.5-1.5 1.1-2.9 1.5-4.3c.2-.5.4-.9.5-1.4c0-.5-.1-.9-.2-1.4c0-.5-.1-.9-.2-1.4zm-15.9 2.3c.2-.1.4.2.3.3c-.1.3-.3.5-.5.7c-.1.2-.2.3-.4.3c-.2.2-.4-.1-.3-.3c.1-.3.3-.5.5-.7c.1-.1.3-.3.4-.3zm0 1.6c.2-.4.5-.9 1-1c.1.2.2.3.1.4c-.1.3-.3.5-.5.7c-.1.1-.2.2-.4.2c-.1 0-.2-.2-.2-.3zm17.9-.7c1.7.5 3.3 1.1 5 1.6c-.5.7-.7 1.5-1.2 2.1c-.7-.1-1.4-.4-2.1-.6c-1-.3-2-.6-2.9-1c.1-.1.1-.2.2-.4c.3.2.6.3.9.4c0-.1.1-.2.1-.3c-.3-.1-.6-.2-.8-.3c0-.1.1-.2.1-.3c.3.1.6.2.9.3c0-.1.1-.2.1-.3c-.3-.1-.5-.2-.8-.3c0-.1.1-.2.1-.3c.3.1.6.2.9.3c.1-.1.1-.2.1-.3c-.2-.1-.5-.2-.8-.3c.1-.1.1-.2.2-.3zm-16.8.9c.2-.2.4-.6.8-.6c0 .1.1.3 0 .4c-.1.3-.3.5-.6.7c-.1.1-.3.1-.3 0c-.1-.1 0-.3.1-.5zm.8.8c.2-.3.4-.8.8-.8c.1.2.1.3.1.4c-.2.3-.4.6-.7.8c-.2 0-.3-.2-.2-.4zm17.1-.8c.2.1.3.1.4.2c-.2.4-.4.8-.6 1.2c-.2 0-.3-.1-.5-.1c.3-.4.5-.8.7-1.3zm6.2.3c.5-.2 1 .1 1.2.6c.4.5.2 1.3-.4 1.7c-.3.2-.6.2-1 .1c-.5-.1-.9-.7-.8-1.3c0-.5.4-1.1 1-1.1zm-5.4 0c.2.1.3.1.4.1c-.2.5-.4.9-.7 1.3c-.1-.1-.2-.1-.3-.2c.2-.4.4-.8.6-1.2zm5.4.3c.5-.1 1 .2 1.1.7c.1.5-.3 1.2-.9 1.2c-.3 0-.5-.2-.7-.4c-.4-.4-.3-1.1.2-1.4c.1-.1.2-.1.3-.1zm-21.7.1c.1-.1.2 0 .2.1c.9.6 1.9 1.1 2.8 1.6c1.6.9 3.2 1.7 4.8 2.3c.8.4 1.7.7 2.6.9c1.1.3 2.2.5 3.4.5c1.3 0 2.6-.3 3.8-.9c1.1-.6 2-1.5 2.6-2.6c.1.2.3.3.4.4c-.5.8-1.1 1.6-1.8 2.1c-1 .8-2.2 1.3-3.4 1.5c-1.4.3-2.8.2-4.2 0c-1.1-.2-2.2-.5-3.3-.9c-1.1-.4-2.1-.9-3.1-1.3c-1.8-.8-3.6-1.7-5.3-2.6c-.1 0-.2-.1-.2-.1c.2-.4.4-.7.7-1zm17.7 0c.5-.1.9.5.7 1c-.1.4-.6.6-1 .5c-.4-.2-.6-.8-.3-1.2c.1-.2.4-.3.6-.3zm-23.3.1c1.9 1.5 3.9 3 5.8 4.5c.1 0 .2-.1.3-.1c-.1-.4-.3-.8-.5-1.3c.1 0 .3 0 .4 0c.5.9.9 1.9 1.6 2.6c.3.3.8.4 1.2.3c.6-.2 1.1-.5 1.7-.8c0 .2 0 .4.1.6c-.8.4-1.7.9-2.6.9c-.1 0-.3 0-.4-.1c-1.7-1.3-3.5-2.7-5.2-4.1c-.9-.7-1.7-1.5-2.6-2.3c.1-.1.2-.1.2-.2zm27.3.1c.3-.1.7.1.8.5c.1.4-.3.8-.7.8c-.5-.1-.7-.7-.5-1c.1-.2.3-.3.4-.3zm-4.2.1c.3 0 .6.1.6.3c.1.3-.1.7-.5.6c-.2 0-.5-.3-.3-.6c0-.1.1-.2.2-.3zm7.1.4c1.5.1 3 .2 4.4.3c-.5.1-1.1.1-1.7.2c-.9 0-1.8.1-2.8.1c.1-.2.1-.4.1-.6zm-31.8 1c0-.1.1-.1.2-.2c1.1.7 2.2 1.5 3.3 2.2c0-.1.1-.1.1-.1c-.2-.3-.4-.6-.7-.9c.1 0 .2 0 .3-.1c.8.8 1.5 1.6 2.4 2.3c1.1.8 2.2 1.5 3.3 2.2c.4.3.9.3 1.3.2c.8-.2 1.4-.5 2.1-.9c0 .2.1.4.1.6c-.6.2-1.1.5-1.7.8c-.5.3-1.3.3-1.8 0c-3.1-1.9-6-3.9-8.9-6.1zm12.7 3.8c1.4.5 2.7 1 4.2 1.3c-.3 1.2-.6 2.4-.9 3.6c-.1.3-.1.5-.2.7c-.4.3-.8.6-1.2.9c-.1-.1-.2-.2-.4-.4c.3-.2.6-.5.8-.7c-.1-.1-.2-.1-.3-.1c-.2.2-.5.4-.7.6c-.1-.2-.2-.3-.3-.4c.2-.1.3-.3.5-.4c-.2-.1-.3-.1-.4-.1c-.1.1-.2.2-.4.3c-.1-.1-.2-.3-.2-.4c.1-.2.3-.4.5-.5c.5.1 1 .3 1.5.4c.1-.1.1-.2.1-.4c-.5-.1-1-.3-1.4-.4c-.1-.1-.3-.1-.3-.2c-.1-.2-.1-.4-.2-.5c.7.2 1.4.4 2 .6c.1-.1.1-.3.1-.4c-.7-.2-1.5-.4-2.2-.7c0-.2-.1-.5-.1-.7c.8.3 1.6.5 2.5.8c0-.1 0-.2 0-.3c-.9-.3-1.8-.6-2.6-.9c-.1-.2-.1-.4-.2-.6c1 .3 2 .6 3 .9c0-.1 0-.2 0-.3c-1-.3-2-.6-3-1c0 0-.1 0-.1-.1c0-.2-.1-.4-.1-.6zm4.5 1.4c.4.1.7.2 1.1.2c-.4 1.4-.8 2.8-1.2 4.2c0 .2-.2.3-.3.4c-.5.4-.9.8-1.4 1.1c-.2-.1-.3-.3-.5-.5c.4-.3.9-.7 1.3-1.1c.4-1.4.7-2.8 1-4.3z"/><pattern id="l-band-chain" patternUnits="userSpaceOnUse" width="37.5" height="72"><path class="l-band__chain" d="M3.8 7.3c1.4-1.5 4-1.5 5.5-.2c.6.6 1 1.5 1.2 2.3c.9-.8 1.7-1.6 2.6-2.4c1.4-1.2 3.7-1.2 5.1 0c.8.6 1.1 1.5 1.3 2.4c.9-.7 1.8-1.6 2.7-2.4c1.6-1.4 4.3-1.1 5.6.6c.4.5.6 1.2.8 1.8c1.1-.9 2-2.1 3.2-2.9c1.5-.6 3.4-.5 4.6.6c1.3 1.1 1.5 3.2.4 4.4c-1.6 2-5 1.9-6.4-.2c-.4-.6-.5-1.3-.6-1.9c-.8.6-1.6 1.4-2.3 2.3c-1.4 1.7-4.5 1.6-5.9-.1c-.6-.6-.7-1.5-.8-2.2c-.7.6-1.5 1.2-2 2.1c-1.4 1.8-4.4 1.9-6 .3c-.7-.6-.8-1.6-.9-2.5c-.7.6-1.5 1.2-2 2c-.5.7-1.3 1.4-2.2 1.5c-1.7.5-3.6-.3-4.5-1.8c-.2-.5-.3-1-.4-1.6c-.9.6-1.5 1.7-2.6 1.9c0-.2 0-.3-.1-.5c1.1-1.3 2.5-2.3 3.7-3.5zm2.5-.3c1.5-.2 3.2.9 3.2 2.5c.1 1.3-1.1 2.5-2.4 2.6c-1.4.3-3.1-.6-3.3-2.2c-.4-1.5 1.1-2.9 2.5-2.9zm9-.1c1.1-.1 2.1.4 2.8 1.1c.5.7.7 1.8.3 2.6c-.7 1.4-2.6 2-4 1.3c-.7-.3-1.4-.9-1.6-1.7c-.1-.6-.1-1.3.3-1.9c.4-.8 1.3-1.3 2.2-1.4zm9 0c1.2-.1 2.4.4 3 1.4c.4.5.3 1.2.3 1.8c-.4 1.6-2.4 2.5-3.9 1.9c-1-.3-1.9-1.2-1.9-2.3c-.2-1.5 1.2-2.7 2.5-2.8zm8.9 0c1.3-.2 2.7.5 3.2 1.7c.6 1.3-.2 3-1.6 3.4c-1.5.6-3.4-.2-3.9-1.7c-.5-1.5.8-3.2 2.3-3.4zm-26.9 1.6c.8-.3 1.8.6 1.4 1.4c-.3.9-1.7.9-2.1.1c-.4-.6.1-1.4.7-1.5zm9 0c.8-.2 1.8.5 1.5 1.3c-.2.9-1.4 1.1-2 .5c-.6-.5-.3-1.7.5-1.8zm9 0c.9-.3 1.9.6 1.5 1.4c-.3 1-1.9.9-2.2 0c-.3-.6.2-1.2.7-1.4zm8.7.2c.5-.3 1.4-.3 1.8.3c.3.6 0 1.4-.7 1.5c-.6.2-1.1-.2-1.6-.5c.1-.4 0-1 .5-1.3zM-33.7 7.3c1.4-1.5 4-1.5 5.5-.2c.6.6 1 1.5 1.2 2.3c.9-.8 1.7-1.6 2.6-2.4c1.4-1.2 3.7-1.2 5.1 0c.8.6 1.1 1.5 1.3 2.4c.9-.7 1.8-1.6 2.7-2.4c1.6-1.4 4.3-1.1 5.6.6c.4.5.6 1.2.8 1.8c1.1-.9 2-2.1 3.2-2.9c1.5-.6 3.4-.5 4.6.6c1.3 1.1 1.5 3.2.4 4.4c-1.6 2-5 1.9-6.4-.2c-.4-.6-.5-1.3-.6-1.9c-.8.6-1.6 1.4-2.3 2.3c-1.4 1.7-4.5 1.6-5.9-.1c-.6-.6-.7-1.5-.8-2.2c-.7.6-1.5 1.2-2 2.1c-1.4 1.8-4.4 1.9-6 .3c-.7-.6-.8-1.6-.9-2.5c-.7.6-1.5 1.2-2 2c-.5.7-1.3 1.4-2.2 1.5c-1.7.5-3.6-.3-4.5-1.8c-.2-.5-.3-1-.4-1.6c-.9.6-1.5 1.7-2.6 1.9c0-.2 0-.3-.1-.5c1.1-1.3 2.5-2.3 3.7-3.5zm2.5-.3c1.5-.2 3.2.9 3.2 2.5c.1 1.3-1.1 2.5-2.4 2.6c-1.4.3-3.1-.6-3.3-2.2c-.4-1.5 1.1-2.9 2.5-2.9zm9-.1c1.1-.1 2.1.4 2.8 1.1c.5.7.7 1.8.3 2.6c-.7 1.4-2.6 2-4 1.3c-.7-.3-1.4-.9-1.6-1.7c-.1-.6-.1-1.3.3-1.9c.4-.8 1.3-1.3 2.2-1.4zm9 0c1.2-.1 2.4.4 3 1.4c.4.5.3 1.2.3 1.8c-.4 1.6-2.4 2.5-3.9 1.9c-1-.3-1.9-1.2-1.9-2.3c-.2-1.5 1.2-2.7 2.5-2.8zm8.9 0c1.3-.2 2.7.5 3.2 1.7c.6 1.3-.2 3-1.6 3.4c-1.5.6-3.4-.2-3.9-1.7c-.5-1.5.8-3.2 2.3-3.4zm-26.9 1.6c.8-.3 1.8.6 1.4 1.4c-.3.9-1.7.9-2.1.1c-.4-.6.1-1.4.7-1.5zm9 0c.8-.2 1.8.5 1.5 1.3c-.2.9-1.4 1.1-2 .5c-.6-.5-.3-1.7.5-1.8zm9 0c.9-.3 1.9.6 1.5 1.4c-.3 1-1.9.9-2.2 0c-.3-.6.2-1.2.7-1.4zm8.7.2c.5-.3 1.4-.3 1.8.3c.3.6 0 1.4-.7 1.5c-.6.2-1.1-.2-1.6-.5c.1-.4 0-1 .5-1.3z"/></pattern><pattern id="l-band-dots" patternUnits="userSpaceOnUse" width="6.9" height="72"><path class="l-band__dot" d="M5.3 47.1c.6-.2 1.3.1 1.4.7c.2.7-.4 1.5-1.1 1.5c-.6 0-1.1-.6-1-1.2c.1-.5.3-.9.7-1zM-1.6 47.1c.6-.2 1.3.1 1.4.7c.2.7-.4 1.5-1.1 1.5c-.6 0-1.1-.6-1-1.2c.1-.5.3-.9.7-1z"/></pattern><pattern id="l-band-teeth" patternUnits="userSpaceOnUse" width="28.7" height="72"><path class="l-band__teeth" d="M6.9 54.9c.7-.3 1.2.6 1 1.1c-.1.5-.6.8-1 .5c-.7-.2-.6-1.4 0-1.6zm14.3 0c1.1-.4 1.5 1.3.6 1.6c-1.1.4-1.5-1.3-.6-1.6zm-17.6 0c1.3 3.5 2.3 7.1 3.6 10.6c1.2-3.5 2.3-7.1 3.6-10.6c1.3 3.5 2.3 7.1 3.6 10.6l0 .1c-4.8-.1-9.6 0-14.4 0c1.2-3.6 2.3-7.1 3.6-10.7zm10.8 10.6c1.2-3.5 2.3-7.1 3.6-10.6c1.2 3.5 2.3 7 3.5 10.5c.8-1.9 1.3-3.9 2-5.8c.6-1.6 1-3.2 1.6-4.7c1.2 3.5 2.4 7.1 3.6 10.6c-4.8 0-9.6.2-14.3 0zm-7.5-7.8c.3.2.8.2.9.6c.3.4.1 1.1-.4 1.3c-.4.1-.8-.2-.9-.6c-.2-.5.2-.9.4-1.3zm14.3 0c.5.1 1.3.4 1.1 1.1c-.1.2-.3.7-.4.9c-.4-.1-1-.2-1.1-.7c-.2-.5.2-.9.4-1.3zM-21.8 54.9c.7-.3 1.2.6 1 1.1c-.1.5-.6.8-1 .5c-.7-.2-.6-1.4 0-1.6zm14.3 0c1.1-.4 1.5 1.3.6 1.6c-1.1.4-1.5-1.3-.6-1.6zm-17.6 0c1.3 3.5 2.3 7.1 3.6 10.6c1.2-3.5 2.3-7.1 3.6-10.6c1.3 3.5 2.3 7.1 3.6 10.6l0 .1c-4.8-.1-9.6 0-14.4 0c1.2-3.6 2.3-7.1 3.6-10.7zm10.8 10.6c1.2-3.5 2.3-7.1 3.6-10.6c1.2 3.5 2.3 7 3.5 10.5c.8-1.9 1.3-3.9 2-5.8c.6-1.6 1-3.2 1.6-4.7c1.2 3.5 2.4 7.1 3.6 10.6c-4.8 0-9.6.2-14.3 0zm-7.5-7.8c.3.2.8.2.9.6c.3.4.1 1.1-.4 1.3c-.4.1-.8-.2-.9-.6c-.2-.5.2-.9.4-1.3zm14.3 0c.5.1 1.3.4 1.1 1.1c-.1.2-.3.7-.4.9c-.4-.1-1-.2-1.1-.7c-.2-.5.2-.9.4-1.3z"/></pattern></defs><path class="l-band__rule" d="M0 3.4H1920M0 15.4H1920M0 44.2H1920M0 51.8H1920M0 68.6H1920"/><rect width="1920" height="72" fill="url(#l-band-chain)"/><rect width="1920" height="72" fill="url(#l-band-dots)"/><rect width="1920" height="72" fill="url(#l-band-teeth)"/><use href="#l-band-bird" x="30" y="29.8"/><circle class="l-band__ring" cx="70" cy="29.8" r="6"/><circle class="l-band__dot" cx="70" cy="29.8" r="1.9"/><use href="#l-band-bird" x="110" y="29.8"/><circle class="l-band__ring" cx="150" cy="29.8" r="6"/><circle class="l-band__dot" cx="150" cy="29.8" r="1.9"/><use href="#l-band-bird" x="190" y="29.8"/><circle class="l-band__ring" cx="230" cy="29.8" r="6"/><circle class="l-band__dot" cx="230" cy="29.8" r="1.9"/><use href="#l-band-bird" x="270" y="29.8"/><circle class="l-band__ring" cx="310" cy="29.8" r="6"/><circle class="l-band__dot" cx="310" cy="29.8" r="1.9"/><use href="#l-band-bird" x="350" y="29.8"/><circle class="l-band__ring" cx="390" cy="29.8" r="6"/><circle class="l-band__dot" cx="390" cy="29.8" r="1.9"/><use href="#l-band-bird" x="430" y="29.8"/><circle class="l-band__ring" cx="470" cy="29.8" r="6"/><circle class="l-band__dot" cx="470" cy="29.8" r="1.9"/><use href="#l-band-bird" x="510" y="29.8"/><circle class="l-band__ring" cx="550" cy="29.8" r="6"/><circle class="l-band__dot" cx="550" cy="29.8" r="1.9"/><use href="#l-band-bird" x="590" y="29.8"/><circle class="l-band__ring" cx="630" cy="29.8" r="6"/><circle class="l-band__dot" cx="630" cy="29.8" r="1.9"/><use href="#l-band-bird" x="670" y="29.8"/><circle class="l-band__ring" cx="710" cy="29.8" r="6"/><circle class="l-band__dot" cx="710" cy="29.8" r="1.9"/><use href="#l-band-bird" x="750" y="29.8"/><circle class="l-band__ring" cx="790" cy="29.8" r="6"/><circle class="l-band__dot" cx="790" cy="29.8" r="1.9"/><use href="#l-band-bird" x="830" y="29.8"/><circle class="l-band__ring" cx="870" cy="29.8" r="6"/><circle class="l-band__dot" cx="870" cy="29.8" r="1.9"/><use href="#l-band-bird" x="910" y="29.8"/><circle class="l-band__ring" cx="950" cy="29.8" r="6"/><circle class="l-band__dot" cx="950" cy="29.8" r="1.9"/><use href="#l-band-bird" x="990" y="29.8"/><circle class="l-band__ring" cx="1030" cy="29.8" r="6"/><circle class="l-band__dot" cx="1030" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1070" y="29.8"/><circle class="l-band__ring" cx="1110" cy="29.8" r="6"/><circle class="l-band__dot" cx="1110" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1150" y="29.8"/><circle class="l-band__ring" cx="1190" cy="29.8" r="6"/><circle class="l-band__dot" cx="1190" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1230" y="29.8"/><circle class="l-band__ring" cx="1270" cy="29.8" r="6"/><circle class="l-band__dot" cx="1270" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1310" y="29.8"/><circle class="l-band__ring" cx="1350" cy="29.8" r="6"/><circle class="l-band__dot" cx="1350" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1390" y="29.8"/><circle class="l-band__ring" cx="1430" cy="29.8" r="6"/><circle class="l-band__dot" cx="1430" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1470" y="29.8"/><circle class="l-band__ring" cx="1510" cy="29.8" r="6"/><circle class="l-band__dot" cx="1510" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1550" y="29.8"/><circle class="l-band__ring" cx="1590" cy="29.8" r="6"/><circle class="l-band__dot" cx="1590" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1630" y="29.8"/><circle class="l-band__ring" cx="1670" cy="29.8" r="6"/><circle class="l-band__dot" cx="1670" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1710" y="29.8"/><circle class="l-band__ring" cx="1750" cy="29.8" r="6"/><circle class="l-band__dot" cx="1750" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1790" y="29.8"/><circle class="l-band__ring" cx="1830" cy="29.8" r="6"/><circle class="l-band__dot" cx="1830" cy="29.8" r="1.9"/><use href="#l-band-bird" x="1870" y="29.8"/><circle class="l-band__ring" cx="1910" cy="29.8" r="6"/><circle class="l-band__dot" cx="1910" cy="29.8" r="1.9"/></svg>
+  <div class="l-wrap">
+    <div class="l-foot__main">
+      <div class="l-foot__brand">
+        <a class="l-foot__logo" href="#top" aria-label="Meng"><img class="m-halo--sm" src="img/meng-mark.svg" width="44" height="44" alt=""><img src="img/meng-wordmark-cream.svg" width="92" height="30" alt=""></a>
+        <p data-i18n="foot.tag">Meng là viết tắt của My English. Một tiện ích Chrome miễn phí cho người Việt đọc tiếng Anh.</p>
+        <img class="x-nap" src="img/chim-lac-sleep-m.svg" width="72" height="72" alt="">
+        <p class="x-foot__tip" data-i18n="foot.tip">Mẹo: gõ thử một từ tiếng Anh bất kỳ trên trang này.</p>
+      </div>
+      <div class="l-foot__col">
+        <h3 data-i18n="foot.c1">Trang này</h3>
+        <ul>
+          <li><a href="#cach-dung" data-i18n="nav.how">Cách dùng</a></li>
+          <li><a href="#tinh-nang" data-i18n="nav.feat">Tính năng</a></li>
+          <li><a href="#key-rieng" data-i18n="nav.key">AI riêng</a></li>
+          <li><a href="#hoi-dap" data-i18n="nav.faq">Hỏi đáp</a></li>
+        </ul>
+      </div>
+      <div class="l-foot__col">
+        <h3>Meng</h3>
+        <ul>
+          <li><a href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener">Chrome Web Store</a></li>
+          <li><a href="https://meng-app.nguyenhuydong.com/" rel="noopener" data-i18n="foot.app">Kho từ trên web</a></li>
+          <li><a href="/chim-lac" data-i18n="foot.lac">Chuyện chim Lạc</a></li>
+          <li><a href="https://meng-app.nguyenhuydong.com/privacy.html" rel="noopener" data-i18n="foot.privacy">Quyền riêng tư</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="l-foot__legal">
+      <span>© 2026 Meng</span>
+      <span data-i18n="foot.legal">Chữ: Dela Gothic One, Allo, Sriracha (SIL OFL). Trống đồng: hoa văn Tom Mai, ảnh Bình Giang, Wikimedia Commons, phạm vi công cộng.</span>
+    </div>
+  </div>
+</footer>
+
+<div class="x-toast" id="x-toast" role="status" aria-live="polite" hidden><img src="img/chim-lac-normal-m.svg" width="56" height="56" alt=""><div class="x-toast__body"><p></p><a class="x-toast__go" href="/chim-lac" hidden data-i18n="toast.go">Nghe chuyện chim Lạc</a></div></div>
+
+
+<script src="remix.js"></script>
+<script src="landing.js"></script>
+</body>
+</html>

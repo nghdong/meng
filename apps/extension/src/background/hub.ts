@@ -1,0 +1,122 @@
+import type { ClientLookupEvent, Meng } from '@meng/client';
+import type { MengError } from '@meng/domain';
+import type { BackgroundNotice, ContentRequest, ExtensionPrefs, LookupPortRequest, OptionsSection, PageCall, PopupTab, Reply } from '../protocol.ts';
+
+export interface HubChrome {
+  /** `chrome.tabs.query({})` returns ids without the `tabs` permission. */
+  tabIds(): Promise<number[]>;
+  toTab(tabId: number, notice: BackgroundNotice): void;
+  toPages(notice: BackgroundNotice): void;
+  /** Call it synchronously, before any `await`, because it needs a live user gesture. */
+  openPanel(tabId: number): void;
+  /** `section`: open that part of the page, in a new tab. */
+  openOptions(section: OptionsSection | null): void;
+  savePin(tab: PopupTab | null): Promise<void>;
+  /** The tooltip beside the bloomed M has shown once more. */
+  countMTip(): Promise<void>;
+  /** Installs a newer version of Meng if Chrome has one, else opens its store page. */
+  update(): void;
+}
+export interface Sender { tabId: number | null; page: boolean }
+/** Content scripts carry the extension's id, so only a URL under the extension's root marks an extension page. */
+export const senderOf = (sender: { id?: string; url?: string; tab?: { id?: number } }, extension: { id: string; root: string }): Sender =>
+  ({ tabId: sender.tab?.id ?? null, page: sender.id === extension.id && sender.url?.startsWith(extension.root) === true });
+export interface LookupPort {
+  onMessage(listener: (message: unknown) => void): void;
+  onDisconnect(listener: () => void): void;
+  post(event: ClientLookupEvent): void;
+}
+export interface Hub {
+  /** Returns true when `respond` will be called later. */
+  message(message: unknown, sender: Sender, respond: (reply: Reply<unknown>) => void): boolean;
+  connect(port: LookupPort): void;
+  prefsChanged(prefs: ExtensionPrefs): void;
+}
+
+export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<ExtensionPrefs>): Hub {
+  const broadcast = (notice: BackgroundNotice): void => {
+    chrome.toPages(notice);
+    void chrome.tabIds().then((ids) => { for (const id of ids) chrome.toTab(id, notice); }, () => {});
+  };
+  meng.onChange(({ pages }) => broadcast({ type: 'marks_changed', pages }));
+
+  /** One sign-in window at a time: a second click, from any surface, waits for the sign-in already open. */
+  let signing: ReturnType<Meng['account']['signIn']> | null = null;
+  const signIn = (): ReturnType<Meng['account']['signIn']> => (signing ??= meng.account.signIn().finally(() => { signing = null; }));
+  const answer = (run: () => Promise<unknown>, respond: (reply: Reply<unknown>) => void): true => {
+    run().then((value) => respond({ ok: true, value: value ?? null }), (error: unknown) => respond({ ok: false, error: mengErrorOf(error) }));
+    return true;
+  };
+  const content = (request: ContentRequest, sender: Sender, respond: (reply: Reply<unknown>) => void): boolean => {
+    switch (request.type) {
+      case 'page_marks':
+        void meng.sync({ maxAge: 30_000 }).catch(() => {});
+        return answer(() => meng.pageMarks(request.page), respond);
+      case 'prefs': return answer(prefs, respond);
+      case 'open_panel':
+        if (sender.tabId !== null) chrome.openPanel(sender.tabId);
+        respond({ ok: true, value: null });
+        return false;
+      case 'sign_in': return answer(signIn, respond);
+      case 'open_options':
+        chrome.openOptions(request.section);
+        respond({ ok: true, value: null });
+        return false;
+      case 'discard': return answer(() => meng.discard(request.id), respond);
+      case 'pin': return answer(() => chrome.savePin(request.tab), respond);
+      case 'm_tip_shown': return answer(() => chrome.countMTip(), respond);
+      case 'update':
+        chrome.update();
+        respond({ ok: true, value: null });
+        return false;
+    }
+  };
+  const call = ({ method, args }: PageCall, respond: (reply: Reply<unknown>) => void): boolean => {
+    if (method === 'account.signIn') return answer(signIn, respond);
+    const [owner, name] = method.startsWith('account.') ? [meng.account, method.slice('account.'.length)] : [meng, method];
+    const target = (owner as unknown as Record<string, (...given: unknown[]) => Promise<unknown>>)[name];
+    if (typeof target !== 'function') {
+      respond({ ok: false, error: { code: 'invalid_request', message: `no method ${method}` } });
+      return false;
+    }
+    return answer(() => target.apply(owner, args as unknown[]), respond);
+  };
+
+  return {
+    message(message, sender, respond) {
+      const typed = message as { type?: unknown };
+      if (typed.type === 'call') {
+        if (sender.page) return call(message as PageCall, respond);
+        respond({ ok: false, error: { code: 'forbidden', message: 'a content script cannot call Meng' } });
+        return false;
+      }
+      if (CONTENT_REQUESTS.has(typed.type)) return content(message as ContentRequest, sender, respond);
+      return false;
+    },
+    connect(port) {
+      let open = true;
+      port.onDisconnect(() => {
+        open = false;
+      });
+      let started = false;
+      port.onMessage((message) => {
+        if (started) return;
+        started = true;
+        const { capture, force, quota } = message as LookupPortRequest;
+        void (async () => {
+          for await (const event of meng.lookup(capture, { force, ...(quota === true ? { payer: 'quota' as const } : {}) })) if (open) port.post(event);
+        })().catch(() => {});
+      });
+    },
+    prefsChanged: (next) => broadcast({ type: 'prefs_changed', prefs: next }),
+  };
+}
+
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update'] satisfies Array<ContentRequest['type']>);
+export function mengErrorOf(error: unknown): MengError {
+  if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
+    const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;
+    return 'detail' in error && error.detail !== undefined ? { code: error.code, message, detail: error.detail as MengError['detail'] & {} } : { code: error.code, message };
+  }
+  return { code: 'internal', message: error instanceof Error ? error.message : String(error) };
+}

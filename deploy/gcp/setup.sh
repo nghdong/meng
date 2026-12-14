@@ -1,0 +1,25 @@
+#!/bin/sh
+# Prepares a fresh Debian VM: swap, Docker, the systemd unit and the nightly backup.
+# Run as root from the directory that holds the files of deploy/gcp. Safe to run again.
+set -eu
+if [ ! -f /swapfile ]; then
+  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+if ! command -v docker >/dev/null; then
+  apt-get update -qq
+  apt-get install -y -qq ca-certificates curl >/dev/null
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+  echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+  apt-get update -qq
+  apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
+fi
+install -d /opt/meng
+install -m 0644 compose.yaml /opt/meng/compose.yaml
+install -m 0755 start.sh /opt/meng/start.sh
+install -m 0644 meng.service /etc/systemd/system/meng.service
+echo '17 3 * * * root docker exec meng meng backup /backup/meng.sqlite >/var/log/meng-backup.log 2>&1' > /etc/cron.d/meng-backup
+systemctl daemon-reload
+systemctl enable meng.service >/dev/null
+systemctl restart meng.service

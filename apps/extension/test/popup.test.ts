@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { PAGE_STYLE } from '@meng/ui/themes';
+import type { MarkView } from '@meng/client';
+import { translator } from '@meng/ui/i18n';
+import type { PopupModel, PopupUi } from '../src/content/popup.ts';
+import { EXTENSION_RELOADED } from '../src/protocol.ts';
+import { bubbleSpot, cardSpot, endRect, pointerIn, dictionaryRows, markModel, noticeOf, popupCss, signInNotice, viewOf } from '../src/content/popup.ts';
+
+const GENERIC = new Set(['system-ui', 'sans-serif']);
+
+const familiesOf = (css: string): string[] => [...css.matchAll(/\bfont(-family)?\s*:\s*([^;}]+)/g)].flatMap(([, longhand, value = '']) => {
+  const list = longhand === undefined ? value.replace(/^.*?\d+(?:\.\d+)?(?:px|em|rem|%)(?:\s*\/\s*[\d.]+\w*)?\s+/, '') : value;
+  return list.split(',').map((family) => family.trim());
+});
+
+test('the popup and the M button drawn on a page use only generic font families', () => {
+  const families = familiesOf(popupCss(PAGE_STYLE));
+  assert.ok(families.length >= 3, 'the card, the buttons and the M button each set a font');
+  assert.deepEqual(families.filter((family) => !GENERIC.has(family)), [], 'a named family, which a page\'s @font-face can redefine');
+});
+
+test('the popup is the calm Meng 2 frame: a 1px hairline, a soft shadow, the red-deep primary and the AI wait sparkle', () => {
+  const css = popupCss(PAGE_STYLE);
+  assert.match(css, /border: 1px solid #e4dacb/);
+  assert.ok(css.includes(PAGE_STYLE.shadow));
+  assert.match(css, /\.btn\.primary \{ background: #c62a1a/);
+  assert.match(css, /width: 320px/);
+  assert.doesNotMatch(css, /box-shadow: \d+px \d+px 0/, 'no hard shadow');
+  assert.doesNotMatch(css, /#f26b1d/i, 'the old orange is gone');
+  assert.match(css, /\.meng-ai \.big/);
+  assert.match(css, /prefers-reduced-motion: no-preference/, 'the sparkle moves only when motion is welcome');
+});
+
+const BILLS: MarkView = {
+  lookupId: 'l1' as never, pending: false, waiting: false, mode: 'word', text: 'bills', anchor: null, pageIndex: null,
+  sentence: 'Because this is combined with a spending threshold ($1B/year in one of the bills), most startups will be exempt.',
+  lemma: 'bill' as never, status: null, forms: [],
+  meaning: 'các dự luật', phonetic: '/bɪlz/', senses: [{ pos: 'noun', terms: ['dự luật'] }] as never,
+  sections: [
+    { key: 'meaning', label: 'Nghĩa', text: 'các dự luật' },
+    { key: 'explanation', label: 'Giải thích', text: '"one of the bills" nói về các dự luật.' },
+    { key: 'translation', label: 'Dịch câu', text: 'Vì điều này được kết hợp với ngưỡng chi tiêu…' },
+  ],
+};
+
+test('a hover on the place that was looked up shows the same card: the meaning, "from" the lemma, and the pinned tab open', () => {
+  const model = markModel(BILLS);
+  assert.equal(model.state, 'mark');
+  assert.deepEqual(model.sections.map((section) => section.key), ['meaning', 'lemma', 'explanation', 'translation']);
+  const view = viewOf(model, { selected: null, openPin: 'explanation', confirming: false }, t);
+  assert.deepEqual(view.meaning, { text: 'các dự luật', from: 'ai' });
+  assert.equal(view.lemma, 'bill');
+  assert.deepEqual(view.tabs.map((one) => one.tab), ['explanation', 'translation', 'dictionary']);
+  assert.equal(view.open, 'explanation');
+  assert.equal(view.footer, null);
+});
+
+test('the hover card of a lookup the AI did not explain opens the dictionary, with no tab row, and offers to look it up again', () => {
+  const view = viewOf(markModel({ ...BILLS, meaning: null, sections: [], lemma: null }), { selected: null, openPin: 'explanation', confirming: false }, t);
+  assert.deepEqual(view.meaning, { text: 'dự luật', from: 'dictionary' });
+  assert.deepEqual(view.tabs, []);
+  assert.equal(view.dictionaryOnly, true);
+  assert.equal(view.footer, 'noAnswer');
+  const empty = viewOf(markModel({ ...BILLS, meaning: null, sections: [], lemma: null, phonetic: null, senses: [] }), { selected: null, openPin: null, confirming: false }, t);
+  assert.equal(empty.footer, 'nothing');
+  assert.equal(empty.meaning, null);
+});
+
+test('the hover card of a guest draft shows "from" the lemma the answer gave, though a draft has no vault lemma', () => {
+  const view = viewOf(markModel({ ...BILLS, pending: true, lemma: null, answerLemma: 'bill' }), { selected: null, openPin: null, confirming: false }, t);
+  assert.equal(view.lemma, 'bill');
+});
+
+const VIEW = { width: 1200, height: 800 };
+const rectAt = (left: number, top: number, width = 60, height = 18): DOMRect =>
+  ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top }) as DOMRect;
+/** The page scrolls by `dy`: the selection's rect, measured again, moves up by as much. */
+const scrolled = (rect: DOMRect, dy: number): DOMRect => rectAt(rect.left, rect.top - dy, rect.width, rect.height);
+
+test('the M button is a dot at the bottom corner of the end of the selection, and moves with it when the page or a box inside it scrolls', () => {
+  const selection = rectAt(300, 400);
+  assert.deepEqual(bubbleSpot(selection, VIEW), { left: 363, top: 401 }, 'its 28px hit box starts 3px after the last character, the dot centred 3px above the bottom of its line');
+  assert.deepEqual(bubbleSpot(scrolled(selection, 250), VIEW), { left: 363, top: 151 }, 'it stays next to the text, not at the same place on the screen');
+  assert.deepEqual(bubbleSpot(scrolled(selection, 395), VIEW), { left: 363, top: 6 }, 'near the top it stays on its line');
+  assert.deepEqual(bubbleSpot(rectAt(1150, 400), VIEW), { left: 1168, top: 401 }, 'at the right edge it steps in, so the window never cuts it');
+});
+
+test('the dot sits at the end of the last selected line, not at the corner of the whole selection', () => {
+  const lines = [rectAt(100, 400, 500), rectAt(100, 430, 120), rectAt(220, 460, 0)];
+  const range = { getClientRects: () => lines as unknown as DOMRectList, getBoundingClientRect: () => rectAt(100, 400, 500, 78) };
+  assert.deepEqual(endRect(range), lines[1], 'the empty box of a selection that runs to the start of the next line does not count');
+  const collapsed = { getClientRects: () => [] as unknown as DOMRectList, getBoundingClientRect: () => rectAt(5, 6, 7, 8) };
+  assert.deepEqual(endRect(collapsed), rectAt(5, 6, 7, 8));
+});
+
+test('a dot that appears under the pointer waits for the pointer to leave before it blooms', () => {
+  const spot = { left: 352, top: 383 };
+  assert.equal(pointerIn(spot, { x: 360, y: 395 }), true, 'released right where the dot appears');
+  assert.equal(pointerIn(spot, { x: 340, y: 409 }), false, 'released at the middle of the last word');
+});
+
+test('the M button hides while the selection is off the screen, and comes back with it', () => {
+  const selection = rectAt(300, 400);
+  assert.equal(bubbleSpot(scrolled(selection, 500), VIEW), null, 'scrolled past the top');
+  assert.equal(bubbleSpot(scrolled(selection, -500), VIEW), null, 'scrolled past the bottom');
+  assert.equal(bubbleSpot(rectAt(0, 0, 0, 0), VIEW), null, 'its text left the page');
+  assert.ok(bubbleSpot(scrolled(selection, 100), VIEW) !== null);
+});
+
+test('in a box that scrolls inside the page, the M button and the popup hide once the text leaves the box', () => {
+  const box = { top: 130, left: 180, bottom: 330, right: 820 };
+  const word = rectAt(300, 300);
+  assert.ok(bubbleSpot(word, { ...VIEW, clips: [box] }) !== null);
+  assert.equal(bubbleSpot(scrolled(word, -60), { ...VIEW, clips: [box] }), null, 'below the bottom edge of the box, though still on the screen');
+  assert.equal(cardSpot(scrolled(word, -60), 320, { ...VIEW, clips: [box] }), null);
+  assert.ok(cardSpot(scrolled(word, 100), 320, { ...VIEW, clips: [box] }) !== null);
+});
+
+test('the open popup follows its text on scroll and flips above it near the bottom of the screen', () => {
+  const word = rectAt(300, 200);
+  assert.deepEqual(cardSpot(word, 320, VIEW), { left: 284, top: 226, bottom: null, maxHeight: 420 }, '16px left of the word, so the text inside lines up with it');
+  assert.deepEqual(cardSpot(scrolled(word, 100), 320, VIEW), { left: 284, top: 126, bottom: null, maxHeight: 420 });
+  const low = cardSpot(scrolled(word, -450), 320, VIEW);
+  assert.deepEqual(low, { left: 284, top: null, bottom: 158, maxHeight: 420 }, 'below the text there is no room left');
+  assert.equal(cardSpot(rectAt(10, 200), 320, VIEW)?.left, 8, 'never closer than 8px to the window');
+  assert.equal(cardSpot(scrolled(word, 300), 320, VIEW), null, 'off the screen, it hides until the text comes back');
+});
+
+const t = translator('vi');
+const ENTRY = {
+  wordKey: 'relentless' as never, sources: [], translation: 'không ngừng', phonetic: '/rɪˈlent.ləs/', fetchedAt: 0 as never,
+  senses: [{ pos: 'tính từ', terms: ['tàn nhẫn', 'không ngừng'] }, { pos: 'trạng từ', terms: ['relentlessly: không ngừng'] }],
+  definitions: [{ pos: 'adjective', gloss: 'never stopping', example: null }],
+};
+const fresh = (over: Partial<PopupModel> = {}): PopupModel => ({ text: 'relentless', mode: 'word', dictionary: 'loading', sections: [], state: 'loading', error: null, ...over });
+const PINNED: PopupUi = { selected: null, openPin: 'explanation', confirming: false };
+
+test('one lookup, beat by beat: a placeholder while the dictionary works, its gloss while the AI works, then the AI meaning in the same place', () => {
+  const opened = viewOf(fresh(), PINNED, t);
+  assert.equal(opened.meaning, 'waiting');
+  assert.equal(opened.wait, 'dictionary', 'three dots for the dictionary');
+  assert.equal(opened.icons, false);
+  assert.deepEqual(opened.tabs, []);
+
+  const dictionary = viewOf(fresh({ dictionary: ENTRY }), PINNED, t);
+  assert.deepEqual(dictionary.meaning, { text: 'không ngừng', from: 'dictionary' }, 'regular weight');
+  assert.equal(dictionary.wait, 'ai', 'the sparkle for the AI');
+  assert.equal(dictionary.phonetic, '/rɪˈlent.ləs/');
+  assert.deepEqual(dictionary.tabs, []);
+
+  const streaming = viewOf(fresh({ dictionary: ENTRY, sections: [{ key: 'meaning', text: 'dồn dập' }, { key: 'explanation', text: 'Từ này' }] }), PINNED, t);
+  assert.deepEqual(streaming.meaning, { text: 'dồn dập', from: 'ai' }, 'bold, in place of the gloss');
+  assert.equal(streaming.wait, null);
+  assert.deepEqual(streaming.tabs, [{ tab: 'explanation', busy: true }, { tab: 'translation', busy: true }, { tab: 'dictionary', busy: false }]);
+  assert.equal(streaming.open, 'explanation', 'the pinned tab opens by itself');
+  assert.equal(streaming.icons, true, 'the three icons are there while the AI writes');
+
+  const writing = viewOf(fresh({ dictionary: ENTRY, sections: [{ key: 'meaning', text: 'dồn dập' }, { key: 'explanation', text: 'Từ này.' }, { key: 'translation', text: 'Ít' }] }), PINNED, t);
+  assert.deepEqual(writing.tabs.map((one) => one.busy), [false, true, false], 'a part is done once the next one starts');
+});
+
+test('the pinned tab stands first and opens; the order changes only when the card opens again; no pin shows the word and the meaning only', () => {
+  const done = fresh({ dictionary: ENTRY, state: 'settled', sections: [{ key: 'meaning', text: 'dồn dập' }, { key: 'explanation', text: 'Vì…' }, { key: 'translation', text: 'Ít…' }] });
+  const dictionaryFirst = viewOf(done, { selected: null, openPin: 'dictionary', confirming: false }, t);
+  assert.deepEqual(dictionaryFirst.tabs.map((one) => one.tab), ['dictionary', 'explanation', 'translation']);
+  assert.equal(dictionaryFirst.open, 'dictionary');
+  const moved = viewOf(done, { selected: 'translation', openPin: 'dictionary', confirming: false }, t);
+  assert.deepEqual(moved.tabs.map((one) => one.tab), ['dictionary', 'explanation', 'translation'], 'moving to a tab does not reorder the row');
+  assert.equal(moved.open, 'translation');
+  const none = viewOf(done, { selected: null, openPin: null, confirming: false }, t);
+  assert.equal(none.open, null);
+  assert.equal(none.tabs.length, 3, 'the row stays, so any part is one hover away');
+});
+
+test('a tab with nothing in it is not drawn: no dictionary entry, no Dictionary tab', () => {
+  const view = viewOf(fresh({ dictionary: null, state: 'settled', sections: [{ key: 'meaning', text: 'lối đá vây ráp' }, { key: 'explanation', text: 'Từ mượn.' }] }), PINNED, t);
+  assert.deepEqual(view.tabs.map((one) => one.tab), ['explanation']);
+  assert.equal(view.phonetic, null);
+});
+
+test('only the dictionary answered: it opens with no tab row, and the notice with one red button sits at the bottom', () => {
+  const view = viewOf(fresh({ dictionary: ENTRY, state: 'error', error: { code: 'quota_exhausted', message: '' } }), PINNED, t);
+  assert.deepEqual(view.tabs, []);
+  assert.equal(view.dictionaryOnly, true);
+  assert.deepEqual(view.meaning, { text: 'không ngừng', from: 'dictionary' });
+  assert.deepEqual(view.notice, { kind: 'limit', text: 'popup.notice.quota_exhausted', buttons: [['open_keys', 'popup.useOwnKey']] });
+  const rows = dictionaryRows(ENTRY, true);
+  assert.equal(rows.gloss, null, 'the gloss is already the meaning line');
+  assert.equal(rows.rows.length, 3, 'at most three rows');
+  assert.equal(dictionaryRows(ENTRY, false).gloss, 'không ngừng', 'next to the AI meaning the gloss leads the Dictionary tab');
+});
+
+test('AI turned off for words: the dictionary opens and nothing is reported, because it is not an error', () => {
+  const view = viewOf(fresh({ dictionary: ENTRY, state: 'settled' }), PINNED, t);
+  assert.equal(view.dictionaryOnly, true);
+  assert.equal(view.notice, null);
+  assert.equal(view.footer, null);
+  assert.equal(viewOf(fresh({ dictionary: null, state: 'settled' }), PINNED, t).footer, 'nothing');
+});
+
+test('every error is one sentence; limits are cream, errors are red; an unknown code gets the general sentence and the code is never shown', () => {
+  const of = (code: string) => noticeOf({ code, message: code }, [], t);
+  assert.deepEqual(of('anonymous_limit_reached').buttons, [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']]);
+  assert.equal(of('session_expired').kind, 'limit');
+  assert.equal(of('offline').kind, 'error');
+  assert.deepEqual(of('client_too_old').buttons, [['update', 'popup.update']]);
+  assert.deepEqual(of('budget_paused').buttons, [['again', 'action.retry'], ['open_keys', 'popup.useOwnKey']]);
+  assert.deepEqual(of('capacity_exhausted').buttons, [['again', 'action.retry']]);
+  assert.deepEqual(of('provider_refused').buttons, []);
+  assert.deepEqual(of('guest_grant_limited'), { kind: 'limit', text: 'popup.notice.guest_grant_limited', buttons: [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']] });
+  assert.deepEqual(of('a_code_from_a_newer_server'), { kind: 'error', text: 'popup.notice.unknown', buttons: [['again', 'action.retry']] });
+  for (const code of ['quota_exhausted', 'offline', 'internal', 'a_code_from_a_newer_server']) assert.doesNotMatch(t(of(code).text), new RegExp(code));
+});
+
+test('after the extension reloads under an open tab, the card asks to reload the page instead of waiting forever', () => {
+  const notice = noticeOf({ code: EXTENSION_RELOADED, message: '' }, [], t);
+  assert.deepEqual(notice, { kind: 'error', text: 'popup.notice.reloaded', buttons: [['reload', 'popup.reloadPage']] });
+  assert.equal(t(notice.text), 'Meng vừa được cập nhật. Tải lại trang để tra tiếp.');
+});
+
+test('keys: a backup key that worked is only a key icon; when every key failed, one sentence names them and "Use a Meng lookup" leads', () => {
+  const answered = viewOf(fresh({ dictionary: ENTRY, state: 'settled', fallbacks: [{ from: 'anthropic', to: 'google' }], sections: [{ key: 'meaning', text: 'dồn dập' }] }), PINNED, t);
+  assert.deepEqual(answered.backup, { from: 'anthropic', to: 'google' });
+  assert.equal(answered.notice, null);
+  assert.equal(t('popup.fallback', { from: 'Claude', to: 'Gemini' }), 'Key Claude không dùng được, Meng đã dùng Gemini.');
+
+  const all = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'anthropic', to: 'google' }, { from: 'google', to: null }], t);
+  assert.equal(t(all.text, all.vars), 'Key Claude và Gemini đều không dùng được.');
+  assert.deepEqual(all.buttons, [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']]);
+  assert.equal(t('popup.useQuota'), 'Tra bằng lượt Meng');
+  const allView = viewOf(fresh({ dictionary: ENTRY, state: 'error', error: { code: 'key_rejected', message: '' }, fallbacks: [{ from: 'anthropic', to: 'google' }, { from: 'google', to: null }] }), PINNED, t);
+  assert.equal(allView.backup, null, 'no key icon next to the notice');
+
+  const one = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'anthropic', to: null }], t);
+  assert.deepEqual(one, { kind: 'error', text: 'popup.notice.key_rejected', buttons: [['open_keys', 'popup.fixKey']] });
+  const en = translator('en');
+  const allEn = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'anthropic', to: 'google' }, { from: 'google', to: null }], en);
+  assert.equal(en(allEn.text, allEn.vars), 'Neither your Claude nor your Gemini key worked.');
+});
+
+test('offline before the dictionary answered: no meaning line, only the notice; cut midway: what arrived stays, tabs included', () => {
+  const offline = viewOf(fresh({ dictionary: null, state: 'error', error: { code: 'offline', message: '' } }), PINNED, t);
+  assert.equal(offline.meaning, null);
+  assert.equal(offline.dictionaryOnly, false);
+  assert.equal(offline.notice?.text, 'popup.notice.offline');
+  assert.equal(offline.icons, false, 'only the word and the notice');
+  const cut = viewOf(fresh({ dictionary: ENTRY, state: 'error', error: { code: 'interrupted', message: '' }, sections: [{ key: 'meaning', text: 'dồn dập' }, { key: 'explanation', text: 'Từ này tả' }] }), PINNED, t);
+  assert.deepEqual(cut.tabs.map((one) => one.tab), ['explanation', 'dictionary']);
+  assert.equal(cut.open, 'explanation');
+  assert.equal(cut.notice?.text, 'popup.notice.interrupted');
+});
+
+test('a passage has only its translation: no tab row, "Đang dịch…" while it waits, and a reused answer says no lookup was spent', () => {
+  const waiting = viewOf(fresh({ text: 'The coach was quieter.', mode: 'passage', dictionary: null }), PINNED, t);
+  assert.equal(waiting.passage, true);
+  assert.equal(waiting.wait, 'translating');
+  const done = viewOf(fresh({ text: 'The coach was quieter.', mode: 'passage', dictionary: null, state: 'settled', recalled: 'reuse', sections: [{ key: 'translation', text: 'Huấn luyện viên kiệm lời hơn.' }] }), PINNED, t);
+  assert.equal(done.body, 'Huấn luyện viên kiệm lời hơn.');
+  assert.deepEqual(done.tabs, []);
+  assert.equal(done.footer, 'reused');
+});
+
+test('a sign-in started from the trial notice that fails says why, in place of that notice, and keeps the other way out', () => {
+  const t = translator('vi');
+  const offered = noticeOf({ code: 'anonymous_limit_reached', message: '' }, undefined, t);
+  assert.deepEqual(signInNotice({ failed: 'sign_in_cancelled' }, offered).buttons.map(([action]) => action), ['sign_in', 'open_keys']);
+  const refused = signInNotice({ failed: 'extension_not_allowed' }, offered);
+  assert.deepEqual([refused.text, refused.buttons.map(([action]) => action)], ['error.extension_not_allowed', ['open_keys']]);
+  assert.equal(signInNotice({ failed: 'offline' }, offered).text, 'signIn.offlineTitle');
+  assert.equal(signInNotice({ failed: 'refused' }, offered).text, 'signIn.refusedTitle');
+  assert.equal(signInNotice({ failed: 'something_new' }, offered).text, 'signIn.failedTitle');
+});

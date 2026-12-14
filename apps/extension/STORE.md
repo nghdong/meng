@@ -1,0 +1,64 @@
+# Chrome Web Store submission
+
+What the Chrome Web Store dashboard asks for, with the answers for this build. The Vietnamese listing text lives outside the repo, because it is product copy that the store holds.
+
+## Build the upload
+
+```bash
+bun apps/extension/build.ts --store
+cd apps/extension/dist-store && zip -r ../meng-store.zip . && cd -
+```
+
+`--store` builds with no `key` field, because the store refuses a manifest with one and assigns its own id. Do not load `dist-store` unpacked: Chrome then derives the id from the folder path, and the server refuses to sign it in (the extension then says "this server does not accept the copy of Meng you are using", with its id). To use the extension unpacked, build with no flag and load `dist`. Raise `version` in `manifest.json` before every new upload.
+
+## Order of steps
+
+1. Upload the zip as a new item and save it as a draft. The dashboard now shows the store id.
+2. Add that id to `MENG_EXTENSION_IDS` in `deploy/gcp/compose.yaml`, next to the unpacked id (comma separated), and redeploy. Without it, Google sign-in from the store build fails, and the reviewer sees a broken sign-in.
+3. Fill in the tabs below and submit for review. A content script on every site means an in-depth review, which can take from a few days to a few weeks.
+
+## Store listing
+
+- Category: Education. Language: Vietnamese.
+- Icon: `assets/brand/app-icon/icon-128.png`, drawn from `packages/ui/src/assets/logos/app-icon.svg` (128 and 48) and `app-icon-small.svg` (32 and 16).
+- Screenshots: 1 to 5, 1280x800 or 640x400, of the real extension: the lookup popup on an English article, the underline and its hover card, the side panel, the PDF viewer, and the options page in both languages. Since 0.2.0 they are framed in the Landing look of Meng 2 (cream, ink borders, hard shadows, Dela Gothic One titles).
+- Small promo tile: 440x280.
+- Homepage: https://meng.nguyenhuydong.com. Support: https://github.com/nghdong/meng/issues.
+
+## Privacy tab
+
+**Single purpose.** Meng lets the user look up English words and passages on web pages and PDFs, shows the Vietnamese meaning, and saves the lookups so the user can review them and see saved words underlined on later pages.
+
+**Permission justifications.**
+
+| Permission | Justification |
+|---|---|
+| storage | Saves the user's settings and the session secret. |
+| unlimitedStorage | Keeps the user's saved lookups in IndexedDB on the device, which is the only copy for a user who does not sign in. The browser must not evict it when disk space runs low. |
+| sidePanel | Shows the full answer and the list of saved words in the side panel. |
+| identity | Signs the user in with Google through chrome.identity.launchWebAuthFlow, to sync saved words between devices. |
+| alarms | Wakes the service worker to send queued changes to the server and pull updates, since a Manifest V3 service worker cannot keep timers. |
+| Host permissions api.anthropic.com and generativelanguage.googleapis.com | Users who bring their own Anthropic or Google Gemini API key call the AI directly from the extension. |
+| Host permissions translate.googleapis.com, clients5.google.com and api.dictionaryapi.dev | Fetch the quick Vietnamese translation of the selected word from Google Translate, with a second Google endpoint as the first fallback and the English definition from Free Dictionary API as the last. |
+| Host permission meng-app.nguyenhuydong.com | The Meng server: AI lookups on the free quota, sign-in, and sync. |
+| Content script on all http and https pages | The user can look up a word on any page they read, by double-clicking or selecting it. The script also underlines words the user saved. It sends nothing unless the user looks something up. |
+| Optional host permissions for all sites | Requested at run time only when the user points the extension at a self-hosted Meng server, whose address is not known at build time. |
+
+**Remote code.** No. Every script ships in the package, the build fails on a remote script (`refuseRemoteCode`), and the extension pages run under `script-src 'self'`.
+
+**Data usage.** Tick these:
+
+- Personally identifiable information: the email address, after Google sign-in.
+- Authentication information: the Google sign-in token exchange and the session secret.
+- Website content: the selected text, its sentence and paragraph, and the page title.
+- Web history: the URL of the page where a lookup happened, saved with the lookup.
+
+The PDF viewer's highlights, notes, reading position and list of recent files (file names, the URLs of web files, the handles of local files) stay on the device and are never sent, so they are not collected data. Opening a recent web file again opens its URL in a background tab, which needs no extra permission.
+
+Leave the others unticked (health, financial, personal communications, location, user activity). Certify all three statements: no sale to third parties, no use unrelated to the single purpose, no use for credit decisions.
+
+**Privacy policy URL.** https://meng-app.nguyenhuydong.com/privacy.html, served from `apps/web/public/privacy.html`.
+
+## Distribution
+
+Public, all regions, free.

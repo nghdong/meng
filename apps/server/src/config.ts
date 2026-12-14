@@ -1,0 +1,101 @@
+import type { DictionarySourceId, ProviderId, QuotaConfig } from '@meng/domain';
+import { DICTIONARY_SOURCES } from '@meng/domain';
+import { ANTHROPIC_API_URL } from '@meng/providers';
+
+export interface ServerConfig {
+  publicUrl: string;
+  dbFile: string;
+  port: number;
+  signingKey: string;
+  idp: { kind: 'google'; clientId: string; clientSecret: string };
+  project: { provider: ProviderId; apiKey: string; model: string; baseUrl: string; quota: QuotaConfig } | null;
+  vaultBytes: number;
+  trustedProxyHops: number;
+  extensionIds: string[];
+  dictionary: Record<DictionarySourceId, { enabled: boolean; order: number }>;
+  minExtension: string;
+}
+
+export const DEFAULT_EXTENSION_IDS: readonly string[] = [];
+
+export const ENV = {
+  MENG_PUBLIC_URL: { required: true, default: null },
+  MENG_SIGNING_KEY: { required: true, default: null },
+  GOOGLE_CLIENT_ID: { required: true, default: null },
+  GOOGLE_CLIENT_SECRET: { required: true, default: null },
+  MENG_DB: { required: false, default: '/data/meng.sqlite' },
+  MENG_PORT: { required: false, default: '8787' },
+  MENG_TRUSTED_PROXY_HOPS: { required: true, default: null },
+  MENG_EXTENSION_IDS: { required: false, default: null },
+  MENG_MIN_EXTENSION: { required: false, default: '0.0.0' },
+  MENG_DICTIONARY_OFF: { required: false, default: '' },
+  ANTHROPIC_API_KEY: { required: false, default: null },
+  MENG_MODEL: { required: false, default: 'claude-haiku-5-5' },
+  ANTHROPIC_BASE_URL: { required: false, default: ANTHROPIC_API_URL },
+  MENG_PROJECT_UNITS_PER_MONTH: { required: 'with_project', default: null },
+  MENG_PERSONAL_UNITS_PER_DAY: { required: false, default: '30' },
+  MENG_GUEST_UNITS_LIFETIME: { required: false, default: '10' },
+  MENG_GUEST_POOL_UNITS_PER_DAY: { required: false, default: '1000' },
+  MENG_UNITS_PER_WORD: { required: false, default: '1' },
+  MENG_UNITS_PER_PASSAGE: { required: false, default: '3' },
+  MENG_VAULT_BYTES: { required: false, default: '268435456' },
+} as const satisfies Record<string, { required: boolean | 'with_project'; default: string | null }>;
+export function parseConfig(env: Record<string, string | undefined>): ServerConfig {
+  const value = (name: keyof typeof ENV): string | null => {
+    const raw = env[name];
+    if (raw !== undefined && raw !== '') return raw;
+    if (ENV[name].required === true) throw new Error(`${name} is required`);
+    return ENV[name].default;
+  };
+  const required = (name: keyof typeof ENV): string => {
+    const read = value(name);
+    if (read === null) throw new Error(`${name} is required`);
+    return read;
+  };
+  const whole = (name: keyof typeof ENV, min: number, max = Number.MAX_SAFE_INTEGER): number => {
+    const read = required(name);
+    const number = /^[0-9]+$/.test(read) ? Number(read) : Number.NaN;
+    if (!Number.isSafeInteger(number) || number < min || number > max) throw new Error(`${name} must be a whole number from ${min} to ${max}, got ${read}`);
+    return number;
+  };
+
+  const publicUrl = required('MENG_PUBLIC_URL');
+  let origin: string;
+  try {
+    origin = new URL(publicUrl).origin;
+  } catch {
+    throw new Error(`MENG_PUBLIC_URL must be a URL, got ${publicUrl}`);
+  }
+  if (origin === 'null' || origin !== publicUrl.replace(/\/+$/, '')) throw new Error(`MENG_PUBLIC_URL must be an origin such as https://meng.example.org, got ${publicUrl}`);
+  const signingKey = required('MENG_SIGNING_KEY');
+  if (signingKey.length < 32) throw new Error('MENG_SIGNING_KEY must be at least 32 characters');
+  const extensionIds = (value('MENG_EXTENSION_IDS')?.split(',').map((id) => id.trim()).filter((id) => id !== '')) ?? [...DEFAULT_EXTENSION_IDS];
+  if (extensionIds.length === 0) throw new Error('MENG_EXTENSION_IDS is required: no extension could sign in');
+  const off = new Set((value('MENG_DICTIONARY_OFF') ?? '').split(',').map((id) => id.trim()).filter((id) => id !== ''));
+  for (const id of off) if (!(DICTIONARY_SOURCES as readonly string[]).includes(id)) throw new Error(`MENG_DICTIONARY_OFF names an unknown source ${id}`);
+  const dictionary = Object.fromEntries(DICTIONARY_SOURCES.map((id, order) => [id, { enabled: !off.has(id), order }])) as ServerConfig['dictionary'];
+
+  const apiKey = value('ANTHROPIC_API_KEY');
+  let project: ServerConfig['project'] = null;
+  if (apiKey !== null) {
+    if (value('MENG_PROJECT_UNITS_PER_MONTH') === null) throw new Error('MENG_PROJECT_UNITS_PER_MONTH is required when ANTHROPIC_API_KEY is set: the project spend cap never defaults to unlimited');
+    const quota: QuotaConfig = {
+      projectPerMonth: whole('MENG_PROJECT_UNITS_PER_MONTH', 0), personalPerDay: whole('MENG_PERSONAL_UNITS_PER_DAY', 0),
+      guestLifetime: whole('MENG_GUEST_UNITS_LIFETIME', 0), anonymousPoolPerDay: whole('MENG_GUEST_POOL_UNITS_PER_DAY', 0),
+      weights: { word: whole('MENG_UNITS_PER_WORD', 1), passage: whole('MENG_UNITS_PER_PASSAGE', 1) },
+    };
+    const baseUrl = required('ANTHROPIC_BASE_URL').replace(/\/+$/, '');
+    if (!/^https?:\/\/[^/?#]+(\/[^?#]*)?$/.test(baseUrl)) throw new Error(`ANTHROPIC_BASE_URL must be an http or https URL, got ${baseUrl}`);
+    project = { provider: 'anthropic', apiKey, model: required('MENG_MODEL'), baseUrl, quota };
+  }
+  return {
+    publicUrl: origin, dbFile: required('MENG_DB'), port: whole('MENG_PORT', 1, 65_535), signingKey,
+    idp: { kind: 'google', clientId: required('GOOGLE_CLIENT_ID'), clientSecret: required('GOOGLE_CLIENT_SECRET') },
+    project, vaultBytes: whole('MENG_VAULT_BYTES', 1), trustedProxyHops: whole('MENG_TRUSTED_PROXY_HOPS', 0, 16), extensionIds, dictionary,
+    minExtension: version('MENG_MIN_EXTENSION', required('MENG_MIN_EXTENSION')),
+  };
+}
+function version(name: string, read: string): string {
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(read)) throw new Error(`${name} must be a version such as 1.4.2, got ${read}`);
+  return read;
+}

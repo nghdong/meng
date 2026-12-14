@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEFAULT_LOCALE, MESSAGES } from '@meng/ui/i18n';
+import { DEFAULT_EXTENSION_PREFS, M_TIPS, byokOf, extensionPrefsOf } from '../src/storage.ts';
+
+test('Meng has one look: a UI style stored by an older version is dropped when read, and Options names no style', () => {
+  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5 });
+  assert.deepEqual(extensionPrefsOf({ uiStyle: 'neon' } as Partial<typeof DEFAULT_EXTENSION_PREFS>), DEFAULT_EXTENSION_PREFS, 'written by a newer version');
+  for (const messages of Object.values(MESSAGES)) assert.deepEqual(Object.keys(messages).filter((key) => key.startsWith('style.') || key.startsWith('options.style')), []);
+});
+
+test('the "underline every place" switch is gone: a value stored by an older version is dropped when read', () => {
+  const stored = { underlineAll: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>;
+  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5 });
+});
+
+test('the interface language is Vietnamese on a new device, the stored choice is kept, and an unknown one falls back', () => {
+  assert.equal(DEFAULT_EXTENSION_PREFS.locale, 'vi');
+  assert.equal(extensionPrefsOf(undefined).locale, 'vi', 'nothing stored yet');
+  assert.equal(extensionPrefsOf({ snapToWord: false }).locale, 'vi', 'prefs stored before the switch existed');
+  assert.equal(extensionPrefsOf({ locale: 'en' }).locale, 'en');
+  assert.equal(extensionPrefsOf({ locale: 'fr' as never }).locale, 'vi', 'written by a newer version');
+});
+
+test('the tooltip beside the M shows the first few times: a new device starts with all of them, and a stored count stays in range', () => {
+  assert.equal(extensionPrefsOf(undefined).mTipsLeft, M_TIPS, 'nothing stored yet');
+  assert.equal(extensionPrefsOf({ snapToWord: true }).mTipsLeft, M_TIPS, 'prefs stored before the count existed');
+  assert.equal(extensionPrefsOf({ mTipsLeft: 2 }).mTipsLeft, 2);
+  assert.equal(extensionPrefsOf({ mTipsLeft: 0 }).mTipsLeft, 0);
+  assert.equal(extensionPrefsOf({ mTipsLeft: -3 }).mTipsLeft, 0);
+  assert.equal(extensionPrefsOf({ mTipsLeft: 'x' as never }).mTipsLeft, M_TIPS);
+});
+
+test('the BYOK order: the one provider stored before Gemini becomes a list of one, and no key stored means an empty list', () => {
+  assert.deepEqual(byokOf(null), [], 'stored before Gemini, with no key');
+  assert.deepEqual(byokOf(undefined), [], 'nothing stored yet');
+  assert.deepEqual(byokOf({ provider: 'anthropic', model: null }), [{ provider: 'anthropic', model: null }], 'stored before Gemini, with a key');
+  assert.deepEqual(byokOf([{ provider: 'google', model: null }, { provider: 'anthropic', model: 'claude-haiku-5-5' }]),
+    [{ provider: 'google', model: null }, { provider: 'anthropic', model: 'claude-haiku-5-5' }]);
+  assert.deepEqual(byokOf([{ model: null }, 'x']), [], 'entries with no provider are dropped');
+});
+
+test('the popup pins Explanation on a new device, keeps a stored pin or no pin, and a pin from a newer version falls back', () => {
+  assert.equal(DEFAULT_EXTENSION_PREFS.pinned, 'explanation');
+  assert.equal(extensionPrefsOf({ snapToWord: true }).pinned, 'explanation', 'prefs stored before the pin existed');
+  assert.equal(extensionPrefsOf({ pinned: 'dictionary' }).pinned, 'dictionary');
+  assert.equal(extensionPrefsOf({ pinned: null }).pinned, null, 'unpinned: the card shows the word and its meaning only');
+  assert.equal(extensionPrefsOf({ pinned: 'examples' as never }).pinned, 'explanation', 'written by a newer version');
+});

@@ -1,0 +1,41 @@
+<div class="m-card l-route">
+        <div class="l-route__q">
+          <h3 id="route-q" data-i18n="key.q">Ai trả tiền cho AI?</h3>
+          <div class="m-seg" role="tablist" aria-labelledby="route-q">
+            <button type="button" role="tab" id="rt-meng" aria-controls="rp-meng" aria-selected="true" data-route="meng" data-i18n="key.o1">Meng</button>
+            <button type="button" role="tab" id="rt-anthropic" aria-controls="rp-anthropic" aria-selected="false" tabindex="-1" data-route="anthropic" data-i18n="key.o2">Claude của bạn</button>
+            <button type="button" role="tab" id="rt-google" aria-controls="rp-google" aria-selected="false" tabindex="-1" data-route="google" data-i18n="key.o3">Gemini của bạn</button>
+          </div>
+        </div>
+        <div role="tabpanel" id="rp-meng" aria-labelledby="rt-meng" class="l-route__panel">
+          <div class="l-route__map">
+            <span class="l-node"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg><span data-i18n="node.you">Trình duyệt của bạn</span></span>
+            <svg class="l-arrow" viewBox="0 0 30 16" aria-hidden="true"><path d="M2 8h25"/><path d="m21 2 6 6-6 6"/></svg>
+            <span class="l-node"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg><span data-i18n="node.meng">Server Meng</span></span>
+            <svg class="l-arrow" viewBox="0 0 30 16" aria-hidden="true"><path d="M2 8h25"/><path d="m21 2 6 6-6 6"/></svg>
+            <span class="l-node l-node--ai"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg>Claude<small class="l-node__by" data-i18n="by.anthropic">của Anthropic</small></span>
+          </div>
+          <div class="l-route__tags"><span class="m-badge m-badge--yellow" data-i18n="pay.meng">Người trả: Meng</span><span class="m-badge" data-i18n="cost.meng">Meng tính: 1 lượt mỗi từ, 3 lượt mỗi đoạn</span></div>
+          <p class="l-route__note" data-i18n="key.n1">Meng trả tiền AI. Bạn có 30 lượt thử, đăng nhập thì 1.000 lượt mỗi ngày.</p>
+        </div>
+        <div role="tabpanel" id="rp-anthropic" aria-labelledby="rt-anthropic" class="l-route__panel" hidden>
+          <div class="l-route__map l-route__map--direct">
+            <span class="l-node"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg><span data-i18n="node.you">Trình duyệt của bạn</span></span>
+            <svg class="l-arrow" viewBox="0 0 30 16" aria-hidden="true"><path d="M2 8h25"/><path d="m21 2 6 6-6 6"/></svg>
+            <span class="l-node l-node--ai"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg>Claude<small class="l-node__by" data-i18n="by.anthropic">của Anthropic</small></span>
+            <span class="l-route__skip"><span class="l-node l-node--off"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg><s data-i18n="node.meng">Server Meng</s></span><span data-i18n="node.skip">không đi qua</span></span>
+          </div>
+          <div class="l-route__tags"><span class="m-badge m-badge--yellow" data-i18n="pay.you">Người trả: bạn, theo lượng dùng</span><span class="m-badge" data-i18n="cost.zero">Meng tính: 0 lượt</span></div>
+          <p class="l-route__note" data-i18n="key.n2">Bạn trả tiền Claude theo lượng dùng. Lượt tra đi thẳng từ trình duyệt tới Claude, không qua server Meng.</p>
+        </div>
+        <div role="tabpanel" id="rp-google" aria-labelledby="rt-google" class="l-route__panel" hidden>
+          <div class="l-route__map l-route__map--direct">
+            <span class="l-node"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg><span data-i18n="node.you">Trình duyệt của bạn</span></span>
+            <svg class="l-arrow" viewBox="0 0 30 16" aria-hidden="true"><path d="M2 8h25"/><path d="m21 2 6 6-6 6"/></svg>
+            <span class="l-node l-node--ai"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg>Gemini<small class="l-node__by" data-i18n="by.google">của Google</small></span>
+            <span class="l-route__skip"><span class="l-node l-node--off"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg><s data-i18n="node.meng">Server Meng</s></span><span data-i18n="node.skip">không đi qua</span></span>
+          </div>
+          <div class="l-route__tags"><span class="m-badge m-badge--yellow" data-i18n="pay.google">Người trả: gói miễn phí của Gemini, hoặc bạn</span><span class="m-badge" data-i18n="cost.zero">Meng tính: 0 lượt</span></div>
+          <p class="l-route__note" data-i18n="key.n3">Key Gemini có gói miễn phí, kèm giới hạn số lượt gọi. Lượt tra đi thẳng tới Gemini. Với key miễn phí, Google có thể dùng nội dung bạn tra để cải thiện sản phẩm của họ.</p>
+        </div>
+      </div>

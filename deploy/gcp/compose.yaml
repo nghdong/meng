@@ -1,0 +1,35 @@
+# Run by meng.service on the VM. start.sh writes /run/meng/*.env (tmpfs) from Secret Manager
+# and sets MENG_IMAGE before it calls `docker compose up`.
+name: meng
+services:
+  meng:
+    image: ${MENG_IMAGE:?MENG_IMAGE is not set}
+    container_name: meng
+    restart: unless-stopped
+    stop_grace_period: 40s
+    env_file: /run/meng/server.env
+    environment:
+      MENG_PUBLIC_URL: https://meng-app.nguyenhuydong.com
+      # cloudflared is the only proxy: Cloudflare appends the client address to X-Forwarded-For.
+      MENG_TRUSTED_PROXY_HOPS: "1"
+      MENG_EXTENSION_IDS: akgeekfdaeghhjnjcdbfoggoomdbhnkh,heejibmbojlpipmejnbbhpdfnefehckn
+      MENG_PROJECT_UNITS_PER_MONTH: "100000"
+      # Raised for the public trial from the defaults of 30 a day and 10 for a guest.
+      MENG_PERSONAL_UNITS_PER_DAY: "1000"
+      MENG_GUEST_UNITS_LIFETIME: "30"
+    volumes:
+      - meng-data:/data
+      - meng-backup:/backup
+    # No published port: only cloudflared reaches the server, over the compose network.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2
+    container_name: cloudflared
+    restart: unless-stopped
+    env_file: /run/meng/tunnel.env
+    command: tunnel --no-autoupdate --url http://meng:8787 run
+    depends_on: [meng]
+volumes:
+  meng-data:
+    name: meng-data
+  meng-backup:
+    name: meng-backup

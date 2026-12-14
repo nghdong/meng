@@ -1,0 +1,18 @@
+@import "@meng/ui/globals.css";
+@source "./";
+
+/* Three dots for a wait that is not the AI's (a file loading, the sign-in window). The AI's wait is always the sparkle. */
+.meng-dots { display: inline-flex; flex: none; gap: 3px; }
+.meng-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-soft); }
+@keyframes meng-dot { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .meng-dots i { animation: meng-dot 1.2s ease-in-out infinite; }
+  .meng-dots i:nth-child(2) { animation-delay: 0.15s; }
+  .meng-dots i:nth-child(3) { animation-delay: 0.3s; }
+}
+
+/* The bird that waits with the user bobs gently, and stays still for readers who ask for less motion. */
+@keyframes meng-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .meng-bob { animation: meng-bob 2.4s ease-in-out infinite; }
+}

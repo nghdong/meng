@@ -1,0 +1,387 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Button } from '@meng/ui/components/button';
+import { Input } from '@meng/ui/components/input';
+import { Mascot } from '@meng/ui/components/mascot';
+import { Popover, PopoverContent, PopoverTrigger } from '@meng/ui/components/popover';
+import { Spinner } from '@meng/ui/components/spinner';
+import { Switch } from '@meng/ui/components/switch';
+import type { Translate } from '@meng/ui/i18n';
+import { ChevronDown, ChevronUp, CircleAlert, Columns2, FileText, FolderOpen, Globe, Laptop, Link2, LockKeyhole, Minus, PanelLeft, Plus, RotateCw, Search, TriangleAlert, X } from 'lucide-react';
+import type { PdfTab } from '../../protocol.ts';
+import type { Engine, FindResult } from './engine.ts';
+import type { Recent } from './recent.ts';
+import { agoText, sourceText } from './recent.ts';
+import { Seg } from './seg.tsx';
+
+/** A dock button: borderless, the sunk fill while its menu or panel is open. */
+function Tool({ label, title, onClick, pressed, children, ...rest }: { label: string; title?: string; onClick?: () => void; pressed?: boolean; children: ReactNode; [hook: `data-${string}`]: string }) {
+  return (
+    <Button variant="ghost" size="icon" aria-label={label} title={title ?? label} aria-pressed={pressed} onClick={onClick}
+      className={`rounded-full ${pressed ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)] hover:bg-sunk' : ''}`} {...rest}>{children}</Button>
+  );
+}
+const Sep = () => <span className="mx-1 h-5 w-px shrink-0 bg-hair" aria-hidden="true" />;
+/** A small uppercase label over a group: inset to the item text in a menu, flush with the edge on a card. */
+const Over = ({ children, flush = false }: { children: ReactNode; flush?: boolean }) =>
+  <p className={`${flush ? 'px-0' : 'px-1.5'} pt-1 pb-2 text-xs leading-4 font-extrabold tracking-[.08em] text-ink-soft uppercase`}>{children}</p>;
+const MenuSep = () => <hr className="-mx-2.5 my-2 border-hair" />;
+function MenuItem({ icon, onClick, children, ...rest }: { icon: ReactNode; onClick: () => void; children: ReactNode; [hook: `data-${string}`]: string }) {
+  return (
+    <button type="button" onClick={onClick} {...rest}
+      className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-bold text-ink outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-ink-muted">
+      {icon}<span className="min-w-0 flex-1 truncate">{children}</span>
+    </button>
+  );
+}
+
+const ZOOM_MIN = 10;
+const ZOOM_MAX = 1000;
+/** The "118%" menu: zoom by step or by a typed percent, the three fits, rotate and the split. It opens upward from the dock. */
+function ViewMenu({ t, engine, scale, split, onSplit, onJump }: {
+  t: Translate; engine: Engine; scale: { value: string; percent: number }; split: boolean; onSplit: () => void; onJump: () => void;
+}) {
+  const [typed, setTyped] = useState(`${scale.percent}%`);
+  useEffect(() => setTyped(`${scale.percent}%`), [scale.percent]);
+  const commit = () => {
+    const number = Number.parseFloat(typed.replace(',', '.'));
+    if (!Number.isFinite(number)) return setTyped(`${scale.percent}%`);
+    onJump();
+    engine.setScale(String(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, number)) / 100));
+  };
+  const fit = scale.value === 'auto' || scale.value === 'page-fit' || scale.value === 'page-width' ? scale.value : 'custom';
+  return (
+    <div className="grid" data-meng-view-menu>
+      <Over>{t('viewer.zoom')}</Over>
+      <div className="flex items-center gap-2 px-1 pb-2.5">
+        <Button variant="secondary" size="icon-sm" aria-label={t('viewer.zoomOut')} title={`${t('viewer.zoomOut')} (Ctrl −)`} onClick={() => { onJump(); engine.zoom(-1); }}><Minus /></Button>
+        <Input value={typed} aria-label={t('viewer.zoomLevel')} title={t('viewer.zoomTyped')} onChange={(event) => setTyped(event.target.value)} data-meng-zoom-input
+          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commit(); } }} onBlur={commit}
+          className="h-8 min-w-0 flex-1 border-hair text-center font-extrabold tabular-nums" />
+        <Button variant="secondary" size="icon-sm" aria-label={t('viewer.zoomIn')} title={`${t('viewer.zoomIn')} (Ctrl +)`} onClick={() => { onJump(); engine.zoom(1); }}><Plus /></Button>
+      </div>
+      <div className="px-1 pb-1">
+        <Seg label={t('viewer.fit')} value={fit} onChange={(value) => { if (value !== 'custom') { onJump(); engine.setScale(value); } }} options={[
+          { value: 'auto', label: t('viewer.zoomAuto') },
+          { value: 'page-fit', label: t('viewer.zoomPageFit') },
+          { value: 'page-width', label: t('viewer.zoomPageWidth') },
+        ]} />
+      </div>
+      <MenuSep />
+      <MenuItem icon={<RotateCw />} onClick={() => { onJump(); engine.rotate(); }} data-meng-rotate="">{t('viewer.rotate')}</MenuItem>
+      <label className="flex min-h-11 items-center justify-between gap-2.5 px-2.5 text-sm font-bold">
+        <span className="inline-flex items-center gap-2.5"><Columns2 className="size-4 text-ink-muted" />{t('viewer.split')}</span>
+        <Switch checked={split} onCheckedChange={onSplit} aria-label={t('viewer.split')} data-meng-split-switch="" />
+      </label>
+    </div>
+  );
+}
+
+/** The PDFs open in other tabs: on the empty screen and in the file menu. Hidden when there are none. */
+function OtherTabs({ t, tabs, onPick, variant }: { t: Translate; tabs: PdfTab[] | null; onPick: (tab: PdfTab) => void; variant: 'menu' | 'card' }) {
+  if (tabs !== null && tabs.length === 0) return null;
+  return (
+    <div className="grid gap-1.5 text-left">
+      <Over flush={variant === 'card'}>{t('viewer.tabs')}</Over>
+      {tabs === null ? <Spinner className="mx-2" /> : (
+        <ul className={variant === 'card' ? 'grid gap-1.5' : 'grid'} data-meng-pdf-tabs>
+          {tabs.map((tab) => (
+            <li key={tab.url}>
+              {variant === 'menu' ? <MenuItem icon={<FileText />} onClick={() => onPick(tab)}>{tab.title}</MenuItem> : (
+                <button type="button" title={tab.url} onClick={() => onPick(tab)}
+                  className="flex w-full items-center gap-3 rounded-2xl border border-hair bg-surface px-3 py-2 text-left outline-none hover:bg-paper focus-visible:ring-2 focus-visible:ring-ring">
+                  <FileText className="size-4 shrink-0 text-ink-muted" />
+                  <span className="grid min-w-0">
+                    <span className="truncate text-sm font-bold">{tab.title}</span>
+                    <span className="truncate text-xs text-ink-muted">{tab.url.replace(/^https?:\/\//, '')}</span>
+                  </span>
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function UrlForm({ t, onOpen }: { t: Translate; onOpen: (url: string) => void }) {
+  const [url, setUrl] = useState('');
+  return (
+    <form className="flex w-full gap-2" onSubmit={(event) => { event.preventDefault(); onOpen(url); }}>
+      <Input autoFocus placeholder="https://…/file.pdf" aria-label={t('viewer.urlLabel')} title={t('viewer.urlLabel')} value={url} onChange={(event) => setUrl(event.target.value)}
+        className="h-9 min-w-0 flex-1" data-meng-pdf-url />
+      <Button type="submit" variant="secondary" data-meng-pdf-open>{t('viewer.openUrl')}</Button>
+    </form>
+  );
+}
+
+/** The files opened before, newest first. On the empty screen a card per file: name, source and time below it, the page on the right.
+ *  In the file menu one line per file: name and page, with the source and time in the tooltip. The remove button takes the page's place on hover or focus. */
+function RecentList({ t, recent, now, onOpen, onForget, variant }: { t: Translate; recent: Recent[]; now: number; onOpen: (row: Recent) => void; onForget: (row: Recent) => void; variant: 'menu' | 'card' }) {
+  if (recent.length === 0) return null;
+  const card = variant === 'card';
+  return (
+    <div className="grid gap-1.5 text-left">
+      <Over flush={card}><span title={t('viewer.recentHint')}>{t('viewer.recent')}</span></Over>
+      <ul className={card ? 'grid max-h-[min(420px,45svh)] gap-1.5 overflow-y-auto' : 'grid'} data-meng-recent={variant}>
+        {recent.map((row) => {
+          const source = sourceText(t, row.source);
+          const ago = agoText(t, row.openedAt, now);
+          const page = t(card ? 'viewer.recentPage' : 'viewer.recentPageShort', { page: Math.min(row.page, row.pages), total: row.pages });
+          const Icon = row.source.kind === 'web' ? Globe : Laptop;
+          const where = row.source.kind === 'web' ? row.source.url : `${row.name} · ${source}`;
+          return (
+            <li key={row.id} className="group relative" data-meng-recent-row={row.source.kind}>
+              <button type="button" onClick={() => onOpen(row)} aria-label={t('viewer.recentOpen', { name: row.name, source, ago })}
+                title={card ? where : `${where} · ${ago}`}
+                className={card
+                  ? 'flex w-full items-center gap-3 rounded-2xl border border-hair bg-surface px-3 py-2 text-left outline-none hover:bg-paper focus-visible:ring-2 focus-visible:ring-ring'
+                  : 'flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring'}>
+                <Icon className={`${card ? 'size-4.5' : 'size-4'} shrink-0 text-ink-muted`} />
+                {card ? (
+                  <span className="grid min-w-0 flex-1">
+                    <span className="truncate text-sm leading-5 font-bold text-ink">{row.name}</span>
+                    <span className="truncate text-xs leading-4 text-ink-muted">{source} · {ago}</span>
+                  </span>
+                ) : <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{row.name}</span>}
+                <span className="shrink-0 pl-2 text-xs leading-4 font-semibold text-ink-muted tabular-nums group-focus-within:invisible group-hover:invisible" data-meng-recent-page>{page}</span>
+              </button>
+              <Button variant="ghost" size="icon-sm" aria-label={t('viewer.recentRemove', { name: row.name })} title={t('viewer.recentRemove', { name: row.name })}
+                onClick={() => onForget(row)} data-meng-recent-remove=""
+                className={`absolute top-1/2 ${card ? 'right-2' : 'right-1'} -translate-y-1/2 rounded-full opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100`}><X /></Button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+export interface OpenWays {
+  pick: () => void; url: (url: string) => void; tab: (tab: PdfTab) => void; tabs: PdfTab[] | null;
+  /** The files opened before, without the one being read; `null` while they load. */
+  recent: Recent[] | null; reopen: (row: Recent) => void; forget: (row: Recent) => void; now: number;
+}
+const MENU_RECENT = 5;
+
+/** The file menu, at the end of the dock: the file being read, then the other ways to open a file. */
+function FileMenu({ t, title, pages, page, ways }: { t: Translate; title: string; pages: number; page: number; ways: OpenWays }) {
+  const [pasting, setPasting] = useState(false);
+  return (
+    <div className="grid">
+      <div className="px-2.5 pt-1.5 pb-1">
+        <b className="block text-[15px] leading-5 font-extrabold [overflow-wrap:anywhere]">{title}</b>
+        <span className="text-xs font-semibold text-ink-muted">{t('viewer.fileNow', { pages, page })}</span>
+      </div>
+      {ways.recent !== null && ways.recent.length > 0 && (
+        <><MenuSep /><RecentList t={t} recent={ways.recent.slice(0, MENU_RECENT)} now={ways.now} onOpen={ways.reopen} onForget={ways.forget} variant="menu" /></>
+      )}
+      <MenuSep />
+      <MenuItem icon={<FolderOpen />} onClick={ways.pick}>{t('viewer.openFile')}</MenuItem>
+      <MenuItem icon={<Link2 />} onClick={() => setPasting(!pasting)} data-meng-pdf-paste="">{t('viewer.pasteUrl')}</MenuItem>
+      {pasting && <div className="px-1 pt-1 pb-1.5"><UrlForm t={t} onOpen={ways.url} /></div>}
+      {ways.tabs?.length !== 0 && <><MenuSep /><OtherTabs t={t} tabs={ways.tabs} onPick={ways.tab} variant="menu" /></>}
+    </div>
+  );
+}
+
+function FindField({ t, engine, result, onClose, onJump }: { t: Translate; engine: Engine; result: FindResult | null; onClose: () => void; onJump: () => void }) {
+  const [query, setQuery] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  const run = (previous: boolean, again: boolean) => {
+    if (query === '') return;
+    onJump();
+    engine.find({ query, previous, again });
+  };
+  const none = result !== null && query !== '' && result.state === 'not_found';
+  return (
+    <div className="flex w-[min(500px,calc(100vw-48px))] items-center gap-1" role="search" data-meng-find>
+      <span className="relative flex min-w-0 flex-1">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted" />
+        <Input ref={input} value={query} placeholder={t('viewer.findPlaceholder')} aria-label={t('viewer.find')} aria-invalid={none}
+          className="h-9 rounded-full border-hair pl-9"
+          onChange={(event) => {
+            setQuery(event.target.value);
+            if (event.target.value !== '') {
+              onJump();
+              engine.find({ query: event.target.value, previous: false, again: false });
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              run(event.shiftKey, true);
+            } else if (event.key === 'Escape') onClose();
+          }} />
+      </span>
+      <span className="min-w-19 text-center text-[13px] font-bold text-ink-soft tabular-nums" data-meng-find-count>
+        {query === '' || result === null ? '' : none ? t('viewer.findNone') : result.total === 0 ? '' : t('viewer.findCount', { current: result.current, total: result.total })}
+      </span>
+      <Tool label={t('viewer.findPrev')} title={`${t('viewer.findPrev')} (Shift Enter)`} onClick={() => run(true, true)}><ChevronUp /></Tool>
+      <Tool label={t('viewer.findNext')} title={`${t('viewer.findNext')} (Enter)`} onClick={() => run(false, true)}><ChevronDown /></Tool>
+      <Tool label={t('viewer.findClose')} onClick={onClose}><X /></Tool>
+    </div>
+  );
+}
+
+export type Menu = 'view' | 'file' | null;
+/** The dock: a small floating bar at the bottom centre of the reading area. Collapsed, it shrinks in place to the page number. */
+export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, split, finding, found, menu, title, ways,
+  onSidebar, onPage, onFind, onCloseFind, onMenu, onSplit, onReveal, onJump, onHover }: {
+  t: Translate; open: boolean; engine: Engine; pages: number; page: number; chapter: string | null; scale: { value: string; percent: number };
+  sidebar: boolean; split: boolean; finding: boolean; found: FindResult | null; menu: Menu; title: string; ways: OpenWays;
+  onSidebar: () => void; onPage: (page: number) => void; onFind: () => void; onCloseFind: () => void; onMenu: (menu: Menu) => void; onSplit: () => void;
+  onReveal: () => void; onJump: () => void; onHover: (over: boolean) => void;
+}) {
+  const [input, setInput] = useState(String(page));
+  useEffect(() => setInput(String(page)), [page]);
+  const go = () => {
+    const number = Number.parseInt(input, 10);
+    if (Number.isFinite(number)) onPage(Math.min(pages, Math.max(1, number)));
+    else setInput(String(page));
+  };
+  const pageTitle = chapter === null ? t('viewer.pageHint') : `${chapter}. ${t('viewer.pageHint')}`;
+  return (
+    <div className="meng-dockwrap" data-open={open ? 'true' : 'false'} data-meng-dock={open ? 'open' : 'mini'}>
+      <div className="meng-dock flex h-12 items-center gap-0.5 rounded-full border border-hair bg-surface px-1.5 whitespace-nowrap shadow-float" role="toolbar" aria-label={t('viewer.dock')} data-meng-toolbar
+        onPointerEnter={() => onHover(true)} onPointerLeave={() => onHover(false)}>
+        {finding ? <FindField t={t} engine={engine} result={found} onClose={onCloseFind} onJump={onJump} /> : (
+          <>
+            <Tool label={t('viewer.sidebarHint')} pressed={sidebar} onClick={onSidebar} data-meng-sidebar-toggle=""><PanelLeft className="size-4.5" /></Tool>
+            <Sep />
+            <form className="mx-1 flex items-center gap-1.5 text-[13px] font-bold text-ink-soft tabular-nums" title={pageTitle} onSubmit={(event) => { event.preventDefault(); go(); }}>
+              <Input value={input} onChange={(event) => setInput(event.target.value)} onBlur={() => setInput(String(page))} inputMode="numeric"
+                aria-label={t('viewer.page')} className="h-9 w-13.5 border-hair px-1 text-center text-sm font-extrabold text-ink tabular-nums" data-meng-page-input />
+              <span data-meng-page-count>/ {pages}</span>
+            </form>
+            <Sep />
+            <Tool label={t('viewer.find')} title={`${t('viewer.find')} (Ctrl F)`} onClick={onFind}><Search className="size-4.5" /></Tool>
+            <Popover open={menu === 'view'} onOpenChange={(next) => onMenu(next ? 'view' : null)}>
+              <PopoverTrigger render={<Button variant="ghost" aria-label={t('viewer.view')} title={t('viewer.view')} data-meng-zoom={scale.value}
+                className={`h-9 gap-1 rounded-full pr-2 pl-3 tabular-nums ${menu === 'view' ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)]' : ''}`} />}>
+                <span>{scale.percent}%</span><ChevronUp className="size-3.5" />
+              </PopoverTrigger>
+              <PopoverContent side="top" align="end" sideOffset={14} className="w-75 gap-0 rounded-2xl p-2.5">
+                <ViewMenu t={t} engine={engine} scale={scale} split={split} onSplit={onSplit} onJump={onJump} />
+              </PopoverContent>
+            </Popover>
+            <Popover open={menu === 'file'} onOpenChange={(next) => onMenu(next ? 'file' : null)}>
+              <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label={t('viewer.fileMenu')} title={t('viewer.fileMenu')} data-meng-open-menu=""
+                className={`rounded-full ${menu === 'file' ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)]' : ''}`} />}><FolderOpen className="size-4.5" /></PopoverTrigger>
+              <PopoverContent side="top" align="end" sideOffset={14} className="w-86 gap-0 rounded-2xl p-2.5">
+                <FileMenu t={t} title={title} pages={pages} page={page} ways={ways} />
+              </PopoverContent>
+            </Popover>
+          </>
+        )}
+      </div>
+      <button type="button" className="meng-dockmini" onClick={onReveal} title={chapter ?? t('viewer.showDockHint')}
+        aria-label={t('viewer.showDock', { page, total: pages })} data-meng-dock-mini>{page} / {pages}</button>
+    </div>
+  );
+}
+
+export type Notice =
+  | { kind: 'progress'; text: string; share: number | null; hint?: string }
+  | { kind: 'warn'; text: string; hint: string; count: string }
+  | { kind: 'error'; text: string; hint: string | null; onRetry: (() => void) | null; actions: Array<{ label: string; run: () => void }>; onClose: () => void };
+/** One small card floating just above the dock, or above the page number when the dock is collapsed. Only while there is something to say. */
+export function StatusPill({ t, notice, low, step, inline = false }: { t: Translate; notice: Notice; low: boolean; step?: string; inline?: boolean }) {
+  const base = `meng-status ${inline ? 'is-inline' : low ? 'is-low' : ''} flex min-h-9.5 items-center gap-2.5 rounded-full border border-hair py-1.5 pr-4 pl-4 text-[13px] leading-[18px] whitespace-nowrap text-ink shadow-float`;
+  if (notice.kind === 'progress') {
+    return (
+      <div className={`${base} bg-surface`} role="status" title={notice.hint} data-meng-progress={step}>
+        <span className="meng-dots" aria-hidden="true"><i /><i /><i /></span>
+        <b className="font-extrabold tabular-nums">{notice.text}</b>
+        {notice.share !== null && <span className="h-1.5 w-27.5 overflow-hidden rounded-full bg-hair"><span className="block h-full rounded-full bg-ink-soft transition-[width]" style={{ width: `${notice.share * 100}%` }} /></span>}
+      </div>
+    );
+  }
+  if (notice.kind === 'warn') {
+    return (
+      <div className={`${base} bg-cream`} role="status" data-meng-progress={step} data-meng-progress-hint="waiting">
+        <TriangleAlert className="size-4 shrink-0 text-[#9a5b12]" />
+        <b className="font-extrabold">{notice.text}</b><span>{notice.hint}</span><b className="font-extrabold tabular-nums">{notice.count}</b>
+      </div>
+    );
+  }
+  return (
+    <div className={`${base} rounded-[20px] bg-red-soft pr-2`} role="alert" data-meng-error>
+      <CircleAlert className="size-4 shrink-0 text-red-press" />
+      <b className="font-extrabold text-red-press">{notice.text}</b>
+      {notice.hint !== null && <span className="max-w-[min(560px,60vw)] whitespace-normal">{notice.hint}</span>}
+      {notice.actions.map((action) => <Button key={action.label} size="sm" variant="secondary" className="bg-surface hover:bg-paper" onClick={action.run} data-meng-error-action="">{action.label}</Button>)}
+      {notice.onRetry !== null && <Button size="sm" variant="secondary" className="bg-surface hover:bg-paper" onClick={notice.onRetry} data-meng-error-retry="">{t('viewer.retry')}</Button>}
+      <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose}><X /></Button>
+    </div>
+  );
+}
+
+/** Before a file is open: the bird, one main button, a link to paste a URL, the recent files and the PDFs open in other tabs.
+ *  `notice`: a failed open, shown above the card in the flow of the page so it never covers the list. */
+export function EmptyScreen({ t, dragging, ways, notice }: { t: Translate; dragging: boolean; ways: OpenWays; notice: Notice | null }) {
+  const [pasting, setPasting] = useState(false);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center overflow-auto px-6 py-8">
+      <span className="flex-1" />
+      {notice !== null && <div className="mb-4 flex max-w-full justify-center"><StatusPill t={t} notice={notice} low={false} inline /></div>}
+      <div className={`grid w-[min(540px,100%)] shrink-0 justify-items-center gap-3 rounded-[20px] border-2 border-dashed bg-surface px-8 pt-7 pb-5 text-center ${dragging ? 'border-ink-muted bg-cream' : 'border-hair'}`} data-meng-drop>
+        <Mascot pose="normal" size={88} />
+        <h1 className="text-[22px] leading-7">{t('viewer.dropTitle')}</h1>
+        <p className="max-w-100 text-base text-ink-soft">{t('viewer.hint')}</p>
+        <Button size="lg" onClick={ways.pick}><FolderOpen data-icon="inline-start" />{t('viewer.openFile')}</Button>
+        {pasting ? <UrlForm t={t} onOpen={ways.url} /> : (
+          <button type="button" onClick={() => setPasting(true)} data-meng-pdf-paste
+            className="rounded-md px-2 py-1.5 text-sm font-bold text-ink underline underline-offset-3 outline-none hover:text-red-deep focus-visible:ring-2 focus-visible:ring-ring">{t('viewer.pasteUrl')}</button>
+        )}
+        {ways.recent !== null && ways.recent.length > 0 && (
+          <><hr className="mt-2 mb-0.5 w-full border-hair" /><div className="w-full"><RecentList t={t} recent={ways.recent} now={ways.now} onOpen={ways.reopen} onForget={ways.forget} variant="card" /></div></>
+        )}
+        {ways.tabs?.length !== 0 && <><hr className="mt-2 mb-0.5 w-full border-hair" /><div className="w-full"><OtherTabs t={t} tabs={ways.tabs} onPick={ways.tab} variant="card" /></div></>}
+      </div>
+      <span className="flex-1" />
+    </div>
+  );
+}
+
+/** While a file is fetched from a tab or opened, before anything can be read: the thinking bird. */
+/** A file locked with a password, over whatever the viewer shows. `wrong`: the last password did not open it. Cancel gives the file up. */
+export function PasswordForm({ t, name, wrong, onAnswer }: { t: Translate; name: string; wrong: boolean; onAnswer: (typed: string | null) => void }) {
+  const [typed, setTyped] = useState('');
+  return (
+    <div className="absolute inset-0 z-30 grid place-items-center overflow-auto bg-paper px-6 py-8" data-meng-pdf-password={wrong ? 'wrong' : 'asked'}>
+      <form className="grid w-[min(440px,100%)] justify-items-center gap-3 rounded-[20px] border border-hair bg-surface px-8 pt-7 pb-6 text-center shadow-float"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (typed !== '') onAnswer(typed);
+        }}>
+        <span className="grid size-12 place-items-center rounded-full bg-sunk text-ink-soft"><LockKeyhole /></span>
+        <h1 className="text-[22px] leading-7">{t('viewer.passwordTitle')}</h1>
+        <p className={`max-w-90 text-sm ${wrong ? 'font-bold text-red-press' : 'text-ink-soft'}`} role={wrong ? 'alert' : undefined}>
+          {t(wrong ? 'viewer.passwordWrong' : 'viewer.passwordHint', { name })}
+        </p>
+        <Input type="password" autoFocus autoComplete="off" aria-label={t('viewer.passwordLabel')} placeholder={t('viewer.passwordLabel')} value={typed}
+          onChange={(event) => setTyped(event.target.value)} className="h-10" />
+        <div className="flex gap-2">
+          <Button type="button" variant="ghost" onClick={() => onAnswer(null)}>{t('viewer.passwordCancel')}</Button>
+          <Button type="submit" disabled={typed === ''}>{t('viewer.passwordOpen')}</Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function LoadScreen({ title, detail, share, step }: { title: string; detail: string | null; share: number | null; step: string }) {
+  return (
+    <div className="grid min-h-0 flex-1 place-items-center overflow-auto px-6 py-8">
+      <div className="grid justify-items-center gap-3.5 text-center" role="status" data-meng-progress={step}>
+        <span className="meng-bob flex"><Mascot pose="think" size={120} /></span>
+        <h1 className="text-[22px] leading-7">{title}</h1>
+        {share !== null && <span className="h-1.5 w-85 overflow-hidden rounded-full bg-hair"><span className="block h-full rounded-full bg-ink-soft transition-[width]" style={{ width: `${share * 100}%` }} /></span>}
+        {detail !== null && <p className="text-sm font-semibold text-ink-soft tabular-nums">{detail}</p>}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,14 @@
+// The landing page (apps/landing) as an assets-only Worker on Cloudflare.
+// `wrangler deploy` uploads the folder and attaches the custom domain, which creates its DNS record and certificate.
+{
+  "$schema": "https://unpkg.com/wrangler@4.162.0/config-schema.json",
+  "name": "meng-landing",
+  "compatibility_date": "2026-11-28",
+  "assets": {
+    "directory": "../../apps/landing"
+  },
+  "routes": [{ "pattern": "meng.nguyenhuydong.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false
+}

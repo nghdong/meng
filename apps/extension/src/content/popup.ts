@@ -1,0 +1,821 @@
+import type { ClientLookupEvent, MarkView } from '@meng/client';
+import type { Answer, DictionaryEntry, ErrorCode, MengError } from '@meng/domain';
+import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
+import { DEFAULT_LOCALE, altShortcut, providerText, translator } from '@meng/ui/i18n';
+import { AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
+import type { PageStyle } from '@meng/ui/themes';
+import { PAGE_STYLE } from '@meng/ui/themes';
+import type { PopupTab } from '../protocol.ts';
+import { EXTENSION_RELOADED } from '../protocol.ts';
+
+export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload';
+export interface PopupModel {
+  text: string;
+  mode: 'word' | 'passage';
+  dictionary: Omit<DictionaryEntry, 'rev'> | null | 'loading';
+  /** The AI's parts as they arrive, `meaning` and `lemma` included. */
+  sections: Array<{ key: string; text: string }>;
+  state: 'loading' | 'settled' | 'error' | 'mark';
+  error: MengError | null;
+  /** Each key that failed, and the key that took over. `to` null: every key failed. */
+  fallbacks?: Array<{ from: string; to: string | null }>;
+  recalled?: 'replay' | 'reuse' | null;
+}
+/** What the person does on the card, apart from the model: the tab they moved to, the pin when the card opened, and the two-step discard. */
+export interface PopupUi { selected: PopupTab | null; openPin: PopupTab | null; confirming: boolean }
+
+export interface Notice { kind: 'limit' | 'error'; text: MessageKey; vars?: Record<string, string>; buttons: Array<[PopupAction, MessageKey]> }
+/** Everything the card shows, worked out from the model alone, so the rules can be tested without a page. */
+export interface PopupView {
+  passage: boolean;
+  phonetic: string | null;
+  /** The dictionary form, when the AI gave one that is not the text looked up. */
+  lemma: string | null;
+  /** 'waiting' draws a placeholder bar while the dictionary has not answered. */
+  meaning: { text: string; from: 'ai' | 'dictionary' } | 'waiting' | null;
+  wait: 'dictionary' | 'ai' | 'translating' | null;
+  /** In the order drawn: the tab pinned when the card opened first. Empty: no tab row. `busy`: the AI is still writing it. */
+  tabs: Array<{ tab: PopupTab; busy: boolean }>;
+  open: PopupTab | null;
+  /** The translation of a passage, which has no tabs. */
+  body: string | null;
+  /** Only the dictionary answered: it is open, with no tab row. */
+  dictionaryOnly: boolean;
+  notice: Notice | null;
+  footer: 'reused' | 'noAnswer' | 'nothing' | null;
+  /** The key that failed and the key that took over, for the key icon on the first line. */
+  backup: { from: string; to: string } | null;
+  /** No icons while the card first waits, nor when the network is gone, where only the notice helps. */
+  icons: boolean;
+}
+
+const TAB_ORDER: readonly PopupTab[] = ['explanation', 'translation', 'dictionary'];
+/** The AI writes its parts in this order, so a part is done once a later one has started. */
+const WORD_PARTS = ['meaning', 'lemma', 'explanation', 'translation'] as const;
+const LIMIT = true;
+const NOTICES: Partial<Record<ErrorCode, { limit?: boolean; text: MessageKey; buttons: Array<[PopupAction, MessageKey]> }>> = {
+  anonymous_limit_reached: { limit: LIMIT, text: 'popup.notice.anonymous_limit_reached', buttons: [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']] },
+  quota_exhausted: { limit: LIMIT, text: 'popup.notice.quota_exhausted', buttons: [['open_keys', 'popup.useOwnKey']] },
+  project_quota_off: { limit: LIMIT, text: 'popup.notice.project_quota_off', buttons: [['open_keys', 'popup.useOwnKey']] },
+  session_expired: { limit: LIMIT, text: 'popup.notice.session_expired', buttons: [['sign_in', 'action.signIn']] },
+  unauthenticated: { limit: LIMIT, text: 'popup.notice.session_expired', buttons: [['sign_in', 'action.signIn']] },
+  key_rejected: { text: 'popup.notice.key_rejected', buttons: [['open_keys', 'popup.fixKey']] },
+  offline: { text: 'popup.notice.offline', buttons: [['again', 'action.retry']] },
+  interrupted: { text: 'popup.notice.interrupted', buttons: [['again', 'action.retry']] },
+  budget_paused: { text: 'popup.notice.busy', buttons: [['again', 'action.retry'], ['open_keys', 'popup.useOwnKey']] },
+  capacity_exhausted: { text: 'popup.notice.busy', buttons: [['again', 'action.retry']] },
+  client_too_old: { text: 'popup.notice.client_too_old', buttons: [['update', 'popup.update']] },
+  rate_limited: { text: 'popup.notice.rate_limited', buttons: [['again', 'action.retry']] },
+  guest_grant_limited: { limit: LIMIT, text: 'popup.notice.guest_grant_limited', buttons: [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']] },
+  server_too_old: { text: 'popup.notice.server_too_old', buttons: [['again', 'action.retry']] },
+  provider_refused: { text: 'popup.notice.provider_refused', buttons: [] },
+  provider_unavailable: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry']] },
+  internal: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry']] },
+  shutting_down: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry']] },
+};
+
+/** One sentence and at most one red button. A code Meng does not know gets the general sentence; no code is ever shown. */
+/** `waiting`: the Google window is open. `done`: signed in, the word is being looked up again. `failed`: the code, or `refused` when the device holds another account. */
+export type PopupSignIn = null | 'waiting' | 'done' | { failed: string };
+/** The notice of a sign-in that failed, in the place of the notice that offered it. */
+export function signInNotice(signing: Exclude<PopupSignIn, null | 'done' | 'waiting'>, offered: Notice): Notice {
+  const code = signing.failed;
+  if (code === 'refused') return { kind: 'limit', text: 'signIn.refusedTitle', buttons: [] };
+  if (code === 'extension_not_allowed') return { kind: 'error', text: 'error.extension_not_allowed', buttons: offered.buttons.filter(([action]) => action !== 'sign_in') };
+  if (code === 'sign_in_cancelled') return { kind: 'limit', text: 'error.sign_in_cancelled', buttons: [['sign_in', 'signIn.again'], ...offered.buttons.filter(([action]) => action !== 'sign_in')] };
+  return { kind: 'error', text: code === 'offline' ? 'signIn.offlineTitle' : 'signIn.failedTitle', buttons: [['sign_in', 'action.retry']] };
+}
+export function noticeOf(error: MengError, fallbacks: PopupModel['fallbacks'], t: Translate): Notice {
+  const failed = [...new Set((fallbacks ?? []).map((one) => one.from))];
+  if ((fallbacks ?? []).some((one) => one.to === null) && failed.length >= 2) {
+    return { kind: 'error', text: 'popup.keysFailed', vars: { keys: failed.map((id) => providerText(t, id)).join(t('popup.keysJoin')) }, buttons: [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']] };
+  }
+  if (error.code === EXTENSION_RELOADED) return { kind: 'error', text: 'popup.notice.reloaded', buttons: [['reload', 'popup.reloadPage']] };
+  const known = Object.hasOwn(NOTICES, error.code) ? NOTICES[error.code as ErrorCode] : undefined;
+  const keyFailed = (fallbacks ?? []).some((one) => one.to === null);
+  const found = known ?? (keyFailed ? NOTICES.key_rejected! : { text: 'popup.notice.unknown' as const, buttons: [['again', 'action.retry']] as Array<[PopupAction, MessageKey]> });
+  return { kind: found.limit === true ? 'limit' : 'error', text: found.text, buttons: found.buttons };
+}
+
+const partOf = (model: PopupModel, key: string): string => model.sections.find((section) => section.key === key)?.text.trim() ?? '';
+const glossOf = (entry: Omit<DictionaryEntry, 'rev'> | null): string | null => {
+  const text = entry?.translation ?? entry?.senses[0]?.terms.slice(0, 3).join(', ') ?? '';
+  return text.trim() === '' ? null : text;
+};
+const hasEntries = (entry: Omit<DictionaryEntry, 'rev'> | null): boolean => entry !== null && (entry.senses.length > 0 || entry.definitions.length > 0);
+
+export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView {
+  const loading = model.state === 'loading';
+  const entry = model.dictionary === 'loading' ? null : model.dictionary;
+  const dictionaryLoading = model.dictionary === 'loading';
+  const notice = model.state === 'error' && model.error !== null ? noticeOf(model.error, model.fallbacks, t) : null;
+  const lastFallback = model.fallbacks?.at(-1);
+  const backup = lastFallback !== undefined && lastFallback.to !== null && notice?.text !== 'popup.keysFailed' ? { from: lastFallback.from, to: lastFallback.to } : null;
+  const offline = model.error?.code === 'offline';
+  const base = { phonetic: entry?.phonetic ?? null, notice, backup };
+  if (model.mode === 'passage') {
+    const body = partOf(model, 'translation');
+    return {
+      ...base, passage: true, phonetic: null, lemma: null, meaning: null, wait: loading && body === '' ? 'translating' : null, tabs: [], open: null,
+      body: body === '' ? null : body, dictionaryOnly: false, footer: model.state === 'settled' && model.recalled === 'reuse' ? 'reused' : null,
+      icons: (!loading || body !== '') && !offline,
+    };
+  }
+  const meaning = partOf(model, 'meaning');
+  const lemma = partOf(model, 'lemma');
+  const started = meaning !== '' || partOf(model, 'explanation') !== '' || partOf(model, 'translation') !== '';
+  const busy = (key: 'explanation' | 'translation'): boolean => loading && !WORD_PARTS.slice(WORD_PARTS.indexOf(key) + 1).some((later) => partOf(model, later) !== '');
+  const available = TAB_ORDER.filter((tab) => (tab === 'dictionary' ? hasEntries(entry) || (dictionaryLoading && loading) : partOf(model, tab) !== '' || loading));
+  const tabs = started ? available : [];
+  const ordered = ui.openPin !== null && tabs.includes(ui.openPin) ? [ui.openPin, ...tabs.filter((tab) => tab !== ui.openPin)] : tabs;
+  const chosen = ui.selected ?? ui.openPin;
+  const gloss = glossOf(entry);
+  const dictionaryOnly = !started && !loading && hasEntries(entry);
+  let footer: PopupView['footer'] = null;
+  if (model.state === 'settled' && model.recalled === 'reuse') footer = 'reused';
+  else if (model.state === 'mark' && !started) footer = gloss !== null || hasEntries(entry) ? 'noAnswer' : 'nothing';
+  else if (model.state === 'settled' && !started && gloss === null && !hasEntries(entry)) footer = 'nothing';
+  return {
+    ...base, passage: false,
+    lemma: lemma !== '' && lemma.toLowerCase() !== model.text.trim().toLowerCase() ? lemma : null,
+    meaning: meaning !== '' ? { text: meaning, from: 'ai' } : gloss !== null ? { text: gloss, from: 'dictionary' } : dictionaryLoading ? 'waiting' : null,
+    wait: dictionaryLoading && meaning === '' ? 'dictionary' : loading && !started ? 'ai' : null,
+    tabs: ordered.map((tab) => ({ tab, busy: tab !== 'dictionary' && busy(tab) })),
+    open: chosen !== null && ordered.includes(chosen) ? chosen : null,
+    body: null, dictionaryOnly, footer, icons: (!loading || started) && !offline,
+  };
+}
+
+/** The rows of the dictionary part. Next to the AI's meaning, the dictionary's own gloss leads; alone, the gloss is already the meaning line, so at most three rows follow. */
+export function dictionaryRows(entry: Omit<DictionaryEntry, 'rev'>, alone: boolean): { gloss: string | null; rows: Array<{ pos: string; text: string }> } {
+  const senses = entry.senses.map((sense) => ({ pos: sense.pos, text: sense.terms.slice(0, 5).join(', ') }));
+  const definitions = entry.definitions.map((definition) => ({ pos: definition.pos, text: definition.gloss }));
+  if (alone) return { gloss: null, rows: [...senses, ...definitions].slice(0, 3) };
+  return { gloss: entry.translation, rows: [...senses.slice(0, 3), ...definitions.slice(0, 2)] };
+}
+
+/** The parts of a settled answer, in the shape the stream brings them. */
+export function partsOf(answer: Answer | null): PopupModel['sections'] | null {
+  if (answer === null || answer.kind === 'unparsed') return null;
+  if (answer.kind === 'passage') return [{ key: 'translation', text: answer.translation }];
+  return [{ key: 'meaning', text: answer.meaning }, ...(answer.lemma === null ? [] : [{ key: 'lemma', text: answer.lemma }]), ...answer.sections.map(({ key, text }) => ({ key, text }))];
+}
+
+/** Page rules still reach `<meng-root>`, and its inherited properties flow in, so `:host { all: initial !important }` resets it, with `direction` and `unicode-bidi`, which `all` skips. */
+export const popupCss = (tokens: PageStyle): string => `
+:host { all: initial !important; direction: ltr !important; unicode-bidi: isolate !important; }
+.card { position: fixed; z-index: 2147483647; box-sizing: border-box; width: 320px; max-height: 420px; display: flex; flex-direction: column; padding: 10px 14px 12px;
+  font: 14px/20px ${tokens.font}; color: ${tokens.foreground}; background: ${tokens.background}; border: 1px solid ${tokens.border};
+  border-radius: ${tokens.radius}; box-shadow: ${tokens.shadow}; text-align: left; cursor: default; }
+.card * { box-sizing: border-box; }
+.card.enter { animation: meng-in 160ms ease-out; }
+@keyframes meng-in { from { opacity: 0; translate: 0 4px; } }
+@media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
+button { all: unset; box-sizing: border-box; cursor: pointer; }
+button:focus-visible, .tab:focus-visible { outline: 2px solid ${tokens.focusRing}; outline-offset: 1px; }
+svg { display: block; flex: none; }
+.head { display: flex; align-items: center; flex: none; min-height: 28px; margin: -4px 0 -2px; }
+.htxt { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; flex: 1 1 auto; min-width: 0; }
+.word { font-weight: 700; overflow-wrap: anywhere; }
+.word.label { font: 800 11px/14px ${tokens.font}; letter-spacing: .06em; text-transform: uppercase; }
+.phon, .lemma { font-size: 13px; color: ${tokens.mutedForeground}; }
+.lemma b { font-weight: 700; color: ${tokens.foreground}; }
+.acts { display: inline-flex; align-items: center; flex: none; margin-left: 8px; margin-right: -6px; }
+.ib { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: ${tokens.controlRadius}; color: ${tokens.foreground}; }
+.ib:hover { background: ${tokens.muted}; }
+.slot { position: relative; display: inline-grid; width: 28px; height: 28px; }
+.confirm { position: absolute; top: 1px; right: 2px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; white-space: nowrap; border-radius: ${tokens.controlRadius};
+  background: ${tokens.primary}; color: ${tokens.primaryForeground}; font: 700 13px/1 ${tokens.font}; }
+.confirm:hover { background: ${tokens.primaryHover}; }
+.tip { position: absolute; z-index: 3; top: calc(100% + 4px); right: 0; padding: 4px 8px; border-radius: 6px; background: ${tokens.tooltipBackground}; color: #fff;
+  font: 600 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none; visibility: hidden; }
+.ib:hover > .tip, .ib:focus-visible > .tip, .pinb:hover > .tip, .pinb:focus-visible > .tip { visibility: visible; }
+.dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: ${tokens.warning}; box-shadow: 0 0 0 1.5px ${tokens.background}; }
+.keyw { position: relative; display: inline-grid; }
+.kpop { position: absolute; z-index: 3; top: calc(100% + 6px); right: -6px; width: 236px; padding: 9px 11px; border: 1px solid ${tokens.border}; border-radius: ${tokens.controlRadius};
+  background: ${tokens.background}; box-shadow: ${tokens.shadow}; font: 13px/18px ${tokens.font}; display: none; }
+.kpop::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
+.keyw:hover .kpop, .keyw:focus-within .kpop { display: block; }
+.mean { flex: none; margin-top: 2px; font: 700 16px/22px ${tokens.font}; text-wrap: pretty; overflow-wrap: anywhere; }
+.mean.dict { font-weight: 400; }
+.skel { display: block; flex: none; width: 58%; height: 12px; margin: 7px 0 3px; border-radius: 6px; background: ${tokens.muted}; }
+.wait { display: flex; align-items: center; gap: 8px; flex: none; margin-top: 10px; min-height: 26px; color: ${tokens.mutedForeground}; font-size: 13px; }
+.dots { display: inline-flex; gap: 3px; }
+.dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+@keyframes meng-pulse { 50% { opacity: .45; } }
+@keyframes meng-dot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .skel { animation: meng-pulse 1.2s ease-in-out infinite; }
+  .dots i { animation: meng-dot 1.2s ease-in-out infinite; }
+  .dots i:nth-child(2) { animation-delay: .15s; }
+  .dots i:nth-child(3) { animation-delay: .3s; }
+}
+.tabs { display: flex; gap: 2px; flex: none; margin-top: 10px; }
+.tab { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; height: 28px; border-radius: ${tokens.controlRadius};
+  color: ${tokens.mutedForeground}; font: 700 12px/1 ${tokens.font}; white-space: nowrap; cursor: pointer; outline: none; }
+.tab:hover { background: ${tokens.hover}; color: ${tokens.foreground}; }
+.tab[aria-selected="true"] { background: ${tokens.muted}; color: ${tokens.foreground}; }
+.pinb { display: inline-flex; align-items: center; justify-content: flex-end; width: 23px; height: 28px; color: inherit; }
+.pinb .tip { top: auto; right: auto; bottom: calc(100% + 6px); left: 0; }
+.tab:last-child:not(:first-child) .pinb .tip { left: auto; right: 0; }
+.tab:not(:first-child):not(:last-child) .pinb .tip { left: 50%; translate: -50% 0; }
+.lb { padding: 0 8px 0 5px; }
+.ic-pin { display: none; }
+.tab:hover .ic-main { display: none; }
+.tab:hover .ic-pin { display: block; }
+.pinned .ic-pin path { fill: ${tokens.accent}; }
+.panel { flex: 0 1 auto; min-height: 0; margin-top: 10px; overflow: auto; white-space: pre-line; text-wrap: pretty; overflow-wrap: anywhere; }
+.panel.hold { min-height: 60px; }
+.caret { display: inline-block; width: 6px; height: 14px; margin-left: 2px; border-radius: 1px; background: ${tokens.foreground}; vertical-align: -2px; }
+@keyframes meng-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { .caret { animation: meng-blink 1s steps(1) infinite; } }
+.panel.dictp { margin-top: 6px; white-space: normal; }
+.panel.body { margin-top: 4px; }
+.dictl { display: grid; gap: 3px; }
+.gloss { font-weight: 700; }
+.sense { display: grid; grid-template-columns: 60px minmax(0, 1fr); column-gap: 8px; }
+.pos { color: ${tokens.faintForeground}; font-size: 12px; }
+.note { display: grid; gap: 8px; flex: none; margin-top: 10px; padding: 9px 10px 10px; border-radius: ${tokens.controlRadius}; background: ${tokens.errorBackground};
+  font-size: 13px; line-height: 18px; }
+.note.limit { background: ${tokens.limitBackground}; }
+.note.ok { background: ${tokens.successBackground}; color: ${tokens.success}; font-weight: 600; }
+.note.ok .note-text svg { color: ${tokens.success}; }
+.note .dots { margin-top: 7px; color: ${tokens.primary}; }
+.note-text { display: flex; gap: 8px; align-items: flex-start; }
+.note-text svg { margin-top: 1px; color: ${tokens.error}; }
+.note.limit .note-text svg { color: ${tokens.foreground}; }
+.note-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: ${tokens.controlRadius}; background: ${tokens.background};
+  color: ${tokens.foreground}; font: 700 13px/1 ${tokens.font}; transition: background-color 160ms ease-out; }
+.btn:hover { background: ${tokens.muted}; }
+.btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; }
+.btn.primary:hover { background: ${tokens.primaryHover}; }
+.cap { flex: none; margin-top: 8px; color: ${tokens.faintForeground}; font: 12px/16px ${tokens.font}; }
+.foot { flex: none; margin-top: 8px; font-size: 13px; line-height: 18px; color: ${tokens.mutedForeground}; }
+.link { color: ${tokens.primary}; font: 700 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
+/* The dot and the bloomed M stand at the left of the box, which starts after the selection, so the M grows rightwards and never covers the selected text. */
+.m { position: absolute; left: 0; top: 0; width: 28px; height: 28px; display: grid; align-items: center; justify-items: start; }
+.mv { width: 10px; height: 10px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: ${tokens.primary}; color: ${tokens.primaryForeground};
+  font: 800 0px/1 ${tokens.font}; box-shadow: 0 0 0 1.5px #fff, ${tokens.bubbleShadow};
+  transition: width 140ms ease-out 150ms, height 140ms ease-out 150ms, border-radius 140ms ease-out 150ms, font-size 140ms ease-out 150ms, background-color 120ms ease-out; }
+.m:hover:not(.rest) .mv, .m:focus-visible .mv { width: 20px; height: 20px; border-radius: 6px; font-size: 11px; transition-delay: 0s; }
+.m:active .mv { scale: .94; }
+.m:focus-visible { outline: none; }
+.m:focus-visible .mv { outline: 2px solid ${tokens.focusRing}; outline-offset: 2px; }
+/* The tooltip hangs right under the M, its left edge on the M's, so it covers the line below the selection, not the selection. */
+.mtip { position: absolute; top: calc(100% - 2px); left: 0; display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 1px solid ${tokens.border}; border-radius: 6px;
+  background: rgba(255, 255, 255, .96); color: ${tokens.faintForeground}; font: 500 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none;
+  box-shadow: 0 1px 2px rgba(31,11,5,.08); visibility: hidden; opacity: 0; translate: 0 -3px;
+  transition: opacity 120ms ease-out, translate 120ms ease-out, visibility 0s linear 120ms; }
+.m.flip .mtip { left: auto; right: 8px; }
+.m.up .mtip { top: auto; bottom: calc(100% - 2px); translate: 0 3px; }
+.m:hover:not(.rest) .mtip, .m:focus-visible .mtip { visibility: visible; opacity: 1; translate: 0 0; transition: opacity 180ms ease-out ${TIP_DELAY_MS}ms, translate 180ms ease-out ${TIP_DELAY_MS}ms, visibility 0s linear ${TIP_DELAY_MS}ms; }
+.mtip .kbd { padding: 0 4px; border: 1px solid ${tokens.border}; border-radius: 4px; font: 600 11px/14px ${tokens.font}; }
+/* Reduced motion drops the movement but keeps the delays: the dot still waits 150ms before it shrinks back, and the tooltip waits before it shows. */
+@media (prefers-reduced-motion: reduce) { .mv, .mtip { transition-duration: 0s !important; translate: none !important; } }
+.kbd { padding: 0 5px; border: 1.5px solid currentColor; border-radius: 5px; font: 700 11px/14px ${tokens.font}; }
+${AI_WAIT_CSS}`;
+
+/** What the popup and the M button stay next to: a `Range`, measured again on every scroll so both move with the text. */
+export type Anchor = Pick<Range, 'getBoundingClientRect' | 'getClientRects' | 'commonAncestorContainer'>;
+type Box = Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'>;
+/** `clips` are the boxes of the anchor's ancestors that hide their overflow, such as a box that scrolls inside the page. */
+export interface Viewport { width: number; height: number; clips?: Box[] }
+const outside = (rect: Box, box: Box): boolean => rect.bottom < box.top || rect.top > box.bottom || rect.right < box.left || rect.left > box.right;
+/** A rect that is empty (its text left the page), wholly outside the viewport, or scrolled out of a box that clips it has no spot. */
+const offScreen = (rect: DOMRect, view: Viewport): boolean =>
+  (rect.width === 0 && rect.height === 0) || outside(rect, { top: 0, left: 0, bottom: view.height, right: view.width })
+  || (view.clips ?? []).some((clip) => outside(rect, clip));
+/** Read once per anchor: which ancestors clip rarely changes, where they are changes on every scroll. */
+const clippersOf = (anchor: Anchor): Element[] => {
+  const found: Element[] = [];
+  const start = anchor.commonAncestorContainer;
+  for (let at = start instanceof Element ? start : start.parentElement; at !== null && at !== document.documentElement; at = at.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(at);
+    if (overflowX !== 'visible' || overflowY !== 'visible') found.push(at);
+  }
+  return found;
+};
+const viewport = (clippers: Element[]): Viewport =>
+  ({ width: window.innerWidth, height: window.innerHeight, clips: clippers.map((clipper) => clipper.getBoundingClientRect()) });
+
+
+const CARD_WIDTH = 320;
+/** The card's text column starts this far in from its edge (the line and the padding), so the card sits this far left of the word. */
+const CARD_INSET = 16;
+/** The M button rests as a 10px dot and blooms to 20px under the pointer; either way it takes clicks in a 28px box, so a click a little off still lands. */
+const BUBBLE_BOX = 28;
+const BUBBLE_HALF = BUBBLE_BOX / 2;
+/** The M's box starts this far right of the last selected character, so neither the dot nor the bloomed M covers the selection (Đông, 14/12/2026).
+ *  The dot's centre stands this far above the bottom of that line, like one more full stop: above the line it covered the line before. */
+const DOT_GAP = 3;
+const DOT_LIFT = 3;
+/** Room the tooltip needs below the M's box; with less, it opens above the M. */
+const TIP_ROOM = 26;
+/** The tooltip beside the bloomed M waits this long under the pointer, so a pointer that only passes over the dot does not flash it. */
+const TIP_DELAY_MS = 600;
+
+/** Where the selection ends: the last of its line boxes that has a width, since a selection that runs to the start of the next line ends in an empty one. */
+export function endRect(anchor: Pick<Range, 'getBoundingClientRect' | 'getClientRects'>): DOMRect {
+  const rects = Array.from(anchor.getClientRects()).filter((rect) => rect.width > 0);
+  return rects.at(-1) ?? anchor.getBoundingClientRect();
+}
+
+/** The top left corner of the M button's hit box, from the rect of the selection's last line (`endRect`). */
+export function bubbleSpot(rect: DOMRect, view: Viewport): { left: number; top: number } | null {
+  if (offScreen(rect, view)) return null;
+  return { left: Math.min(rect.right + DOT_GAP, view.width - BUBBLE_BOX - 4), top: rect.bottom - DOT_LIFT - BUBBLE_HALF };
+}
+
+/** True when the pointer stands inside the hit box: the dot then stays a dot until the pointer leaves it once, so it does not bloom by itself at the end of a drag. */
+export const pointerIn = (spot: { left: number; top: number }, pointer: { x: number; y: number }): boolean =>
+  pointer.x >= spot.left && pointer.x <= spot.left + BUBBLE_BOX && pointer.y >= spot.top && pointer.y <= spot.top + BUBBLE_BOX;
+
+export function cardSpot(rect: DOMRect, width: number, view: Viewport): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
+  if (offScreen(rect, view)) return null;
+  const left = Math.min(Math.max(8, rect.left - CARD_INSET), view.width - width - 8);
+  const below = view.height - rect.bottom - 16;
+  const above = rect.top - 16;
+  if (below >= 240 || below >= above) return { left, top: rect.bottom + 8, bottom: null, maxHeight: Math.min(420, below) };
+  return { left, top: null, bottom: view.height - rect.top + 8, maxHeight: Math.min(420, above) };
+}
+
+function host(kind: 'popup' | 'bubble'): { element: HTMLElement; root: ShadowRoot; sheet: CSSStyleSheet; place: CSSStyleSheet } {
+  const element = document.createElement('meng-root');
+  element.dataset.mengRoot = kind;
+  const root = element.attachShadow({ mode: 'closed' });
+  const sheet = new CSSStyleSheet();
+  const place = new CSSStyleSheet();
+  root.adoptedStyleSheets = [sheet, place];
+  return { element, root, sheet, place };
+}
+const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string | null, text?: string): HTMLElementTagNameMap[K] => {
+  const element = document.createElement(tag);
+  if (className !== null) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+};
+const icon = (name: keyof typeof PAGE_ICONS, size = 16, className?: string): SVGSVGElement => iconSvg(PAGE_ICONS[name], { size, ...(className === undefined ? {} : { className }) });
+const dots = (): HTMLElement => {
+  const holder = make('span', 'dots');
+  holder.append(make('i', null), make('i', null), make('i', null));
+  return holder;
+};
+const tip = (text: string): HTMLElement => {
+  const element = make('span', 'tip', text);
+  element.setAttribute('aria-hidden', 'true');
+  return element;
+};
+const TAB_LABEL: Record<PopupTab, MessageKey> = { explanation: 'popup.ai.explanation', translation: 'popup.ai.translation', dictionary: 'popup.tab.dictionary' };
+/** A tab moves to the one under the pointer after this long, so sweeping across the row does not flicker. */
+const TAB_HOVER_MS = 100;
+/** The red "Bỏ?" goes back to the bin icon after this long away from it. */
+const CONFIRM_MS = 3000;
+
+export interface PopupHandlers { action(action: PopupAction): void; bubble(): void; pin(tab: PopupTab | null): void; mTipShown(): void }
+
+export function createPopup(handlers: PopupHandlers) {
+  const popup = host('popup');
+  const bubble = host('bubble');
+  let model: PopupModel | null = null;
+  /** A sign-in started from the card's notice: the card says it waits for the Google window, then that it looks the word up again. */
+  let signing: PopupSignIn = null;
+  let ui: PopupUi = { selected: null, openPin: null, confirming: false };
+  let pinned: PopupTab | null = 'explanation';
+  /** Until the prefs arrive the M blooms without its tooltip. */
+  let mTipsLeft = 0;
+  let card: HTMLDivElement | null = null;
+  let at: { anchor: Anchor; clippers: Element[] } | null = null;
+  let bubbleAt: { anchor: Anchor; clippers: Element[] } | null = null;
+  let t = translator(DEFAULT_LOCALE);
+  let tabTimer: ReturnType<typeof setTimeout> | null = null;
+  let confirmTimer: ReturnType<typeof setTimeout> | null = null;
+  popup.element.dataset.mengPopup = 'closed';
+  popup.sheet.replaceSync(popupCss(PAGE_STYLE));
+  bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
+
+  const attach = (element: HTMLElement): void => { if (!element.isConnected) document.documentElement.append(element); };
+  const placeCard = (): void => {
+    if (card === null || at === null) return;
+    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers));
+    if (spot === null) {
+      card.style.visibility = 'hidden';
+      return;
+    }
+    card.style.visibility = '';
+    card.style.left = `${spot.left}px`;
+    card.style.top = spot.top === null ? '' : `${spot.top}px`;
+    card.style.bottom = spot.bottom === null ? '' : `${spot.bottom}px`;
+    card.style.maxHeight = `${spot.maxHeight}px`;
+  };
+  const placeBubble = (): void => {
+    if (bubbleAt === null) return;
+    const spot = bubbleSpot(endRect(bubbleAt.anchor), viewport(bubbleAt.clippers));
+    // An `!important` shadow rule beats the page's rules and the element's `style`.
+    bubble.place.replaceSync(spot === null ? ':host { display: none !important; }' : `:host { display: block !important; position: fixed !important; left: ${spot.left}px !important; top: ${spot.top}px !important;
+        width: ${BUBBLE_BOX}px !important; height: ${BUBBLE_BOX}px !important; z-index: 2147483647 !important; }`);
+    bubble.root.firstElementChild?.classList.toggle('flip', spot !== null && spot.left > window.innerWidth - 220);
+    bubble.root.firstElementChild?.classList.toggle('up', spot !== null && spot.top + BUBBLE_BOX + TIP_ROOM > window.innerHeight);
+  };
+  let frame: number | null = null;
+  const follow = (): void => {
+    if (frame !== null || (model === null && bubbleAt === null)) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      placeCard();
+      placeBubble();
+    });
+  };
+  // Capture also hears a scroll inside any scrolling element, which does not bubble.
+  window.addEventListener('scroll', follow, { capture: true, passive: true });
+  window.addEventListener('resize', follow, { passive: true });
+
+  const trusted = (run: () => void) => (event: Event): void => {
+    if (!event.isTrusted) return;
+    event.stopPropagation();
+    run();
+  };
+  const select = (tab: PopupTab): void => {
+    if (ui.selected === tab) return;
+    ui = { ...ui, selected: tab };
+    render();
+  };
+  const togglePin = (tab: PopupTab): void => {
+    pinned = pinned === tab ? null : tab;
+    handlers.pin(pinned);
+    render();
+  };
+  const stopConfirm = (): void => {
+    if (confirmTimer !== null) clearTimeout(confirmTimer);
+    confirmTimer = null;
+  };
+  const armConfirm = (): void => {
+    stopConfirm();
+    confirmTimer = setTimeout(() => {
+      confirmTimer = null;
+      ui = { ...ui, confirming: false };
+      render();
+    }, CONFIRM_MS);
+  };
+  const iconButton = (name: 'details' | 'again' | 'discard', label: string, run: () => void): HTMLButtonElement => {
+    const button = make('button', 'ib');
+    button.dataset.action = name;
+    button.dataset.focus = name;
+    button.setAttribute('aria-label', label);
+    button.append(icon(name), tip(label));
+    button.addEventListener('click', trusted(run));
+    return button;
+  };
+
+  const head = (view: PopupView): HTMLElement => {
+    const line = make('div', 'head');
+    const text = make('span', 'htxt');
+    text.append(make('span', view.passage ? 'word label' : 'word', view.passage ? t('popup.ai.passage') : model!.text));
+    if (view.phonetic !== null) text.append(make('span', 'phon', view.phonetic));
+    if (view.lemma !== null) {
+      const lemma = make('span', 'lemma', `${t('popup.lemma')} `);
+      lemma.append(make('b', null, view.lemma));
+      text.append(lemma);
+    }
+    line.append(text);
+    if (!view.icons) return line;
+    const acts = make('span', 'acts');
+    if (view.backup !== null) {
+      const wrap = make('span', 'keyw');
+      const key = make('button', 'ib');
+      key.dataset.focus = 'key';
+      key.dataset.mengBackup = '';
+      key.setAttribute('aria-label', t('popup.fallbackIcon'));
+      key.append(icon('key'), make('span', 'dot'));
+      const pop = make('span', 'kpop', `${t('popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })} `);
+      const fix = make('button', 'link', t('popup.fixKey'));
+      fix.addEventListener('click', trusted(() => handlers.action('open_keys')));
+      pop.append(fix);
+      wrap.append(key, pop);
+      acts.append(wrap);
+    }
+    acts.append(iconButton('details', t('popup.details'), () => handlers.action('details')));
+    acts.append(iconButton('again', t('popup.again'), () => handlers.action('again')));
+    if (ui.confirming) {
+      const confirm = make('button', 'confirm');
+      confirm.dataset.action = 'discard';
+      confirm.dataset.focus = 'discard';
+      confirm.dataset.mengConfirm = '';
+      confirm.append(icon('discard', 14), document.createTextNode(t('popup.discardConfirm')));
+      confirm.addEventListener('click', trusted(() => {
+        stopConfirm();
+        handlers.action('discard');
+      }));
+      confirm.addEventListener('mouseenter', stopConfirm);
+      confirm.addEventListener('mouseleave', armConfirm);
+      // A fixed 28px slot: the wider pill lies over the icons beside it, so the first line never rewraps and the card never jumps.
+      const slot = make('span', 'slot');
+      slot.append(confirm);
+      acts.append(slot);
+    } else {
+      acts.append(iconButton('discard', t('popup.discard'), () => {
+        ui = { ...ui, confirming: true };
+        armConfirm();
+        render();
+      }));
+    }
+    line.append(acts);
+    return line;
+  };
+
+  const tabRow = (view: PopupView): HTMLElement => {
+    const row = make('div', 'tabs');
+    row.setAttribute('role', 'tablist');
+    row.setAttribute('aria-label', t('popup.tabs'));
+    const focusable = view.open ?? view.tabs[0]?.tab;
+    for (const { tab, busy } of view.tabs) {
+      const item = make('div', `tab${pinned === tab ? ' pinned' : ''}`);
+      item.setAttribute('role', 'tab');
+      item.setAttribute('aria-selected', String(view.open === tab));
+      item.tabIndex = tab === focusable ? 0 : -1;
+      item.dataset.tab = tab;
+      item.dataset.focus = `tab-${tab}`;
+      const pin = make('button', 'pinb');
+      const pinLabel = pinned === tab ? t('popup.unpin') : t('popup.pin');
+      pin.setAttribute('aria-label', pinLabel);
+      pin.tabIndex = -1;
+      pin.dataset.pin = tab;
+      pin.append(busy ? aiWait() : icon(tab), icon('pin', 16, 'ic-pin'), tip(pinLabel));
+      pin.firstElementChild!.classList.add('ic-main');
+      pin.addEventListener('click', trusted(() => togglePin(tab)));
+      item.append(pin, make('span', 'lb', t(TAB_LABEL[tab])));
+      item.addEventListener('click', trusted(() => select(tab)));
+      item.addEventListener('mouseenter', () => {
+        if (tabTimer !== null) clearTimeout(tabTimer);
+        tabTimer = setTimeout(() => {
+          tabTimer = null;
+          select(tab);
+        }, TAB_HOVER_MS);
+      });
+      item.addEventListener('mouseleave', () => {
+        if (tabTimer !== null) clearTimeout(tabTimer);
+        tabTimer = null;
+      });
+      item.addEventListener('keydown', (event) => {
+        if (!event.isTrusted) return;
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        if (step === 0 && event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        if (step === 0) {
+          select(tab);
+          return;
+        }
+        const at = view.tabs.findIndex((one) => one.tab === tab);
+        const next = view.tabs[(at + step + view.tabs.length) % view.tabs.length]!.tab;
+        ui = { ...ui, selected: next };
+        render();
+        card?.querySelector<HTMLElement>(`[data-focus="tab-${next}"]`)?.focus();
+      });
+      row.append(item);
+    }
+    return row;
+  };
+
+  const dictionaryPanel = (alone: boolean): HTMLElement => {
+    const panel = make('div', 'panel dictp');
+    panel.setAttribute('role', alone ? 'region' : 'tabpanel');
+    panel.dataset.panel = 'dictionary';
+    if (model!.dictionary === 'loading') {
+      const wait = make('div', 'wait');
+      wait.append(dots(), document.createTextNode(t('popup.dictionary')));
+      panel.append(wait);
+      return panel;
+    }
+    if (model!.dictionary === null) return panel;
+    const { gloss, rows } = dictionaryRows(model!.dictionary, alone);
+    const list = make('div', 'dictl');
+    if (gloss !== null) list.append(make('div', 'gloss', gloss));
+    for (const row of rows) {
+      const line = make('div', 'sense');
+      line.append(make('span', 'pos', row.pos), make('span', null, row.text));
+      list.append(line);
+    }
+    panel.append(list);
+    return panel;
+  };
+
+  const render = (): void => {
+    if (model === null || at === null) return;
+    const view = viewOf(model, ui, t);
+    const fresh = card === null;
+    const focused = (popup.root.activeElement as HTMLElement | null)?.dataset.focus;
+    card ??= make('div', 'card enter');
+    if (fresh) card.addEventListener('mousedown', (event) => event.stopPropagation());
+    const parts: Node[] = [head(view)];
+    if (view.meaning === 'waiting') parts.push(make('span', 'skel'));
+    else if (view.meaning !== null) parts.push(make('div', view.meaning.from === 'ai' ? 'mean' : 'mean dict', view.meaning.text));
+    if (view.wait !== null) {
+      const wait = make('div', 'wait');
+      wait.dataset.mengWait = view.wait;
+      wait.append(view.wait === 'dictionary' ? dots() : aiWait(), document.createTextNode(t(view.wait === 'dictionary' ? 'popup.dictionary' : view.wait === 'ai' ? 'popup.explaining' : 'popup.translating')));
+      parts.push(wait);
+    }
+    if (view.body !== null) {
+      const body = make('div', 'panel body', view.body);
+      if (model.state === 'loading') body.append(make('span', 'caret'));
+      body.dataset.panel = 'translation';
+      parts.push(body);
+    }
+    if (view.tabs.length > 0) {
+      parts.push(tabRow(view));
+      if (view.open === 'dictionary') parts.push(dictionaryPanel(false));
+      else if (view.open !== null) {
+        const busy = view.tabs.find((one) => one.tab === view.open)?.busy === true;
+        // Three lines held for the AI's parts while they arrive and after, so the card does not shrink when the text ends.
+        const panel = make('div', 'panel hold', model.sections.find((section) => section.key === view.open)?.text.trim() ?? '');
+        if (busy) panel.append(make('span', 'caret'));
+        panel.setAttribute('role', 'tabpanel');
+        panel.dataset.panel = view.open;
+        parts.push(panel);
+      }
+    }
+    if (view.dictionaryOnly) parts.push(dictionaryPanel(true));
+    if (view.footer === 'reused') parts.push(make('div', 'cap', t('popup.reused')));
+    else if (view.footer === 'nothing') parts.push(make('div', 'foot', t('popup.nothing')));
+    else if (view.footer === 'noAnswer') {
+      const foot = make('div', 'foot', `${t('popup.noAnswer')} `);
+      const again = make('button', 'link', t('popup.again'));
+      again.dataset.action = 'again';
+      again.addEventListener('click', trusted(() => handlers.action('again')));
+      foot.append(again);
+      parts.push(foot);
+    }
+    const notice = signing === null || typeof signing === 'string' || view.notice === null ? view.notice : signInNotice(signing, view.notice);
+    if (signing === 'done' && model.state === 'loading') {
+      const note = make('div', 'note ok');
+      note.setAttribute('role', 'status');
+      note.dataset.mengSignIn = 'done';
+      const text = make('div', 'note-text');
+      text.append(icon('check'), make('span', null, t('popup.signedIn')));
+      note.append(text);
+      parts.push(note);
+    } else if (signing === 'waiting' && notice !== null) {
+      const note = make('div', 'note limit');
+      note.setAttribute('role', 'status');
+      note.dataset.mengSignIn = 'waiting';
+      const text = make('div', 'note-text');
+      text.append(dots(), make('span', null, t('popup.signingIn')));
+      note.append(text);
+      parts.push(note);
+    } else if (notice !== null) {
+      const note = make('div', notice.kind === 'limit' ? 'note limit' : 'note');
+      note.setAttribute('role', 'status');
+      const text = make('div', 'note-text');
+      text.append(icon(notice.kind === 'limit' ? 'limit' : 'error'), make('span', null, t(notice.text, notice.vars)));
+      note.append(text);
+      if (notice.buttons.length > 0) {
+        const acts = make('div', 'note-acts');
+        notice.buttons.forEach(([action, label], index) => {
+          const button = make('button', index === 0 ? 'btn primary' : 'btn', t(label));
+          button.dataset.action = action;
+          button.addEventListener('click', trusted(() => handlers.action(action)));
+          acts.append(button);
+        });
+        note.append(acts);
+      }
+      parts.push(note);
+    }
+    card.replaceChildren(...parts);
+    if (fresh) popup.root.replaceChildren(card);
+    if (focused !== undefined) card.querySelector<HTMLElement>(`[data-focus="${focused}"]`)?.focus();
+    placeCard();
+    popup.element.dataset.mengState = model.state;
+    popup.element.dataset.mengTab = view.open ?? '';
+    if (model.error === null) delete popup.element.dataset.mengError;
+    else popup.element.dataset.mengError = String(model.error.code);
+    attach(popup.element);
+  };
+
+  return {
+    setPrefs(locale: Locale, pin: PopupTab | null, tipsLeft: number): void {
+      const changed = locale !== t.locale || pin !== pinned;
+      if (locale !== t.locale) t = translator(locale);
+      pinned = pin;
+      mTipsLeft = tipsLeft;
+      if (changed) render();
+    },
+    open(anchor: Anchor, next: PopupModel): void {
+      at = { anchor, clippers: clippersOf(anchor) };
+      if (model !== null && card !== null) card.classList.remove('enter');
+      if (model === null) card = null;
+      stopConfirm();
+      ui = { selected: null, openPin: pinned, confirming: false };
+      if (signing !== 'done') signing = null;
+      model = next;
+      popup.element.dataset.mengPopup = 'open';
+      render();
+    },
+    apply(event: ClientLookupEvent): void {
+      if (model === null) return;
+      if (event.type === 'dictionary') model.dictionary = event.entry;
+      else if (event.type === 'fallback') model.fallbacks = [...(model.fallbacks ?? []), { from: event.from, to: event.to }];
+      else if (event.type === 'section') {
+        const held = model.sections.find((section) => section.key === event.key);
+        if (held === undefined) model.sections.push({ key: event.key, text: event.append });
+        else held.text += event.append;
+      } else {
+        model.sections = partsOf(event.item.answer) ?? model.sections;
+        model.state = event.error === null ? 'settled' : 'error';
+        if (signing === 'done') signing = null;
+        model.error = event.error;
+        model.recalled = event.recalled;
+        if (model.dictionary === 'loading') model.dictionary = null;
+      }
+      render();
+    },
+    /** Ends the lookup the card shows with `error`, when it could not even start. Nothing happens while the card is closed. */
+    fail(error: MengError): void {
+      if (model === null) return;
+      model.state = 'error';
+      model.error = error;
+      if (model.dictionary === 'loading') model.dictionary = null;
+      render();
+    },
+    close(): void {
+      model = null;
+      signing = null;
+      card = null;
+      stopConfirm();
+      popup.element.dataset.mengPopup = 'closed';
+      popup.root.replaceChildren();
+    },
+    mark(count: number, underlined: number, ignored: boolean): void {
+      popup.element.dataset.mengMarks = String(count);
+      popup.element.dataset.mengUnderlined = String(underlined);
+      popup.element.dataset.mengIgnored = String(ignored);
+      if (count > 0 || ignored) attach(popup.element);
+    },
+    /** Follows a sign-in the card's notice started. `done` lasts until the lookup that follows it ends. */
+    signIn(next: PopupSignIn): void {
+      signing = next;
+      render();
+    },
+    isOpen: (): boolean => model !== null,
+    contains: (target: EventTarget | null): boolean => target === popup.element || target === bubble.element,
+    /** `pointer` is where the mouse was released; a selection made with the keyboard has none. */
+    showBubble(anchor: Anchor, pointer?: { x: number; y: number }): void {
+      const button = make('button', 'm');
+      button.setAttribute('aria-label', t('popup.bubble'));
+      button.append(make('span', 'mv', 'M'));
+      if (mTipsLeft > 0) {
+        const label = make('span', 'mtip', t('popup.bubble'));
+        label.append(make('span', 'kbd', altShortcut('M')));
+        button.append(label);
+        // Counts every time the tooltip has fully shown, a second hover on the same M included; the last one hides it at once.
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const wait = (): void => {
+          timer ??= setTimeout(() => {
+            timer = null;
+            if (!button.isConnected || !label.isConnected || !button.matches(':hover:not(.rest), :focus-visible')) return;
+            mTipsLeft = Math.max(0, mTipsLeft - 1);
+            handlers.mTipShown();
+            if (mTipsLeft === 0) button.addEventListener('mouseleave', () => label.remove(), { once: true });
+          }, TIP_DELAY_MS + 180);
+        };
+        const stop = (): void => { if (timer !== null) clearTimeout(timer); timer = null; };
+        button.addEventListener('mouseenter', wait);
+        button.addEventListener('focus', wait);
+        button.addEventListener('mouseleave', stop);
+        button.addEventListener('blur', stop);
+      }
+      button.addEventListener('mousedown', (event) => event.preventDefault());
+      button.addEventListener('click', (event) => { if (event.isTrusted) handlers.bubble(); });
+      bubble.root.replaceChildren(button);
+      bubbleAt = { anchor, clippers: clippersOf(anchor) };
+      const spot = bubbleSpot(endRect(anchor), viewport(bubbleAt.clippers));
+      if (pointer !== undefined && spot !== null && pointerIn(spot, pointer)) {
+        button.classList.add('rest');
+        button.addEventListener('mouseleave', () => button.classList.remove('rest'), { once: true });
+      }
+      placeBubble();
+      bubble.element.dataset.mengBubble = 'shown';
+      attach(bubble.element);
+    },
+    hideBubble(): void {
+      bubbleAt = null;
+      bubble.root.replaceChildren();
+      bubble.element.remove();
+    },
+  };
+}
+export type Popup = ReturnType<typeof createPopup>;
+
+/** A hover on a place looked up before shows what the device holds for it; nothing is fetched. */
+export const markModel = (mark: MarkView): PopupModel => ({
+  text: mark.text,
+  mode: mark.mode,
+  dictionary: mark.phonetic === null && mark.senses.length === 0 ? null : {
+    wordKey: mark.text as never, sources: [], translation: null, phonetic: mark.phonetic, senses: mark.senses, definitions: [], fetchedAt: 0 as never,
+  },
+  sections: mark.meaning === null ? [] : mark.mode === 'passage' ? [{ key: 'translation', text: mark.meaning }] : [
+    { key: 'meaning', text: mark.meaning },
+    ...((mark.answerLemma ?? mark.lemma) === null ? [] : [{ key: 'lemma', text: (mark.answerLemma ?? mark.lemma)! }]),
+    ...mark.sections.filter((section) => section.key !== 'meaning').map(({ key, text }) => ({ key, text })),
+  ],
+  state: 'mark', error: null,
+});

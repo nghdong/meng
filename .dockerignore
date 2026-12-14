@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/test
+**/*.tsbuildinfo
+.git
+.claude
+.audit
+.dev
+docs
+tests
+tools
+.env*
+**/.env*
+**/*.sqlite*

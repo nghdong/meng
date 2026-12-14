@@ -1,0 +1,224 @@
+# Meng API
+
+> Part of the [v1 design](../design.md). HTTP is a thin layer over `Vault`, `runLookup`, `pullPage`, and `Store.read`. The account routes and `POST /v1/usage` write directly with one `Store.write`. The `Routes` table in [`@meng/wire`](../../packages/wire/src/index.ts) lists the endpoints as types, with what the client sends and what the server returns. This file records the conventions and the semantics that the types cannot express.
+
+## Conventions
+
+- **Authentication.** A request carries exactly one of three credentials, and `authenticate` turns it into a `Session`. The three are different token types and are not interchangeable (see "Accounts" below). A guest can call the endpoints marked "guest" in the table below, and a user can call the endpoints marked "user". A guest who calls any other endpoint receives `401 unauthenticated`. A user who calls `POST /v1/usage`, the guest-only endpoint, receives `403 forbidden`. The endpoints marked "public" and the `/oauth` routes do not go through `authenticate`, because the caller has no token yet. The one exception is `POST /oauth/revoke`, which goes through `authenticate` because it revokes the session of the access token that comes with it.
+- **Versioning.** Routes carry the `/v1` prefix, which only gains additions and never changes meaning. If a meaning ever has to change, `/v2` runs alongside it and `/v1` stays for at least 6 more months. The client sends `Meng-Client: extension/1.4.2` or `web/<build>`. An extension older than `RemoteConfig.minClient` receives `426 client_too_old`. The webapp is always the build that the server serves.
+- **Compatibility in both directions.** The extension updates itself through the Chrome Web Store, while a self-hosted server updates when its owner chooses. So both directions of version skew must work:
+  - *Old client, new server.* The client reads responses loosely: it ignores unknown fields, unknown stream events, and unknown `Entity.type` values, shows an unknown `AnswerSection.key` by its `label`, and keeps unknown values of the `Open` lists as they are. Adding a `ContractId`, a payer source, or an entity type does not stop an old client from syncing. A new entity type always opens a new family, so the fingerprints of the families that an old client knows keep their meaning.
+  - *New client, old server.* The server reads requests strictly, and an unknown field is `invalid_request`. An old server must not silently ignore a field that a later version added. The client sends a field, or calls an endpoint, that was added after the first version of `/v1` only when the server names that feature in `RemoteConfig.api.features`.
+  - The rules that derive index keys are not part of this contract. Each side derives its own keys ([design.md](../design.md) section 3.1).
+- **Errors.** An error body is `{ "error": MengError }`. The HTTP status comes from `ERRORS`. An error after the stream has opened goes in the `done` event.
+- **Bodies that are not Meng's.** A captive portal, a WAF, or a self-hoster's proxy can each return its own `200`, `403`, or `502`. `readResponse` returns null for any body that does not have Meng's shape, whatever the status, and the client treats null as "no verdict yet".
+- **Size limits.** `BATCH` holds every number. A request body is at most 1 MiB. A batch carries at most 50 drafts, 200 changes, 200 import entities, or 100 usage reports. A read page holds at most 500 rows, and the server lowers a larger `limit` to that number. The length of each field follows `LIMITS` and is counted in Unicode code points, not UTF-16 code units, so an emoji counts as one. `parseRequest` enforces those numbers on every request, the `raw` of a BYOK draft included. `maxTokens` cannot cap the number of characters that the provider returns, so `explain` stops `raw` at `LIMITS.raw` and reports `stop: 'max_tokens'`. A batch over the limit receives `413 too_large`. The client splits batches with `chunk`, by both item count and byte count. A batch of 200 long passages can weigh more than 1 MiB, while one item within `LIMITS` always fits in a batch.
+- **Rate limits.** Every request passes through exactly one bucket of `RATE_LIMITS`, read requests and requests that the budget gate will refuse included. A request over the limit receives `429 rate_limited` with `retryAt`. The counters live in the memory of the process.
+
+  | Bucket | Cap | Counted by | Applies to |
+  |---|---|---|---|
+  | `anonymous` | 60 per minute | client address | public endpoints, webapp files, the OAuth steps, exchanging a code or a secret for an access token, and every request refused before its own bucket |
+  | `guest_grant` | 60 per hour | client address | issuing a guest token |
+  | `lookup` | 20 per minute | principal | `POST /v1/lookups` |
+  | `write` | 60 per minute | principal | drafts, changes, file import, account deletion, session revocation |
+  | `read` | 120 per minute | principal | every `GET` under `/v1` without `search` |
+  | `search` | 20 per minute | principal | a `GET` with `search` |
+  | `usage` | 30 per minute | client address | `POST /v1/usage` |
+
+  When the extension's guest token request is refused with `rate_limited`, the client reports `guest_grant_limited`, so the popup and Options say that many devices on this network just started, instead of "too fast".
+
+  `anonymous` counts by address because its requests carry no usable token. Either they have no token, or they were refused before the route's bucket (a wrong token, a token of a deleted account, a guest token on a user route, a user token on a guest route, a client that is too old, a route that does not exist, a malformed body). `guest_grant` and `usage` count by address because anyone can get a guest token for free, so a bucket per principal cannot stop someone who gets a new token for each request. The client address comes from `MENG_TRUSTED_PROXY_HOPS`. With 0 it is the address of the socket, and with n it is the nth entry from the right of `X-Forwarded-For`. The client writes the rest of that header itself, and the server does not trust it. The server groups IPv6 addresses by their /64 prefix.
+
+  The `read` and `search` buckets exist because every query runs synchronously on one connection, so one slow read makes everyone else wait ([design.md](../design.md) section 3.4). For the same reason, no endpoint returns a list without a cap.
+- **Verdicts for what the device sends.** Drafts, changes, and the entities that the device sends back all travel in batches, and each item gets its own verdict in the response body.
+
+  | Response | That item |
+  |---|---|
+  | A final verdict in the body: `saved`, `replayed`, or `rejected` for a draft, and `applied`, `duplicate`, or `rejected` for a change | leaves the queue. A `rejected` draft stays on the device in that state. A `rejected` change stays on the device, parked with that code |
+  | `in_progress` for a draft | stays. The next sync sends it again. It does not count as a failure |
+  | The whole request fails with no verdict per item | stays. If the request carried several items and the failure is of the kind that counts toward the 5 (table below), the device resends the items one at a time. If the failure does not count, the device stops that send until the next sync. If the request carried one item, see the table below |
+  | The 5th failure of the same item | a draft becomes `rejected`. A change is parked (`parked`), and the changes after it go ahead |
+
+  When a request that carries exactly one item fails, the failure is one of two kinds, and only the second kind counts toward the 5:
+
+  | The whole request fails because of | Counts as a failure |
+  |---|---|
+  | A network error, a timeout, `401`, `426 client_too_old`, `429`, `503` | no. These are failures of the connection, of the session, or of the send rate, and a later resend will go differently |
+  | `500 internal`, a code from `FINAL_ITEM_ERRORS` for the whole request, or a body that is not Meng's | yes, if the pull of the same sync succeeded |
+
+  The condition "the pull succeeded" separates a failure of the item from a failure of the connection. A lost network or a captive portal breaks the pull too, so no item counts. The device parks an item only when the server can answer and that item alone does not get through.
+
+  The device sends changes only at the end of a sync, after the pull step of that sync has succeeded. So the condition "the pull succeeded" always holds for changes. A draft carries everything the server needs, so the device sends drafts at any time.
+
+  A row that the device sends back after the server rolled back follows the same count. After 5 failures, or when the server refuses the row with a final code, the device parks the row. The device does not delete it.
+
+  The user sees everything that is parked. A `rejected` draft shows in the history, and `Meng.resend` or `Meng.discard` handles it. A parked change shows through `Meng.parked` with its last error code, and `Meng.resendChange` or `Meng.dropChange` handles it. A row that could not be sent back shows through `PendingSummary.unreturned`, and `Meng.retryReturns` tries again.
+- **Request forgery protection for the webapp.** The session cookie is named `__Host-meng`. It has `HttpOnly`, `Secure`, `SameSite=Lax`, and `Path=/`, and it lives 180 days (`Max-Age=15552000`). The `__Host-` prefix stops a subdomain of the same site from overwriting the cookie. Every non-`GET` request that carries the cookie must have an `Origin` header equal to `publicUrl`, or it receives `403 forbidden`. When a request has an Authorization header, the server ignores the cookie and makes no `Origin` check. A cookie that does not point to a live `web` session receives `401 session_expired`.
+- **Untrusted content in the webapp.** Text taken from pages and the answers of the AI render in the same origin that holds the cookie. The server sends `Content-Security-Policy: script-src 'self'; frame-ancestors 'none'` with the webapp's files. The webapp shows page text and answers only as text, and it creates only `http(s)` links.
+- **Webapp files.** At start-up the server reads every regular file in the webapp's build directory into memory once (`loadWebFiles`), and it skips symbolic links. `GET /` returns `index.html`, and every other file is served at its own path, such as `/assets/index-…js`, through the `anonymous` bucket. Any other path is still a JSON `404 not_found`, and no path reads the disk. If the build directory is missing, or `index.html` is missing, the server prints one line at start-up and `/` returns `404`. The webapp routes by hash (`#/words`), so the server needs no fallback to `index.html`.
+- **Validation at the boundary.** `parseRequest` turns JSON into domain types once. The code inside trusts the types and does not check them again.
+- **Timeouts.** Every client request has a 10-second timeout. The stream of `POST /v1/lookups` instead has a 30-second timeout between two events, and the server sends a `: ping` line every 15 seconds. A timeout is `offline`.
+- **Operational logs.** The logs never record a request body. They record only ids, error codes, and token counts.
+
+## Endpoints
+
+| Endpoint | Who can call | Request → Response | Calling again |
+|---|---|---|---|
+| `POST /v1/lookups` | guest, user | `{ capture, force }` → a stream of `LookupEvent` | the key is `capture.id`. See "Quota lookups" |
+| `POST /v1/drafts` | user | `{ drafts }` → `PushDraftsResult` | insert-if-absent by id. See "Pushing drafts" |
+| `POST /v1/usage` | guest | `{ entries }` → `204`. Each entry is a `UsageReport`, with no content field and no id. A user token → `403 forbidden` | additive, so the device does not send again. See "Usage reports" |
+| `POST /v1/changes` | user | `{ changes }` → `AppendResult` | each change by its `id` ([design.md](../design.md) section 3.1, "Rules of `Change`") |
+| `GET /v1/sync?cursor&limit` | user | → `SyncPage` | read-only. See "Sync" |
+| `GET /v1/words` | user | `WordQuery` → a page of `WordSummary` | read-only |
+| `GET /v1/words/{lemma}` | user | → `WordDetail`, or `404`. It does not contain the lookups of the word, which are read through `GET /v1/lookups?lemma` | read-only |
+| `GET /v1/lookups` | user | `LookupQuery` → a page of `Lookup` | read-only. The read path for passage lookups, for hidden lookups, and for every lookup on one page |
+| `GET /v1/ignore-rules?cursor&limit` | user | → a page of `IgnoreRule` | read-only |
+| `GET /v1/vault/export?cursor` | user | → `ExportPage`, a page of `ImportEntity` and the cursor of the next page | read-only, by key. Tombstones are not exported. See "Export and import" |
+| `POST /v1/vault/import` | user | `{ entities }` → `ImportResult` | per `mergeImported`, which only adds what the vault lacks, so calling again changes nothing |
+| `GET /v1/me` | guest, user | → `Me` | read-only |
+| `POST /v1/me/delete` | user | `{ confirm: 'delete' }` → `204` | calling again → `401`, because the account no longer exists |
+| `GET /v1/grants` | user | → every live `GrantView` of the account, meaning neither revoked nor unused for more than 180 days. `current` marks the session of the request itself. The list is not paged. The server filters the newest `BATCH.page` sessions that `Reads.grants` returns | read-only |
+| `DELETE /v1/grants/{id}` | user | → `204`. Revokes one of the caller's own sessions, the current one included. The id of another account, or an id that does not exist → `404 not_found`. The owner check runs in the same `Store.write` as the revocation | calling again → `204` |
+| `GET /v1/budget` | public | → `Budget`, the project units spent this month and the cap | read-only |
+| `GET /v1/config` | public | → `RemoteConfig` | read-only |
+| `GET /healthz` | public | → `200` when the server can open the store | read-only |
+
+Every read route of the webapp (`words`, `lookups`, `ignore-rules`) calls the `LibraryReads` of `Store.read`, the same interface that the extension calls on the replica. There is no separate endpoint for dictionary entries. Entries that the device fetched itself go up through `POST /v1/vault/import` and come down through sync.
+
+## Quota lookups (`POST /v1/lookups`)
+
+`runLookup` runs three steps: gate, stream, close. The gate (`openGate`) is one transaction and checks the cases in exactly this order:
+
+| The gate sees | Outcome | AI | Ledger |
+|---|---|---|---|
+| User, the vault already has this id (a lookup or a tombstone) | `done` with `replayed` | no | unchanged |
+| User, `decideRecall` returns replay | `done` with `replayed`, pointing at the old lookup. Nothing is saved under the new id | no | unchanged |
+| User, `decideRecall` returns reuse | saves a new record that copies the answer, then `done` with `reused`. If the vault is full, the "vault full" row below applies | no | unchanged |
+| The ledger already has a row for this id, still `reserved` | `409 in_progress` | no | unchanged |
+| The ledger already has a row for this id, closed | `409 already_processed` | no | unchanged |
+| User, vault full | `done` with `unanswered` and the error `vault_full`. Nothing is saved, because the server does not call the AI for an answer it has no room to save. The gate treats the vault as full when `bytes + LARGEST_LOOKUP_BYTES > vaultBytes`, that is, when there is no room left for the largest possible lookup (about 260 KB). So quota lookups stop that much short of the cap, while drafts from `POST /v1/drafts` can still be written up to the exact cap | no | unchanged |
+| The instance has no project key | `done` with `unanswered` and the error `project_quota_off` | no | unchanged |
+| A counter is full | `done` with `unanswered` and the error for that counter (table below) | no | unchanged |
+| Anything else | inserts a `reserved` row, adds to every counter, then streams | yes | one row |
+
+| Full counter | Error code |
+|---|---|
+| `q_<quotaKey>` | `quota_exhausted` |
+| `g_<guestId>` or `pool` | `anonymous_limit_reached` |
+| `project` | `budget_paused` |
+
+In the last two `unanswered` rows, a user still gets a saved lookup with no answer. That lookup is the "not understood yet" signal, and it keeps the dictionary entry. The exception is a lookup with `force` at a place that already has an answer. That empty record goes through `commitDraft`, and `commitDraft` returns `replayed`, so nothing is saved and the `entities` of `done` is null. The old answer stays. A guest keeps the draft on the device. In the "vault full" row, the lookup stays on the device as a `rejected` draft.
+
+The first row of the table is the check by id, separate from `decideRecall`. A saved lookup without an answer never runs again under the same id. Looking up again is a new lookup with a new id and `force`.
+
+**Stream** (`text/event-stream`). Each `LookupEvent` is one event, with `event:` set to its `type` and `data:` set to JSON. The order is zero or more `section` events, then exactly one `done`. The server sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` so that proxies do not batch the events. The backend does not forward the raw stream of the provider. It parses that stream and emits one event per section. `done` carries the full outcome (`LookupOutcome`), so a client that misses some `section` events still converges. A stream that breaks before `done` means the client does not know the outcome. The `open` draft stays on the device, and the device asks again with `POST /v1/drafts`.
+
+**Responses outside the stream.** When `POST /v1/lookups` cannot open a stream, or the stream breaks, the device follows this table. The general rule is that a device that knows for certain the AI was not called settles the draft at once, and a device that does not know leaves the draft `open`.
+
+| Response | What the device knows | Draft | The UI offers |
+|---|---|---|---|
+| `401`, the device has no session | the guest token is broken, for example because the server's signing key changed | the device gets a new guest token and sends again, once. If it still gets `401`, the draft settles with `none` and the error `unauthenticated` | sign in |
+| `401`, the device has a session | the access token expired | the device exchanges the secret for a new access token and sends again, once. If the server returns `session_expired`, the device marks its session `expired`, and the draft settles with `none` and the error `session_expired` | sign in again |
+| `409 in_progress` | a lookup with the same id is running on the server | stays `open`. The result arrives through sync or through `POST /v1/drafts`. A guest has neither path and the server saves nothing for guests, so a guest's draft stays `open` until the sweep after 15 minutes, then becomes `ready` with `interrupted` | wait |
+| `409 already_processed` | the lookup with the same id finished, and the device did not receive the result | settles with `none` and that code | look up again |
+| Any other `MengError`: `413`, `422`, `426`, `429`, and `503 shutting_down` while the server is stopping | the server refused before calling the AI | settles with `none` and that code | per `actionsFor` of the code |
+| A network error, a timeout, a body that is not Meng's, or a stream that breaks before `done` | it does not know whether the server received the request | stays `open`. The next sweep turns it into `ready` with the error `interrupted` once it is older than 15 minutes | retry |
+
+**Aborted or failed lookups.**
+
+| Case | User (the server saves) | Guest (the server keeps no content) |
+|---|---|---|
+| The client disconnects mid-stream | the server reads the rest of the stream and saves it, charging the full units. The result reaches the client through sync | the server cancels the provider call and closes the ledger row `aborted`, charging the full units. The device keeps a draft with no answer |
+| The provider does not accept the request | the lookup is saved without an answer. `release` removes the ledger row and gives back every counter | `release` removes the ledger row and gives back every counter. The client keeps a draft with no answer, and it can send the same id again |
+| The provider refuses to answer, or cuts off because the answer is too long | the lookup is saved with what arrived. The ledger row closes `completed`, charged in full | the client keeps a draft with what arrived. Charged in full |
+| The stream runs past 120 seconds | the server cancels the provider call. The lookup is saved without an answer, with the error `provider_unavailable`, and the part already received is dropped. The ledger row closes `aborted`, charged in full | the server cancels the provider call. The ledger row closes `aborted`, charged in full |
+| The client resends the same `capture.id` | if it is saved, `replayed`. If it is running, `409 in_progress` | if it is running or its units are charged, `409`. If the earlier lookup went through `release`, it runs again as a new lookup. The client resends the same id only when it has received no bytes |
+| The user discards the lookup while the server is still streaming | the `lookup.erase` change writes a tombstone. At the end of the stream, `closeGate` finds the tombstone and saves nothing. `done` carries `replayed` for that same id, with the tombstone and no answer. The ledger row still closes, charged in full | does not apply, because the server saves nothing for guests |
+| The account is deleted while the server is still streaming | nothing is saved. The ledger row still closes with the actual outcome of the stream | does not apply |
+| The process dies between the gate and the close | the `reserved` row stays. The next start-up closes it `aborted` and keeps the units. The result is lost | same as the left column |
+| The server receives SIGTERM | it stops accepting new lookups (`503 shutting_down`) and waits up to 30 seconds for the running lookups. A lookup that has not finished by then goes as in the row above | same as the left column |
+
+## Pushing drafts (`POST /v1/drafts`)
+
+This is the path for a signed-in BYOK lookup, for every draft created as a guest, and for a quota lookup whose outcome the device does not know. `commitDraft` handles each draft in ascending id order, with the whole batch in one transaction:
+
+| The server sees | Verdict | Writes |
+|---|---|---|
+| The vault already has this id, as a lookup | `saved`, with that lookup | nothing |
+| The vault already has this id, as a tombstone | `saved`, with the tombstone. The device deletes the draft | nothing |
+| The ledger row for the id is still `reserved` | `in_progress`. A quota lookup for this id is running and will save its real result itself | nothing |
+| The draft has no answer, and the vault already has an answer for that exact place, among the 250 lookups with the newest rev at that place that `related` returns | `replayed`, with the old lookup. The device deletes the draft | nothing |
+| The vault has no room for this lookup | `rejected` with `vault_full`. The draft stays on the device, and the user can send it again after deleting some data | nothing |
+| Anything else | `saved`, with the new lookup, and the lemma if it was just created | the lookup, and a ledger row per the table below |
+
+The third row prevents one case of data loss. The client loses its connection during a quota lookup, assumes that the lookup failed, and sends an empty draft that arrives before the server saves the real answer. The check and the insert run in one transaction, as the gate of `POST /v1/lookups` does, so no interleaving lets both go ahead.
+
+| Ledger row of the id | Receipt of the lookup | Ledger |
+|---|---|---|
+| exists, closed | copied from that row, payer included | unchanged |
+| absent, the draft is `explained` | payer `byok`. The provider, the model, and the token counts come from the draft. The server computes the cost | inserts a `byok` row with 0 units. A model that the server does not know is recorded as `other`. Once an identity has recorded 2,000 `byok` rows in a day, the server inserts no more, and the lookup is still saved |
+| absent, the draft is `reused` or `none` | no receipt | writes nothing |
+
+The first row is how a draft looked up with guest quota keeps its true payer after sign-in. The server does not check whether that ledger row belongs to the caller, because a lookup id has 74 random bits and the receipt is for display only.
+
+For an `explained` draft, the server parses `raw` again with `parseAnswer` and ignores the parsed copy that the device holds. The canonical record has only one source. For a `reused` draft, the server accepts the answer that the device copied. `from` is only for tracing the origin and does not need to exist in this vault.
+
+## Usage reports (`POST /v1/usage`)
+
+A guest's BYOK lookup does not go through the server. When `reportUsage` is on, the extension reports the lookup with a `UsageReport`, which holds the provider, the model, and four token counts. The report has no content and no lookup id.
+
+The server writes no ledger row for a report. `recordGuestUsage` adds the report to one row of the `usage_daily` table, keyed by the date on the server's clock, the provider, and the model. Models whose price the server does not know are counted together under the name `other`. `LIMITS` caps the length of the model name and the value of each token count. So the number of rows that this route creates per day does not depend on the number of requests, even though anyone can get a guest token.
+
+A sum cannot be deduplicated, so the device never sends a report twice. `usage.take` takes the reports out of the queue and deletes them in one transaction, before the send. If the request fails, those reports are lost. These numbers estimate usage and are not a money ledger, so undercounting a few lookups is an acceptable cost.
+
+A signed-in user's BYOK lookup does not take this path. Its draft carries its own token counts, and `commitDraft` writes a `byok` row to the ledger.
+
+## Sync (`GET /v1/sync`)
+
+The cursor is an opaque string that wraps a `rev`. The server returns the entities with a larger `rev`, in ascending `rev` order. A null cursor means from the start. `limit` is at most 500. The last page (`more` is false) carries `head`, which holds the head rev of the vault and the fingerprint of each entity family, read in the same snapshot as that page.
+
+The server never tells the client to delete its replica. The device compares `head` with its own replica, and when they differ it pulls again from the start and then sends back what the server lacks ([design.md](../design.md) section 3.3, [flows.md](flows.md) "Sync"). A cursor whose `rev` is larger than the head rev of the vault is not an error. The server returns an empty page with `head`, and the device sees that the server rolled back.
+
+## Export and import
+
+The export file is NDJSON. The first line is an `ExportHeader`, and each following line is an `ImportEntity`, which is an entity without its `rev` and without index keys. The server generates both on import.
+
+**Export from the server.** `GET /v1/vault/export` returns one `ExportPage` at a time. The server walks each table by its primary key, not by `rev`. So an entity edited during the export still has only one line in the file, and the file never holds two copies of the same key. `exportFile` in `@meng/client` fetches each page and joins the pages into the file.
+
+**Export from the extension.** The extension uses the same `exportFile` function on the device's store, with no network. Each page is one transaction, and the export walks by key over the union of the replica, the drafts, and the device-only entries. So a draft that the server accepts between two pages still has exactly one line in the file. A guest's file also includes their ignore rules and their dictionary entries. Paging has one more reason. Messages between the contexts of the extension can carry only JSON, not a stream.
+
+**Import.** `POST /v1/vault/import` takes three sources under the same rule (`mergeImported`): a file that the user picks, the device-only entries, and the rows that the device sends back after the server rolled back. `importFile` reads the file and splits it into batches with `chunk`.
+
+The import rule only adds what the vault lacks, with two exceptions. A dictionary entry replaces the old one when `replacesEntry` allows it, that is, when it was fetched later, loses no source, and has different content. The device uses that same function when it writes `local`, when it merges `local` with the replica, and when it copies the version that the server returns. A word replaces the word that the vault holds when the vault holds it at `learning` and the incoming word is not at `learning`, because `learning` is also the status that the server sets when it creates a lemma for a lookup on its own. The server clamps the `fetchedAt` of an incoming entry to its own clock, so a device whose clock runs fast cannot lock an entry. An entity that would take the vault over its size cap receives `vault_full`. Two kinds of entity receive `invalid_request`, whatever the vault holds under that key. The first is a word-mode lookup whose `text` has no letter or digit, or whose `lemma` is not empty and fails `isLemmaKey`. The second is a word whose lemma fails `isLemmaKey`. Import writes nothing to the change log, writes no ledger row, does not run `decideRecall`, and does not inherit a lemma from another lookup. So for a set of entities in which no two items share a key, the result depends only on that set and on the vault at that moment. That holds while the vault is under its size cap. When a batch hits `vault_full`, which rows get in depends on the order. `ImportResult.entities` returns the version that the vault holds under each key, so that the device copies it into the replica.
+
+The import path and the draft push path are two separate contracts. A draft carries raw text and goes through the ledger and the reuse rule. An imported entity does none of these.
+
+## Accounts
+
+The backend is an OAuth authorization server for its own two clients, `extension` and `web`. Users sign in with Google.
+
+| Endpoint | Job |
+|---|---|
+| `GET /oauth/authorize?client=…` → Google → `GET /oauth/idp/google/callback` | Google sign-in, then `findOrCreateUser`. For the `extension` client, PKCE is required, and the code goes back to the extension's redirect. A `redirect_uri` of the shape `https://<32 letters a-p>.chromiumapp.org/…` whose id `MENG_EXTENSION_IDS` lacks gets a `302` back to that address with `error=extension_not_allowed` (and `state`, when given) and nothing else, so the extension can tell its user that this server does not accept that copy; any other `redirect_uri` is refused with `invalid_request`. With `ui=vi` or `ui=en`, the window shows two Meng pages in that language instead of bare redirects: the authorize step answers `200` with a page that moves on to Google by itself after a moment, and the callback answers `200` with a page that moves on to the extension's redirect, which closes the window. Both pages run no script (a meta refresh, with a link as fallback) and load their font and bird from `/oauth/` of the webapp's files. The `web` client has no PKCE and no `redirect_uri`, because the webapp is always at `publicUrl`. A request with a different Host header gets one `302` to `publicUrl`, with the `moved` parameter, and no cookie is set. The first step sets a `__Host-meng-login` cookie that holds a nonce valid for 10 minutes, and puts that nonce in `state`. The callback refuses (`invalid_request`) when `state` does not match the cookie or the cookie is missing, and that sign-in attempt can no longer be used. Then the callback creates a `web` session, sets the session cookie, deletes the nonce cookie, and redirects with `302` to the `/` page of `publicUrl`. If the user declines at Google, the callback only deletes the nonce cookie and returns to `/`, with no session |
+| `POST /oauth/token` | three jobs, chosen by `TokenRequest`: exchange an authorization code with PKCE for a session secret and an access token, exchange that secret for a new access token, or issue a guest token. `TokenResponse` carries the session id, so that the device stores the id next to the secret. An error is a `MengError`, as on every other route. Exchanging a secret that the server no longer holds receives `session_expired` |
+| `POST /oauth/revoke` | revokes the session in use. Both the extension and the webapp call it on sign-out. When the call uses the cookie, the response also deletes the `__Host-meng` cookie |
+
+| Token type | Held by | Lives for | The server checks it by | Revocation |
+|---|---|---|---|---|
+| Access token | the extension, in memory | 15 minutes | its signature, then the account row | it expires. Deleting the account breaks it at once |
+| Session secret | the extension in `chrome.storage.local`, the webapp in the `__Host-meng` cookie | until it is revoked, or until 180 days without use | its SHA-256 hash in `grants` | `POST /oauth/revoke`, `DELETE /v1/grants/{id}`, or deleting the account. For the webapp, revocation takes effect at the next request |
+| Guest token | the extension in `chrome.storage.local` | it never expires | its signature | changing `MENG_SIGNING_KEY` revokes every guest token and every access token |
+
+The session secret is a random string, not a JWT. The server keeps only its hash. Each token type has its own `typ` claim or its own format, so the server never accepts the secret as a Bearer token. Only the client that created a session can use it. The secret of an `extension` session does not authenticate in a cookie, and the secret of a `web` session cannot be exchanged for an access token.
+
+"Using" a session means that the server writes its `lastUsedAt`. For the extension, that happens at every access-token exchange. For the webapp, it happens at the first request of each UTC day. `GET /v1/grants` shows this value, so that the user can spot an unknown or forgotten session.
+
+**Expired session.** The server returns `session_expired` when the secret no longer matches any row in `grants`. That happens when the session was revoked, when it went unused for more than 180 days, when the account was deleted, or when the server just rolled back to a backup older than that session. The extension does not sign out when it receives this code. It keeps the data on the device as it is and invites the user to sign in again ([design.md](../design.md) section 3.3). The webapp goes to the sign-in page.
+
+The `extension` client must use a redirect `https://<id>.chromiumapp.org/` whose `id` is in `ServerConfig.extensionIds`. The list comes from `MENG_EXTENSION_IDS` and has no default (`DEFAULT_EXTENSION_IDS` is empty), so a self-hoster sets it, and the server does not start without it. The webapp is always at `publicUrl`.
+
+The `state` check at the callback stops one person from sending their own callback link to someone else, who would then sign in to the sender's account by accident and add their data to it.
+
+**Guests.** A guest token is a stateless JWT whose `sub` is the guest id. Issuing a guest token writes no row. A guest who clears the extension's data, or who signs in and then signs out, becomes a new guest with a new lifetime count of units. The daily cap of the whole guest pool, the monthly cap of the project, and the `guest_grant` bucket limit the damage.
+
+**Deleting the account.** `POST /v1/me/delete` deletes the vault, the change log, every session, the identity, and the account row. Three things stay, under `QuotaKey`, a one-way hash of the Google identity: the ledger, the budget counters, and the number of accounts that the identity has deleted. None of the three holds content. When the same Google account signs in again, it gets a new account, with a new `UserId` and an empty vault, and its quota for the day stays as it was before the deletion. An extension that still holds the replica of the old account cannot send it back into the new account.

@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chim Lạc Blueprint</title>
+<meta name="description" content="Bản vẽ dựng hình tương tác của linh vật chim Lạc: đường dựng, nét viền và mảng màu.">
+<style>
+:root {
+  --bg: #f3f4f6; --paper: #ffffff; --ink: #15181c; --muted: #5d6570; --rule: #e2e5e9; --rule-strong: #c9ced5;
+  --con: #0b4f9c; --con-op: .72; --outline: #15181c; --accent: #7c3aed; --accent-soft: rgba(124,58,237,.14);
+  --grid-minor: rgba(11,79,156,.07); --grid-major: rgba(11,79,156,.14); --frame: #8a94a1;
+  --tip-bg: #ffffff; --tip-shadow: 0 10px 30px rgba(20,24,28,.16), 0 1px 3px rgba(20,24,28,.12);
+  --chip: #eef1f5; --prev: #d6246e; --prev-soft: rgba(214,36,110,.1);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1115; --paper: #151a20; --ink: #e8ebef; --muted: #9aa4af; --rule: #262c34; --rule-strong: #38404a;
+    --con: #6fa8ff; --con-op: .78; --outline: #e8ebef; --accent: #c4b5fd; --accent-soft: rgba(196,181,253,.16);
+    --grid-minor: rgba(111,168,255,.06); --grid-major: rgba(111,168,255,.13); --frame: #6b7480;
+    --tip-bg: #1b2129; --tip-shadow: 0 10px 30px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.4);
+    --chip: #222932; --prev: #ff6fae; --prev-soft: rgba(255,111,174,.14);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1115; --paper: #151a20; --ink: #e8ebef; --muted: #9aa4af; --rule: #262c34; --rule-strong: #38404a;
+  --con: #6fa8ff; --con-op: .78; --outline: #e8ebef; --accent: #c4b5fd; --accent-soft: rgba(196,181,253,.16);
+  --grid-minor: rgba(111,168,255,.06); --grid-major: rgba(111,168,255,.13); --frame: #6b7480;
+  --tip-bg: #1b2129; --tip-shadow: 0 10px 30px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.4);
+  --chip: #222932; --prev: #ff6fae; --prev-soft: rgba(255,111,174,.14);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased; overflow-x: hidden;
+}
+.mono, code, td.num, .kv dd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+button { font: inherit; color: inherit; }
+
+.app { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; padding: 16px; height: 100vh; }
+.stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
+.side { min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
+
+.titlebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+.titlebar h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: .01em; }
+.titlebar .sub { color: var(--muted); font-size: 12px; }
+.toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.btn { border: 1px solid var(--rule-strong); background: var(--paper); border-radius: 7px; padding: 5px 10px; cursor: pointer; line-height: 1.2; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn:focus-visible, .toggle input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); font-weight: 600; }
+.btn.icon { width: 30px; padding: 5px 0; text-align: center; }
+.sep { width: 1px; height: 20px; background: var(--rule); margin: 0 2px; }
+
+.layers { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--rule); align-items: center; }
+.layers .lbl { color: var(--muted); font-size: 12px; margin-right: 4px; }
+.toggle { position: relative; display: inline-flex; }
+.toggle input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.toggle span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--rule-strong); font-size: 12.5px; color: var(--muted); user-select: none; }
+.toggle span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; }
+.toggle input:checked + span { color: var(--ink); border-color: var(--ink); }
+.toggle input:checked + span::before { background: currentColor; }
+.toggle.con input:checked + span { color: var(--con); border-color: var(--con); }
+
+.canvas-wrap { position: relative; flex: 1; min-height: 0; }
+svg#bp { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; background: var(--paper); }
+svg#bp.panning { cursor: grabbing; }
+.status { display: flex; justify-content: space-between; gap: 12px; padding: 6px 16px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 11.5px; }
+.hint { position: absolute; left: 12px; right: 12px; width: fit-content; bottom: 10px; font-size: 11.5px; color: var(--muted); background: color-mix(in srgb, var(--paper) 85%, transparent); padding: 3px 8px; border-radius: 6px; pointer-events: none; }
+
+/* svg layers */
+/* each part is its fill then its outline, in z-order, so an upper part covers the hidden edges of the parts below */
+.l-parts .pf { stroke: none; transition: opacity .15s; }
+.l-parts.nofill .pf { fill: var(--paper); }
+.l-parts .po { fill: none; stroke: var(--outline); stroke-width: calc(var(--px) * 1.1px); stroke-linejoin: round; }
+.l-parts.noout .po { display: none; }
+.l-con { stroke: var(--con); fill: none; }
+.l-con .c, .l-con .ln { stroke-width: calc(var(--px) * .8px); stroke-opacity: var(--con-op); }
+.l-con .ln.hidden { stroke-dasharray: calc(var(--px) * 6px) calc(var(--px) * 4px); }
+/* an inset: concentric with, or parallel to, its source, 1 unit under the part above */
+.l-con .c.derived, .l-con .ln.derived { stroke-dasharray: calc(var(--px) * 1.5px) calc(var(--px) * 3px); }
+.l-con .x { stroke-width: calc(var(--px) * 1px); }
+.l-con .tp { fill: var(--con); stroke: var(--paper); stroke-width: calc(var(--px) * 1px); r: calc(var(--px) * 3.2px); }
+.l-con .cp { fill: var(--paper); stroke: var(--con); stroke-width: calc(var(--px) * 1.1px); }
+.l-con.dim .c, .l-con.dim .ln { stroke-opacity: .2; }
+.l-lab text { fill: var(--con); font-size: calc(var(--px) * 10px); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; paint-order: stroke; stroke: var(--paper); stroke-width: calc(var(--px) * 3px); stroke-linejoin: round; }
+.l-hl { fill: none; pointer-events: none; }
+.l-hl .h-el { stroke: var(--accent); stroke-width: calc(var(--px) * 1.6px); }
+.l-hl .h-el.hidden { stroke-dasharray: calc(var(--px) * 6px) calc(var(--px) * 4px); }
+.l-hl .h-arc { stroke: var(--accent); stroke-width: calc(var(--px) * 4px); stroke-linecap: round; }
+.l-hl .h-part { stroke: var(--accent); stroke-width: calc(var(--px) * 2.4px); stroke-linejoin: round; }
+/* the selected part's edges: solid where its colour shows, dashed where a part above covers them */
+.l-hl .h-part.hid { stroke-width: calc(var(--px) * 1.4px); stroke-dasharray: calc(var(--px) * 4px) calc(var(--px) * 3px); stroke-opacity: .75; }
+.l-hl .h-part.ghost { stroke-dasharray: calc(var(--px) * 3px) calc(var(--px) * 3px); stroke-width: calc(var(--px) * 1.6px); }
+.l-hl .h-dot { fill: var(--accent); stroke: var(--paper); stroke-width: calc(var(--px) * 1.2px); r: calc(var(--px) * 5px); }
+.l-hl .h-ctr { stroke: var(--accent); stroke-width: calc(var(--px) * 1.4px); }
+.l-prev path { fill: none; stroke: var(--prev); stroke-width: calc(var(--px) * 1.4px); stroke-dasharray: calc(var(--px) * 4px) calc(var(--px) * 3px); pointer-events: none; }
+.draft { display: inline-block; margin: 4px 0 2px; padding: 2px 8px; border-radius: 6px; background: var(--prev-soft); color: var(--prev); font-size: 12px; font-weight: 600; }
+.toggle.prev input:checked + span { color: var(--prev); border-color: var(--prev); }
+.frame { fill: none; stroke: var(--frame); stroke-width: calc(var(--px) * .8px); stroke-dasharray: calc(var(--px) * 2px) calc(var(--px) * 3px); }
+.frame-lab { fill: var(--frame); font-size: calc(var(--px) * 10px); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.g-minor { stroke: var(--grid-minor); stroke-width: calc(var(--px) * 1px); }
+.g-major { stroke: var(--grid-major); stroke-width: calc(var(--px) * 1px); }
+
+/* side panel cards */
+.card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; }
+.card h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; font-weight: 650; display: flex; justify-content: space-between; gap: 8px; }
+.card h2 small { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.formula { font-size: 13px; margin: 0 0 10px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.stats div { background: var(--chip); border-radius: 8px; padding: 8px; text-align: center; }
+.stats b { display: block; font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.stats span { font-size: 11px; color: var(--muted); }
+.palette { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sw { display: flex; gap: 10px; align-items: center; padding: 6px; border-radius: 8px; cursor: default; }
+.sw:hover, .row-hot { background: var(--accent-soft); }
+.chip-col { width: 34px; height: 34px; border-radius: 7px; flex: none; box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.sw b { display: block; font-size: 13px; font-weight: 600; }
+.sw span { font-size: 11.5px; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; padding: 4px 6px; border-bottom: 1px solid var(--rule); }
+td { padding: 4px 6px; border-bottom: 1px solid var(--rule); }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; }
+tbody tr { cursor: default; }
+tbody tr:hover { background: var(--accent-soft); }
+.bar { display: inline-block; height: 6px; background: var(--con); opacity: .55; border-radius: 3px; vertical-align: middle; }
+.parts-list { list-style: none; margin: 0; padding: 0; }
+.parts-list .grp { font-size: 11px; color: var(--muted); padding: 8px 6px 3px; text-transform: uppercase; letter-spacing: .06em; }
+.parts-list .grp:first-child { padding-top: 0; }
+.parts-list li.p { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; font-size: 12.5px; cursor: default; }
+.parts-list li.p:hover, .parts-list li.p.row-hot { background: var(--accent-soft); }
+.parts-list .z { color: var(--muted); font-size: 11px; width: 18px; text-align: right; flex: none; }
+.parts-list .dot { width: 14px; height: 14px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.parts-list .hex { margin-left: auto; color: var(--muted); font-size: 11px; }
+.note { margin: 10px 0 0; padding: 8px 10px; border-left: 2px solid var(--rule-strong); color: var(--muted); font-size: 12px; }
+.note code { font-size: 11.5px; }
+.legend { display: grid; gap: 7px; font-size: 12.5px; }
+.legend div { display: flex; gap: 10px; align-items: center; }
+.legend svg { flex: none; overflow: visible; }
+
+/* tooltip */
+.tip { position: fixed; z-index: 10; left: 0; top: 0; width: 320px; max-width: calc(100vw - 32px); background: var(--tip-bg); color: var(--ink); border: 1px solid var(--rule); border-radius: 10px; box-shadow: var(--tip-shadow); padding: 12px 14px; pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
+.tip.show { opacity: 1; transform: none; }
+.tip.pinned { border-color: var(--accent); }
+.tip .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.tip .kind { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); background: var(--chip); padding: 2px 6px; border-radius: 4px; }
+.tip .name { font-weight: 650; font-size: 15px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.tip .pin { margin-left: auto; font-size: 11px; color: var(--accent); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12.5px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.kv dd.prose { font-family: inherit; }
+.tip .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.tag { display: inline-block; background: var(--chip); border-radius: 4px; padding: 0 5px; margin: 0 3px 3px 0; font-size: 11.5px; }
+.tag.yes { background: var(--accent-soft); color: var(--accent); }
+
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .stage { height: min(68vh, 560px); min-height: 360px; }
+  .side { overflow: visible; }
+}
+@media (max-width: 600px) {
+  .titlebar { padding: 10px 12px; }
+  .layers { padding: 8px 12px; }
+  .status { padding: 6px 12px; }
+  .hint { display: none; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .palette { grid-template-columns: 1fr; }
+  .tip { left: 16px !important; right: 16px; top: auto !important; bottom: 16px; width: auto; max-height: 45vh; overflow: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .tip { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="stage" aria-label="Bản vẽ">
+    <div class="titlebar">
+      <div>
+        <h1>Chim Lạc · bản vẽ dựng hình</h1>
+        <div class="draft" id="draft" hidden></div>
+        <div class="sub">Linh vật Meng · cung tròn và đoạn thẳng, bán kính theo thang √φ</div>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="play" type="button">▶ Dựng hình</button>
+        <span class="sep"></span>
+        <button class="btn icon" id="zin" type="button" title="Phóng to" aria-label="Phóng to">+</button>
+        <button class="btn icon" id="zout" type="button" title="Thu nhỏ" aria-label="Thu nhỏ">−</button>
+        <button class="btn" id="fit" type="button" title="Vừa khung viewBox">Vừa khung</button>
+        <button class="btn" id="fitall" type="button" title="Hiện trọn mọi đường tròn">Toàn bộ</button>
+        <span class="sep"></span>
+        <button class="btn" id="theme" type="button" aria-label="Đổi giao diện sáng/tối">☾ Tối</button>
+      </div>
+    </div>
+    <div class="layers" role="group" aria-label="Lớp hiển thị">
+      <span class="lbl">Lớp</span>
+      <label class="toggle con"><input type="checkbox" id="t-con" checked><span>Dựng hình</span></label>
+      <label class="toggle"><input type="checkbox" id="t-out" checked><span>Nét viền</span></label>
+      <label class="toggle"><input type="checkbox" id="t-fill" checked><span>Màu</span></label>
+      <label class="toggle"><input type="checkbox" id="t-lab"><span>Nhãn</span></label>
+      <label class="toggle"><input type="checkbox" id="t-grid" checked><span>Lưới</span></label>
+      <label class="toggle prev" id="t-prev-wrap" hidden><input type="checkbox" id="t-prev"><span>Bản cũ</span></label>
+    </div>
+    <div class="canvas-wrap">
+      <svg id="bp" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Bản vẽ dựng hình chim Lạc">
+        <defs>
+          <pattern id="grid-minor" patternUnits="userSpaceOnUse" width="10" height="10"><path class="g-minor" d="M 10 0 L 0 0 0 10" fill="none"/></pattern>
+          <pattern id="grid-major" patternUnits="userSpaceOnUse" width="100" height="100"><path class="g-major" d="M 100 0 L 0 0 0 100" fill="none"/></pattern>
+        </defs>
+        <g id="g-grid"><rect id="grid-a" fill="url(#grid-minor)"/><rect id="grid-b" fill="url(#grid-major)"/></g>
+        <g id="g-frame"></g>
+        <g id="g-parts" class="l-parts"></g>
+        <g id="g-prev" class="l-prev" style="display:none"></g>
+        <g id="g-con" class="l-con"></g>
+        <g id="g-lab" class="l-lab" style="display:none"></g>
+        <g id="g-hl" class="l-hl"></g>
+      </svg>
+      <div class="hint">Rê chuột: thông số · Shift: chọn mảng · bấm: ghim · kéo, cuộn: di chuyển, phóng</div>
+    </div>
+    <div class="status mono"><span id="coord">x — · y —</span><span id="zoom">100%</span></div>
+  </section>
+
+  <aside class="side" aria-label="Chú giải">
+    <div class="card">
+      <h2>Tổng quan <small id="vbinfo" class="mono"></small></h2>
+      <p class="formula mono" id="formula"></p>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="card">
+      <h2>Bảng màu <small id="palinfo"></small></h2>
+      <div class="palette" id="palette"></div>
+    </div>
+    <div class="card">
+      <h2>Thang bán kính <small>r = 100·φ<sup>k/2</sup></small></h2>
+      <table><thead><tr><th>k</th><th class="num">r</th><th class="num">số đường tròn</th><th></th></tr></thead><tbody id="scale"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Các mảng <small>theo lớp, dưới → trên</small></h2>
+      <ul class="parts-list" id="parts"></ul>
+      <p class="note">Bản vẽ gốc có thêm mảng cam <code>wing-stripe-lower-shade</code> dưới sọc cánh dưới. Đó chỉ là viền khử răng cưa giữa vàng và đỏ, bị công cụ dò nét tách thành một vùng riêng; ảnh PNG gốc không có mảng bóng này, nên bản hình học bỏ nó đi.</p>
+    </div>
+    <div class="card">
+      <h2>Ký hiệu</h2>
+      <div class="legend" id="legend"></div>
+    </div>
+  </aside>
+</div>
+<div class="tip" id="tip" role="status" aria-live="polite"></div>
+
+<script type="application/json" id="data">{"viewBox":[272,117,830,573],"scale_formula":"r = 100 * phi^(k/2)","scale":{"-10":9.017,"-8":14.59,"-7":18.559,"-6":23.607,"-5":30.028,"-4":38.197,"-3":48.587,"-2":61.803,"-1":78.615,"0":100.0,"1":127.202,"2":161.803,"3":205.817,"5":333.019,"6":423.607,"7":538.836,"11":1410.691},"circles":[{"name":"H","cx":615.08,"cy":306.42,"r":161.8,"k":2,"parts":["crest-head"]},{"name":"F1t1","cx":631.88,"cy":683.08,"r":538.84,"k":7,"parts":["crest-head"]},{"name":"F1t2","cx":861.17,"cy":-25.39,"r":205.82,"k":3,"parts":["crest-head"]},{"name":"F1b1","cx":872.83,"cy":93.62,"r":127.2,"k":1,"parts":["crest-head"]},{"name":"F2t1","cx":1209.43,"cy":-1130.91,"r":1410.69,"k":11,"parts":["crest-head"]},{"name":"F2t2","cx":893.93,"cy":31.93,"r":205.82,"k":3,"parts":["crest-head"]},{"name":"F2b1","cx":899.66,"cy":158.31,"r":127.2,"k":1,"parts":["crest-head"]},{"name":"F2b2","cx":941.52,"cy":-135.12,"r":423.61,"k":6,"parts":["crest-head"]},{"name":"B","cx":614.31,"cy":287.15,"r":127.2,"k":1,"parts":["crest-head"]},{"name":"F","cx":594.36,"cy":317.28,"r":100.0,"k":0,"parts":["body-fill","crest-head"]},{"name":"N","cx":539.11,"cy":344.99,"r":161.8,"k":2,"parts":["body-fill","crest-head"]},{"name":"Belly","cx":693.52,"cy":367.97,"r":205.82,"k":3,"parts":["body-fill","foot-back","foot-front"]},{"name":"BellyL","cx":658.52,"cy":438.37,"r":127.2,"k":1,"parts":["body-fill"]},{"name":"Cheek","cx":583.82,"cy":287.81,"r":127.2,"k":1,"parts":["body-fill"]},{"name":"Back","cx":372.48,"cy":815.6,"r":538.84,"k":7,"parts":["body-fill"]},{"name":"R","cx":442.47,"cy":285.48,"r":61.8,"k":-2,"parts":["beak-upper, beak-lower","body-fill"]},{"name":"Tip","cx":327.49,"cy":320.25,"r":30.03,"k":-5,"parts":["beak-upper, beak-lower"]},{"name":"Pupil","cx":577.93,"cy":297.35,"r":38.2,"k":-4,"parts":["eye-pupil"]},{"name":"Glint","cx":593.49,"cy":282.23,"r":14.59,"k":-8,"parts":["eye-highlight"]},{"name":"WR","cx":697.8,"cy":323.57,"r":205.82,"k":3,"parts":["wing-base (+ stripes clip)"]},{"name":"WB","cx":720.63,"cy":398.8,"r":127.2,"k":1,"parts":["wing-base (+ stripes clip)"]},{"name":"W1","cx":675.88,"cy":446.48,"r":61.8,"k":-2,"parts":["wing-base (+ stripes clip)"]},{"name":"RingO","cx":675.88,"cy":446.48,"r":30.03,"k":-5,"parts":["wing-ring-outer"],"note":"concentric with W1"},{"name":"RingM","cx":675.88,"cy":446.48,"r":18.56,"k":-7,"parts":["wing-ring-middle"],"note":"concentric with W1"},{"name":"RingI","cx":675.88,"cy":446.48,"r":9.02,"k":-10,"parts":["wing-ring-inner"],"note":"concentric with W1"},{"name":"SUl","cx":818.69,"cy":349.0,"r":100.0,"k":0,"parts":["wing-stripe-upper"]},{"name":"SUu","cx":795.44,"cy":276.89,"r":161.8,"k":2,"parts":["wing-stripe-upper"]},{"name":"SLu","cx":787.32,"cy":356.09,"r":127.2,"k":1,"parts":["wing-stripe-lower"]},{"name":"SLl","cx":789.56,"cy":417.2,"r":78.62,"k":-1,"parts":["wing-stripe-lower"]},{"name":"T1t","cx":993.41,"cy":232.1,"r":333.02,"k":5,"parts":["tail-feathers"]},{"name":"T1b1","cx":989.47,"cy":516.17,"r":100.0,"k":0,"parts":["tail-feathers"]},{"name":"T1b2","cx":1073.44,"cy":203.65,"r":423.61,"k":6,"parts":["tail-feathers"]},{"name":"T2t","cx":1060.34,"cy":311.52,"r":333.02,"k":5,"parts":["tail-feathers"]},{"name":"T2b1","cx":961.49,"cy":534.75,"r":127.2,"k":1,"parts":["tail-feathers"]},{"name":"T2b2","cx":1076.28,"cy":363.92,"r":333.02,"k":5,"parts":["tail-feathers"]},{"name":"FBo","cx":630.49,"cy":582.43,"r":23.61,"k":-6,"parts":["foot-back"]},{"name":"FBi","cx":659.46,"cy":598.86,"r":30.03,"k":-5,"parts":["foot-back"]},{"name":"FFo","cx":668.72,"cy":592.62,"r":23.61,"k":-6,"parts":["foot-front"]},{"name":"FFi","cx":714.7,"cy":620.16,"r":48.59,"k":-3,"parts":["foot-front"]}],"lines":[{"name":"T","px":60.16,"py":337.41,"dx":0.98447,"dy":-0.17553,"angle_deg":169.89,"hidden":false,"parts":["beak-upper, beak-lower"]},{"name":"F1b2","px":0.4,"py":-1.54,"dx":0.96789,"dy":0.25137,"angle_deg":14.56,"hidden":false,"parts":["crest-head"]},{"name":"L1","px":187.42,"py":-128.54,"dx":-0.56559,"dy":-0.82469,"angle_deg":55.56,"hidden":false,"parts":["beak-upper, beak-lower","crest-head"]},{"name":"BL","px":-38.54,"py":268.84,"dx":-0.98988,"dy":-0.14191,"angle_deg":8.16,"hidden":false,"parts":["beak-upper, beak-lower"]},{"name":"Split","px":-3.2,"py":313.97,"dx":-0.99995,"dy":-0.01018,"angle_deg":0.58,"hidden":false,"parts":["beak-lower"]},{"name":"WT","px":0.0,"py":384.68,"dx":-1.0,"dy":0.0,"angle_deg":0.0,"hidden":false,"parts":["wing-base (+ stripes clip)"]},{"name":"TC","px":740.79,"py":613.88,"dx":0.63807,"dy":-0.76998,"angle_deg":129.65,"hidden":false,"parts":["tail-feathers"]}],"loops":{"crest":{"part":"crest-head","segments":[{"element":"H","join_to_next":"tangent","end":[607.87,144.78],"kind":"arc","start":[458.29,266.42],"start_angle_deg":-165.69,"end_angle_deg":-92.55},{"element":"F1t1","join_to_next":"tangent","end":[797.8,170.43],"kind":"arc","start":[607.87,144.78],"start_angle_deg":-92.55,"end_angle_deg":-72.07},{"element":"F1t2","join_to_next":"corner","end":[994.21,131.65],"kind":"arc","start":[797.8,170.43],"start_angle_deg":107.93,"end_angle_deg":49.73},{"element":"F1b1","join_to_next":"tangent","end":[840.85,216.74],"kind":"arc","start":[994.21,131.65],"start_angle_deg":17.4,"end_angle_deg":104.56},{"element":"F1b2","join_to_next":"corner","end":[668.65,172.02],"kind":"line","start":[840.85,216.74]},{"element":"F2t1","join_to_next":"tangent","end":[840.04,230.56],"kind":"arc","start":[668.65,172.02],"start_angle_deg":112.54,"end_angle_deg":105.18},{"element":"F2t2","join_to_next":"corner","end":[1022.03,193.02],"kind":"arc","start":[840.04,230.56],"start_angle_deg":105.18,"end_angle_deg":51.51},{"element":"F2b1","join_to_next":"tangent","end":[881.69,284.24],"kind":"arc","start":[1022.03,193.02],"start_angle_deg":15.84,"end_angle_deg":98.12},{"element":"F2b2","join_to_next":"corner","end":[728.44,230.99],"kind":"arc","start":[881.69,284.24],"start_angle_deg":98.12,"end_angle_deg":120.2},{"element":"B","join_to_next":"corner","end":[695.97,384.68],"kind":"arc","start":[728.44,230.99],"start_angle_deg":-26.2,"end_angle_deg":50.06},{"element":"N","join_to_next":"tangent","end":[683.75,272.46],"kind":"arc","start":[695.97,384.68],"start_angle_deg":14.2,"end_angle_deg":-26.63},{"element":"F","join_to_next":"corner","end":[494.37,319.03],"kind":"arc","start":[683.75,272.46],"start_angle_deg":-26.63,"end_angle_deg":-181.0},{"element":"L1","join_to_next":"corner","end":[458.29,266.42],"kind":"line","start":[494.37,319.03]}]},"body":{"part":"body-fill","segments":[{"element":"F","join_to_next":"tangent","end":[683.75,272.46],"kind":"arc","start":[494.37,319.03],"start_angle_deg":179.0,"end_angle_deg":333.37},{"element":"N","join_to_next":"corner","end":[695.97,384.68],"kind":"arc","start":[683.75,272.46],"start_angle_deg":-26.63,"end_angle_deg":14.2},{"element":"Back","join_to_next":"corner","end":[826.35,525.18],"kind":"arc","start":[695.97,384.68],"start_angle_deg":-53.1,"end_angle_deg":-32.61},{"element":"Belly","join_to_next":"tangent","end":[601.89,552.27],"kind":"arc","start":[826.35,525.18],"start_angle_deg":49.8,"end_angle_deg":116.43},{"element":"BellyL","join_to_next":"corner","end":[535.63,405.53],"kind":"arc","start":[601.89,552.27],"start_angle_deg":116.43,"end_angle_deg":194.96},{"element":"Cheek","join_to_next":"corner","end":[468.52,341.53],"kind":"arc","start":[535.63,405.53],"start_angle_deg":112.26,"end_angle_deg":155.02},{"element":"R","join_to_next":"corner","end":[494.37,319.03],"kind":"arc","start":[468.52,341.53],"start_angle_deg":65.07,"end_angle_deg":32.88}]},"beak":{"part":"beak-upper, beak-lower","segments":[{"element":"T","join_to_next":"corner","end":[458.29,266.42],"kind":"line","start":[322.22,290.69]},{"element":"L1","join_to_next":"corner","end":[494.37,319.03],"kind":"line","start":[458.29,266.42]},{"element":"R","join_to_next":"corner","end":[468.52,341.53],"kind":"arc","start":[494.37,319.03],"start_angle_deg":32.88,"end_angle_deg":65.07},{"element":"BL","join_to_next":"corner","end":[297.64,317.03],"kind":"line","start":[468.52,341.53]},{"element":"Tip","join_to_next":"tangent","end":[322.22,290.69],"kind":"arc","start":[297.64,317.03],"start_angle_deg":-173.85,"end_angle_deg":-100.11}]},"wing":{"part":"wing-base (+ stripes clip)","segments":[{"element":"WT","join_to_next":"corner","end":[894.33,384.68],"kind":"line","start":[675.88,384.68]},{"element":"WR","join_to_next":"tangent","end":[757.59,520.51],"kind":"arc","start":[894.33,384.68],"start_angle_deg":17.27,"end_angle_deg":73.11},{"element":"WB","join_to_next":"tangent","end":[633.58,491.54],"kind":"arc","start":[757.59,520.51],"start_angle_deg":73.11,"end_angle_deg":133.19},{"element":"W1","join_to_next":"tangent","end":[675.88,384.68],"kind":"arc","start":[633.58,491.54],"start_angle_deg":133.19,"end_angle_deg":270.0}]},"tail":{"part":"tail-feathers","segments":[{"element":"TC","join_to_next":"corner","end":[821.04,517.04],"kind":"line","start":[797.27,545.72]},{"element":"T1t","join_to_next":"corner","end":[1082.44,553.0],"kind":"arc","start":[821.04,517.04],"start_angle_deg":121.17,"end_angle_deg":74.49},{"element":"T1b1","join_to_next":"tangent","end":[963.52,612.75],"kind":"arc","start":[1082.44,553.0],"start_angle_deg":21.61,"end_angle_deg":105.04},{"element":"T1b2","join_to_next":"corner","end":[823.64,545.77],"kind":"arc","start":[963.52,612.75],"start_angle_deg":105.04,"end_angle_deg":126.13},{"element":"T2t","join_to_next":"corner","end":[1028.31,642.99],"kind":"arc","start":[823.64,545.77],"start_angle_deg":135.3,"end_angle_deg":95.52},{"element":"T2b1","join_to_next":"tangent","end":[890.54,640.33],"kind":"arc","start":[1028.31,642.99],"start_angle_deg":58.31,"end_angle_deg":123.9},{"element":"T2b2","join_to_next":"corner","end":[797.27,545.72],"kind":"arc","start":[890.54,640.33],"start_angle_deg":123.9,"end_angle_deg":146.91}]},"footB":{"part":"foot-back","segments":[{"element":"FBo","join_to_next":"corner","end":[621.29,560.7],"kind":"arc","start":[630.3,606.04],"start_angle_deg":90.48,"end_angle_deg":247.04},{"element":"Belly","join_to_next":"corner","end":[652.49,569.66],"kind":"arc","start":[621.29,560.7],"start_angle_deg":110.55,"end_angle_deg":101.5},{"element":"FBi","join_to_next":"corner","end":[630.3,606.04],"kind":"arc","start":[652.49,569.66],"start_angle_deg":-103.42,"end_angle_deg":-193.82}]},"footF":{"part":"foot-front","segments":[{"element":"FFo","join_to_next":"corner","end":[659.39,570.94],"kind":"arc","start":[666.29,616.1],"start_angle_deg":95.92,"end_angle_deg":246.71},{"element":"Belly","join_to_next":"corner","end":[700.59,573.67],"kind":"arc","start":[659.39,570.94],"start_angle_deg":99.55,"end_angle_deg":88.03},{"element":"FFi","join_to_next":"corner","end":[666.29,616.1],"kind":"arc","start":[700.59,573.67],"start_angle_deg":-106.89,"end_angle_deg":-175.21}]}},"parts":[{"group":"crest","id":"crest-head","fill":"#e03523","color_name":"Đỏ son","d":"M 458.29 266.42 C 475.91 197.36 536.66 147.96 607.87 144.78 C 672.2 141.91 736.53 150.6 797.8 170.43 C 865.57 192.36 939.86 177.69 994.21 131.65 C 973.94 196.35 906.48 233.78 840.85 216.74 L 668.65 172.02 C 724.47 195.18 781.71 214.74 840.04 230.56 C 903.22 247.7 970.79 233.77 1022.03 193.02 C 1004.66 254.26 944.7 293.23 881.69 284.24 C 827.65 276.53 775.62 258.45 728.44 230.99 C 754.32 283.58 740.91 347.05 695.97 384.68 C 705.5 347.02 701.16 307.18 683.75 272.46 C 662.82 230.73 615.81 209.03 570.48 220.18 C 525.14 231.33 493.56 272.36 494.37 319.03 L 458.29 266.42 Z","construction":"loop 'crest' (dome H, two S-shaped feathers, back arc B; then along the body's neck N and face F, and the beak edge L1)"},{"group":"body","id":"body-fill","fill":"#fdf4db","color_name":"Kem","d":"M 494.37 319.03 C 493.56 272.36 525.14 231.33 570.48 220.18 C 615.81 209.03 662.82 230.73 683.75 272.46 C 701.16 307.18 705.5 347.02 695.97 384.68 C 747.48 423.34 791.64 470.93 826.35 525.18 C 763.63 578.18 675.42 588.82 601.89 552.27 C 547.72 525.34 520.01 463.98 535.63 405.53 C 506 393.4 482.04 370.55 468.52 341.53 C 479.09 336.62 488.05 328.82 494.37 319.03 Z","construction":"loop 'body' (face F, neck N, the back arc Back from the nape to the tail root, belly, belly-left, cheek, the beak's edge R between its two corners)"},{"group":"beak","id":"beak-upper","fill":"#fac12a","color_name":"Vàng","d":"M 322.22 290.69 L 458.29 266.42 L 494.37 319.03 C 488.05 328.82 479.09 336.62 468.52 341.53 L 297.64 317.03 C 299.07 303.76 309.08 293.03 322.22 290.69 Z","construction":"loop 'beak' (lines T, L1, BL; arc R against the body; tip arc Tip tangent to T, sharp corner on BL)"},{"group":"beak","id":"beak-lower","fill":"#f0a820","color_name":"Cam","d":"M 297.64 317.03 L 494.37 319.03 C 488.05 328.82 479.09 336.62 468.52 341.53 L 297.64 317.03 Z","construction":"loop 'beak' ∩ half-plane below line Split (tip corner to the beak's right corner)"},{"group":"eye","id":"eye-pupil","fill":"#451a0f","color_name":"Nâu mực","d":"M 616.13 297.35 C 616.13 318.44 599.03 335.54 577.93 335.54 C 556.84 335.54 539.74 318.44 539.74 297.35 C 539.74 276.25 556.84 259.15 577.93 259.15 C 599.03 259.15 616.13 276.25 616.13 297.35 Z","construction":"circle Pupil"},{"group":"eye","id":"eye-highlight","fill":"#ffffff","color_name":"Trắng","d":"M 608.08 282.23 C 608.08 290.28 601.54 296.82 593.49 296.82 C 585.43 296.82 578.9 290.28 578.9 282.23 C 578.9 274.17 585.43 267.64 593.49 267.64 C 601.54 267.64 608.08 274.17 608.08 282.23 Z","construction":"circle Glint"},{"group":"wing","id":"wing-base","fill":"#e03523","color_name":"Đỏ son","d":"M 675.88 384.68 L 894.33 384.68 C 874.08 449.82 822.86 500.69 757.59 520.51 C 714.05 533.73 666.76 522.68 633.58 491.54 C 615.09 474.19 609.08 447.31 618.41 423.74 C 627.74 400.16 650.52 384.68 675.88 384.68 Z","construction":"loop 'wing' (top line WT, right arc WR, bottom arc WB, shoulder arc W1)"},{"group":"wing","id":"wing-stripe-upper","fill":"#fac12a","color_name":"Vàng","d":"M 883.26 412.81 C 879.76 420.09 875.85 427.13 871.55 433.9 C 856.21 443.47 838.1 449 818.69 449 C 801.37 449 785.08 444.59 770.87 436.84 C 778.88 438.06 787.09 438.7 795.44 438.7 C 827.81 438.7 857.97 429.19 883.26 412.81 Z","construction":"(SUl − SUu) ∩ wing"},{"group":"wing","id":"wing-stripe-lower","fill":"#fac12a","color_name":"Vàng","d":"M 840.91 471.49 C 833.87 478.3 826.34 484.61 818.38 490.37 C 809.46 493.88 799.73 495.82 789.56 495.82 C 766.76 495.82 746.22 486.11 731.86 470.6 C 748.62 478.73 767.44 483.29 787.32 483.29 C 806.46 483.29 824.62 479.06 840.91 471.49 Z","construction":"(SLl − SLu) ∩ wing"},{"group":"wing","id":"wing-ring-outer","fill":"#fdf4db","color_name":"Kem","d":"M 705.91 446.48 C 705.91 463.06 692.46 476.51 675.88 476.51 C 659.29 476.51 645.85 463.06 645.85 446.48 C 645.85 429.9 659.29 416.45 675.88 416.45 C 692.46 416.45 705.91 429.9 705.91 446.48 Z","construction":"circle RingO"},{"group":"wing","id":"wing-ring-middle","fill":"#e03523","color_name":"Đỏ son","d":"M 694.44 446.48 C 694.44 456.73 686.13 465.04 675.88 465.04 C 665.63 465.04 657.32 456.73 657.32 446.48 C 657.32 436.23 665.63 427.92 675.88 427.92 C 686.13 427.92 694.44 436.23 694.44 446.48 Z","construction":"circle RingM"},{"group":"wing","id":"wing-ring-inner","fill":"#fdf4db","color_name":"Kem","d":"M 684.89 446.48 C 684.89 451.46 680.86 455.5 675.88 455.5 C 670.9 455.5 666.86 451.46 666.86 446.48 C 666.86 441.5 670.9 437.46 675.88 437.46 C 680.86 437.46 684.89 441.5 684.89 446.48 Z","construction":"circle RingI"},{"group":"tail","id":"tail-feathers","fill":"#e03523","color_name":"Đỏ son","d":"M 797.27 545.72 L 821.04 517.04 C 899.51 564.51 994.07 577.52 1082.44 553 C 1063.74 600.23 1012.59 625.93 963.52 612.75 C 913.17 599.22 865.75 576.51 823.64 545.77 C 878.4 601.1 950.82 635.5 1028.31 642.99 C 985.84 669.21 931.96 668.16 890.54 640.33 C 853.41 615.38 821.69 583.2 797.27 545.72 Z","construction":"loop 'tail' (root chord TC, two feathers of 3 arcs each)"},{"group":"feet","id":"foot-back","fill":"#fac12a","color_name":"Vàng","d":"M 630.3 606.04 C 619.11 605.95 609.52 598.01 607.34 587.03 C 605.16 576.06 610.98 565.06 621.29 560.7 C 631.43 564.5 641.87 567.5 652.49 569.66 C 644.7 571.51 637.98 576.4 633.82 583.23 C 629.65 590.06 628.39 598.27 630.3 606.04 Z","construction":"loop 'footB' (FBo, Belly, FBi)"},{"group":"feet","id":"foot-front","fill":"#fac12a","color_name":"Vàng","d":"M 666.29 616.1 C 655.6 614.99 647.01 606.81 645.39 596.19 C 643.76 585.56 649.52 575.19 659.39 570.94 C 672.99 573.23 686.8 574.14 700.59 573.67 C 681.54 579.45 667.95 596.27 666.29 616.1 Z","construction":"loop 'footF' (FFo, Belly, FFi)"}],"tangencies":[{"a":"H","b":"F1t1","kind":"int"},{"a":"F1t1","b":"F1t2","kind":"ext"},{"a":"F1b1","b":"F1b2","kind":"line"},{"a":"F2t1","b":"F2t2","kind":"int"},{"a":"F2b1","b":"F2b2","kind":"int"},{"a":"N","b":"F","kind":"int"},{"a":"F","b":"N","kind":"int"},{"a":"Belly","b":"BellyL","kind":"int"},{"a":"Tip","b":"T","kind":"line"},{"a":"WR","b":"WB","kind":"int"},{"a":"WB","b":"W1","kind":"int"},{"a":"W1","b":"WT","kind":"line"},{"a":"T1b1","b":"T1b2","kind":"int"},{"a":"T2b1","b":"T2b2","kind":"int"}]}</script>
+<script>
+(() => {
+'use strict';
+const D = JSON.parse(document.getElementById('data').textContent);
+const NS = 'http://www.w3.org/2000/svg';
+const PHI = (1 + Math.sqrt(5)) / 2;
+const $ = (id) => document.getElementById(id);
+const svg = $('bp');
+const G = { prev: $('g-prev'), parts: $('g-parts'), con: $('g-con'), lab: $('g-lab'), hl: $('g-hl'), frame: $('g-frame'), grid: $('g-grid') };
+const GROUP_VI = { crest: 'Mào', body: 'Thân', beak: 'Mỏ', eye: 'Mắt', wing: 'Cánh', tail: 'Đuôi', feet: 'Chân' };
+const TAN_VI = { int: 'tiếp xúc trong', ext: 'tiếp xúc ngoài', line: 'tiếp xúc với đường thẳng' };
+const groupName = (g) => GROUP_VI[g] || g;
+const f2 = (v) => (Math.round(v * 100) / 100).toFixed(2);
+const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+const pt = (p) => `(${f2(p[0])}, ${f2(p[1])})`;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const minus = (s) => String(s).replace(/^-/, '−');
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/* ---------- index the data ---------- */
+const parts = D.parts.map((p, i) => ({ ...p, z: i }));
+const partById = new Map(parts.map((p) => [p.id, p]));
+function partIds(list) {          // free-text "parts" strings -> known part ids
+  const out = [];
+  for (const s of list || []) for (const tok of String(s).split(/[^A-Za-z0-9-]+/)) if (partById.has(tok) && !out.includes(tok)) out.push(tok);
+  return out;
+}
+const elems = [];                 // circles and lines, one array, looked up by index
+D.circles.forEach((c) => elems.push({ type: 'circle', ...c, pids: partIds(c.parts), segs: [], tans: [] }));
+D.lines.forEach((l) => elems.push({ type: 'line', ...l, pids: partIds(l.parts), segs: [], tans: [] }));
+const byName = new Map(elems.map((e) => [e.name, e]));
+const points = [];                // tangent points and corners
+const loopNames = Object.keys(D.loops);
+for (const ln of loopNames) {
+  const loop = D.loops[ln];
+  const lpids = partIds([loop.part]);
+  const segs = loop.segments;
+  segs.forEach((s, i) => {
+    const e = byName.get(s.element);
+    const next = segs[(i + 1) % segs.length];
+    const seg = { ...s, loop: ln, lpids, i };
+    if (e) e.segs.push(seg);
+    const tk = D.tangencies.find((t) => (t.a === s.element && t.b === next.element) || (t.b === s.element && t.a === next.element));
+    points.push({ type: s.join_to_next === 'tangent' ? 'tan' : 'corner', at: s.end, a: s.element, b: next.element, loop: ln, kind: tk ? tk.kind : null, lpids });
+  });
+  for (const pid of lpids) { const p = partById.get(pid); (p.loops = p.loops || []).push(ln); }
+}
+for (const t of D.tangencies) { const a = byName.get(t.a), b = byName.get(t.b); if (a) a.tans.push({ other: t.b, kind: t.kind }); if (b) b.tans.push({ other: t.a, kind: t.kind }); }
+for (const p of parts) p.elems = elems.filter((e) => e.pids.includes(p.id)).map((e) => e.name);
+
+function arcD(s, r) {
+  const d = s.end_angle_deg - s.start_angle_deg;
+  return `M ${s.start[0]} ${s.start[1]} A ${r} ${r} 0 ${Math.abs(d) > 180 ? 1 : 0} ${d > 0 ? 1 : 0} ${s.end[0]} ${s.end[1]}`;
+}
+function segD(s) {
+  if (s.kind === 'arc') { const c = byName.get(s.element); return arcD(s, c ? c.r : 1); }
+  return `M ${s.start[0]} ${s.start[1]} L ${s.end[0]} ${s.end[1]}`;
+}
+const FAR = 6000;
+function lineD(l) { return `M ${l.px - l.dx * FAR} ${l.py - l.dy * FAR} L ${l.px + l.dx * FAR} ${l.py + l.dy * FAR}`; }
+function circleD(c) { return `M ${c.cx + c.r} ${c.cy} A ${c.r} ${c.r} 0 1 1 ${c.cx - c.r} ${c.cy} A ${c.r} ${c.r} 0 1 1 ${c.cx + c.r} ${c.cy} Z`; }
+
+/* ---------- draw ---------- */
+const [VX, VY, VW, VH] = D.viewBox;
+el('rect', { class: 'frame', x: VX, y: VY, width: VW, height: VH }, G.frame);
+const frameLab = el('text', { class: 'frame-lab', x: VX, y: VY - 4 }, G.frame);
+frameLab.textContent = `viewBox ${VX} ${VY} ${VW} ${VH}`;
+
+for (const p of parts) {
+  p.fillEl = el('path', { class: 'pf', d: p.d, fill: p.fill }, G.parts);
+  p.outEl = el('path', { class: 'po', d: p.d, pathLength: 1 }, G.parts);
+}
+// per part, two masks: where its own colour shows (white) and where the parts above cover it
+const defs = svg.querySelector('defs');
+function coverMask(id, ds, show) {
+  const mk = el('mask', { id, maskUnits: 'userSpaceOnUse', x: -5000, y: -5000, width: 10000, height: 10000 }, defs);
+  el('rect', { x: -5000, y: -5000, width: 10000, height: 10000, fill: show ? '#fff' : '#000' }, mk);
+  for (const d of ds) el('path', { d, fill: show ? '#000' : '#fff' }, mk);
+}
+parts.forEach((p, i) => {
+  const above = parts.slice(i + 1).map((q) => q.d);
+  coverMask(`pm-v${i}`, above, true); coverMask(`pm-h${i}`, above, false);
+});
+for (const e of elems) {
+  if (e.type === 'circle') {
+    e.node = el('circle', { class: 'c' + (e.derived ? ' derived' : ''), cx: e.cx, cy: e.cy, r: e.r, pathLength: 1 }, G.con);
+    e.cross = el('path', { class: 'x' }, G.con);
+    const t = el('text', { x: e.cx, y: e.cy }, G.lab); t.textContent = e.name; e.lab = t;
+  } else {
+    e.node = el('path', { class: 'ln' + (e.derived ? ' derived' : e.hidden ? ' hidden' : ''), d: lineD(e) }, G.con);
+    const s = e.segs[0];
+    const at = s ? [(s.start[0] + s.end[0]) / 2, (s.start[1] + s.end[1]) / 2] : [e.px, e.py];
+    const t = el('text', { x: at[0], y: at[1] }, G.lab); t.textContent = e.name; e.lab = t;
+  }
+}
+for (const p of points) {
+  if (p.type === 'tan') p.node = el('circle', { class: 'tp', cx: p.at[0], cy: p.at[1] }, G.con);
+  else p.node = el('rect', { class: 'cp' }, G.con);
+}
+
+/* ---------- draft: a trial geometry, with the previous outlines to compare ---------- */
+if (D.draft) { $('draft').hidden = false; $('draft').textContent = D.draft; }
+if (Array.isArray(D.previous) && D.previous.length) {
+  $('t-prev-wrap').hidden = false;
+  // only the edges that were visible in the old version: each old part is masked by the old parts above it
+  D.previous.forEach((q, i) => {
+    coverMask(`prev-m${i}`, D.previous.slice(i + 1).map((u) => u.d), true);
+    el('path', { d: q.d, mask: `url(#prev-m${i})` }, G.prev);
+  });
+}
+
+/* ---------- view (pan / zoom) ---------- */
+const PAD = 0.05;
+const view = { x: 0, y: 0, w: 1, h: 1 };
+let pxScale = 1;
+function boundsAll() {
+  let x0 = VX, y0 = VY, x1 = VX + VW, y1 = VY + VH;
+  for (const e of elems) if (e.type === 'circle') { x0 = Math.min(x0, e.cx - e.r); y0 = Math.min(y0, e.cy - e.r); x1 = Math.max(x1, e.cx + e.r); y1 = Math.max(y1, e.cy + e.r); }
+  return [x0, y0, x1 - x0, y1 - y0];
+}
+function setView(x, y, w, h) {
+  Object.assign(view, { x, y, w, h });
+  svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+  refreshScale();
+}
+function refreshScale() {
+  const cw = svg.clientWidth || 1, ch = svg.clientHeight || 1;
+  pxScale = Math.max(view.w / cw, view.h / ch);
+  svg.style.setProperty('--px', pxScale);
+  // grid covers what is visible
+  const vx = view.x + view.w / 2 - (cw * pxScale) / 2, vy = view.y + view.h / 2 - (ch * pxScale) / 2;
+  for (const id of ['grid-a', 'grid-b']) { const r = $(id); r.setAttribute('x', vx); r.setAttribute('y', vy); r.setAttribute('width', cw * pxScale); r.setAttribute('height', ch * pxScale); }
+  const s = 4 * pxScale;
+  for (const e of elems) if (e.cross) e.cross.setAttribute('d', `M ${e.cx - s} ${e.cy} H ${e.cx + s} M ${e.cx} ${e.cy - s} V ${e.cy + s}`);
+  const q = 2.6 * pxScale;
+  for (const p of points) if (p.type === 'corner') { p.node.setAttribute('x', p.at[0] - q); p.node.setAttribute('y', p.at[1] - q); p.node.setAttribute('width', 2 * q); p.node.setAttribute('height', 2 * q); }
+  $('zoom').textContent = `${Math.round((VW / (cw * pxScale)) * 100)}%`;
+}
+function fitTo(b) { const px = b[2] * PAD, py = b[3] * PAD; setView(b[0] - px, b[1] - py, b[2] + 2 * px, b[3] + 2 * py); }
+const fitFrame = () => fitTo([VX, VY, VW, VH]);
+function toUser(clientX, clientY) {
+  const m = svg.getScreenCTM(); if (!m) return [0, 0];
+  const p = new DOMPoint(clientX, clientY).matrixTransform(m.inverse());
+  return [p.x, p.y];
+}
+function zoomAt(ux, uy, f) {
+  const w = view.w / f, h = view.h / f;
+  setView(ux - (ux - view.x) / f, uy - (uy - view.y) / f, w, h);
+}
+function zoomCenter(f) { zoomAt(view.x + view.w / 2, view.y + view.h / 2, f); }
+$('zin').onclick = () => zoomCenter(1.4);
+$('zout').onclick = () => zoomCenter(1 / 1.4);
+$('fit').onclick = fitFrame;
+$('fitall').onclick = () => fitTo(boundsAll());
+svg.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  const [ux, uy] = toUser(ev.clientX, ev.clientY);
+  zoomAt(ux, uy, Math.exp(-ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.0016)));
+  hover(ev.clientX, ev.clientY);
+}, { passive: false });
+
+const ptrs = new Map();
+let drag = null, moved = false;
+svg.addEventListener('pointerdown', (ev) => {
+  svg.setPointerCapture(ev.pointerId);
+  ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
+  moved = false;
+  if (ptrs.size === 1) drag = { sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y };
+  else if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]), view: { ...view }, mid: toUser((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) };
+    moved = true;
+  }
+});
+svg.addEventListener('pointermove', (ev) => {
+  partsOnly = ev.shiftKey; lastXY = [ev.clientX, ev.clientY]; overCanvas = true;
+  const [ux, uy] = toUser(ev.clientX, ev.clientY);
+  $('coord').textContent = `x ${f1(ux)} · y ${f1(uy)}`;
+  if (!ptrs.has(ev.pointerId)) { hover(ev.clientX, ev.clientY); return; }
+  ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
+  if (!drag) return;
+  if (drag.pinch && ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    const f = Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch;
+    const v = drag.view, [mx, my] = drag.mid;
+    setView(mx - (mx - v.x) / f, my - (my - v.y) / f, v.w / f, v.h / f);
+    return;
+  }
+  const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
+  if (!moved && Math.hypot(dx, dy) < 5) { if (ev.pointerType === 'mouse') hover(ev.clientX, ev.clientY); return; }
+  moved = true; svg.classList.add('panning');
+  setView(drag.vx - dx * pxScale, drag.vy - dy * pxScale, view.w, view.h);
+});
+function endPtr(ev) {
+  if (!ptrs.has(ev.pointerId)) return;
+  ptrs.delete(ev.pointerId);
+  svg.classList.remove('panning');
+  if (ptrs.size === 0) {
+    if (!moved && ev.type === 'pointerup') click(ev.clientX, ev.clientY);
+    drag = null;
+  } else if (ptrs.size === 1) {
+    const [p] = [...ptrs.values()]; drag = { sx: p[0], sy: p[1], vx: view.x, vy: view.y };
+  }
+}
+svg.addEventListener('pointerup', endPtr);
+svg.addEventListener('pointercancel', endPtr);
+svg.addEventListener('pointerleave', (ev) => { overCanvas = false; if (ev.pointerType === 'mouse' && !pinned) clearHover(); });
+new ResizeObserver(() => refreshScale()).observe(svg);
+
+/* ---------- layers ---------- */
+const vis = { con: true, out: true, fill: true };
+function applyLayers() {
+  vis.con = $('t-con').checked; vis.out = $('t-out').checked; vis.fill = $('t-fill').checked;
+  G.con.style.display = vis.con ? '' : 'none';
+  G.parts.style.display = vis.fill || vis.out ? '' : 'none';
+  G.parts.classList.toggle('nofill', !vis.fill);   // outlines alone: parts fill with paper to hide the edges below
+  G.parts.classList.toggle('noout', !vis.out);
+  G.lab.style.display = $('t-lab').checked ? '' : 'none';
+  G.grid.style.display = $('t-grid').checked ? '' : 'none';
+  G.prev.style.display = $('t-prev').checked ? '' : 'none';
+  if (pinned && !pickable(pinned)) unpin();
+}
+for (const id of ['t-con', 't-out', 't-fill', 't-lab', 't-grid', 't-prev']) $(id).addEventListener('change', applyLayers);
+function pickable(h) { return h.type === 'part' ? (vis.fill || vis.out) : vis.con; }
+
+/* ---------- hit testing: nearest element wins ---------- */
+let overCanvas = false;
+let partsOnly = false;   // Shift held: skip the construction and pick the part under the pointer
+const TOL = 6;   // css px; small enough that the inside of a part stays reachable under the construction
+function offBy(e, p) { return e.type === 'circle' ? Math.abs(Math.hypot(p[0] - e.cx, p[1] - e.cy) - e.r) : Math.abs((p[0] - e.px) * e.dy - (p[1] - e.py) * e.dx); }
+function pick(clientX, clientY) {
+  const [x, y] = toUser(clientX, clientY);
+  const tol = TOL * pxScale;
+  let best = null, bd = Infinity;
+  if (vis.con && !partsOnly) {
+    for (const p of points) {
+      const d = Math.hypot(x - p.at[0], y - p.at[1]) - 3 * pxScale;   // points beat the curves through them
+      if (d < tol && d < bd) { bd = d; best = { type: 'point', ref: p }; }
+    }
+    for (const e of elems) {
+      const d = offBy(e, [x, y]);
+      if (d < tol && d < bd) { bd = d; best = { type: e.type, ref: e }; }
+    }
+  }
+  if (best) return best;
+  if (vis.fill || vis.out) {
+    const q = new DOMPoint(x, y);
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].fillEl.isPointInFill(q)) return { type: 'part', ref: parts[i] };
+  }
+  return null;
+}
+
+/* ---------- highlight ---------- */
+function clearHl() {
+  G.hl.replaceChildren();
+  G.con.classList.remove('dim');
+  document.querySelectorAll('.row-hot').forEach((n) => n.classList.remove('row-hot'));
+}
+function hlElem(e, strong) {
+  if (e.type === 'circle') {
+    el('circle', { class: 'h-el', cx: e.cx, cy: e.cy, r: e.r }, G.hl);
+    const s = 5 * pxScale;
+    el('path', { class: 'h-ctr', d: `M ${e.cx - s} ${e.cy} H ${e.cx + s} M ${e.cx} ${e.cy - s} V ${e.cy + s}` }, G.hl);
+  } else el('path', { class: 'h-el' + (e.hidden ? ' hidden' : ''), d: lineD(e) }, G.hl);
+  if (!strong) return;
+  if (e.segs.length) for (const s of e.segs) el('path', { class: 'h-arc', d: segD(s) }, G.hl);
+  else for (const pid of e.pids) el('path', { class: 'h-part ghost', d: partById.get(pid).d }, G.hl);
+}
+function hlParts(ids) {
+  if (!ids.length) return;
+  for (const id of ids) {
+    const p = partById.get(id), i = parts.indexOf(p);
+    el('path', { class: 'h-part', d: p.d, mask: `url(#pm-v${i})` }, G.hl);
+    el('path', { class: 'h-part hid', d: p.d, mask: `url(#pm-h${i})` }, G.hl);
+  }
+  document.querySelectorAll('#parts li.p').forEach((n) => { if (ids.includes(n.dataset.pid)) n.classList.add('row-hot'); });
+}
+function highlight(h) {
+  clearHl();
+  if (!h) return;
+  if (h.type === 'part') { hlParts([h.ref.id]); return; }
+  G.con.classList.add('dim');
+  if (h.type === 'point') {
+    const p = h.ref;
+    for (const n of [p.a, p.b]) { const e = byName.get(n); if (e) hlElem(e, false); }
+    for (const n of [p.a, p.b]) { const e = byName.get(n); if (e) for (const s of e.segs) if (s.loop === p.loop) el('path', { class: 'h-arc', d: segD(s) }, G.hl); }
+    el('circle', { class: 'h-dot', cx: p.at[0], cy: p.at[1] }, G.hl);
+    return;
+  }
+  if (h.type === 'group') { for (const e of h.ref) hlElem(e, true); return; }
+  hlElem(h.ref, true);
+}
+
+/* ---------- tooltip ---------- */
+const tip = $('tip');
+let pinned = null, hot = null;
+function partTags(ids) { return ids.map((id) => `<span class="tag">${esc(id)}</span>`).join('') || '—'; }
+function rawParts(list) { return (list || []).map((s) => `<span class="tag">${esc(s)}</span>`).join('') || '—'; }
+function tipHTML(h) {
+  const head = (kind, name) => `<div class="head"><span class="kind">${kind}</span><span class="name">${esc(name)}</span>${pinned === h ? '<span class="pin">đã ghim</span>' : ''}</div>`;
+  const row = (k, v, prose) => `<dt>${k}</dt><dd${prose ? ' class="prose"' : ''}>${v}</dd>`;
+  if (h.type === 'circle') {
+    const c = h.ref;
+    const kv = c.k === null || c.k === undefined
+      ? '<span class="tag">dẫn xuất</span> không theo thang'
+      : `k = ${minus(c.k)} → 100·φ<sup>${minus(c.k)}/2</sup> = ${(100 * Math.pow(PHI, c.k / 2)).toFixed(3)}`;
+    const arcs = c.segs.map((s) => `${esc(s.loop)}: ${minus(f2(s.start_angle_deg))}° → ${minus(f2(s.end_angle_deg))}° <span style="color:var(--muted)">(${f1(Math.abs(s.end_angle_deg - s.start_angle_deg))}°)</span>`).join('<br>') || '<span style="color:var(--muted)">không có cung trên vòng viền; dùng cả đường tròn</span>';
+    const tans = c.tans.map((t) => `<span class="tag yes">${esc(t.other)} · ${TAN_VI[t.kind] || esc(t.kind)}</span>`).join('');
+    return head('Đường tròn', c.name) + '<dl class="kv">' +
+      row('Tâm', pt([c.cx, c.cy])) + row('Bán kính', `r = ${f2(c.r)}`) + row('Bậc', kv) +
+      row('Cung viền', arcs) + (tans ? row('Tiếp xúc', tans, true) : '') +
+      row('Dùng cho', rawParts(c.parts), true) + (c.note ? row('Ghi chú', esc(c.note), true) : '') + '</dl>';
+  }
+  if (h.type === 'line') {
+    const l = h.ref, s = l.segs[0];
+    const through = s ? `${pt(s.start)} <span style="color:var(--muted)">điểm đầu đoạn viền</span>` : `${pt([l.px, l.py])} <span style="color:var(--muted)">điểm gốc của đường</span>`;
+    const segs = l.segs.map((q) => `${esc(q.loop)}: ${pt(q.start)} → ${pt(q.end)} <span style="color:var(--muted)">(${f1(Math.hypot(q.end[0] - q.start[0], q.end[1] - q.start[1]))})</span>`).join('<br>') || '<span style="color:var(--muted)">không có đoạn trên vòng viền; dùng làm đường cắt</span>';
+    const tans = l.tans.map((t) => `<span class="tag yes">${esc(t.other)} · ${TAN_VI[t.kind] || esc(t.kind)}</span>`).join('');
+    return head('Đường thẳng', l.name) + '<dl class="kv">' +
+      row('Góc', `${f2(l.angle_deg)}°`) + row('Hướng', `(${l.dx}, ${l.dy})`) + row('Đi qua', through) +
+      row('Đường ẩn', l.hidden ? '<span class="tag yes">có</span> chạy dưới mảng nằm trên' : 'không', true) +
+      row('Đoạn viền', segs) + (tans ? row('Tiếp xúc', tans, true) : '') + row('Dùng cho', rawParts(l.parts), true) + (l.note ? row('Ghi chú', esc(l.note), true) : '') + '</dl>';
+  }
+  if (h.type === 'point') {
+    const p = h.ref;
+    const what = p.type === 'tan' ? (TAN_VI[p.kind] ? TAN_VI[p.kind] : 'nối tiếp tuyến') : 'góc nhọn, nối không tiếp tuyến';
+    return head(p.type === 'tan' ? 'Điểm tiếp xúc' : 'Góc', `${p.a} → ${p.b}`) + '<dl class="kv">' +
+      row('Vị trí', pt(p.at)) + row('Kiểu nối', esc(what), true) + row('Vòng', `${esc(p.loop)} · ${partTags(p.lpids)}`, true) +
+      row('Lệch', [p.a, p.b].map((n) => { const e = byName.get(n); if (!e) return ''; const d = offBy(e, p.at); return `<span class="tag${d > 0.3 ? ' yes' : ''}">${esc(n)} ${f2(d)}</span>`; }).join(''), true) + '</dl>';
+  }
+  const p = h.ref;
+  return head('Mảng', p.id) + '<dl class="kv">' +
+    row('Nhóm', `${esc(groupName(p.group))} <span style="color:var(--muted)">(${esc(p.group)})</span>`, true) +
+    row('Màu', `<span class="swatch" style="background:${esc(p.fill)}"></span>${esc(p.color_name)} · ${esc(p.fill)}`) +
+    row('Lớp', `${p.z + 1} / ${parts.length}`) +
+    row('Dựng hình', esc(p.construction), true) +
+    (p.elems.length ? row('Phần tử', p.elems.map((n) => `<span class="tag">${esc(n)}</span>`).join(''), true) : '') + '</dl>';
+}
+let lastXY = [0, 0];
+function showTip(h, x, y) {
+  tip.innerHTML = tipHTML(h);
+  tip.classList.add('show');
+  tip.classList.toggle('pinned', pinned === h);
+  placeTip(x, y);
+}
+function placeTip(x, y) {
+  lastXY = [x, y];
+  if (window.innerWidth <= 600) { tip.style.transform = ''; return; }
+  const r = tip.getBoundingClientRect(), m = 16;
+  let lx = x + 16, ly = y + 16;
+  if (lx + r.width > window.innerWidth - m) lx = x - 16 - r.width;
+  if (ly + r.height > window.innerHeight - m) ly = window.innerHeight - m - r.height;
+  lx = Math.max(m, lx); ly = Math.max(m, ly);
+  tip.style.left = lx + 'px'; tip.style.top = ly + 'px';
+}
+function hideTip() { tip.classList.remove('show', 'pinned'); }
+function same(a, b) { return a && b && a.type === b.type && a.ref === b.ref; }
+function hover(x, y) {
+  if (pinned || playing) return;
+  const h = pick(x, y);
+  if (!same(h, hot)) { hot = h; highlight(h); if (h) showTip(h, x, y); else hideTip(); }
+  else if (h) placeTip(x, y);
+}
+function clearHover() { hot = null; highlight(null); hideTip(); }
+function click(x, y) {
+  if (playing) return;
+  const h = pick(x, y);
+  if (!h || (pinned && same(h, pinned))) { unpin(); hover(x, y); return; }
+  pinned = h; hot = h; highlight(h); showTip(h, x, y);
+}
+function unpin() { pinned = null; clearHover(); }
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') unpin(); if (ev.key === 'Shift' && !partsOnly) { partsOnly = true; if (overCanvas) { hot = null; hover(...lastXY); } } });
+document.addEventListener('keyup', (ev) => { if (ev.key === 'Shift' && partsOnly) { partsOnly = false; if (overCanvas) { hot = null; hover(...lastXY); } } });
+
+/* ---------- side panel ---------- */
+$('vbinfo').textContent = `${VW} × ${VH}`;
+$('formula').innerHTML = `${esc(D.scale_formula).replace('phi', 'φ').replace(' * ', '·')} · φ = ${PHI.toFixed(6)}`;
+const nC = D.circles.length, nL = D.lines.length;
+$('stats').innerHTML = [[nC, 'đường tròn'], [nL, 'đường thẳng'], [parts.length, 'mảng'], [points.filter((p) => p.type === 'tan').length, 'tiếp xúc']]
+  .map(([n, t]) => `<div><b>${n}</b><span>${t}</span></div>`).join('');
+
+const pal = new Map();
+for (const p of parts) { const k = p.fill.toLowerCase(); if (!pal.has(k)) pal.set(k, { hex: p.fill, name: p.color_name, ids: [] }); pal.get(k).ids.push(p.id); }
+$('palinfo').textContent = `${pal.size} màu`;
+for (const c of pal.values()) {
+  const d = document.createElement('div'); d.className = 'sw';
+  d.innerHTML = `<span class="chip-col" style="background:${esc(c.hex)}"></span><div><b>${esc(c.name)}</b><span class="mono">${esc(c.hex)} · ${c.ids.length} mảng</span></div>`;
+  d.addEventListener('pointerenter', () => { if (!pinned) { clearHl(); hlParts(c.ids); } });
+  d.addEventListener('pointerleave', () => { if (!pinned) clearHl(); });
+  $('palette').appendChild(d);
+}
+
+const ks = new Map();
+for (const e of elems) if (e.type === 'circle') { const k = e.k === null || e.k === undefined ? 'derived' : e.k; if (!ks.has(k)) ks.set(k, []); ks.get(k).push(e); }
+const kRows = [...ks.keys()].filter((k) => k !== 'derived').sort((a, b) => a - b);
+if (ks.has('derived')) kRows.push('derived');
+const maxCount = Math.max(...[...ks.values()].map((v) => v.length));
+for (const k of kRows) {
+  const list = ks.get(k);
+  const tr = document.createElement('tr');
+  const r = k === 'derived' ? '—' : (D.scale[String(k)] !== undefined ? Number(D.scale[String(k)]).toFixed(3) : (100 * Math.pow(PHI, k / 2)).toFixed(3));
+  tr.innerHTML = `<td class="num" style="text-align:left">${k === 'derived' ? 'dẫn xuất' : minus(k)}</td><td class="num">${r}</td><td class="num">${list.length}</td><td style="width:70px"><span class="bar" style="width:${Math.max(4, (list.length / maxCount) * 64)}px"></span></td>`;
+  tr.title = list.map((e) => e.name).join(', ');
+  tr.addEventListener('pointerenter', () => { if (!pinned && vis.con) highlight({ type: 'group', ref: list }); });
+  tr.addEventListener('pointerleave', () => { if (!pinned) clearHl(); });
+  $('scale').appendChild(tr);
+}
+
+let lastGroup = null;
+for (const p of parts) {
+  if (p.group !== lastGroup) {
+    const g = document.createElement('li'); g.className = 'grp'; g.textContent = `${groupName(p.group)} · ${p.group}`; $('parts').appendChild(g); lastGroup = p.group;
+  }
+  const li = document.createElement('li'); li.className = 'p'; li.dataset.pid = p.id;
+  li.innerHTML = `<span class="z mono">${p.z + 1}</span><span class="dot" style="background:${esc(p.fill)}"></span><span class="mono">${esc(p.id)}</span><span class="hex mono">${esc(p.color_name)}</span>`;
+  li.addEventListener('pointerenter', () => { if (!pinned) { clearHl(); hlParts([p.id]); } });
+  li.addEventListener('pointerleave', () => { if (!pinned) clearHl(); });
+  $('parts').appendChild(li);
+}
+
+const LEG = [
+  ['<line x1="0" y1="7" x2="34" y2="7" stroke="var(--con)" stroke-width="1"/>', 'Đường dựng: đường tròn, đường thẳng'],
+  ['<line x1="0" y1="7" x2="34" y2="7" stroke="var(--con)" stroke-width="1" stroke-dasharray="6 4"/>', 'Đường ẩn: chạy dưới mảng nằm trên'],
+  ['<line x1="0" y1="7" x2="34" y2="7" stroke="var(--con)" stroke-width="1" stroke-dasharray="1.5 3"/>', 'Đường lùi: song song hoặc đồng tâm với đường gốc, lùi 1 vào dưới mảng phủ lên'],
+  ['<path d="M 13 7 H 21 M 17 3 V 11" stroke="var(--con)" stroke-width="1.2"/>', 'Tâm đường tròn'],
+  ['<circle cx="17" cy="7" r="3.4" fill="var(--con)" stroke="var(--paper)"/>', 'Điểm tiếp xúc (nối trơn)'],
+  ['<rect x="14.4" y="4.4" width="5.2" height="5.2" fill="var(--paper)" stroke="var(--con)" stroke-width="1.1"/>', 'Góc nhọn (nối gãy)'],
+  ['<path d="M 2 11 Q 17 -3 32 11" fill="none" stroke="var(--outline)" stroke-width="1.2"/>', 'Nét viền của mảng'],
+  ['<path d="M 2 11 Q 17 -3 32 11" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="4 3"/>', 'Mảng đang chọn: phần viền bị mảng trên che'],
+  ['<path d="M 2 11 Q 17 -3 32 11" fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round"/>', 'Đang chọn: cung nằm trên phần tử'],
+];
+$('legend').innerHTML = LEG.map(([s, t]) => `<div><svg width="34" height="14" viewBox="0 0 34 14">${s}</svg><span>${t}</span></div>`).join('');
+
+/* ---------- theme ---------- */
+const mq = window.matchMedia('(prefers-color-scheme: dark)');
+let theme = null;
+try { theme = localStorage.getItem('chimlac-bp-theme'); } catch (e) { theme = null; }
+function isDark() { return theme ? theme === 'dark' : mq.matches; }
+function applyTheme() {
+  if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme;
+  $('theme').textContent = isDark() ? '☀ Sáng' : '☾ Tối';
+}
+$('theme').onclick = () => {
+  theme = isDark() ? 'light' : 'dark';
+  try { localStorage.setItem('chimlac-bp-theme', theme); } catch (e) { /* storage unavailable */ }
+  applyTheme();
+};
+mq.addEventListener('change', applyTheme);
+applyTheme();
+
+/* ---------- play: construction -> outlines -> fill ---------- */
+let playing = false, anims = [];
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function play() {
+  if (playing) { stop(); return; }
+  unpin(); playing = true;
+  $('play').textContent = '■ Dừng';
+  for (const id of ['t-con', 't-out', 't-fill']) $(id).checked = true;
+  applyLayers();
+  const k = reduce ? 0.25 : 1;
+  // order: elements in loop order (first use), then the rest
+  const order = [];
+  for (const ln of loopNames) for (const s of D.loops[ln].segments) { const e = byName.get(s.element); if (e && !order.includes(e)) order.push(e); }
+  for (const e of elems) if (!order.includes(e)) order.push(e);
+  let t = 150 * k;
+  const step = 70 * k, dur = 700 * k;
+  const add = (node, frames, delay, d) => { anims.push(node.animate(frames, { duration: d, delay, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'backwards' })); };
+  for (const p of points) add(p.node, [{ opacity: 0 }, { opacity: 0 }], 0, 1);
+  for (const e of elems) if (e.cross) add(e.cross, [{ opacity: 0 }, { opacity: 0 }], 0, 1);
+  for (const e of order) {
+    if (e.type === 'circle') {
+      add(e.node, [{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }], t, dur);
+      add(e.cross, [{ opacity: 0 }, { opacity: 1 }], t, 200 * k);
+    } else add(e.node, [{ opacity: 0 }, { opacity: 1 }], t, dur);
+    t += step;
+  }
+  t += dur * 0.6;
+  for (const p of points) add(p.node, [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'none' }], t + Math.random() * 300 * k, 300 * k);
+  for (const p of points) p.node.style.transformBox = 'fill-box', p.node.style.transformOrigin = 'center';
+  t += 500 * k;
+  for (const p of parts) { add(p.outEl, [{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }], t, 900 * k); t += 80 * k; }
+  t += 800 * k;
+  // fills start as paper, so the outlines drawn before them already hide the edges below
+  const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
+  for (const p of parts) { add(p.fillEl, [{ fill: paper }, { fill: p.fill }], t, 450 * k); t += 70 * k; }
+  t += 450 * k;
+  Promise.all(anims.map((a) => a.finished)).then(() => { if (playing) stop(); }, () => {});
+}
+function stop() {
+  for (const a of anims) a.cancel();
+  anims = []; playing = false;
+  $('play').textContent = '▶ Dựng hình';
+}
+$('play').onclick = play;
+
+/* ---------- start ---------- */
+applyLayers();
+fitFrame();
+requestAnimationFrame(() => refreshScale());
+})();
+</script>
+</body>
+</html>

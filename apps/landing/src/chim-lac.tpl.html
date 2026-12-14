@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chuyện chim Lạc · Meng</title>
+<meta name="description" content="Linh vật của Meng là chim Lạc, không phải gà con. Nó tự kể đời mình: từ mặt trống đồng Đông Sơn hơn 2.000 năm trước, qua bản vẽ đầu tiên, tới con chim tròn bây giờ.">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Chuyện chim Lạc · Meng">
+<meta property="og:description" content="Tôi không phải gà con. Tôi là chim Lạc, và đây là đời tôi.">
+<meta property="og:image" content="https://meng.nguyenhuydong.com/share-chim-lac.jpg">
+<meta property="og:url" content="https://meng.nguyenhuydong.com/chim-lac">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png?v=2">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2">
+<link rel="canonical" href="https://meng.nguyenhuydong.com/chim-lac">
+<meta name="theme-color" content="#2e1309">
+<link rel="preload" href="fonts/DelaGothicOne-VietLatin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/AlloVariableFriendly.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Dela Gothic One"; src: url("fonts/DelaGothicOne-VietLatin.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Allo"; src: url("fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+/* Tokens and m- classes are the landing's own (Meng 2, Landing surface). Classes of this block are cl-. */
+:root {
+  color-scheme: light;
+  --paper: #f3eee6; --surface: #ffffff; --cream: #fdf4db; --sunk: #ece4d6;
+  --ink: #1f0b05; --ink-soft: #5c3a2a; --ink-muted: #6f6154; --line: #d8c9b0;
+  --red: #e03523; --red-deep: #c62a1a; --on-red: #ffffff;
+  --yellow: #ffd23f; --amber: #f0a820; --salmon: #f59a83; --sky: #c9ddf7; --night: #2e1309; --bronze: #9a5b12;
+  --font-display: "Dela Gothic One", "Allo", system-ui, sans-serif;
+  --font-sans: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --shadow-1: 2px 2px 0 var(--ink); --shadow-2: 4px 4px 0 var(--ink); --shadow-3: 6px 6px 0 var(--ink); --shadow-4: 8px 8px 0 var(--ink);
+  --gutter: clamp(16px, 4vw, 40px);
+  --spring: cubic-bezier(.3, 1.5, .5, 1);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.55 var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h2, h3, p, ol, ul, dl, dd, figure { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+img, svg { display: block; max-width: 100%; }
+button { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+::selection { background: var(--yellow); color: var(--ink); }
+.l-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.m-display { font-family: var(--font-display); font-weight: 400; word-spacing: .18em; text-transform: uppercase; text-wrap: balance; }
+.m-btn { --lift: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px; border: 3px solid var(--ink); border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: var(--lift) var(--lift) 0 var(--ink); font: 800 14px/1 var(--font-sans); letter-spacing: .03em; text-transform: uppercase; text-decoration: none; white-space: nowrap; cursor: pointer; transition: translate .12s ease-out, box-shadow .12s ease-out, scale .3s var(--spring), opacity .3s; }
+.m-btn:hover { translate: calc(var(--lift) / 2) calc(var(--lift) / 2); box-shadow: calc(var(--lift) / 2) calc(var(--lift) / 2) 0 var(--ink); }
+.m-btn:active { translate: var(--lift) var(--lift); box-shadow: 0 0 0 var(--ink); }
+.m-btn:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.m-btn--primary { background: var(--red-deep); color: var(--on-red); }
+.m-btn--yellow { background: var(--yellow); }
+.m-btn--lg { --lift: 6px; min-height: 52px; padding: 10px 24px; font-size: 16px; }
+.m-btn--sm { --lift: 2px; min-height: 36px; padding: 6px 14px; font-size: 13px; border-width: 2.5px; }
+.m-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--surface); color: var(--ink); font: 800 12px/1 var(--font-sans); letter-spacing: .02em; white-space: nowrap; }
+.m-badge--yellow { background: var(--yellow); }
+.m-sticker { min-height: 32px; padding: 5px 12px; border-width: 2.5px; font-size: 13px; box-shadow: var(--shadow-1); rotate: -3deg; }
+.m-window { overflow: hidden; border: 3px solid var(--ink); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-4); }
+.m-window__bar { display: flex; align-items: flex-end; gap: 6px; height: 44px; padding: 0 14px; border-bottom: 3px solid var(--ink); background: var(--cream); }
+.m-window__bar > i { flex: none; align-self: center; width: 11px; height: 11px; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); }
+
+/* ---------- page frame: header, closing, footer ---------- */
+.cl-top { position: relative; z-index: 20; box-sizing: border-box; height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 var(--gutter); background: var(--paper); border-bottom: 3px solid var(--ink); }
+.cl-top__logo { display: inline-flex; border-radius: 8px; }
+.cl-top__logo img { width: 112px; height: auto; }
+.cl-top__nav { display: flex; align-items: center; gap: 10px; }
+.cl-top a:focus-visible, .cl-foot a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.cl-end { padding: clamp(64px, 10vh, 104px) var(--gutter); background: var(--red-deep); color: var(--on-red); text-align: center; }
+.cl-end__in { max-width: 760px; margin-inline: auto; display: grid; justify-items: center; gap: 18px; }
+.cl-end h2 { font-size: clamp(30px, 4.4vw, 54px); line-height: 1.1; }
+.cl-end p { font: 500 18px/27px var(--font-sans); color: #fff3ee; }
+.cl-end__cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 6px; }
+.cl-foot { padding: 28px var(--gutter) max(28px, env(safe-area-inset-bottom)); background: var(--night); color: #d9c7a8; font-size: 13px; line-height: 19px; }
+.cl-foot__in { max-width: 1120px; margin-inline: auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+.cl-foot a { color: var(--cream); }
+@media (max-width: 560px) { .cl-top__home { display: none; } .cl-top__logo img { width: 96px; } }
+
+/* ---------- the block ---------- */
+.cl-story { position: relative; border-bottom: 3px solid var(--ink); --stage-h: 100vh; }
+@supports (height: 100svh) { .cl-story { --stage-h: 100svh; } }
+.cl-track { margin-top: calc(-1 * var(--stage-h)); pointer-events: none; }
+.cl-beat { height: calc(var(--h) * var(--stage-h) / 100); }
+.cl-tail { height: calc(var(--stage-h) * .9); }
+
+.cl-stage {
+  position: sticky; top: 0; height: var(--stage-h); overflow: hidden; isolation: isolate; color: var(--ink);
+  display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+  column-gap: clamp(24px, 4vw, 64px); row-gap: 16px;
+  padding: clamp(18px, 3.4vh, 40px) var(--gutter) max(14px, env(safe-area-inset-bottom));
+  transition: color .5s;
+}
+.cl-stage[data-bg="night"] { color: var(--cream); }
+
+.cl-bg { position: absolute; inset: 0; z-index: -1; }
+.cl-bg > div { position: absolute; inset: 0; opacity: 0; transition: opacity .6s ease; overflow: hidden; }
+.cl-stage[data-bg="paper"] .bg-paper, .cl-stage[data-bg="night"] .bg-night, .cl-stage[data-bg="cream"] .bg-cream, .cl-stage[data-bg="yellow"] .bg-yellow { opacity: 1; }
+.bg-paper { background: var(--paper); }
+.bg-night { background: radial-gradient(120% 90% at 70% 45%, #4a210f 0, var(--night) 62%); }
+.bg-night .cl-band { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 56px; opacity: .55; }
+.cl-band__rule { fill: none; stroke: var(--amber); stroke-width: 1; opacity: .7; }
+.cl-band__teeth { fill: var(--amber); fill-rule: evenodd; }
+.cl-band__chain { fill: var(--amber); fill-rule: evenodd; opacity: .8; }
+.cl-band__bird { fill: var(--yellow); fill-rule: evenodd; }
+.cl-band__ring { fill: none; stroke: var(--amber); stroke-width: 1.4; }
+.cl-band__dot { fill: var(--amber); }
+.bg-cream { background-color: var(--cream); background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 32px 32px; background-position: -1px -1px; }
+.bg-yellow { background: var(--yellow); }
+.bg-yellow::before { content: ""; position: absolute; left: 66%; top: 50%; width: 170vmax; aspect-ratio: 1; translate: -50% -50%; background: repeating-conic-gradient(from 0deg, #ffc21a 0 6deg, transparent 6deg 12deg); border-radius: 50%; mask: radial-gradient(circle, #000 12%, transparent 60%); animation: cl-spin 120s linear infinite; }
+@keyframes cl-spin { to { rotate: 360deg; } }
+
+/* head */
+.cl-head { grid-column: 1; grid-row: 1; display: grid; justify-items: start; gap: 14px; padding-top: 4px; }
+.cl-head .m-badge { background: var(--yellow); }
+.cl-stage[data-bg="yellow"] .cl-head .m-badge { background: var(--surface); }
+.cl-title { font-size: clamp(30px, 1.6vw + 18px, 46px); line-height: 1.06; }
+.cl-title .r { color: var(--red-deep); }
+.cl-stage[data-bg="night"] .cl-title .r { color: var(--yellow); }
+.cl-head.swap { animation: cl-swap .45s ease-out; }
+@keyframes cl-swap { 0% { opacity: 0; translate: 0 10px; } 100% { opacity: 1; translate: 0 0; } }
+
+/* chapter nav */
+.cl-nav { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; display: flex; align-items: center; gap: 10px; }
+.cl-pills { display: inline-flex; gap: 2px; padding: 3px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--surface); color: var(--ink); }
+.cl-pills button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; font: 800 13px/1 var(--font-sans); cursor: pointer; }
+.cl-pills button b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor; font-size: 11px; }
+.cl-pills button[aria-current="step"] { background: var(--ink); color: var(--yellow); }
+.cl-pills button:focus-visible, .cl-skip:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.cl-skip { min-height: 40px; padding: 0 14px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--surface); color: var(--ink); font: 800 13px/1 var(--font-sans); letter-spacing: .03em; text-transform: uppercase; cursor: pointer; box-shadow: var(--shadow-1); }
+.cl-skip:hover { background: var(--sunk); }
+
+/* visual area */
+.cl-vis { grid-column: 2; grid-row: 2; position: relative; container-type: size; min-height: 0; }
+.cl-scene { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; visibility: hidden; translate: 0 18px; transition: opacity .45s ease, translate .45s ease, visibility 0s linear .45s; }
+.cl-scene.is-on { opacity: 1; visibility: visible; translate: 0 0; transition: opacity .45s ease, translate .45s ease, visibility 0s; }
+
+/* intro: name tag */
+.cl-name { width: min(88cqw, 540px, calc(70cqh * 1.35)); aspect-ratio: 1.35; display: grid; grid-template-rows: auto 1fr; border: 3px solid var(--ink); border-radius: 22px; background: var(--surface); box-shadow: var(--shadow-4); overflow: hidden; rotate: -4deg; }
+.cl-name__top { display: grid; justify-items: center; padding: 16px 16px 12px; background: var(--red-deep); color: var(--on-red); border-bottom: 3px solid var(--ink); }
+.cl-name__top b { font: 400 clamp(24px, 6cqw, 40px)/1 var(--font-display); text-transform: uppercase; word-spacing: .18em; }
+.cl-name__top span { font: 800 clamp(13px, 2.6cqw, 16px)/1.4 var(--font-sans); letter-spacing: .12em; text-transform: uppercase; }
+.cl-name__body { position: relative; display: grid; place-items: center; align-content: center; gap: 4px; padding: 10px 18px 18px; }
+.cl-name__ga { position: relative; font: 800 clamp(22px, min(7cqw, 8.5cqh), 44px)/1.1 var(--font-sans); color: var(--ink-muted); }
+.cl-name__ga svg { position: absolute; left: -6%; top: 50%; width: 112%; height: 70%; translate: 0 -50%; overflow: visible; }
+.cl-name__ga path { fill: none; stroke: var(--red-deep); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.cl-name__lac { font: 400 clamp(28px, min(10cqw, 12cqh), 64px)/1.05 var(--font-display); color: var(--red-deep); text-transform: uppercase; word-spacing: .14em; rotate: -3deg; scale: 0; }
+.cl-stage[data-beat="intro"] .cl-name__ga path { stroke-dashoffset: 0; transition: stroke-dashoffset .5s ease-out .5s; }
+.cl-stage[data-beat="intro"] .cl-name__lac { scale: 1; transition: scale .5s var(--spring) 1s; }
+
+/* chapter 1: the drum photo */
+.cl-photo { --pw: min(100cqw, calc((100cqh - 64px) * 4 / 3)); position: relative; width: var(--pw); }
+.cl-photo__win { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border: 3px solid var(--ink); border-radius: 18px; background: #120804; box-shadow: 8px 8px 0 var(--amber); }
+.cl-cam { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; will-change: transform; }
+.cl-cam img { position: absolute; display: block; max-width: none; user-select: none; -webkit-user-drag: none; }
+.cl-l0 { left: 0; top: 0; width: 100%; height: 100%; }
+.cl-l1 { left: 0; top: 15%; width: 40%; height: 40%; opacity: 0; }
+.cl-l2 { left: 11%; top: 34%; width: 20%; height: 20%; opacity: 0; }
+.cl-l1, .cl-l2 { -webkit-mask: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent), linear-gradient(transparent, #000 7%, #000 93%, transparent); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent), linear-gradient(transparent, #000 7%, #000 93%, transparent); mask-composite: intersect; }
+.cl-ann { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.cl-ann path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 2; stroke-dashoffset: 1; transition: stroke-dashoffset .2s; }
+.cl-ann .ink { stroke: rgb(18 6 2 / .55); stroke-width: 4; }
+.cl-ann .hi { stroke: var(--yellow); stroke-width: 2.1; }
+.cl-stage.is-mark .cl-ann .m1 path, .cl-stage.is-rings .cl-ann .m2 path { stroke-dashoffset: 0; transition: stroke-dashoffset .75s ease-out var(--d, 0s); }
+.cl-tag { position: absolute; z-index: 2; translate: -50% -50%; scale: 0; padding: 5px 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1); font: 800 13px/1.1 var(--font-sans); white-space: nowrap; transition: scale .2s; }
+.cl-stage.is-mark .cl-tag.m1, .cl-stage.is-rings .cl-tag.m2 { scale: 1; transition: scale .35s var(--spring) var(--d, 0s); }
+.cl-tag.m2 { background: var(--yellow); }
+.cl-zoom { position: absolute; z-index: 2; right: 12px; top: 12px; padding: 5px 10px; border-radius: 999px; background: var(--ink); color: var(--yellow); font: 800 12px/1 var(--font-sans); letter-spacing: .04em; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .3s; }
+.cl-stage[data-beat="zoom"] .cl-zoom, .cl-stage.is-mark .cl-zoom { opacity: 1; }
+.cl-label { position: absolute; z-index: 3; left: 18px; top: calc(var(--pw) * .75); translate: 0 -50%; display: grid; gap: 1px; padding: 7px 14px 8px; border: 2.5px solid var(--ink); border-radius: 12px; background: var(--cream); color: var(--ink); box-shadow: var(--shadow-2); rotate: -2deg; font: 600 12px/1.3 var(--font-sans); }
+.cl-label b { font: 800 14px/1.25 var(--font-sans); }
+.cl-credit { margin-top: 34px; font: 500 12px/1.4 var(--font-sans); opacity: .72; text-align: right; }
+
+/* chapter 2: v1 */
+.cl-v1 { position: relative; width: min(94cqw, calc(78cqh * 830 / 573)); aspect-ratio: 830 / 573; }
+.cl-v1 img, .cl-v1__b { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cl-v1__a { transition: opacity .4s; }
+.cl-v1__b { overflow: hidden; opacity: 0; transition: opacity .3s; }
+.cl-stage.is-build .cl-v1__a { opacity: .09; }
+.cl-stage.is-build .cl-v1__b { opacity: 1; }
+.cl-v1__b .c, .cl-v1__b .ln, .cl-v1__b .art { stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+.cl-v1__b .x, .cl-v1__b text { opacity: 0; }
+.cl-v1__b .j { scale: 0; transform-box: fill-box; transform-origin: center; }
+.cl-v1__b .art { fill-opacity: 0; stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; }
+.cl-v1__b.go .c, .cl-v1__b.go .ln { stroke-dashoffset: 0; transition: stroke-dashoffset .75s cubic-bezier(.45, 0, .2, 1) var(--t); }
+.cl-v1__b.go .x, .cl-v1__b.go text { opacity: 1; transition: opacity .25s var(--t); }
+.cl-v1__b.go .j { scale: 1; transition: scale .35s var(--spring) var(--t); }
+.cl-v1__b.go .art { fill-opacity: 1; stroke-dashoffset: 0; stroke-opacity: 0; transition: stroke-dashoffset .8s ease-in-out var(--t), fill-opacity .45s ease var(--tf), stroke-opacity .7s ease var(--te); }
+.cl-v1__again { position: absolute; right: 4%; top: calc(100% + 10px); display: inline-flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; opacity: 0; scale: .8; pointer-events: none; transition: opacity .2s, scale .2s; }
+.cl-v1__again svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.cl-stage.is-build .cl-v1__again { opacity: 1; scale: 1; pointer-events: auto; transition: opacity .3s 4.4s, scale .35s var(--spring) 4.4s; }
+.cl-v1__again:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+@container (max-width: 560px) { .cl-v1__b #v1-construction { stroke-width: 1.4; } .cl-v1__b .art { stroke-width: 3; } }
+.cl-v1__date { position: absolute; left: 6%; bottom: 2%; }
+.cl-fav { width: min(94cqw, 560px); display: grid; justify-items: center; gap: clamp(14px, 4cqh, 28px); }
+.cl-fav__win { width: 100%; }
+.cl-fav__tab { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; border: 2.5px solid var(--ink); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--surface); font: 600 13px/1 system-ui, sans-serif; color: #222; translate: 0 3px; }
+.cl-fav__tab img { width: 16px; height: 16px; image-rendering: auto; }
+.cl-fav__tab--off { background: transparent; border-color: transparent; color: #6b6b6b; }
+.cl-fav__tab .hi { outline: 2px dashed var(--red-deep); outline-offset: 3px; border-radius: 2px; }
+.cl-fav__page { display: grid; gap: 10px; padding: 18px 20px 22px; }
+.cl-fav__page i { display: block; height: 10px; border-radius: 6px; background: var(--sunk); }
+.cl-fav__page i:nth-child(2) { width: 84%; } .cl-fav__page i:nth-child(3) { width: 62%; }
+.cl-fav__zoom { display: flex; align-items: center; gap: clamp(12px, 3cqw, 24px); }
+.cl-fav__loupe { width: min(38cqw, 40cqh, 200px); aspect-ratio: 1; border: 4px solid var(--ink); border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-3); overflow: hidden; }
+.cl-fav__loupe img { width: 100%; height: 100%; image-rendering: pixelated; }
+.cl-fav__cap { display: grid; gap: 8px; justify-items: start; max-width: 200px; }
+.cl-fav__cap b { font: 400 clamp(22px, 5cqw, 34px)/1 var(--font-display); }
+.cl-fav__cap span { font: 700 14px/1.4 var(--font-sans); color: var(--ink-soft); }
+
+/* chapter 3: squash into the round bird */
+.cl-sq { position: relative; width: min(64cqw, 64cqh, 430px); aspect-ratio: 1; }
+.cl-sq__v1 { position: absolute; left: -16%; top: 14%; width: 132%; max-width: none; transform-origin: 51% 46%; }
+.cl-sq__me { position: absolute; inset: 0; width: 100%; height: 100%; scale: 0; transform-origin: 50% 85%; }
+.cl-sq__poof { position: absolute; left: 52%; top: 50%; width: 112%; height: 112%; translate: -50% -50%; overflow: visible; opacity: 0; }
+.cl-sq__poof path { fill: none; stroke: var(--red-deep); stroke-width: 3.5; stroke-linecap: round; }
+.cl-sq__tag { position: absolute; right: 2%; bottom: 4%; opacity: 0; }
+.cl-sq.play .cl-sq__v1 { animation: cl-sqv1 .9s ease-in forwards; }
+.cl-sq.play .cl-sq__poof { animation: cl-poof .42s ease-out .86s forwards; }
+.cl-sq.play .cl-sq__me { animation: cl-sqme .75s var(--spring) .86s forwards; }
+.cl-sq.play .cl-sq__tag { opacity: 1; transition: opacity .3s 1.5s; }
+@keyframes cl-sqv1 { 0% { transform: none; } 30% { transform: scale(1.08, .78); } 62% { transform: scale(.56, .6) rotate(-8deg); } 88% { transform: scale(.1) rotate(18deg); opacity: 1; } 100% { transform: scale(0); opacity: 0; } }
+@keyframes cl-poof { 0% { opacity: 0; scale: .45; } 15% { opacity: 1; } 100% { opacity: 0; scale: 1.2; } }
+@keyframes cl-sqme { 0% { scale: 0; } 55% { scale: 1.12 .9; } 78% { scale: .96 1.04; } 100% { scale: 1; } }
+.cl-sq.done .cl-sq__v1 { opacity: 0; animation: none; }
+.cl-sq.done .cl-sq__me { scale: 1; animation: none; }
+.cl-sq.done .cl-sq__tag { opacity: 1; }
+
+/* household book */
+.cl-hk { position: relative; width: min(100cqw, 720px); max-height: 100cqh; display: grid; grid-template-rows: auto minmax(0, 1fr); border: 3px solid var(--ink); border-radius: 18px; background: var(--cream); box-shadow: var(--shadow-4); overflow: hidden; }
+.cl-hk__head { display: grid; gap: 4px; padding: 14px 20px 12px; border-bottom: 3px solid var(--ink); background: var(--red-deep); color: var(--on-red); }
+.cl-hk__head h3 { font: 400 clamp(22px, 4cqw, 30px)/1 var(--font-display); text-transform: uppercase; word-spacing: .18em; }
+.cl-hk__head p { font: 600 13px/1.4 var(--font-sans); }
+.cl-hk__rows { display: grid; align-content: start; overflow: auto; }
+.cl-hk__row { display: grid; grid-template-columns: clamp(96px, 20cqw, 132px) minmax(0, 1fr); gap: 16px; align-items: center; padding: 12px 20px; border-top: 2px dashed var(--line); }
+.cl-hk__row:first-child { border-top: 0; }
+.cl-hk__pic { aspect-ratio: 4 / 3; border: 2.5px solid var(--ink); border-radius: 8px; background: var(--surface); overflow: hidden; display: grid; place-items: center; }
+.cl-hk__pic { position: relative; }
+.cl-hk__pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cl-hk__pic--v1 img, .cl-hk__pic--me img { object-fit: contain; padding: 6%; }
+.cl-hk__pic--me img { padding: 9% 7% 5%; }
+.cl-hk__pic--me { background: var(--yellow); }
+.cl-hk dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
+.cl-hk dl div { display: grid; gap: 0; }
+.cl-hk dt { font: 800 10.5px/1.3 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+.cl-hk dd { font: 600 14px/1.35 var(--font-sans); }
+.cl-hk dd b { font-weight: 800; }
+.cl-hk .nd { grid-column: 1 / -1; }
+.cl-hk__stamp { position: absolute; right: 18px; top: 62px; display: grid; place-items: center; align-content: center; width: 116px; aspect-ratio: 1; border: 4px double var(--red-deep); border-radius: 50%; color: var(--red-deep); text-align: center; rotate: -14deg; scale: 2.4; opacity: 0; mix-blend-mode: multiply; }
+.cl-hk__stamp span { font: 800 10px/1.2 var(--font-sans); letter-spacing: .12em; text-transform: uppercase; }
+.cl-hk__stamp b { font: 400 15px/1.05 var(--font-display); text-transform: uppercase; }
+.cl-stage[data-beat="hk"] .cl-hk__stamp { scale: 1; opacity: .9; transition: scale .35s cubic-bezier(.5, 0, .6, 1.6) 1.1s, opacity .1s 1.1s; }
+@container (max-width: 560px) {
+  .cl-hk__row { gap: 12px; padding: 10px 14px; }
+  .cl-hk dl { grid-template-columns: minmax(0, 1fr); }
+  .cl-hk dl .opt { display: none; }
+  .cl-hk__stamp { width: 92px; right: 10px; top: 54px; }
+  .cl-hk__stamp b { font-size: 12px; }
+}
+@container (max-height: 470px) { .cl-hk dl .opt2 { display: none; } .cl-hk__row { padding-block: 8px; } }
+@container (max-height: 360px) {
+  .cl-hk__head { padding: 8px 14px; }
+  .cl-hk__head p { display: none; }
+  .cl-hk dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .cl-hk dl .opt { display: none; }
+  .cl-hk__row { grid-template-columns: 76px minmax(0, 1fr); gap: 10px; padding: 6px 12px; }
+  .cl-hk dd { font-size: 12.5px; }
+  .cl-hk dt { font-size: 9.5px; }
+  .cl-hk__stamp { width: 78px; right: 8px; top: 4px; }
+  .cl-hk__stamp span { font-size: 8px; }
+  .cl-hk__stamp b { font-size: 11px; }
+}
+
+/* quiz */
+.cl-quiz { display: grid; justify-items: center; gap: clamp(18px, 5cqh, 34px); text-align: center; width: min(100cqw, 620px); }
+.cl-quiz__q { font: 400 clamp(30px, 7cqw, 58px)/1.08 var(--font-display); text-transform: uppercase; word-spacing: .18em; text-wrap: balance; }
+.cl-quiz__btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 18px; min-height: 70px; }
+.cl-quiz__btns .m-btn { min-width: 160px; font-size: 18px; }
+.cl-ga.gone { scale: 0 !important; opacity: 0; pointer-events: none; }
+.cl-win { display: grid; justify-items: center; gap: 12px; animation: cl-swap .5s ease-out; }
+.cl-win p { font: 700 17px/1.45 var(--font-sans); }
+.cl-win small { font: 700 13px/1.3 var(--font-sans); color: var(--ink-muted); }
+.cl-confetti { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 5; }
+.cl-confetti i { position: absolute; left: 0; top: 0; display: block; }
+
+/* ---------- narrator ---------- */
+.cl-dock { grid-column: 1; grid-row: 2; align-self: end; position: relative; z-index: 10; margin-bottom: var(--peek, 0px); display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 18px; translate: 0 150%; transition: translate .7s var(--spring); --bird: clamp(112px, 15vh, 140px); }
+.cl-dock.is-in { translate: 0 0; }
+.cl-bubble { position: relative; width: min(100%, 360px); padding: 12px 16px 14px; border: 3px solid var(--ink); border-radius: 18px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-3); opacity: 0; scale: .92; transform-origin: 44px 100%; transition: opacity .2s, scale .25s var(--spring); }
+.cl-bubble::after { content: ""; position: absolute; left: 34px; bottom: -14px; width: 22px; height: 22px; background: var(--surface); border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); rotate: 45deg; border-bottom-right-radius: 4px; }
+.cl-bubble.is-on { opacity: 1; scale: 1; }
+.cl-bubble.pop { animation: cl-pop .3s ease-out; }
+@keyframes cl-pop { 0% { scale: .94; } 60% { scale: 1.03; } 100% { scale: 1; } }
+.cl-who { display: block; margin-bottom: 3px; font: 800 11px/1.3 var(--font-sans); letter-spacing: .1em; text-transform: uppercase; color: var(--red-deep); }
+.cl-say { font: 700 clamp(16px, .5vw + 12px, 18px)/1.45 var(--font-sans); min-height: 2.9em; padding-right: 10px; }
+.cl-say .rest { color: transparent; }
+.cl-hush { position: absolute; right: 6px; top: 6px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-muted); font: 700 18px/1 var(--font-sans); cursor: pointer; }
+.cl-hush:hover { background: var(--sunk); color: var(--ink); }
+.cl-hush:focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; }
+.cl-wake { position: absolute; left: calc(var(--bird) + 6px); bottom: 24px; display: none; }
+.cl-dock.is-muted .cl-bubble { display: none; }
+.cl-dock.is-muted .cl-wake { display: inline-flex; }
+
+.cl-bird { position: relative; flex: none; width: var(--bird); aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cl-bird:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+.cl-rig { width: 100%; height: 100%; overflow: visible; transform-origin: 50% 88%; transition: scale .45s var(--spring); animation: cl-bob 2.8s ease-in-out infinite; }
+.cl-stage[data-bg="night"] .cl-rig { filter: drop-shadow(3px 0 0 var(--cream)) drop-shadow(-3px 0 0 var(--cream)) drop-shadow(0 3px 0 var(--cream)) drop-shadow(0 -3px 0 var(--cream)); }
+.cl-rig g, .cl-rig ellipse { transform-box: view-box; }
+.cl-rig .b-root { transform-origin: 312px 330px; transition: rotate .45s var(--spring), translate .45s var(--spring); }
+.cl-rig .b-tail { transform-origin: 408px 400px; transition: rotate .45s var(--spring); }
+.cl-rig .b-feet { transform-origin: 305px 452px; transition: rotate .45s var(--spring), translate .45s var(--spring); }
+.cl-rig .b-crest { transform-origin: 330px 210px; transition: rotate .45s var(--spring); }
+.cl-rig .b-wing { transform-origin: 318px 362px; transition: rotate .4s var(--spring); }
+.cl-rig .b-beak { transform-origin: 205px 318px; }
+.cl-rig .b-eye, .cl-rig .b-eye-t { transform-origin: 246px 296px; animation: cl-blink 4.8s infinite; }
+.cl-rig .b-eye-h, .cl-rig .b-eye-s, .cl-rig .b-eye-t, .cl-rig .b-star, .cl-rig .b-rays, .cl-rig .b-zz, .cl-rig .b-mad, .cl-rig .b-sweat { opacity: 0; }
+.cl-rig .b-eye, .cl-rig .b-eye-h, .cl-rig .b-eye-s, .cl-rig .b-eye-t, .cl-rig .b-star, .cl-rig .b-rays, .cl-rig .b-zz, .cl-rig .b-mad, .cl-rig .b-sweat { transition: opacity .14s; }
+.cl-rig .b-star, .cl-rig .b-mad, .cl-rig .b-sweat, .cl-rig .b-zz { transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes cl-bob { 50% { translate: 0 -3%; } }
+@keyframes cl-blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(.08); } }
+
+.cl-bird[data-pose="happy"] .b-eye, .cl-bird[data-pose="cheer"] .b-eye { opacity: 0; }
+.cl-bird[data-pose="happy"] .b-eye-h, .cl-bird[data-pose="cheer"] .b-eye-h { opacity: 1; }
+.cl-bird[data-pose="happy"] .b-tail { rotate: -8deg; }
+.cl-bird[data-pose="cheer"] .b-root { rotate: 8deg; }
+.cl-bird[data-pose="cheer"] .b-tail { rotate: -12deg; }
+.cl-bird[data-pose="cheer"] .b-feet { translate: 4px -2px; rotate: 10deg; }
+.cl-bird[data-pose="cheer"] .b-crest { rotate: 4deg; }
+.cl-bird[data-pose="cheer"] .b-wing { rotate: -40deg; }
+.cl-bird[data-pose="cheer"] .b-rays { opacity: 1; }
+.cl-bird[data-pose="think"] .b-root { rotate: 6deg; }
+.cl-bird[data-pose="think"] .b-eye { opacity: 0; }
+.cl-bird[data-pose="think"] .b-eye-t, .cl-bird[data-pose="think"] .b-star { opacity: 1; }
+.cl-bird[data-pose="think"] .b-star { animation: cl-twinkle 1.4s ease-in-out infinite; }
+.cl-bird[data-pose="sleep"] .b-eye, .cl-bird[data-pose="sulk"] .b-eye { opacity: 0; }
+.cl-bird[data-pose="sleep"] .b-eye-s, .cl-bird[data-pose="sulk"] .b-eye-s { opacity: 1; }
+.cl-bird[data-pose="sleep"] .b-tail, .cl-bird[data-pose="sulk"] .b-tail { rotate: 8deg; }
+.cl-bird[data-pose="sleep"] .b-crest, .cl-bird[data-pose="sulk"] .b-crest { rotate: 14deg; }
+.cl-bird[data-pose="sleep"] .b-zz { opacity: 1; animation: cl-zz 2.2s ease-in-out infinite; }
+.cl-bird[data-pose="sulk"] .cl-rig { scale: -1 1; }
+.cl-bird[data-pose="sulk"] .b-mad { opacity: 1; animation: cl-throb .9s ease-in-out infinite; }
+.cl-bird[data-pose="oops"] .b-root { rotate: -6deg; }
+.cl-bird[data-pose="oops"] .b-wing { rotate: -14deg; }
+.cl-bird[data-pose="oops"] .b-sweat { opacity: 1; animation: cl-drip 1.6s ease-in infinite; }
+@keyframes cl-twinkle { 50% { transform: scale(1.18) rotate(12deg); } }
+@keyframes cl-zz { 50% { transform: translate(-4%, -8%) scale(1.06); } }
+@keyframes cl-throb { 50% { transform: scale(1.22); } }
+@keyframes cl-drip { 0% { transform: translateY(-6%); } 70% { transform: translateY(10%); } 100% { transform: translateY(10%); opacity: .2; } }
+
+.cl-bird.is-talk .b-beak { animation: cl-chat .17s ease-in-out infinite alternate; }
+.cl-bird.is-talk .cl-rig { animation: cl-talk .34s ease-in-out infinite alternate; }
+@keyframes cl-chat { to { transform: rotate(-8deg); } }
+@keyframes cl-talk { from { transform: scale(1, 1); } to { transform: scale(1.03, .97); } }
+.cl-bird.a-jump .cl-rig { animation: cl-jump .7s cubic-bezier(.3, .7, .4, 1); }
+.cl-bird.a-shake .cl-rig { animation: cl-shake .5s ease-in-out; }
+.cl-bird.a-flap .b-wing { animation: cl-flap .26s ease-in-out 6 alternate; }
+.cl-bird.a-nod .b-root { animation: cl-nod .7s ease-in-out; }
+.cl-bird.a-wag .b-tail { animation: cl-wag .3s ease-in-out 6 alternate; }
+@keyframes cl-jump { 0% { transform: none; } 18% { transform: scale(1.12, .86); } 46% { transform: translateY(-24%) scale(.94, 1.07); } 74% { transform: translateY(0) scale(1.1, .9); } 88% { transform: scale(.97, 1.03); } 100% { transform: none; } }
+@keyframes cl-shake { 20% { transform: translateX(-5%) rotate(-5deg); } 40% { transform: translateX(5%) rotate(5deg); } 60% { transform: translateX(-3%) rotate(-3deg); } 80% { transform: translateX(3%) rotate(2deg); } }
+@keyframes cl-flap { to { transform: rotate(-34deg); } }
+@keyframes cl-nod { 30% { transform: rotate(-9deg); } 62% { transform: rotate(5deg); } }
+@keyframes cl-wag { from { transform: rotate(-12deg); } to { transform: rotate(12deg); } }
+
+/* ---------- tablet and phone ---------- */
+@media (max-width: 860px) {
+  .cl-stage { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 12px; row-gap: 10px; padding-top: 14px; }
+  .cl-head { grid-column: 1; grid-row: 1; gap: 8px; padding-top: 0; }
+  .cl-head .m-badge { font-size: 11.5px; min-height: 26px; padding: 3px 10px; }
+  .cl-title { font-size: clamp(21px, 4.4vw + 5px, 32px); line-height: 1.1; }
+  .cl-nav { grid-column: 2; grid-row: 1; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .cl-pills button { min-height: 30px; padding: 0 9px; }
+  .cl-pills button span { display: none; }
+  .cl-skip { min-height: 32px; padding: 0 12px; font-size: 12px; }
+  .cl-vis { grid-column: 1 / -1; grid-row: 2; }
+  .cl-dock { grid-column: 1 / -1; grid-row: 3; align-self: end; flex-direction: row; align-items: flex-end; gap: 12px; height: calc(var(--bird) + 4px); --bird: clamp(76px, 11vh, 96px); }
+  .cl-bubble { position: absolute; left: calc(var(--bird) + 12px); right: 0; bottom: 10px; width: auto; padding: 9px 12px 11px; border-radius: 16px; transform-origin: 0 100%; box-shadow: var(--shadow-2); }
+  .cl-bubble::after { left: -14px; bottom: 16px; border-right: 0; border-top: 0; border-left: 3px solid var(--ink); border-bottom: 3px solid var(--ink); border-bottom-right-radius: 0; border-bottom-left-radius: 4px; }
+  .cl-say { font-size: 15px; line-height: 1.4; min-height: 0; }
+  .cl-who { font-size: 10px; margin-bottom: 1px; }
+  .cl-wake { bottom: 30px; }
+  .cl-photo { --pw: min(100cqw, calc((100cqh - 76px) * 4 / 3)); }
+  .cl-label { left: 10px; padding: 5px 10px 6px; font-size: 11px; }
+  .cl-label b { font-size: 12.5px; }
+  .cl-credit { margin-top: 30px; font-size: 11px; text-align: left; }
+  .cl-tag { font-size: 11px; padding: 3px 8px; border-width: 1.5px; }
+  .cl-tag.opt { display: none; }
+  .cl-fav__cap span { font-size: 13px; }
+}
+@media (max-width: 860px) and (max-height: 640px) { .cl-head .m-badge { display: none; } }
+@media (max-height: 500px) and (orientation: landscape) {
+  .cl-stage { grid-template-columns: minmax(220px, 36%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 20px; row-gap: 8px; padding-top: 10px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .cl-head { grid-column: 1; grid-row: 1; gap: 4px; }
+  .cl-head .m-badge { display: none; }
+  .cl-title { font-size: 19px; }
+  .cl-nav { grid-column: 2; grid-row: 1; flex-direction: row; align-items: center; gap: 8px; }
+  .cl-vis { grid-column: 2; grid-row: 2; }
+  .cl-dock { grid-column: 1; grid-row: 2; flex-direction: column-reverse; align-items: flex-start; gap: 14px; height: auto; --bird: 66px; }
+  .cl-bubble { position: relative; left: auto; right: auto; bottom: auto; width: 100%; transform-origin: 30px 100%; }
+  .cl-bubble::after { left: 20px; bottom: -14px; border-left: 0; border-top: 0; border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); border-bottom-left-radius: 0; border-bottom-right-radius: 4px; }
+  .cl-say { font-size: 14px; }
+  .cl-wake { bottom: 16px; }
+  .bg-night .cl-band { height: 30px; opacity: .35; }
+  .cl-v1 { width: min(94cqw, calc(64cqh * 830 / 573)); margin-bottom: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-rig, .cl-rig *, .bg-yellow::before { animation: none !important; }
+  .cl-bird[class*="a-"] .cl-rig { animation: none !important; }
+  .cl-scene, .cl-dock, .cl-bubble, .cl-ann path, .cl-tag, .cl-v1__b *, .cl-v1__again { transition: none !important; }
+  .cl-sq.play .cl-sq__v1, .cl-sq.play .cl-sq__poof, .cl-sq.play .cl-sq__me { animation: none; }
+  .cl-sq.play .cl-sq__v1 { opacity: 0; } .cl-sq.play .cl-sq__me { scale: 1; } .cl-sq.play .cl-sq__tag { transition: none; }
+}
+</style>
+</head>
+<body>
+<header class="cl-top">
+  <a class="cl-top__logo" href="/"><img src="img/meng-logo.svg" width="128" height="38" alt="Meng, về trang chính"></a>
+  <nav class="cl-top__nav" aria-label="Chính">
+    <a class="m-btn m-btn--sm cl-top__home" href="/">Trang chính</a>
+    <a class="m-btn m-btn--sm m-btn--primary" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener">Thêm vào Chrome</a>
+  </nav>
+</header>
+
+<main>
+<section class="cl-story" id="chim-lac" aria-labelledby="cl-h">
+  <div class="cl-stage" id="stage" data-bg="paper" data-scene="intro" data-beat="intro">
+    <div class="cl-bg" aria-hidden="true">
+      <div class="bg-paper"></div>
+      <div class="bg-night">{{BAND}}</div>
+      <div class="bg-cream"></div>
+      <div class="bg-yellow"></div>
+    </div>
+
+    <div class="cl-head" id="head">
+      <span class="m-badge m-sticker" id="head-s">Linh vật của Meng</span>
+      <h2 class="m-display cl-title" id="cl-h">Tôi không phải <span class="r">gà con.</span></h2>
+    </div>
+
+    <nav class="cl-nav" aria-label="Các chương">
+      <div class="cl-pills" id="pills">
+        <button type="button" data-ch="1"><b>1</b><span>Trống đồng</span></button>
+        <button type="button" data-ch="2"><b>2</b><span>Bản 1</span></button>
+        <button type="button" data-ch="3"><b>3</b><span>Bây giờ</span></button>
+      </div>
+      <button class="cl-skip" type="button" id="skip">Bỏ qua</button>
+    </nav>
+
+    <div class="cl-vis" id="vis">
+      <div class="cl-scene is-on" data-s="intro">
+        <div class="cl-name" role="img" aria-label="Thẻ tên: Xin chào, tôi là gà con, chữ gà con bị gạch, viết đè chữ chim Lạc">
+          <div class="cl-name__top"><b>Xin chào</b><span>tôi là</span></div>
+          <div class="cl-name__body">
+            <span class="cl-name__ga">gà con<svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 18 C 18 8, 30 26, 48 15 S 80 6, 98 14"/></svg></span>
+            <span class="cl-name__lac">chim Lạc</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cl-scene" data-s="drum">
+        <figure class="cl-photo">
+          <div class="cl-photo__win" id="win">
+            <div class="cl-cam" id="cam">
+              <img class="cl-l0" src="img/trong-dong.jpg" width="1600" height="1200" alt="Ảnh chụp thật mặt trống đồng Đông Sơn: ngôi sao nhiều cánh ở giữa, quanh là các vành hoa văn người, hươu và chim bay">
+              <img class="cl-l1" src="img/trong-dong-gan.jpg" width="800" height="600" alt="">
+              <img class="cl-l2" src="img/trong-dong-chim.jpg" width="800" height="600" alt="">
+            </div>
+            <svg class="cl-ann" id="ann" viewBox="0 0 200 150" aria-hidden="true"></svg>
+            <span class="cl-tag m1" style="left:26%;top:25%;--d:.15s">đuôi xoè</span>
+            <span class="cl-tag m1" style="left:50%;top:19%;--d:.45s">cánh như răng lược</span>
+            <span class="cl-tag m1" style="left:75%;top:48%;--d:.75s">cổ dài</span>
+            <span class="cl-tag m1" style="left:80%;top:17%;--d:1s">đầu</span>
+            <span class="cl-tag m2" style="left:74%;top:69%;--d:.5s">vòng tròn có chấm</span>
+            <span class="cl-zoom" id="zoom">× 1</span>
+          </div>
+          <figcaption class="cl-label"><b>Trống đồng Đông Sơn</b>Bảo tàng Lịch sử Quốc gia, Hà Nội</figcaption>
+          <p class="cl-credit">Ảnh thật: Bình Giang (2009), Wikimedia Commons, phạm vi công cộng</p>
+        </figure>
+      </div>
+
+      <div class="cl-scene" data-s="v1">
+        <div class="cl-v1">
+          <img class="cl-v1__a" src="img/chim-lac-v1.svg" alt="Chim Lạc bản 1 của Meng: dáng dài, mỏ vàng dài, mào lông đỏ vút ra sau, vòng tròn trên cánh, đuôi hai dải">
+          {{V1BUILD}}
+          <button class="m-badge m-sticker cl-v1__again" type="button" id="v1-again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>Vẽ lại</button>
+          <span class="m-badge m-sticker cl-v1__date">Meng bản 1 · 28/11/2026</span>
+        </div>
+      </div>
+
+      <div class="cl-scene" data-s="fav">
+        <div class="cl-fav">
+          <div class="m-window cl-fav__win" aria-hidden="true">
+            <div class="m-window__bar"><i></i><i></i><i></i>
+              <span class="cl-fav__tab"><img class="hi" src="img/v1-16.png" width="16" height="16" alt="">Meng: tra từ…</span>
+              <span class="cl-fav__tab cl-fav__tab--off">Tab khác</span>
+            </div>
+            <div class="cl-fav__page"><i></i><i></i><i></i></div>
+          </div>
+          <div class="cl-fav__zoom">
+            <div class="cl-fav__loupe"><img src="img/v1-16.png" width="16" height="16" alt="Biểu tượng bản 1 ở cỡ 16 điểm ảnh, phóng to 10 lần: chỉ còn một vệt đỏ vàng"></div>
+            <div class="cl-fav__cap"><b>16 × 16</b><span>Bản 1 trên tab trình duyệt, phóng to 10 lần.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cl-scene" data-s="round">
+        <div class="cl-sq" id="sq">
+          <img class="cl-sq__v1" src="img/chim-lac-v1.svg" alt="">
+          <svg class="cl-sq__poof" viewBox="-60 -60 120 120" aria-hidden="true"><path d="M0 -30 V -48 M21 -21 L34 -34 M30 0 H48 M21 21 L34 34 M0 30 V48 M-21 21 L-34 34 M-30 0 H-48 M-21 -21 L-34 -34"/></svg>
+          <img class="cl-sq__me" src="img/chim-lac-normal-l.svg" alt="Chim Lạc tròn của Meng 2: thân tròn viền mực, mào ba lông ngả ra sau, mỏ vàng chĩa về trước, vòng tròn và ba chấm vàng trên cánh, đuôi xoè">
+          <span class="m-badge m-sticker cl-sq__tag">Bản tròn · 9/12/2026</span>
+        </div>
+      </div>
+
+      <div class="cl-scene" data-s="hk">
+        <div class="cl-hk">
+          <div class="cl-hk__head">
+            <h3>Sổ hộ khẩu</h3>
+            <p>Hộ: <b>Chim Lạc</b> · Thường trú: vành ngoài mặt trống đồng, cạnh miếng vá</p>
+          </div>
+          <ol class="cl-hk__rows">
+            <li class="cl-hk__row">
+              <figure class="cl-hk__pic"><img src="img/cu-to.jpg" width="480" height="360" alt="Ảnh cắt thẳng từ mặt trống đồng: chim Lạc đang bay, cổ dài, cánh xoè, đuôi xoè"></figure>
+              <dl>
+                <div><dt>Họ tên</dt><dd><b>Chim Lạc</b> (cụ tổ)</dd></div>
+                <div class="opt"><dt>Quan hệ với chủ hộ</dt><dd>Chủ hộ</dd></div>
+                <div class="opt2"><dt>Ngày sinh</dt><dd>Không rõ, hơn 2.000 năm trước</dd></div>
+                <div class="opt opt2"><dt>Nghề</dt><dd>Bay quanh mặt trống</dd></div>
+                <div class="nd"><dt>Nhận dạng</dt><dd>Cổ dài, cánh như răng lược, đuôi xoè.</dd></div>
+              </dl>
+            </li>
+            <li class="cl-hk__row">
+              <figure class="cl-hk__pic cl-hk__pic--v1"><img src="img/chim-lac-v1.svg" alt="Chim Lạc bản 1"></figure>
+              <dl>
+                <div><dt>Họ tên</dt><dd><b>Chim Lạc bản 1</b></dd></div>
+                <div class="opt"><dt>Quan hệ với chủ hộ</dt><dd>Cháu đời 80 (ước chừng)</dd></div>
+                <div class="opt2"><dt>Ngày sinh</dt><dd>28/11/2026</dd></div>
+                <div class="opt opt2"><dt>Nghề</dt><dd>Làm biểu tượng, chưa đầy 2 tuần</dd></div>
+                <div class="nd"><dt>Nhận dạng</dt><dd>Mỏ vàng dài, mào lông vút ra sau, vòng tròn trên cánh, đuôi hai dải.</dd></div>
+              </dl>
+            </li>
+            <li class="cl-hk__row">
+              <figure class="cl-hk__pic cl-hk__pic--me"><img src="img/chim-lac-normal-l.svg" alt="Chim Lạc tròn, Meng 2"></figure>
+              <dl>
+                <div><dt>Họ tên</dt><dd><b>Chim Lạc</b> (tôi)</dd></div>
+                <div class="opt"><dt>Quan hệ với chủ hộ</dt><dd>Cháu đời 81, tròn hơn đời 80</dd></div>
+                <div class="opt2"><dt>Ngày sinh</dt><dd>9/12/2026, lên chức linh vật 12/12</dd></div>
+                <div class="opt opt2"><dt>Nghề</dt><dd>Giải thích tiếng Anh cho người Việt</dd></div>
+                <div class="nd"><dt>Nhận dạng</dt><dd>Mỏ vàng chĩa trước, mào lông ngả sau, vòng tròn trống đồng trên cánh, đuôi xoè. Má hồng bẩm sinh.</dd></div>
+              </dl>
+            </li>
+          </ol>
+          <div class="cl-hk__stamp" aria-label="Dấu đỏ: đã xác minh, không phải gà"><span>Đã xác minh</span><b>Không phải gà</b></div>
+        </div>
+      </div>
+
+      <div class="cl-scene" data-s="quiz">
+        <div class="cl-quiz">
+          <p class="cl-quiz__q">Vậy tôi là con gì?</p>
+          <div class="cl-quiz__btns">
+            <button class="m-btn m-btn--lg cl-ga" type="button" id="q-ga">Gà con</button>
+            <button class="m-btn m-btn--lg m-btn--primary cl-lac" type="button" id="q-lac">Chim Lạc</button>
+          </div>
+          <div class="cl-win" id="q-win" hidden>
+            <p>Chuẩn. Giờ thì mang tôi về Chrome đi.</p>
+            <a class="m-btn m-btn--primary m-btn--lg" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" target="_blank" rel="noopener">Thêm vào Chrome</a>
+            <small>Miễn phí · bôi đen một từ rồi bấm M</small>
+          </div>
+        </div>
+      </div>
+      <div class="cl-confetti" id="confetti" aria-hidden="true"></div>
+    </div>
+
+    <div class="cl-dock" id="dock">
+      <button class="cl-bird" type="button" id="bird" data-pose="normal" aria-label="Chọc chim Lạc">{{RIG}}</button>
+      <div class="cl-bubble" id="bubble" aria-hidden="true">
+        <span class="cl-who">Chim Lạc</span>
+        <p class="cl-say" id="say"><span class="said"></span><span class="rest"></span></p>
+        <button class="cl-hush" type="button" id="hush" aria-label="Bảo chim im">×</button>
+      </div>
+      <span class="m-badge m-sticker cl-wake">Chọc để gọi dậy</span>
+      <p class="l-sr" aria-live="polite" id="live"></p>
+    </div>
+  </div>
+
+  <div class="cl-track" id="track"></div>
+</section>
+
+<section class="cl-end" aria-labelledby="end-h">
+  <div class="cl-end__in">
+    <h2 class="m-display" id="end-h">Hết chuyện. Giờ đọc tiếng Anh thôi.</h2>
+    <p>Bôi đen một từ trên trang web hay file PDF rồi bấm M. Chim Lạc giải thích bằng tiếng Việt, theo đúng câu bạn đang đọc. Miễn phí.</p>
+    <div class="cl-end__cta">
+      <a class="m-btn m-btn--yellow m-btn--lg" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener">Thêm vào Chrome</a>
+      <a class="m-btn m-btn--lg" href="/">Xem Meng làm được gì</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="cl-foot">
+  <div class="cl-foot__in">
+    <span>© 2026 Meng · <a href="/">meng.nguyenhuydong.com</a></span>
+    <span>Ảnh trống đồng: Bình Giang (2009), <a href="https://commons.wikimedia.org/wiki/File:Dong_Son_bronze_drum.JPG" rel="noopener">Wikimedia Commons</a>, phạm vi công cộng. Hoa văn trống đồng: Tom Mai, Wikimedia Commons, phạm vi công cộng. Chữ: Dela Gothic One và Allo, giấy phép SIL Open Font License.</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+
+  const HEADS = {
+    intro: { s: 'Linh vật của Meng', t: 'Tôi không phải <span class="r">gà con.</span>' },
+    ch1: { s: 'Chương 1 · Hơn 2.000 năm trước', t: 'Thời bay trên <span class="r">trống đồng</span>' },
+    ch2: { s: 'Chương 2 · Meng bản 1', t: 'Thời <span class="r">chải chuốt</span>' },
+    ch3: { s: 'Chương 3 · Bây giờ', t: 'Thời <span class="r">tròn trịa</span>' },
+    hk: { s: 'Giấy tờ đầy đủ', t: 'Ba đời, <span class="r">một họ</span>' },
+    quiz: { s: 'Kiểm tra bài cũ', t: 'Một câu <span class="r">thôi.</span>' }
+  };
+
+  // h: scroll length in screen heights x 100. p: pose. a: one-off action.
+  const BEATS = [
+    { id: 'intro', scene: 'intro', bg: 'paper', head: 'intro', ch: 0, h: 70, lines: [
+      { p: 'happy', a: 'jump', t: 'Ơ kìa. Bạn định gọi tôi là gà con đúng không? Nhìn mặt là biết.' },
+      { p: 'normal', a: 'nod', t: 'Cuộn xuống đi, tôi kể cho mà nghe. Ngắn thôi, có hơn hai nghìn năm.' } ] },
+    { id: 'drum', scene: 'drum', bg: 'night', head: 'ch1', ch: 1, h: 80, lines: [
+      { p: 'normal', t: 'Đây là nhà cũ của tôi: mặt trống đồng Đông Sơn.' },
+      { p: 'happy', a: 'wag', t: 'Ảnh thật nhé, chụp ở Bảo tàng Lịch sử Quốc gia. Không AI, không filter, chỉ có hơn hai nghìn năm bụi.' } ] },
+    { id: 'zoom', scene: 'drum', bg: 'night', head: 'ch1', ch: 1, h: 150, lines: [
+      { p: 'think', t: 'Giờ phóng to. Cuộn tiếp đi, to nữa.' },
+      { p: 'think', t: 'Vành ngoài, cạnh cái miếng vá ấy. Không, miếng vá không phải tôi.' },
+      { p: 'happy', t: 'Xoay lại cho đúng chiều, mép trống nằm dưới chân. Thấy chưa?' } ] },
+    { id: 'mark', scene: 'drum', bg: 'night', head: 'ch1', ch: 1, h: 100, lines: [
+      { p: 'cheer', a: 'flap', t: 'Cụ tổ nhà tôi đây. Cổ dài, cánh xoè như răng lược, đuôi xoè. Bay vòng quanh mặt trống hơn hai nghìn năm, chưa hạ cánh lần nào.' },
+      { p: 'sulk', t: 'Cụ bay sang phải, tôi quay sang trái. Nhà tôi ai cũng có chính kiến.' },
+      { p: 'oops', t: 'Hơi mờ thì thông cảm. Bạn thử nằm trên mặt trống hai nghìn năm xem có mờ không.' } ] },
+    { id: 'rings', scene: 'drum', bg: 'night', head: 'ch1', ch: 1, h: 75, lines: [
+      { p: 'think', t: 'Còn cái dải vòng tròn có chấm ở mép dưới kia, nhớ giùm tôi. Lát nữa nó lên cánh tôi đấy.' } ] },
+    { id: 'v1', scene: 'v1', bg: 'cream', head: 'ch2', ch: 2, h: 85, lines: [
+      { p: 'normal', t: 'Hơn hai nghìn năm sau, ngày 28 tháng 11 năm 2026, có người lôi tôi ra vẽ lại trên máy.' },
+      { p: 'happy', a: 'wag', t: 'Mỏ dài như các cụ. Vòng tròn đeo trên cánh. Thêm cái mào lông vút ra sau cho oai.' } ] },
+    { id: 'build', scene: 'v1', bg: 'cream', head: 'ch2', ch: 2, h: 80, lines: [
+      { p: 'cheer', t: 'Nhìn này: năm mươi ba vòng tròn, vẽ tới đâu chuẩn tới đó. Thời đẹp trai nhất đời tôi.' },
+      { p: 'normal', a: 'nod', t: 'Kéo dài được chưa đầy hai tuần.' } ] },
+    { id: 'fav', scene: 'fav', bg: 'cream', head: 'ch2', ch: 2, h: 90, lines: [
+      { p: 'oops', a: 'shake', t: 'Vì nhét vào ô biểu tượng 16 điểm ảnh trên tab trình duyệt, tôi thành ra thế này. Một vệt đỏ.' },
+      { p: 'sulk', t: 'Ông chủ Meng còn chê tôi nhọn quá, trông dữ. Tổn thương.' } ] },
+    { id: 'round', scene: 'round', bg: 'yellow', head: 'ch3', ch: 3, h: 110, lines: [
+      { p: 'normal', a: 'nod', t: 'Thế là tôi nghỉ bay. Ngồi xuống. Ăn uống điều độ.' },
+      { p: 'cheer', a: 'jump', t: 'Và đây là tôi bây giờ. Tròn. Vâng, con ở góc dưới này cũng là tôi.' },
+      { p: 'happy', a: 'wag', t: 'Sinh ngày 9 tháng 12, ba ngày sau lên chức linh vật chính thức. Thăng tiến nhanh nhất họ.' },
+      { p: 'happy', t: 'Tròn nhưng có học, giải thích được cả phrasal verb.' } ] },
+    { id: 'hk', scene: 'hk', bg: 'yellow', head: 'hk', ch: 3, h: 110, lines: [
+      { p: 'normal', t: 'Ai còn nghi thì xem sổ hộ khẩu. Ba đời, giấy tờ đầy đủ.' },
+      { p: 'think', t: 'Mỏ chĩa thẳng về trước, mào lông ngả ra sau, vòng tròn trống đồng trên cánh. Gà con có cái nào đâu.' },
+      { p: 'happy', t: 'Sổ hộ khẩu giấy bỏ từ năm 2023 rồi. Nhà tôi giữ làm kỷ niệm.' } ] },
+    { id: 'quiz', scene: 'quiz', bg: 'paper', head: 'quiz', ch: 3, h: 100, lines: [
+      { p: 'normal', a: 'nod', t: 'Giờ kiểm tra bài cũ. Tôi là con gì?' } ] },
+    { id: 'bye', scene: 'quiz', bg: 'paper', head: 'quiz', ch: 3, h: 50, lines: [
+      { p: 'cheer', a: 'flap', t: 'Thôi tôi đi làm đây. Gặp từ khó thì bôi đen rồi bấm M, tôi giải thích bằng tiếng Việt, đúng câu bạn đang đọc.' } ] }
+  ];
+
+  const IDLE = [
+    { p: 'normal', a: 'nod', t: 'Cuộn tiếp đi. Tôi không cắn đâu.' },
+    { p: 'think', t: 'Đọc chậm thế. Có từ nào khó không, tôi giải thích cho?' },
+    { p: 'sleep', t: 'Ngủ rồi à? Đang tới đoạn hay đấy.' }
+  ];
+  const FAST = [
+    { keep: true, p: 'oops', a: 'shake', t: 'Ê, chậm thôi. Hơn hai nghìn năm mà lướt có ba giây.' },
+    { keep: true, p: 'oops', a: 'shake', t: 'Từ từ. Đây là lịch sử, không phải video ngắn.' },
+    { keep: true, p: 'sulk', t: 'Lướt kiểu này thì sao thấy cụ tổ tôi.' }
+  ];
+  const BACK = [
+    { p: 'happy', a: 'wag', t: 'Quay lại xem à? Biết ngay là hay mà.' },
+    { p: 'happy', t: 'Xem lại cũng được. Tôi kể lại, không tính thêm tiền.' }
+  ];
+  const POKE = [
+    { p: 'oops', a: 'shake', t: 'Chọc gì mà chọc.' },
+    { p: 'think', t: 'Tôi đang kể chuyện đấy nhé.' },
+    { p: 'sulk', a: 'shake', t: 'Chọc nữa là tôi gạch chân hết chữ trên trang này.' },
+    { p: 'sulk', t: 'Lần thứ tư. Tôi ghi sổ rồi.' },
+    { p: 'sulk', a: 'shake', t: 'Thôi. Dỗi.' },
+    { p: 'oops', t: '{n} lần. Bạn rảnh thật đấy.' }
+  ];
+  const GA = [
+    { p: 'oops', a: 'shake', t: 'Ờ. Gà con. Tôi ghi sổ rồi đấy.' },
+    { p: 'think', t: 'Gà con có mào lông ngả ra sau không? Không. Bấm lại đi.' },
+    { p: 'sulk', t: 'Tôi không kêu chiếp chiếp. Tôi giải thích phrasal verb.' },
+    { p: 'sulk', a: 'shake', t: 'Hơn hai nghìn năm lịch sử. Bị gọi là gà con. Bốn lần.' },
+    { p: 'sulk', t: 'Thôi, tôi quay lưng đây. Bao giờ bấm đúng thì tôi quay lại.' }
+  ];
+  const SKIP = { p: 'sulk', t: 'Bỏ qua à? Được thôi. Nhưng tôi nhớ mặt bạn rồi đấy. Giờ trả lời: tôi là con gì?' };
+
+  const $ = (s) => document.querySelector(s);
+  const story = $('#chim-lac'), stage = $('#stage'), track = $('#track'), vis = $('#vis');
+  const head = $('#head'), headS = $('#head-s'), headT = $('#cl-h');
+  const dock = $('#dock'), bird = $('#bird'), bubble = $('#bubble'), said = $('#say .said'), rest = $('#say .rest'), live = $('#live');
+  const cam = $('#cam'), win = $('#win'), zoomEl = $('#zoom'), l1 = cam.querySelector('.cl-l1'), l2 = cam.querySelector('.cl-l2');
+  const scenes = [...vis.querySelectorAll('.cl-scene')];
+  const pills = [...document.querySelectorAll('#pills button')];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Build the scroll track: one element per beat, with the narration for screen readers.
+  BEATS.forEach((b) => {
+    const el = document.createElement('div');
+    el.className = 'cl-beat';
+    el.style.setProperty('--h', b.h);
+    const p = document.createElement('p');
+    p.className = 'l-sr';
+    p.textContent = b.lines.map((l) => l.t).join(' ');
+    el.appendChild(p);
+    track.appendChild(el);
+    b.el = el;
+  });
+  const tail = document.createElement('div');
+  tail.className = 'cl-tail';
+  track.appendChild(tail);
+  const ZOOM = BEATS.findIndex((b) => b.id === 'zoom');
+  const QUIZ = BEATS.findIndex((b) => b.id === 'quiz');
+
+  // ---------- annotations on the photo, in units of the final view (200 x 150) ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  const ann = $('#ann');
+  function loop(cx, cy, rx, ry, rot = 0, turn = 1.12, wob = .06, seed = 1) {
+    const pts = [], n = 40, r = rot * Math.PI / 180, a0 = -2.3 + seed;
+    for (let i = 0; i <= n; i++) {
+      const a = a0 + (i / n) * Math.PI * 2 * turn;
+      const k = 1 + wob * Math.sin(a * 3 + seed * 2) + (i / n) * .07;
+      const x = Math.cos(a) * rx * k, y = Math.sin(a) * ry * k;
+      pts.push([cx + x * Math.cos(r) - y * Math.sin(r), cy + x * Math.sin(r) + y * Math.cos(r)]);
+    }
+    return 'M' + pts.map((p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L');
+  }
+  const MARKS = [
+    { g: 'm1', d: loop(54, 72, 27, 20, -4, 1.06, .04, 1), delay: 0 },
+    { g: 'm1', d: loop(104, 51, 17, 12, -10, 1.08, .05, 2.2), delay: .3 },
+    { g: 'm1', d: 'M120 77 C 125 74, 130 70, 134 65 S 140 57, 144 53', delay: .6 },
+    { g: 'm1', d: loop(148, 42, 9, 8, 0, 1.15, .04, .4), delay: .85 },
+    { g: 'm2', d: 'M212 114 C 203 118, 192 122, 183.5 125.5 S 170 129, 162.5 130 S 149 132, 140.5 132.5 S 128 134, 119.5 135.5 S 104 137, 94 138', delay: 0 },
+    { g: 'm2', d: 'M212 114 C 203 118, 192 122, 183.5 125.5 S 170 129, 162.5 130 S 149 132, 140.5 132.5 S 128 134, 119.5 135.5 S 104 137, 94 138', delay: 0 }
+  ];
+  ['m1', 'm2'].forEach((g) => {
+    const grp = document.createElementNS(NS, 'g');
+    grp.setAttribute('class', g);
+    MARKS.filter((m) => m.g === g).forEach((m, i, arr) => {
+      if (g === 'm2' && i === 1) return;
+      ['ink', 'hi'].forEach((cls) => {
+        const p = document.createElementNS(NS, 'path');
+        p.setAttribute('d', m.d);
+        p.setAttribute('pathLength', '1');
+        p.setAttribute('class', cls);
+        if (g === 'm2') p.style.strokeWidth = cls === 'hi' ? '9' : '12';
+        if (g === 'm2') p.style.strokeOpacity = cls === 'hi' ? '.45' : '.25';
+        p.style.setProperty('--d', m.delay + 's');
+        grp.appendChild(p);
+      });
+    });
+    ann.appendChild(grp);
+  });
+
+  // ---------- v1 draws itself from its construction circles ----------
+  const v1b = $('.cl-v1__b');
+  {
+    const HX = 594.36, HY = 317.28;   // centre of circle F, the head
+    const kids = [...v1b.querySelector('#v1-construction').children];
+    const circles = [];
+    let lines = 0;
+    kids.forEach((el, i) => {
+      if (el.tagName === 'circle') {
+        const x = +el.getAttribute('cx'), y = +el.getAttribute('cy');
+        const a = Math.atan2(HY - y, HX - x) * 180 / Math.PI;
+        el.setAttribute('transform', `rotate(${a.toFixed(1)} ${x} ${y})`);
+        el.classList.add('c');
+        const next = kids[i + 1];
+        circles.push({ el, d: Math.hypot(x - HX, y - HY), cross: next && next.tagName === 'path' ? next : null });
+      } else if (el.tagName === 'line') {
+        el.classList.add('ln');
+        el.style.setProperty('--t', 950 + lines++ * 110 + 'ms');
+      } else el.classList.add('x');
+    });
+    circles.sort((p, q) => p.d - q.d).forEach((c, i) => {
+      const t = 120 + i * 33 + 'ms';
+      c.el.style.setProperty('--t', t);
+      if (c.cross) c.cross.style.setProperty('--t', t);
+    });
+    v1b.querySelectorAll('.art').forEach((el, i) => {
+      const t = 1900 + i * 75;
+      el.style.setProperty('--t', t + 'ms');
+      el.style.setProperty('--tf', t + 550 + 'ms');
+      el.style.setProperty('--te', '3900ms');
+    });
+    v1b.querySelectorAll('#v1-joints circle').forEach((el, i) => { el.classList.add('j'); el.style.setProperty('--t', 2300 + i * 45 + 'ms'); });
+    v1b.querySelectorAll('text').forEach((el, i) => el.style.setProperty('--t', 3300 + i * 40 + 'ms'));
+  }
+  function drawV1() {
+    v1b.classList.remove('go');
+    void v1b.getBoundingClientRect();
+    v1b.classList.add('go');
+  }
+  $('#v1-again').addEventListener('click', () => {
+    drawV1();
+    say({ p: 'happy', a: 'wag', t: 'Xem lại hả? Biết ngay là mê mà.' });
+  });
+
+  // ---------- camera: full drum -> the bird, turned 90 degrees ----------
+  const BIRD = { x: 305, y: 505 };           // in units of the full photo (1600 x 1200)
+  const ZMAX = 8;                             // 200 units wide at the end
+  let camW = 0, camH = 0, camT = -1;
+  const ease = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  function setCam(t) {
+    t = Math.min(1, Math.max(0, t));
+    if (Math.abs(t - camT) < .0005 && camW === win.clientWidth) return;
+    camT = t; camW = win.clientWidth; camH = win.clientHeight;
+    const e = ease(t);
+    const z = Math.pow(ZMAX, e);
+    const rot = -90 * smooth(.4, 1, t);   // ends upright: outer rim down, like the standing birds of the same band
+    const bx = BIRD.x * camW / 1600, by = BIRD.y * camH / 1200;
+    const sx = bx + (camW / 2 - bx) * e, sy = by + (camH / 2 - by) * e;
+    cam.style.transform = `translate(${sx}px, ${sy}px) rotate(${rot}deg) scale(${z}) translate(${-bx}px, ${-by}px)`;
+    l1.style.opacity = Math.min(1, Math.max(0, (z - 1.5) / 1.2));
+    l2.style.opacity = Math.min(1, Math.max(0, (z - 2.8) / 1.8));
+    zoomEl.textContent = '× ' + (z < 2 ? z.toFixed(1) : Math.round(z));
+  }
+
+  // ---------- the narrator ----------
+  let typing = 0, holdT = 0, queue = [], current = null, muted = false;
+  let actT = 0, lastLineEnd = 0, sulking = false;
+  function setPose(p) { bird.dataset.pose = sulking && p !== 'cheer' ? 'sulk' : p; }
+  function act(a) {
+    if (!a || reduce) return;
+    bird.classList.remove('a-jump', 'a-shake', 'a-flap', 'a-nod', 'a-wag');
+    void bird.offsetWidth;
+    bird.classList.add('a-' + a);
+    clearTimeout(actT);
+    actT = setTimeout(() => bird.classList.remove('a-' + a), 1700);
+  }
+  function stopSpeech() {
+    clearInterval(typing); clearTimeout(holdT);
+    typing = 0; bird.classList.remove('is-talk');
+  }
+  function say(line, n) {
+    stopSpeech();
+    current = line;
+    const text = line.t.replace('{n}', n);
+    if (muted) { lastLineEnd = performance.now(); holdT = setTimeout(next, 900 + text.length * 20); return; }
+    setPose(line.p || 'normal');
+    act(line.a);
+    live.textContent = text;
+    bubble.classList.add('is-on');
+    bubble.classList.remove('pop'); void bubble.offsetWidth; bubble.classList.add('pop');
+    if (reduce) { said.textContent = text; rest.textContent = ''; return done(text); }
+    let i = 0;
+    said.textContent = ''; rest.textContent = text;
+    bird.classList.add('is-talk');
+    typing = setInterval(() => {
+      const ch = text[i];
+      i += (ch === ' ' ? 2 : 1);
+      said.textContent = text.slice(0, i); rest.textContent = text.slice(i);
+      if (i >= text.length) { clearInterval(typing); typing = 0; done(text); }
+    }, 30);
+  }
+  function done(text) {
+    bird.classList.remove('is-talk');
+    lastLineEnd = performance.now();
+    holdT = setTimeout(next, 1500 + text.length * 24);
+  }
+  function next() {
+    if (queue.length) say(queue.shift());
+    else current = null;
+  }
+  function finishTyping() {
+    if (!typing || !current) return;
+    clearInterval(typing); typing = 0;
+    said.textContent = current.t; rest.textContent = '';
+    done(current.t);
+  }
+  function interrupt(line, n) { say(line, n); }
+
+  // ---------- scroll state ----------
+  let cur = -2, settle = 0, beatTops = [], stageH = 0, total = 0, seen = new Set();
+  let lastY = scrollY, lastTime = performance.now(), vel = 0, fastAt = -1e9, fastN = 0, backAt = -1e9, idleN = 0, quietUntil = 0, skipped = false;
+  function measure() {
+    const top = story.getBoundingClientRect().top + scrollY;
+    beatTops = BEATS.map((b) => b.el.getBoundingClientRect().top + scrollY - top);
+    stageH = stage.offsetHeight;
+    total = beatTops[beatTops.length - 1] + BEATS[BEATS.length - 1].el.offsetHeight;
+    camW = 0; setCam(camT < 0 ? 0 : camT);
+  }
+  function beatAt(y) {
+    if (y < 0) return -1;
+    if (y >= total) return BEATS.length;
+    let i = 0;
+    while (i < BEATS.length - 1 && y >= beatTops[i + 1]) i++;
+    return i;
+  }
+  function render() {
+    const r = story.getBoundingClientRect();
+    // Until the stage sticks, its bottom is below the screen by the height of the page header still above it: keep the narrator in view.
+    stage.style.setProperty('--peek', Math.max(0, Math.round(r.top)) + 'px');
+    const y = -r.top + stageH * .12;
+    const idx = beatAt(y);
+    const b = BEATS[Math.max(0, Math.min(BEATS.length - 1, idx))];
+    const local = (y - beatTops[BEATS.indexOf(b)]) / b.el.offsetHeight;
+
+    if (stage.dataset.beat !== b.id) {
+      stage.dataset.beat = b.id;
+      stage.dataset.bg = b.bg;
+      if (stage.dataset.scene !== b.scene) {
+        stage.dataset.scene = b.scene;
+        scenes.forEach((s) => { const on = s.dataset.s === b.scene; s.classList.toggle('is-on', on); s.inert = !on; });
+      }
+      if (head.dataset.k !== b.head) {
+        head.dataset.k = b.head;
+        headS.textContent = HEADS[b.head].s; headT.innerHTML = HEADS[b.head].t;
+        head.classList.remove('swap'); void head.offsetWidth; head.classList.add('swap');
+      }
+      stage.classList.toggle('is-mark', b.id === 'mark' || b.id === 'rings');
+      stage.classList.toggle('is-rings', b.id === 'rings');
+      stage.classList.toggle('is-build', b.id === 'build');
+      if (b.id === 'build') drawV1(); else v1b.classList.remove('go');
+      pills.forEach((p) => +p.dataset.ch === b.ch ? p.setAttribute('aria-current', 'step') : p.removeAttribute('aria-current'));
+      const sq = $('#sq');
+      if (b.id === 'round') { if (!sq.classList.contains('play') && !sq.classList.contains('done')) sq.classList.add('play'); }
+      else if (BEATS.indexOf(b) < BEATS.findIndex((x) => x.id === 'round')) sq.classList.remove('play', 'done');
+      else if (!sq.classList.contains('play')) sq.classList.add('done');
+    }
+
+    // camera follows the scroll inside the zoom beat
+    const bi = BEATS.indexOf(b);
+    let t = bi < ZOOM ? 0 : bi > ZOOM ? 1 : (local - .06) / .82;
+    if (reduce && bi === ZOOM) t = local > .5 ? 1 : 0;
+    setCam(t);
+
+    if (idx >= 0 && !dock.classList.contains('is-in') && idx < BEATS.length) dock.classList.add('is-in');
+
+    if (idx !== cur) {
+      const prev = cur;
+      cur = idx;
+      clearTimeout(settle);
+      if (idx < 0 || idx >= BEATS.length) {
+        queue = []; stopSpeech(); bubble.classList.remove('is-on');
+        return;
+      }
+      settle = setTimeout(() => onBeat(idx, prev), reduce ? 0 : 280);
+    }
+  }
+  let fastLine = null, fastT = 0;
+  function flushFast() {
+    clearTimeout(fastT);
+    const line = fastLine;
+    fastLine = null;
+    if (!line || muted || cur < 0 || cur >= BEATS.length) return;
+    clearTimeout(settle);
+    queue = BEATS[cur].lines.slice();
+    interrupt(line);
+  }
+  function onBeat(idx, prev) {
+    if (fastLine) return flushFast();
+    const b = BEATS[idx];
+    queue = b.lines.slice();
+    if (b.id === 'quiz' && skipped) { skipped = false; queue = [SKIP]; }
+    else if (b.id === 'quiz' && quizDone) queue = [{ p: 'cheer', t: 'Trả lời đúng rồi mà, còn xem gì nữa. Cuộn tiếp đi.' }];
+    if (prev > idx && prev < BEATS.length && performance.now() - backAt > 25000 && performance.now() > quietUntil) {
+      backAt = performance.now();
+      queue.unshift(BACK[Math.floor(Math.random() * BACK.length)]);
+    }
+    seen.add(b.id);
+    if (current && current.keep && !muted) return;
+    next();
+  }
+
+  function onScroll() {
+    const now = performance.now();
+    const dt = Math.max(1, now - lastTime);
+    const v = Math.abs(scrollY - lastY) / dt;
+    vel = vel * .7 + v * .3;
+    lastY = scrollY; lastTime = now;
+    idleSince = now;
+    const r = story.getBoundingClientRect();
+    const inside = r.top < 0 && r.bottom > innerHeight;
+    if (inside && !reduce && !muted && vel > 4 && now > quietUntil && now - fastAt > 14000 && fastN < FAST.length && cur >= 0 && cur < BEATS.length - 1) {
+      fastAt = now;
+      fastLine = FAST[fastN++];
+    }
+    if (fastLine) { clearTimeout(fastT); fastT = setTimeout(flushFast, 450); }
+    requestAnimationFrame(render);
+  }
+
+  // idle nudges
+  let idleSince = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    if (muted || typing || queue.length || cur < 0 || cur >= QUIZ || idleN >= IDLE.length) return;
+    if (now - idleSince > 13000 && now - lastLineEnd > 9000 && !document.hidden) {
+      idleSince = now;
+      interrupt(IDLE[idleN++]);
+    }
+  }, 1000);
+
+  // poke
+  let pokes = 0;
+  bird.addEventListener('click', () => {
+    idleSince = performance.now();
+    if (muted) {
+      clearTimeout(hushT);
+      muted = false; dock.classList.remove('is-muted');
+      interrupt({ p: 'happy', a: 'jump', t: 'Hả? Đến đâu rồi? À, kể tiếp.' });
+      queue = cur >= 0 && cur < BEATS.length ? BEATS[cur].lines.slice() : [];
+      return;
+    }
+    pokes++;
+    const rest = queue.slice();
+    const lineNow = current && current.t && !POKE.includes(current) ? current : null;
+    interrupt(POKE[Math.min(pokes, POKE.length) - 1], pokes);
+    queue = (lineNow ? [lineNow] : []).concat(rest);
+  });
+  bubble.addEventListener('click', (e) => { if (e.target.closest('#hush')) return; finishTyping(); });
+  let hushT = 0;
+  $('#hush').addEventListener('click', () => {
+    interrupt({ p: 'sleep', t: 'Được. Im.' });
+    queue = [];
+    muted = true;
+    hushT = setTimeout(() => { if (muted) { dock.classList.add('is-muted'); setPose('sleep'); } }, 1100);
+  });
+
+  // chapters and skip
+  function goTo(i) {
+    quietUntil = performance.now() + 2500;
+    const top = story.getBoundingClientRect().top + scrollY;
+    scrollTo({ top: top + beatTops[i] - stageH * .12 + 2, behavior: reduce ? 'auto' : 'smooth' });
+  }
+  pills.forEach((p) => p.addEventListener('click', () => goTo(BEATS.findIndex((b) => b.ch === +p.dataset.ch))));
+  $('#skip').addEventListener('click', () => { skipped = true; goTo(QUIZ); });
+
+  // quiz
+  let gaN = 0, quizDone = false;
+  const ga = $('#q-ga'), lac = $('#q-lac');
+  ga.addEventListener('click', () => {
+    gaN++;
+    queue = [];
+    if (gaN >= 4) sulking = true;
+    interrupt(GA[Math.min(gaN, GA.length) - 1]);
+    ga.style.scale = Math.max(.35, 1 - gaN * .14);
+    lac.style.scale = Math.min(1.5, 1 + gaN * .1);
+    if (gaN >= 5) { ga.classList.add('gone'); setTimeout(() => lac.focus(), 300); }
+  });
+  lac.addEventListener('click', () => {
+    const before = gaN > 0;
+    sulking = false;
+    quizDone = true;
+    ga.classList.add('gone');
+    lac.hidden = true;
+    $('#q-win').hidden = false;
+    queue = [{ p: 'happy', a: 'wag', t: 'Thưởng bạn một lần tra từ miễn phí. À quên, ở Meng tra từ vốn đã miễn phí rồi.' }];
+    interrupt({ p: 'cheer', a: 'jump', t: before ? 'Cuối cùng cũng đúng. Tôi tha cho đấy.' : 'Chuẩn! Có học có khác.' });
+    confetti(lac);
+  });
+  function confetti(from) {
+    if (reduce) return;
+    const box = $('#confetti'), vr = vis.getBoundingClientRect(), br = from.getBoundingClientRect();
+    const ox = br.left + br.width / 2 - vr.left, oy = br.top + br.height / 2 - vr.top;
+    const kinds = ['ring', 'dot', 'dot', 'spark'];
+    for (let i = 0; i < 34; i++) {
+      const el = document.createElement('i');
+      const k = kinds[i % kinds.length], s = 10 + Math.random() * 12;
+      el.style.width = el.style.height = s + 'px';
+      if (k === 'ring') { el.style.border = '3px solid #1f0b05'; el.style.borderRadius = '50%'; el.style.background = 'radial-gradient(circle, #c62a1a 0 26%, #fdf4db 30%)'; }
+      if (k === 'dot') { el.style.borderRadius = '50%'; el.style.background = i % 3 ? '#ffd23f' : '#c62a1a'; el.style.border = '2px solid #1f0b05'; }
+      if (k === 'spark') { el.style.background = '#ffd23f'; el.style.clipPath = 'polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%)'; el.style.width = el.style.height = s * 1.5 + 'px'; }
+      box.appendChild(el);
+      const a = -Math.PI / 2 + (Math.random() - .5) * Math.PI * 1.3, d = 120 + Math.random() * 220;
+      const tx = Math.cos(a) * d, ty = Math.sin(a) * d;
+      el.animate([
+        { transform: `translate(${ox}px, ${oy}px) scale(.4) rotate(0deg)`, opacity: 1 },
+        { transform: `translate(${ox + tx}px, ${oy + ty}px) scale(1) rotate(${(Math.random() - .5) * 360}deg)`, opacity: 1, offset: .55 },
+        { transform: `translate(${ox + tx * 1.15}px, ${oy + ty + 180}px) scale(.9) rotate(${(Math.random() - .5) * 540}deg)`, opacity: 0 }
+      ], { duration: 1300 + Math.random() * 600, easing: 'cubic-bezier(.2,.7,.4,1)' }).onfinish = () => el.remove();
+    }
+  }
+
+  addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', () => { measure(); render(); });
+  if (document.fonts) document.fonts.ready.then(() => { measure(); render(); });
+  measure();
+  render();
+})();
+</script>
+</body>
+</html>

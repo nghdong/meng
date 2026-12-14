@@ -1,0 +1,270 @@
+import type { ClientLookupEvent } from '@meng/client';
+import type { Capture } from '@meng/domain';
+import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
+import { PAGE_STYLE } from '@meng/ui/themes';
+import type { ContentRequest, ExtensionPrefs, LookupPortRequest } from '../protocol.ts';
+import { EXTENSION_RELOADED } from '../protocol.ts';
+import type { Channel, Link } from './channel.ts';
+import { openChannel } from './channel.ts';
+import type { Regions } from './marks.ts';
+import { createMarker } from './marks.ts';
+import type { Anchor, PopupAction } from './popup.ts';
+import { createPopup, markModel } from './popup.ts';
+import type { Surface, TextIndex } from './surface.ts';
+
+/** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
+export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }
+export interface SurfaceDeps {
+  surface: Surface & { index(): TextIndex };
+  regions: Regions;
+  owns(range: Range): boolean;
+  link: Link;
+  top: boolean;
+  tabId: number | null;
+  connect(): PortLike;
+  /** False once the extension has been updated or reloaded under this page. */
+  alive(): boolean;
+  request(request: ContentRequest): Promise<unknown>;
+}
+
+/** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
+const typing = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement);
+
+const RELOADED = { code: EXTENSION_RELOADED, message: 'the extension was reloaded; reload the page' };
+const INTERRUPTED = { code: 'interrupted', message: 'the background closed the lookup' };
+
+export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
+  const { surface } = deps;
+  let prefs: ExtensionPrefs | null = null;
+  let offered: { capture: Capture; anchor: Anchor } | null = null;
+  /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. */
+  let shown: { capture: Capture | null; lookupId: string | null; anchor: Anchor; range?: Range } | null = null;
+  const marker = createMarker(deps.regions);
+  /** A "look up here" on a place whose PDF page has no DOM yet waits for the page to render. */
+  let waitingHere: { lookupId: Parameters<typeof marker.focus>[0]; occurrence: number } | null = null;
+  const lookUpAt = (range: Range): void => {
+    const capture = surface.captureSelection(range);
+    if (capture !== null) lookUp(capture, range, false);
+  };
+
+  /** Lookups still streaming, and those discarded meanwhile: a discard waits for `settled`, since the lookup is saved only then. */
+  const streaming = new Set<string>();
+  const discardOnSettle = new Set<string>();
+  const lookUp = (capture: Capture, anchor: Anchor, force: boolean, quota = false): void => {
+    popup.hideBubble();
+    shown = { capture, lookupId: capture.id, anchor };
+    popup.open(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null });
+    let port: PortLike;
+    try {
+      port = deps.connect();
+    } catch {
+      popup.fail(RELOADED);
+      return;
+    }
+    streaming.add(capture.id);
+    port.onEvent((event) => {
+      if (shown?.lookupId === capture.id) popup.apply(event);
+      if (event.type === 'settled') {
+        port.close();
+        streaming.delete(capture.id);
+        if (discardOnSettle.delete(capture.id)) void send({ type: 'discard', id: capture.id }).then(() => channel.refresh(), () => {});
+        else void channel.refresh().catch(() => {});
+      }
+    });
+    // A port cut before `settled` leaves the card waiting forever, unless it says why: the extension reloaded, or the background stopped.
+    port.onClose(() => {
+      if (!streaming.delete(capture.id)) return;
+      discardOnSettle.delete(capture.id);
+      if (shown?.lookupId === capture.id) popup.fail(deps.alive() ? INTERRUPTED : RELOADED);
+    });
+    try {
+      port.post(quota ? { capture, force, quota } : { capture, force });
+    } catch {
+      streaming.delete(capture.id);
+      popup.fail(RELOADED);
+    }
+  };
+  /** A call to the background. Once the extension has reloaded under this page, the open card says to reload the page. */
+  const send = (request: ContentRequest): Promise<unknown> => deps.request(request).catch((error: unknown) => {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === EXTENSION_RELOADED) popup.fail(RELOADED);
+    throw error;
+  });
+  const act = (action: PopupAction): void => {
+    const id = shown?.lookupId ?? null;
+    switch (action) {
+      case 'details': {
+        const place = marker.placed().find((one) => one.mark.lookupId === id);
+        if (place !== undefined) marker.focus(place.mark.lookupId, place.occurrence);
+        send({ type: 'open_panel' }).catch(() => {});
+        return;
+      }
+      case 'discard':
+        if (id !== null && streaming.has(id)) discardOnSettle.add(id);
+        else if (id !== null) send({ type: 'discard', id: id as Capture['id'] }).then(() => channel.refresh()).catch(() => {});
+        popup.close();
+        return;
+      case 'again':
+      case 'use_quota':
+        if (shown?.capture) lookUp({ ...shown.capture, id: newLookupId(Date.now() as never), capturedAt: Date.now() as never }, shown.anchor, true, action === 'use_quota');
+        else if (shown?.range) lookUpAt(shown.range);
+        return;
+      case 'open_keys':
+        send({ type: 'open_options', section: 'keys' }).catch(() => {});
+        return;
+      case 'sign_in':
+        popup.signIn('waiting');
+        send({ type: 'sign_in' }).then((result) => {
+          if ((result as { status?: unknown } | null)?.status === 'refused') return popup.signIn({ failed: 'refused' });
+          popup.signIn('done');
+          act('again');
+        }, (error: unknown) => popup.signIn({ failed: typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : 'sign_in_failed' }));
+        return;
+      case 'update':
+        send({ type: action }).catch(() => {});
+        return;
+      case 'reload':
+        location.reload();
+    }
+  };
+  const popup = createPopup({
+    action: act,
+    bubble: () => { if (offered !== null) lookUp(offered.capture, offered.anchor, false); },
+    pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
+    mTipShown: () => { send({ type: 'm_tip_shown' }).catch(() => {}); },
+  });
+
+  const view = {
+    page: () => surface.pageRef(),
+    draw: (marks: Parameters<typeof marker.draw>[0], next: ExtensionPrefs) => {
+      if (prefs === null) marker.setStyle(PAGE_STYLE);
+      popup.setPrefs(next.locale, next.pinned, next.mTipsLeft);
+      prefs = next;
+      marker.draw(marks);
+      const waited = waitingHere === null ? undefined : marker.placed().find((one) => one.mark.lookupId === waitingHere!.lookupId && one.occurrence === waitingHere!.occurrence);
+      if (waited?.range) {
+        waitingHere = null;
+        lookUpAt(waited.range);
+      }
+      popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
+    },
+    state: () => marker.state(surface.pageRef()),
+    focus: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => { marker.focus(lookupId, occurrence); },
+    lookUpHere: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => {
+      const place = marker.focus(lookupId, occurrence);
+      waitingHere = null;
+      if (place?.range) lookUpAt(place.range);
+      else if (place !== null) waitingHere = { lookupId, occurrence };
+    },
+  };
+  const channel = await openChannel(deps.link, view, { top: deps.top, tabId: deps.tabId, pageKey: pageKeyOf });
+
+  const offer = (pointer?: { x: number; y: number }): void => {
+    const selection = document.getSelection();
+    if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
+      offered = null;
+      popup.hideBubble();
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    const capture = deps.owns(range) ? surface.captureSelection(range) : null;
+    if (capture === null) return;
+    // A copy, because the selection's own range changes with the next selection.
+    offered = { capture, anchor: range.cloneRange() };
+    popup.showBubble(offered.anchor, pointer);
+  };
+  document.addEventListener('mouseup', (event) => { if (event.isTrusted && !popup.contains(event.target)) setTimeout(() => offer({ x: event.clientX, y: event.clientY }), 0); });
+  document.addEventListener('keyup', (event) => { if (event.isTrusted && (event.shiftKey || event.key.startsWith('Arrow'))) setTimeout(() => offer(), 0); });
+  document.addEventListener('keydown', (event) => {
+    if (!event.isTrusted) return;
+    if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat) {
+      if (popup.isOpen() && shown !== null) {
+        event.preventDefault();
+        act('details');
+      } else if (offered !== null) {
+        event.preventDefault();
+        lookUp(offered.capture, offered.anchor, false);
+      } else if (!typing(event.target)) {
+        event.preventDefault();
+        send({ type: 'open_panel' }).catch(() => {});
+      }
+    }
+    if (event.key === 'Escape') popup.close();
+  });
+  document.addEventListener('mousedown', (event) => {
+    if (!event.isTrusted || popup.contains(event.target)) return;
+    popup.hideBubble();
+    if (popup.isOpen()) popup.close();
+    shown = null;
+  });
+  // The hover card opens once the pointer has rested on an underlined place for HOVER_OPEN_MS, and closes HOVER_CLOSE_MS after the pointer has left both
+  // the place and the card, long enough to cross the gap between them.
+  const HOVER_OPEN_MS = 200;
+  const HOVER_CLOSE_MS = 300;
+  let opening: { lookupId: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  let closing: ReturnType<typeof setTimeout> | null = null;
+  let hoverAt: { x: number; y: number } | null = null;
+  const stopOpening = (): void => {
+    if (opening !== null) clearTimeout(opening.timer);
+    opening = null;
+  };
+  const stopClosing = (): void => {
+    if (closing !== null) clearTimeout(closing);
+    closing = null;
+  };
+  let checking = false;
+  const check = (target: EventTarget | null): void => {
+    if (hoverAt === null || prefs === null || (shown !== null && shown.capture !== null)) {
+      stopOpening();
+      stopClosing();
+      return;
+    }
+    if (popup.contains(target)) {
+      stopOpening();
+      stopClosing();
+      return;
+    }
+    const hit = marker.at(hoverAt.x, hoverAt.y);
+    if (hit !== null && shown?.lookupId === hit.mark.lookupId) {
+      stopOpening();
+      stopClosing();
+      return;
+    }
+    if (hit === null) stopOpening();
+    else if (opening?.lookupId !== hit.mark.lookupId) {
+      stopOpening();
+      opening = {
+        lookupId: hit.mark.lookupId,
+        timer: setTimeout(() => {
+          opening = null;
+          const still = hoverAt === null ? null : marker.at(hoverAt.x, hoverAt.y);
+          if (still === null || still.mark.lookupId !== hit.mark.lookupId || (shown !== null && shown.capture !== null)) return;
+          stopClosing();
+          shown = { capture: null, lookupId: still.mark.lookupId, anchor: still.range, range: still.range };
+          popup.open(still.range, markModel(still.mark));
+        }, HOVER_OPEN_MS),
+      };
+    }
+    if (shown !== null && closing === null) {
+      closing = setTimeout(() => {
+        closing = null;
+        if (shown !== null && shown.capture === null) {
+          popup.close();
+          shown = null;
+        }
+      }, HOVER_CLOSE_MS);
+    }
+  };
+  document.addEventListener('mousemove', (event) => {
+    if (!event.isTrusted) return;
+    hoverAt = { x: event.clientX, y: event.clientY };
+    if (checking) return;
+    checking = true;
+    const target = event.target;
+    requestAnimationFrame(() => {
+      checking = false;
+      check(target);
+    });
+  });
+  return channel;
+}

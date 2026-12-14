@@ -1,0 +1,61 @@
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { gzipSync } from 'node:zlib';
+import { build } from 'vite';
+import type { Manifest } from './release.ts';
+import { BRAND_ICONS, PDF_WORKER, buildPlan, builtManifest, extensionId, distFiles, manifestIcons, pagesBuild, refusePermissions, refuseRemoteCode, scriptBuild } from './release.ts';
+
+/** `bun apps/extension/build.ts [--store] [--backend <url>] [--dictionary <url>] [--key <file>] [--probe] [--out <dir>]`.
+ *  With no flag: the build to load unpacked, against the project's server, in `dist/`, with the id that server lets sign in.
+ *  `--store`: the Chrome Web Store upload, in `dist-store/`, with no key. Loaded unpacked, it gets an id that no server lets sign in.
+ *  `--backend`: the default `backendUrl`. Its origin goes into the host permissions.
+ *  `--dictionary`: lanes only. Points the three dictionary sources at `tests/fakes/dictionary.ts` instead of Google.
+ *  `--key`: a file holding a base64 public key, in place of `deploy/gcp/extension-key.pub` (`MENG_EXTENSION_IDS` on the lane server).
+ *  `--probe`: adds `probe.html`, the lane's 'page_marks' round-trip page. */
+const here = import.meta.dirname;
+const { values } = parseArgs({
+  options: {
+    store: { type: 'boolean', default: false }, backend: { type: 'string' }, dictionary: { type: 'string' }, key: { type: 'string' },
+    probe: { type: 'boolean', default: false }, out: { type: 'string' },
+  },
+});
+const plan = buildPlan(values, here);
+const { out, backend, dictionary } = plan;
+const key = plan.keyFile === null ? null : readFileSync(plan.keyFile, 'utf8').trim();
+const manifest = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8')) as Manifest;
+const define = {
+  __MENG_BACKEND__: JSON.stringify(backend.origin),
+  __MENG_DICTIONARY__: JSON.stringify(dictionary === null ? null : dictionary.origin),
+  __MENG_VERSION__: JSON.stringify(manifest.version),
+  'process.env.NODE_ENV': JSON.stringify('production'),
+};
+const CONTENT_BUDGET = 50 * 1024;
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+const settings = { out, define };
+await build(scriptBuild(settings, join(here, 'src/content/index.ts'), 'content.js', 'iife'));
+await build(scriptBuild(settings, join(here, 'src/background/index.ts'), 'background.js', 'es'));
+const optionsOnly = new Set<string>();
+await build(pagesBuild(settings, join(here, 'src/pages'), ['panel', 'options', 'viewer', ...(plan.probe ? ['probe'] : [])], optionsOnly));
+copyFileSync(PDF_WORKER.source, join(out, PDF_WORKER.path));
+cpSync(join(here, '_locales'), join(out, '_locales'), { recursive: true });
+for (const icon of manifestIcons(manifest)) {
+  mkdirSync(dirname(join(out, icon)), { recursive: true });
+  copyFileSync(join(BRAND_ICONS, basename(icon)), join(out, icon));
+}
+
+const origins = [backend.origin, ...(dictionary === null ? [] : [dictionary.origin])];
+const built = builtManifest(manifest, origins, key);
+writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(built, null, 2)}\n`);
+
+const contentGzip = gzipSync(readFileSync(join(out, 'content.js')), { level: 9 }).length;
+console.log(`extension built in ${out}`);
+console.log(`content.js ${contentGzip} bytes gzipped (budget ${CONTENT_BUDGET})`);
+console.log(`backend ${backend.origin}${dictionary === null ? '' : `, dictionary ${dictionary.origin}`}`);
+console.log(key === null ? 'no key: the Chrome Web Store upload. Do not load it unpacked, the server refuses its id' : `extension id ${extensionId(key)}`);
+const outputs = distFiles(out);
+refuseRemoteCode(outputs.map(({ path, bytes }) => ({ path, text: Buffer.from(bytes).toString('utf8') })));
+if (contentGzip > CONTENT_BUDGET) throw new Error(`content.js is ${contentGzip} bytes gzipped, over the ${CONTENT_BUDGET} byte budget`);
+refusePermissions(outputs, optionsOnly);

@@ -1,0 +1,15 @@
+[Unit]
+Description=Meng server and Cloudflare tunnel
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/meng/start.sh
+# On SIGTERM, `docker compose up` stops the containers, giving meng its 40 s grace period.
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

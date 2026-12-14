@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ChangeNotice, Meng, PageMarks } from '@meng/client';
+import type { LookupId, PageRef } from '@meng/domain';
+import { pageKeyOf } from '@meng/domain';
+import type { Sender } from '../src/background/hub.ts';
+import { createHub, senderOf } from '../src/background/hub.ts';
+import type { Channel, Link, View } from '../src/content/channel.ts';
+import { openChannel } from '../src/content/channel.ts';
+import type { BackgroundNotice, ExtensionPrefs, PageState, PanelRequest, Reply } from '../src/protocol.ts';
+
+type Listener = (message: unknown, sender: Sender, respond: (reply: unknown) => void) => boolean;
+function world() {
+  const pages: Array<{ name: string; listener: Listener }> = [];
+  const frames: Array<{ tabId: number; frameId: number; listener: Listener }> = [];
+  const deliver = (targets: Listener[], message: unknown, sender: Sender): Promise<unknown> => new Promise((resolve) => {
+    let answered = false;
+    let waiting = false;
+    const respond = (reply: unknown) => {
+      if (answered) return;
+      answered = true;
+      resolve(reply);
+    };
+    for (const listener of targets) if (listener(structuredClone(message), sender, respond)) waiting = true;
+    if (!answered && !waiting) resolve(undefined);
+  });
+  return {
+    pages, frames,
+    runtime: (from: string, message: unknown, sender: Sender = { tabId: null, page: true }) =>
+      deliver(pages.filter((page) => page.name !== from).map((page) => page.listener), message, sender),
+    tab: (tabId: number, message: unknown, frameId?: number) =>
+      deliver(frames.filter((frame) => frame.tabId === tabId && (frameId === undefined || frame.frameId === frameId)).map((frame) => frame.listener), message, { tabId: null, page: false }),
+  };
+}
+
+const marksOf = (page: PageRef): PageMarks => ({ pageKey: pageKeyOf(page), ignoredBy: [], marks: [] });
+function fakeMeng() {
+  const listeners: Array<(notice: ChangeNotice) => void> = [];
+  const meng = {
+    onChange: (listener: (notice: ChangeNotice) => void) => { listeners.push(listener); },
+    pageMarks: async (page: PageRef) => marksOf(page),
+    sync: async () => ({ pulled: 0, pushed: 0, reachable: true }),
+  };
+  return { meng: meng as unknown as Meng, fire: (notice: ChangeNotice) => { for (const listener of listeners) listener(notice); } };
+}
+function fakeView(page: PageRef) {
+  const view = {
+    draws: [] as ExtensionPrefs[], states: 0, focused: null as PageState['focused'],
+    page: () => page,
+    draw: (_marks: PageMarks, prefs: ExtensionPrefs) => { view.draws.push(prefs); },
+    state: (): PageState => {
+      view.states++;
+      return { page, places: [{ lookupId: LOOKUP, here: true, others: 1, lookedUp: [] }], focused: view.focused };
+    },
+    focus: (lookupId: LookupId, occurrence: number) => { view.focused = { lookupId, occurrence }; },
+    lookedUp: [] as Array<{ lookupId: LookupId; occurrence: number }>,
+    lookUpHere: (lookupId: LookupId, occurrence: number) => { view.lookedUp.push({ lookupId, occurrence }); },
+  };
+  return view satisfies View;
+}
+const valueOf = <T>(reply: unknown): T => {
+  const typed = reply as Reply<T>;
+  if (!typed.ok) throw new Error(typed.error.message);
+  return typed.value;
+};
+
+const LOOKUP = '01900000-0000-7000-8000-000000000001' as LookupId;
+const STORY: PageRef = { kind: 'web', url: 'https://example.com/story', title: 'Story' };
+const AD: PageRef = { kind: 'web', url: 'https://ads.example.net/frame', title: 'Ad' };
+const PDF: PageRef = { kind: 'pdf', fingerprint: 'f00d', url: null, title: 'paper.pdf', pageIndex: 0 };
+const FIRST: ExtensionPrefs = { snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5 };
+const CHANGED: ExtensionPrefs = { snapToWord: false, locale: 'en', pinned: 'explanation', mTipsLeft: 5 };
+
+async function extension() {
+  const net = world();
+  const { meng, fire } = fakeMeng();
+  let prefs = FIRST;
+  const hub = createHub(meng, {
+    tabIds: async () => [1, 2],
+    toTab: (tabId, notice) => void net.tab(tabId, notice),
+    toPages: (notice) => void net.runtime('background', notice),
+    openPanel: () => {},
+    openOptions: () => {},
+    savePin: async () => {}, countMTip: async () => {},
+    update: () => {},
+  }, async () => prefs);
+  net.pages.push({ name: 'background', listener: (message, sender, respond) => hub.message(message, sender, respond) });
+
+  const contentIn = (tabId: number, frameId: number, view: View): Promise<Channel> => {
+    const link: Link = {
+      marks: async (page) => valueOf<PageMarks>(await net.runtime(`tab${tabId}`, { type: 'page_marks', page }, { tabId, page: false })),
+      prefs: async () => valueOf<ExtensionPrefs>(await net.runtime(`tab${tabId}`, { type: 'prefs' }, { tabId, page: false })),
+      listen: (listener) => { net.frames.push({ tabId, frameId, listener: (message, _sender, respond) => listener(message, respond) }); },
+      notify: (notice) => void net.runtime(`tab${tabId}`, notice, { tabId, page: false }),
+    };
+    return openChannel(link, view, { top: frameId === 0, tabId: null, pageKey: pageKeyOf });
+  };
+  const viewerIn = (tabId: number, view: View): Promise<Channel> => {
+    const link: Link = {
+      marks: async (page) => valueOf<PageMarks>(await net.runtime('viewer', { type: 'call', method: 'pageMarks', args: [page] })),
+      prefs: async () => prefs,
+      listen: (listener) => { net.pages.push({ name: 'viewer', listener: (message, _sender, respond) => listener(message, respond) }); },
+      notify: (notice) => void net.runtime('viewer', notice),
+    };
+    return openChannel(link, view, { top: true, tabId, pageKey: pageKeyOf });
+  };
+  const panelHeard: BackgroundNotice[] = [];
+  net.pages.push({ name: 'panel', listener: (message) => {
+    const typed = message as BackgroundNotice;
+    if (typed.type === 'marks_changed' || typed.type === 'prefs_changed') panelHeard.push(typed);
+    return false;
+  } });
+  const ask = async (request: PanelRequest): Promise<PageState | undefined> => {
+    const replies = await Promise.all([net.tab(request.tabId, request, 0), net.runtime('panel', request)]);
+    return replies.find((reply) => reply !== undefined) as PageState | undefined;
+  };
+  const story = fakeView(STORY);
+  const ad = fakeView(AD);
+  const pdf = fakeView(PDF);
+  const top = await contentIn(1, 0, story);
+  const frame = await contentIn(1, 7, ad);
+  const viewer = await viewerIn(2, pdf);
+  return { net, hub, fire, top, frame, viewer, story, ad, pdf, panelHeard, ask, setPrefs: (next: ExtensionPrefs) => { prefs = next; } };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('Test 31: the content script takes ExtensionPrefs through a prefs request, then follows prefs_changed', async () => {
+  const x = await extension();
+  assert.deepEqual(x.top.prefs(), FIRST, 'the first prefs came from the background');
+  assert.deepEqual(x.story.draws.at(-1), FIRST, 'the first drawing used them');
+  x.setPrefs(CHANGED);
+  x.hub.prefsChanged(CHANGED);
+  await settle();
+  for (const [name, channel, view] of [['top frame', x.top, x.story], ['iframe', x.frame, x.ad], ['pdf viewer', x.viewer, x.pdf]] as const) {
+    assert.deepEqual(channel.prefs(), CHANGED, `${name} holds the new prefs`);
+    assert.deepEqual(view.draws.at(-1), CHANGED, `${name} redrew with them`);
+  }
+  assert.deepEqual(x.panelHeard.at(-1), { type: 'prefs_changed', prefs: CHANGED }, 'the side panel heard it too');
+});
+
+test('Test 31: a BackgroundNotice reaches the content script, the pdf viewer and the side panel', async () => {
+  const x = await extension();
+  const before = [x.story.draws.length, x.ad.draws.length, x.pdf.draws.length];
+  x.fire({ pages: 'all' });
+  await settle();
+  assert.deepEqual([x.story.draws.length, x.ad.draws.length, x.pdf.draws.length], before.map((n) => n + 1), 'every surface redrew once for pages: all');
+  assert.deepEqual(x.panelHeard.at(-1), { type: 'marks_changed', pages: 'all' });
+
+  x.fire({ pages: [pageKeyOf(PDF)] });
+  await settle();
+  assert.deepEqual([x.story.draws.length, x.ad.draws.length, x.pdf.draws.length], [before[0]! + 1, before[1]! + 1, before[2]! + 2], 'only the surface of that page redrew');
+  assert.deepEqual(x.panelHeard.at(-1), { type: 'marks_changed', pages: [pageKeyOf(PDF)] });
+});
+
+test('Test 31: a PanelRequest received twice gives the same answer as once', async () => {
+  const x = await extension();
+  const once = await x.ask({ type: 'page_state', tabId: 1 });
+  const twice = await x.ask({ type: 'page_state', tabId: 1 });
+  assert.deepEqual(twice, once);
+  const focus: PanelRequest = { type: 'focus', tabId: 1, lookupId: LOOKUP, occurrence: 1 };
+  const focusedOnce = await x.ask(focus);
+  const focusedTwice = await x.ask(focus);
+  assert.deepEqual(focusedOnce?.focused, { lookupId: LOOKUP, occurrence: 1 }, 'focus names an absolute place');
+  assert.deepEqual(focusedTwice, focusedOnce);
+  assert.deepEqual((await x.ask({ type: 'page_state', tabId: 2 }))?.page, PDF, 'the viewer answers for its own tab');
+});
+
+test('Test 31: "look up here" received twice runs one lookup, and a new press runs another', async () => {
+  const x = await extension();
+  const here: PanelRequest = { type: 'look_up_here', tabId: 1, lookupId: LOOKUP, occurrence: 2, requestId: 'press-1' };
+  await x.ask(here);
+  await x.ask(here);
+  assert.deepEqual(x.story.lookedUp, [{ lookupId: LOOKUP, occurrence: 2 }], 'the same press, delivered twice');
+  await x.ask({ ...here, requestId: 'press-2' });
+  assert.equal(x.story.lookedUp.length, 2, 'a second press');
+  assert.deepEqual([x.ad.lookedUp, x.pdf.lookedUp], [[], []], 'the iframe and the viewer of another tab ran nothing');
+});
+
+test('Test 31: on a page with an iframe only the top frame answers', async () => {
+  const x = await extension();
+  const reply = await x.ask({ type: 'page_state', tabId: 1 });
+  assert.deepEqual(reply?.page, STORY);
+  const everyFrame = await x.net.tab(1, { type: 'page_state', tabId: 1 });
+  assert.deepEqual((everyFrame as PageState).page, STORY, 'without frameId the iframe still stays quiet');
+  assert.equal(x.ad.states, 0, 'the iframe never read its state');
+  assert.equal(x.pdf.states, 0, 'the viewer of tab 2 ignored requests for tab 1');
+});
+
+test('Test 31: only a page of the extension may send a PageCall; a content script is refused', async () => {
+  const x = await extension();
+  const call = { type: 'call', method: 'pageMarks', args: [STORY] };
+  const fromContent = await x.net.runtime('tab1', call, { tabId: 1, page: false }) as Reply<PageMarks>;
+  assert.equal(fromContent.ok, false);
+  assert.equal(!fromContent.ok && fromContent.error.code, 'forbidden');
+  const fromPage = await x.net.runtime('panel', call) as Reply<PageMarks>;
+  assert.deepEqual(fromPage, { ok: true, value: marksOf(STORY) });
+});
+
+test('Test 31: the background reads a content script from its sender, whatever id it carries: no PageCall, no change', async () => {
+  let changed = 0;
+  const meng = { ...fakeMeng().meng, change: async () => { changed++; } } as unknown as Meng;
+  const hub = createHub(meng, { tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {} },
+    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5 }));
+  const ours = { id: 'meng', root: 'chrome-extension://meng/' };
+  const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, ours);
+  const send = (message: unknown, sender: Sender) => new Promise<Reply<unknown> | undefined>((resolve) => {
+    if (!hub.message(message, sender, resolve)) setTimeout(() => resolve(undefined), 0);
+  });
+  const call = { type: 'call', method: 'pageMarks', args: [STORY] };
+  const fromContent = await send(call, content);
+  assert.equal(fromContent?.ok === false && fromContent.error.code, 'forbidden', 'a content script in a tab of a web page is refused');
+  const fromViewer = await send(call, senderOf({ id: 'meng', tab: { id: 4 }, url: 'chrome-extension://meng/viewer.html' }, ours));
+  assert.deepEqual(fromViewer, { ok: true, value: marksOf(STORY) }, 'the PDF viewer, an extension page in a tab, may call');
+  assert.equal(await send({ type: 'change', bodies: [] }, content), undefined, 'a change from a content script gets no answer');
+  assert.equal(changed, 0, 'and never reaches Meng');
+});
+
+test('Test 31: open_options passes its section to the background, so the popup\'s "Dùng key riêng" and "Sửa key" open the keys of Options', async () => {
+  const opened: Array<string | null> = [];
+  const hub = createHub(fakeMeng().meng, {
+    tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, update: () => {},
+  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5 }));
+  const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
+  const replies: Array<Reply<unknown>> = [];
+  hub.message({ type: 'open_options', section: 'keys' }, content, (reply) => replies.push(reply));
+  hub.message({ type: 'open_options', section: null }, content, (reply) => replies.push(reply));
+  assert.deepEqual(opened, ['keys', null]);
+  assert.deepEqual(replies, [{ ok: true, value: null }, { ok: true, value: null }]);
+});
