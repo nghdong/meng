@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prepares a fresh Debian VM: swap, Docker, the systemd unit and the nightly backup.
+# Prepares a fresh Debian VM: swap, Docker, the systemd units, the deployer and the nightly backup.
 # Run as root from the directory that holds the files of deploy/gcp. Safe to run again.
 set -eu
 if [ ! -f /swapfile ]; then
@@ -15,11 +15,17 @@ if ! command -v docker >/dev/null; then
   apt-get update -qq
   apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
 fi
-install -d /opt/meng
+install -d /opt/meng /var/lib/meng
 install -m 0644 compose.yaml /opt/meng/compose.yaml
-install -m 0755 start.sh /opt/meng/start.sh
-install -m 0644 meng.service /etc/systemd/system/meng.service
-echo '17 3 * * * root docker exec meng meng backup /backup/meng.sqlite >/var/log/meng-backup.log 2>&1' > /etc/cron.d/meng-backup
+install -m 0755 start.sh backup.sh deployer.sh /opt/meng/
+install -m 0644 meng.service meng-deployer.service /etc/systemd/system/
+# The deployer takes over from the metadata: it starts from the image running now, or the one the metadata names.
+if [ ! -s /var/lib/meng/image ]; then
+  running=$(docker inspect -f '{{.Config.Image}}' meng 2>/dev/null || true)
+  [ -n "$running" ] || running=$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/attributes/meng-image)
+  printf '%s\n' "$running" > /var/lib/meng/image
+fi
+echo '17 3 * * * root /opt/meng/backup.sh nightly >>/var/log/meng-backup.log 2>&1' > /etc/cron.d/meng-backup
 systemctl daemon-reload
-systemctl enable meng.service >/dev/null
-systemctl restart meng.service
+systemctl enable meng.service meng-deployer.service >/dev/null
+systemctl restart meng.service meng-deployer.service

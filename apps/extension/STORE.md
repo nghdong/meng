@@ -4,12 +4,18 @@ What the Chrome Web Store dashboard asks for, with the answers for this build. T
 
 ## Build the upload
 
+The usual way is the **Release extension** workflow in the Actions tab of GitHub (`.github/workflows/release-extension.yml`). Choose patch, minor or major, or type a version. It runs check and test, computes the version from the `ext-v*` tags, builds `--store` with that version, uploads the zip to the store, tags `ext-v<version>` and attaches the zip to a GitHub release. The upload stays a draft: open the dashboard, look at it and submit it for review. Setting the repository variable `CWS_AUTO_SUBMIT` to `true` makes the workflow submit it too.
+
+`manifest.json` is not edited for a release. Its `version` is a floor: the version already in the store when the tags began (0.2.0), and the release goes above both it and the last tag. By hand:
+
 ```bash
-bun apps/extension/build.ts --store
+bun apps/extension/build.ts --store --version 0.2.1
 cd apps/extension/dist-store && zip -r ../meng-store.zip . && cd -
 ```
 
-`--store` builds with no `key` field, because the store refuses a manifest with one and assigns its own id. Do not load `dist-store` unpacked: Chrome then derives the id from the folder path, and the server refuses to sign it in (the extension then says "this server does not accept the copy of Meng you are using", with its id). To use the extension unpacked, build with no flag and load `dist`. Raise `version` in `manifest.json` before every new upload.
+`--store` builds with no `key` field, because the store refuses a manifest with one and assigns its own id. Do not load `dist-store` unpacked: Chrome then derives the id from the folder path, and the server refuses to sign it in (the extension then says "this server does not accept the copy of Meng you are using", with its id). To use the extension unpacked, build with no flag and load `dist`. The store refuses a version it has already seen.
+
+A PR that changes the extension's permissions, host permissions, content scripts or default backend fails CI unless it also changes `apps/web/public/privacy.html` and this file (`bun tools/release.ts privacy`).
 
 ## Order of steps
 

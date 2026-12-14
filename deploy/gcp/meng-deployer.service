@@ -1,0 +1,13 @@
+[Unit]
+Description=Meng deployer: applies deploy requests from the instance metadata
+After=docker.service network-online.target meng.service
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/meng/deployer.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

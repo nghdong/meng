@@ -1,0 +1,44 @@
+#!/bin/sh
+# Uploads a zip to the Chrome Web Store (API v2). By default the new version stays a draft in the dashboard, for a
+# person to read and submit. With --submit, it also submits it for review, which then publishes it once approved.
+#
+#   CWS_TOKEN=<OAuth token with the chromewebstore scope> CWS_PUBLISHER_ID=… CWS_ITEM_ID=… upload.sh <zip> [--submit]
+#
+# The release workflow gets CWS_TOKEN through Workload Identity Federation as meng-cws, which the publisher
+# lists under Account > Service accounts.
+set -eu
+zip=${1:?usage: upload.sh <zip> [--submit]}
+submit=${2:-}
+: "${CWS_TOKEN:?}" "${CWS_PUBLISHER_ID:?}" "${CWS_ITEM_ID:?}"
+API=${CWS_API:-https://chromewebstore.googleapis.com}
+item=publishers/$CWS_PUBLISHER_ID/items/$CWS_ITEM_ID
+out=$(mktemp)
+
+call() {
+  code=$(curl -sS -o "$out" -w '%{http_code}' -H "Authorization: Bearer $CWS_TOKEN" "$@")
+  cat "$out"; echo
+  case $code in 2??) ;; *) echo "Chrome Web Store answered HTTP $code" >&2; exit 1 ;; esac
+}
+field() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$out" | head -n 1; }
+
+echo "== upload $zip"
+call -X POST -H 'Content-Type: application/zip' --data-binary "@$zip" "$API/upload/v2/$item:upload"
+state=$(field uploadState)
+i=0
+while [ "$state" = IN_PROGRESS ] && [ "$i" -lt 30 ]; do
+  sleep 10
+  call "$API/v2/$item:fetchStatus"
+  state=$(field lastAsyncUploadState)
+  i=$((i + 1))
+done
+if [ "$state" != SUCCEEDED ]; then
+  echo "the upload ended in state ${state:-unknown}" >&2
+  exit 1
+fi
+
+if [ "$submit" = --submit ]; then
+  echo '== submit for review'
+  call -X POST -H 'Content-Type: application/json' --data '{}' "$API/v2/$item:publish"
+else
+  echo '== left as a draft: open the Chrome Web Store dashboard to review and submit it'
+fi

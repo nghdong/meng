@@ -1,0 +1,110 @@
+# The "Release server" button: check, test, push the image to Docker Hub, tag server-v<version>, write the
+# GitHub release with the PRs merged since the last one, then deploy. Merges to main deploy nothing by themselves.
+name: release server
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Which part of the version goes up'
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: 'Or an exact version, such as 1.0.0 (leave empty to use bump)'
+        required: false
+      deploy:
+        description: 'Deploy to the VM after the release'
+        type: boolean
+        default: true
+
+concurrency:
+  group: release-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+        run: bun tools/release.ts next --prefix server-v --bump "$BUMP" --version "$VERSION"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        id: build
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            docker.io/nghdong/meng-server:${{ steps.version.outputs.version }}
+            docker.io/nghdong/meng-server:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - id: push
+        run: echo "image=docker.io/nghdong/meng-server:${{ steps.version.outputs.version }}@${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
+      # A release waiting for its deploy is a pre-release; the deploy job marks it latest once the VM reports ok.
+      - name: Tag and write the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PREVIOUS: ${{ steps.version.outputs.previous_tag }}
+          IMAGE: ${{ steps.push.outputs.image }}
+          DEPLOY: ${{ inputs.deploy }}
+        run: |
+          set -- --target "$GITHUB_SHA" --title "Server $TAG" --generate-notes --notes "Image: \`$IMAGE\`"
+          [ -n "$PREVIOUS" ] && set -- "$@" --notes-start-tag "$PREVIOUS"
+          if [ "$DEPLOY" = true ]; then set -- "$@" --prerelease; else set -- "$@" --latest; fi
+          gh release create "$TAG" "$@"
+
+  deploy:
+    needs: release
+    if: inputs.deploy
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-server.yml
+    with:
+      image: ${{ needs.release.outputs.image }}
+    secrets: inherit
+
+  promote:
+    needs: [release, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest

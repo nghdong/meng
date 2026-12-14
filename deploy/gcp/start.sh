@@ -5,7 +5,8 @@
 set -eu
 umask 077
 META=http://metadata.google.internal/computeMetadata/v1
-image=$(curl -fsS -H 'Metadata-Flavor: Google' "$META/instance/attributes/meng-image")
+# deployer.sh writes the image it switched to in /var/lib/meng/image. A VM without that file starts from the metadata.
+image=$(cat /var/lib/meng/image 2>/dev/null || curl -fsS -H 'Metadata-Flavor: Google' "$META/instance/attributes/meng-image")
 secret() {
   gcloud secrets versions access latest --secret "$1" --quiet 2>/dev/null || true
 }
