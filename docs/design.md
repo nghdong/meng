@@ -29,12 +29,14 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 |---|---|
 | `Capture`, `Lookup`, `LookupDraft`, `Entity`, `ChangeBody`, `ImportEntity`, `ERRORS`, `LIMITS`, `deriveKeys`, `pageKeyOf`, `entityStamp`, `entityBytes` | [`packages/domain/src/model.ts`](../packages/domain/src/model.ts) |
 | `decideRecall`, `assignLemma`, `reduceChange`, `mergeImported`, `replacesEntry`, `ignoreRulesFor`, `bestPerPlace` | [`packages/domain/src/rules.ts`](../packages/domain/src/rules.ts) |
+| `ReportDraft`, `ReportReceipt`, `ReportDetail`, `ReportImage`, `REPORT_LIMITS` | [`packages/domain/src/report.ts`](../packages/domain/src/report.ts) |
 | `LibraryReads`, `SyncPage`, `VaultHead`, `LookupEvent`, `DraftVerdict`, `ImportResult`, `ExportPage`, `UsageReport`, `RemoteConfig` | [`packages/domain/src/views.ts`](../packages/domain/src/views.ts) |
 | `Store`, `Tx`, `VaultTx`, `Reads` | [`packages/core/src/store.ts`](../packages/core/src/store.ts) |
 | `Vault`, `VaultRules`, `createVault`, `commitDraft`, `pullPage` | [`packages/core/src/vault.ts`](../packages/core/src/vault.ts) |
 | `runLookup`, `openGate`, `closeGate` | [`packages/core/src/lookup.ts`](../packages/core/src/lookup.ts) |
 | `LedgerTx`, `gatesOf`, `reserve`, `settle`, `release`, `closeStale`, `recordByok`, `recordGuestUsage` | [`packages/core/src/billing.ts`](../packages/core/src/billing.ts) |
 | `AccountsTx`, `Grant`, `quotaKeyOf`, `userIdOf` | [`packages/core/src/accounts.ts`](../packages/core/src/accounts.ts) |
+| `ReportsTx`, `ReportReads`, `StoredReport`, `fileReport`, `withdrawReport`, `senderOf` | [`packages/core/src/reports.ts`](../packages/core/src/reports.ts) |
 | `buildPrompt`, `parseAnswer`, `ExplainEvent` | [`packages/prompt/src/index.ts`](../packages/prompt/src/index.ts) |
 | `ProviderAdapter`, `explain` | [`packages/providers/src/index.ts`](../packages/providers/src/index.ts) |
 | `Routes`, `BATCH`, `chunk`, `parseRequest`, `readResponse` | [`packages/wire/src/index.ts`](../packages/wire/src/index.ts) |
@@ -43,7 +45,7 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `Meng`, `MengLibrary`, `PageMarks`, `MarkView`, `HistoryItem`, `PendingSummary`, `exportFile`, `importFile` | [`packages/client/src/index.ts`](../packages/client/src/index.ts) |
 | `createMeng`, `DeviceStore`, `DeviceSession`, `AuthDriver`, `PrefsDriver`, `DictionaryPort` | [`packages/client/src/extension.ts`](../packages/client/src/extension.ts) |
 | `createWebMeng` | [`packages/client/src/web.ts`](../packages/client/src/web.ts) |
-| `ServerDeps`, `createApp`, `authenticate`, `run`, `COMMANDS`, `RATE_LIMITS` | [`apps/server/src/app.ts`](../apps/server/src/app.ts) |
+| `ServerDeps`, `createApp`, `authenticate`, `run`, `COMMANDS`, `RATE_LIMITS`, `FEATURES` | [`apps/server/src/app.ts`](../apps/server/src/app.ts) |
 | `ServerConfig`, `ENV`, `parseConfig` | [`apps/server/src/config.ts`](../apps/server/src/config.ts) |
 | `Surface` | [`apps/extension/src/content/surface.ts`](../apps/extension/src/content/surface.ts) |
 | `ExtensionPrefs`, `ContentRequest`, `BackgroundNotice`, `PageCall`, `PanelRequest`, `PageState` | [`apps/extension/src/protocol.ts`](../apps/extension/src/protocol.ts) |
@@ -101,7 +103,7 @@ bun run test             # bun test on packages/*/test, apps/*/test and tests
 
 Three rules are enough to make a correct change without reading the whole repo:
 
-1. Application code talks only to `Meng` or `MengLibrary` (client), or to `Vault` and `runLookup` (server). Server routes also read through `Store.read` and `pullPage`, because a read has no write rule to uphold. Two groups of routes write directly with one `Store.write`, because they do not touch the vault. Accounts and sessions write through `Tx.accounts`, and `POST /v1/usage` writes through `recordGuestUsage`. No file outside `store-sqlite` writes SQL, no file outside `store-idb` opens IndexedDB, and no file outside `@meng/wire` knows the JSON shape on the wire.
+1. Application code talks only to `Meng` or `MengLibrary` (client), or to `Vault` and `runLookup` (server). Server routes also read through `Store.read` and `pullPage`, because a read has no write rule to uphold. Three groups of routes write directly with one `Store.write`, because they do not touch the vault. Accounts and sessions write through `Tx.accounts`, `POST /v1/usage` writes through `recordGuestUsage`, and the report routes write through `fileReport` and `withdrawReport`. No file outside `store-sqlite` writes SQL, no file outside `store-idb` opens IndexedDB, and no file outside `@meng/wire` knows the JSON shape on the wire.
 2. To add a fact that can change, such as word status or hidden, add a branch to `ChangeBody` in `@meng/domain`. The compiler leads you to exactly the two other places, because both are exhaustive `switch` statements: `reduceChange` and the codec of `@meng/wire`.
 3. To add a table, a column, or an index on the server, append an element to the end of `MIGRATIONS` in `store-sqlite`. To add an object store or an index on the device, add it in `store-idb`, and only add. Do not edit a released migration.
 
@@ -183,6 +185,7 @@ Each piece of state and its only writer:
 | Vault entities and the `changes` log | the functions of `Vault` and `runLookup`, inside `Store.write` | read, or send drafts, changes, and imported entities |
 | The ledger, budget counters | `reserve`, `settle`, `release`, `closeStale`, and `recordByok`. `openGate`, `closeGate`, and `commitDraft` call them inside `Store.write`. The `serve` command of `run` also calls `closeStale` once at start-up | read through `GET /v1/me` and `GET /v1/budget` |
 | Guest usage counters | `recordGuestUsage`, which the `POST /v1/usage` route calls inside `Store.write` | the operator reads them with the `meng usage` command |
+| Reports ("Báo lỗi hoặc góp ý") | `fileReport` and `withdrawReport`, which the report routes call inside `Store.write`. `fileReport` also purges reports older than `REPORT_LIMITS.keepDays`, and so does `serve`, at start-up and every 6 hours. Deleting an account deletes its reports | the operator reads them with the `meng reports` command |
 | Accounts, identities, sessions | the sign-in, token exchange, revocation, and account deletion routes of `apps/server`, through `Tx.accounts` inside `Store.write` | read through `GET /v1/me` and `GET /v1/grants` |
 | The device session, the replica, drafts, the change queue | `DeviceStore`, one transaction per method | the content script and the extension pages read through `Meng` |
 | Tokens, BYOK keys, preferences | `apps/extension`, in `chrome.storage.local` | `@meng/client` reads them through `AuthDriver` and `PrefsDriver`. BYOK keys never leave the device, because the `Routes` table has no field that holds a key |

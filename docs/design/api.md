@@ -24,10 +24,11 @@
   | `read` | 120 per minute | principal | every `GET` under `/v1` without `search` |
   | `search` | 20 per minute | principal | a `GET` with `search` |
   | `usage` | 30 per minute | client address | `POST /v1/usage` |
+  | `report` | 10 per hour | client address | `POST /v1/reports` |
 
   When the extension's guest token request is refused with `rate_limited`, the client reports `guest_grant_limited`, so the popup and Options say that many devices on this network just started, instead of "too fast".
 
-  `anonymous` counts by address because its requests carry no usable token. Either they have no token, or they were refused before the route's bucket (a wrong token, a token of a deleted account, a guest token on a user route, a user token on a guest route, a client that is too old, a route that does not exist, a malformed body). `guest_grant` and `usage` count by address because anyone can get a guest token for free, so a bucket per principal cannot stop someone who gets a new token for each request. The client address comes from `MENG_TRUSTED_PROXY_HOPS`. With 0 it is the address of the socket, and with n it is the nth entry from the right of `X-Forwarded-For`. The client writes the rest of that header itself, and the server does not trust it. The server groups IPv6 addresses by their /64 prefix.
+  `anonymous` counts by address because its requests carry no usable token. Either they have no token, or they were refused before the route's bucket (a wrong token, a token of a deleted account, a guest token on a user route, a user token on a guest route, a client that is too old, a route that does not exist, a malformed body). `guest_grant`, `usage` and `report` count by address because anyone can get a guest token for free, so a bucket per principal cannot stop someone who gets a new token for each request. The client address comes from `MENG_TRUSTED_PROXY_HOPS`. With 0 it is the address of the socket, and with n it is the nth entry from the right of `X-Forwarded-For`. The client writes the rest of that header itself, and the server does not trust it. The server groups IPv6 addresses by their /64 prefix.
 
   The `read` and `search` buckets exist because every query runs synchronously on one connection, so one slow read makes everyone else wait ([design.md](../design.md) section 3.4). For the same reason, no endpoint returns a list without a cap.
 - **Verdicts for what the device sends.** Drafts, changes, and the entities that the device sends back all travel in batches, and each item gets its own verdict in the response body.
@@ -80,6 +81,8 @@
 | `GET /v1/grants` | user | → every live `GrantView` of the account, meaning neither revoked nor unused for more than 180 days. `current` marks the session of the request itself. The list is not paged. The server filters the newest `BATCH.page` sessions that `Reads.grants` returns | read-only |
 | `DELETE /v1/grants/{id}` | user | → `204`. Revokes one of the caller's own sessions, the current one included. The id of another account, or an id that does not exist → `404 not_found`. The owner check runs in the same `Store.write` as the revocation | calling again → `204` |
 | `GET /v1/budget` | public | → `Budget`, the project units spent this month and the cap | read-only |
+| `POST /v1/reports` | guest, user | `ReportDraft` → `ReportReceipt`. The body cap is `BATCH.reportBytes`, not 1 MiB. See "Reports" | each call keeps one more report |
+| `DELETE /v1/reports/{id}` | guest, user | → `204`. Deletes a report the caller sent. Another sender's code, or a code that does not exist → `404 not_found` | calling again → `404` |
 | `GET /v1/config` | public | → `RemoteConfig` | read-only |
 | `GET /healthz` | public | → `200` when the server can open the store | read-only |
 
@@ -172,6 +175,15 @@ The server writes no ledger row for a report. `recordGuestUsage` adds the report
 A sum cannot be deduplicated, so the device never sends a report twice. `usage.take` takes the reports out of the queue and deletes them in one transaction, before the send. If the request fails, those reports are lost. These numbers estimate usage and are not a money ledger, so undercounting a few lookups is an acceptable cost.
 
 A signed-in user's BYOK lookup does not take this path. Its draft carries its own token counts, and `commitDraft` writes a `byok` row to the ledger.
+
+## Reports (`POST /v1/reports`)
+
+The extension's report page ("Báo lỗi hoặc góp ý") sends what the user wrote, an address to answer if they want one, up to `REPORT_LIMITS.images` screenshots they chose themselves, and `details`: the attached information, one line per item, exactly as the page showed it under "what will be sent". The server adds nothing but the time and who sent it (`senderOf`), and keeps the report for `REPORT_LIMITS.keepDays` days. The page never sends a key, the history or the vault, and the codec has no field that could hold them apart from free text the user can read before sending.
+
+- **Images.** Base64 inside the JSON body, so `@meng/wire` stays the only place that knows the wire. That is why this one route reads a body up to `BATCH.reportBytes`. The body is read only after the token and the `report` bucket passed. `fileReport` checks the first bytes of each image against its claimed type and refuses the rest with `invalid_request`. The server never serves an image over HTTP; the operator writes them to files with `meng reports <id> <folder>`.
+- **Size.** `fileReport` purges expired reports, then refuses with `503 capacity_exhausted` when the reports already weigh `REPORT_LIMITS.storeBytes`, so a flood of reports cannot fill the disk of the vaults.
+- **Deleting.** The receipt's `id` is the code the page shows (`M-` and six characters). The sender can delete the report with it, through the same token. The check that the caller sent it runs in the same `Store.write` as the delete.
+- **Feature.** `RemoteConfig.api.features` lists `reports`. A server without the route answers `404 not_found`, which the extension's `report` turns into `server_too_old`, and the page offers the support email instead.
 
 ## Sync (`GET /v1/sync`)
 

@@ -1,7 +1,7 @@
 import type {
   AppendResult, Capture, Change, ChangeId, ChangeResult, DictionaryEntry, DraftResult, DraftVerdict, Entity, EntityRef, ErrorCode, ExportPage, GrantId, ImportEntity,
   ImportResult, LibraryReads, LookupDraft, LookupId, LookupKeys, LookupOutcome, Me, MengError, Open, Page, PageRef, ProviderId, PushDraftsResult, RecallCandidate,
-  RemoteConfig, Rev, SyncCursor, Timestamp, UsageReport, UserId, VaultHead, WordKey,
+  RemoteConfig, ReportDraft, ReportReceipt, Rev, SyncCursor, Timestamp, UsageReport, UserId, VaultHead, WordKey,
 } from '@meng/domain';
 import { decideRecall, deriveKeys, newChangeId, replacesEntry } from '@meng/domain';
 import { parseAnswer } from '@meng/prompt';
@@ -97,6 +97,8 @@ export function createMeng(opts: {
     onChange: (listener) => { listeners.push(listener); },
     sync,
     switchBackend: () => guest.move(),
+    report: async (draft) => report(await store(), guest, account, draft),
+    withdrawReport: async (id) => { await asked(await store(), guest, account, 'DELETE /v1/reports/{id}', { id }, REQUEST_MS); },
     change: async (bodies) => {
       const opened = await store();
       const at = Date.now() as Timestamp;
@@ -174,17 +176,30 @@ export function createMeng(opts: {
 
 /** Signed in: the account's funds, with its token. A device with no session: the guest's, with the guest token, which this may issue.
  *  An expired session throws 'session_expired' and asks nothing, because the guest token is not this person's. */
-async function me(store: DeviceStore, guest: Guest, account: Account): Promise<Me> {
+const me = (store: DeviceStore, guest: Guest, account: Account): Promise<Me> => asked(store, guest, account, 'GET /v1/me', null, REQUEST_MS);
+
+/** A server that does not serve `POST /v1/reports` yet answers 'not_found' for the route: the device says the server is too old instead. */
+async function report(store: DeviceStore, guest: Guest, account: Account, draft: ReportDraft): Promise<ReportReceipt> {
+  try {
+    return await asked(store, guest, account, 'POST /v1/reports', draft, REPORT_MS);
+  } catch (error) {
+    if ((error as Partial<MengError> | null)?.code === 'not_found') throw { code: 'server_too_old', message: 'this server takes no reports' } satisfies MengError;
+    throw error;
+  }
+}
+
+/** One request with the session's token, or with the guest token on a device with no session, renewed once after a `401`. */
+async function asked<R extends RouteName>(store: DeviceStore, guest: Guest, account: Account, route: R, request: Routes[R]['request'], ms: number): Promise<Routes[R]['response']> {
   const session = await store.session.current();
   if (session?.expired === true) throw { code: 'session_expired', message: 'the session has expired' } satisfies MengError;
-  const ask = async (token: GuestToken): Promise<Reply<'GET /v1/me'> | 'unauthorized'> => {
-    const { method, url, body } = buildRequest('GET /v1/me', token.origin, null);
+  const ask = async (token: GuestToken): Promise<Reply<R> | 'unauthorized'> => {
+    const { method, url, body } = buildRequest(route, token.origin, request);
     let status = 0;
-    const reply = await exchange('GET /v1/me', async (signal) => {
+    const reply = await exchange(route, async (signal) => {
       const response = await guest.send(token, { method, url, body }, signal);
       status = response.status;
       return response;
-    });
+    }, ms);
     return status === 401 ? 'unauthorized' : reply;
   };
   const tokenOf = async (): Promise<GuestToken> => {
@@ -340,6 +355,8 @@ async function lookUp(deps: LookupDeps, capture: Capture, { force, quota }: { fo
 }
 
 const REQUEST_MS = 10_000;
+/** A report may carry up to 20 MB of images over a slow line. */
+const REPORT_MS = 120_000;
 const STREAM_IDLE_MS = 30_000;
 
 async function within<T>(ms: number, cut: AbortController, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -427,9 +444,9 @@ class GuestError extends Error {
   }
 }
 type Reply<R extends RouteName> = { ok: true; value: Routes[R]['response'] } | { ok: false; error: MengError } | null;
-async function exchange<R extends RouteName>(route: R, run: (signal: AbortSignal) => Promise<Response>): Promise<Reply<R>> {
+async function exchange<R extends RouteName>(route: R, run: (signal: AbortSignal) => Promise<Response>, ms = REQUEST_MS): Promise<Reply<R>> {
   try {
-    return await within(REQUEST_MS, new AbortController(), async (signal) => {
+    return await within(ms, new AbortController(), async (signal) => {
       const response = await run(signal);
       return readResponse(route, response.status, await response.text());
     });

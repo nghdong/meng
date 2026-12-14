@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -6,8 +6,10 @@ import type { Clock, LookupDeps, Store } from '@meng/core';
 import { createVault, pullPage, runLookup } from '@meng/core';
 import { closeStale, recordGuestUsage } from '@meng/core/billing';
 import { quotaKeyOf } from '@meng/core/accounts';
+import { fileReport, keptSince, senderOf, withdrawReport } from '@meng/core/reports';
+import type { ReportSummary, StoredReport } from '@meng/core/reports';
 import type { Grant } from '@meng/core/accounts';
-import type { GrantId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, Session, Timestamp, UserId } from '@meng/domain';
+import type { GrantId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
 import type { ProviderAdapter } from '@meng/providers';
 import { ANTHROPIC_API_URL, anthropicAt, explain, googleAdapter } from '@meng/providers';
@@ -45,6 +47,7 @@ export const RATE_LIMITS = {
   read: { per: 'minute', max: 120 },
   search: { per: 'minute', max: 20 },
   usage: { per: 'minute', max: 30 },
+  report: { per: 'hour', max: 10 },
 } as const;
 export type RateBucket = keyof typeof RATE_LIMITS;
 export interface RateLimiter { check(bucket: RateBucket, key: string): boolean }
@@ -250,11 +253,26 @@ export function createApp(deps: ServerDeps): App {
         return json('GET /v1/budget', quota === null ? { period: new Date(now).toISOString().slice(0, 7), used: 0, limit: 0 } : store.read.budget(quota, now));
       },
     },
+    'POST /v1/reports': {
+      method: 'POST', path: '/v1/reports', access: 'session_by_address', takes: 'both', bucket: () => 'report',
+      async serve({ session, body }) {
+        const draft = body as Routes['POST /v1/reports']['request'];
+        return json('POST /v1/reports', store.write((tx) => fileReport(tx.reports, draft, senderOf(session.principal), clock.now())));
+      },
+    },
+    'DELETE /v1/reports/{id}': {
+      method: 'DELETE', path: '/v1/reports/:id', access: 'session', takes: 'both', bucket: () => 'write',
+      async serve({ session, body }) {
+        const { id } = body as Routes['DELETE /v1/reports/{id}']['request'];
+        store.write((tx) => withdrawReport(tx.reports, id, senderOf(session.principal)));
+        return empty();
+      },
+    },
     'GET /v1/config': {
       method: 'GET', path: '/v1/config', access: 'public', bucket: () => 'anonymous',
       async serve() {
         const remote: RemoteConfig = {
-          api: { version: 1, features: [] }, server: { version: SERVER_VERSION }, minClient: { extension: config.minExtension },
+          api: { version: 1, features: FEATURES }, server: { version: SERVER_VERSION }, minClient: { extension: config.minExtension },
           payers: { project: config.project !== null }, dictionary: config.dictionary, contracts: CURRENT, quota: config.project?.quota ?? null,
         };
         return json('GET /v1/config', remote);
@@ -329,7 +347,7 @@ export function createApp(deps: ServerDeps): App {
       const query = new URL(request.url).searchParams;
       tooOld(request, config.minExtension);
       if (spec.access === 'public') {
-        const parsed = parseRequest(name, { params: {}, query, body: spec.method === 'GET' ? null : await readBody(request) });
+        const parsed = parseRequest(name, { params: {}, query, body: spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes) });
         limit(spec.bucket(query, parsed), address(c));
         return spec.serve({ request, query, body: parsed });
       }
@@ -338,7 +356,7 @@ export function createApp(deps: ServerDeps): App {
         throw session.principal.kind === 'guest' ? error('unauthenticated', 'sign in first') : error('forbidden', 'this route takes a guest token only');
       }
       limit(spec.bucket(query, null), spec.access === 'session_by_address' ? address(c) : principalKey(session));
-      const body = spec.method === 'GET' ? null : await readBody(request);
+      const body = spec.method === 'GET' ? null : await readBody(request, name === 'POST /v1/reports' ? BATCH.reportBytes : BATCH.bodyBytes);
       const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body });
       if (spec.serve === null) throw error('not_found', `${name} is not served yet`);
       const response = await spec.serve({ session, request, query, body: parsed });
@@ -438,6 +456,8 @@ export function createApp(deps: ServerDeps): App {
 type Env = { Bindings: { peer: string } };
 type Ctx = Context<Env>;
 const SERVER_VERSION = '0.1.0';
+/** The names in `RemoteConfig.api.features`. */
+export const FEATURES = ['reports'];
 function lookupDepsOf({ config, store, clock, providers }: ServerDeps): LookupDeps {
   const project = config.project;
   const adapter = project === null ? undefined : providers[project.provider];
@@ -498,9 +518,9 @@ const isLive = (grant: Grant, now: number): boolean => grant.revokedAt === null 
 const utcDay = (at: number): number => Math.floor(at / 86_400_000);
 const principalKey = ({ principal }: Session): string => (principal.kind === 'guest' ? `g:${principal.guest}` : `u:${principal.user}`);
 
-async function readBody(request: Request): Promise<Json | null> {
+async function readBody(request: Request, limit: number): Promise<Json | null> {
   const declared = Number(request.headers.get('content-length') ?? '0');
-  if (declared > BATCH.bodyBytes) throw error('too_large', `the body is over ${BATCH.bodyBytes} bytes`);
+  if (declared > limit) throw error('too_large', `the body is over ${limit} bytes`);
   if (request.body === null) return null;
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -509,9 +529,9 @@ async function readBody(request: Request): Promise<Json | null> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > BATCH.bodyBytes) {
+    if (size > limit) {
       await reader.cancel().catch(() => {});
-      throw error('too_large', `the body is over ${BATCH.bodyBytes} bytes`);
+      throw error('too_large', `the body is over ${limit} bytes`);
     }
     chunks.push(value);
   }
@@ -602,7 +622,7 @@ function groupOf(raw: string): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
-export const COMMANDS = ['serve', 'backup', 'usage'] as const;
+export const COMMANDS = ['serve', 'backup', 'usage', 'reports'] as const;
 export async function run(argv: string[], env: Record<string, string | undefined>): Promise<number> {
   const [command = 'serve', ...args] = argv;
   const dbFile = env.MENG_DB || ENV.MENG_DB.default;
@@ -628,6 +648,30 @@ export async function run(argv: string[], env: Record<string, string | undefined
         const store = openSqliteStore(dbFile);
         try {
           printUsage(day, store.read.usage(day));
+        } finally {
+          store.close();
+        }
+        return 0;
+      }
+      case 'reports': {
+        const [id, folder] = args;
+        if (id !== undefined && !/^M-[0-9A-Z]{6}$/.test(id)) {
+          console.error(`usage: meng reports [M-XXXXXX [folder]], got ${id}`);
+          return 2;
+        }
+        if (!existsSync(dbFile)) throw new Error(`no data file at ${dbFile}`);
+        const store = openSqliteStore(dbFile);
+        try {
+          if (id === undefined) {
+            printReports(store.read.reports(null, REPORTS_SHOWN).items);
+            return 0;
+          }
+          const report = store.read.report(id as ReportId);
+          if (report === null) {
+            console.error(`no report ${id}`);
+            return 1;
+          }
+          printReport(report, folder === undefined ? null : resolve(folder));
         } finally {
           store.close();
         }
@@ -664,12 +708,43 @@ function printUsage(day: string, rows: ReturnType<Store['read']['usage']>): void
   if (rows.length === 0) console.log('no lookups on this day');
 }
 
+const REPORTS_SHOWN = 100;
+function printReports(rows: ReportSummary[]): void {
+  console.log(['id', 'at_utc', 'kind', 'sender', 'reply_to', 'images', 'message'].join('\t'));
+  for (const row of rows) {
+    const message = row.message.replace(/\s+/g, ' ').slice(0, 80);
+    console.log([row.id, new Date(row.at).toISOString().slice(0, 16), row.kind, row.sender.slice(0, 1) === 'u' ? 'user' : 'guest', row.replyTo ?? '-', row.images, message].join('\t'));
+  }
+  if (rows.length === 0) console.log('no reports');
+  else console.log(`newest ${rows.length}: read one with meng reports <id> [folder for its images]`);
+}
+function printReport(report: StoredReport, folder: string | null): void {
+  console.log(`${report.id}  ${new Date(report.at).toISOString()}  ${report.kind}  ${report.sender}`);
+  console.log(`reply to: ${report.replyTo ?? '-'}`);
+  console.log('', report.message === '' ? '(no message)' : report.message);
+  for (const { key, value } of report.details) console.log(`${key.padEnd(14)}${value.replace(/\n/g, `\n${' '.repeat(14)}`)}`);
+  if (report.images.length === 0) return;
+  if (folder === null) {
+    console.log(`${report.images.length} images: give a folder to write them`);
+    return;
+  }
+  mkdirSync(folder, { recursive: true });
+  report.images.forEach((image, index) => {
+    const file = join(folder, `${report.id}-${index + 1}.${image.type.slice('image/'.length)}`);
+    writeFileSync(file, image.bytes);
+    console.log(`image ${index + 1} (${image.name}): ${file}`);
+  });
+}
+
 export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'providers' | 'idp'> & { host?: string; webDir?: string }): Promise<void> {
   const stopping = new Promise<void>((resolve) => { process.once('SIGTERM', resolve); process.once('SIGINT', resolve); });
   const store = openSqliteStore(config.dbFile);
   const clock: Clock = { now: () => Date.now() as Timestamp };
   const closed = store.write((tx) => closeStale(tx.ledger, Number.MAX_SAFE_INTEGER as Timestamp));
   if (closed > 0) console.log(`closed ${closed} reserved ledger rows left by the last run`);
+  const purge = () => store.write((tx) => tx.reports.purge(keptSince(clock.now())));
+  purge();
+  const purging = setInterval(() => { try { purge(); } catch (thrown) { console.error(`report purge failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`); } }, REPORT_PURGE_MS);
   const web = parts.webDir === undefined ? undefined : loadWebFiles(parts.webDir);
   const app = createApp({ config, store, providers: parts.providers, clock, rateLimiter: memoryRateLimiter(clock), idp: parts.idp, web });
   const host = parts.host ?? '0.0.0.0';
@@ -682,8 +757,10 @@ export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'provi
   let grace: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([new Promise<void>((resolve) => server.close(() => resolve())), new Promise<void>((resolve) => { grace = setTimeout(resolve, STOP_GRACE_MS); })]);
   clearTimeout(grace);
+  clearInterval(purging);
   server.closeAllConnections();
   store.close();
   console.log('meng stopped');
 }
 const STOP_GRACE_MS = 1_000;
+const REPORT_PURGE_MS = 6 * 3_600_000;
