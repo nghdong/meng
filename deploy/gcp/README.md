@@ -42,28 +42,29 @@ The settings that are not secret (`MENG_PUBLIC_URL`, `MENG_TRUSTED_PROXY_HOPS`, 
 Merging to main deploys nothing. A release is cut by hand from the Actions tab of GitHub, on the branch main (the workflows refuse any other):
 
 - **Release server** (`.github/workflows/release-server.yml`): choose patch, minor or major, or type a version. It runs check and test, pushes `docker.io/nghdong/meng-server:<version>` (and `:<commit>`), tags `server-v<version>`, writes a GitHub release with the commits to the server since the last one, then deploys once Đông approves the `production` environment. The release stays a pre-release until the VM reports ok.
-- **Deploy server** (`.github/workflows/deploy-server.yml`): deploys a version already released, for example to go back to an earlier one. Going back past a release that added a migration does not work: the old server refuses the migrated file, the VM reports `broken`, and the server stays down until a restore. Read the releases in between before you deploy an older one.
+- **Deploy server** (`.github/workflows/deploy-server.yml`): deploys a version already released, for example to go back to an earlier one. The VM refuses a lower version unless `allow_downgrade` is ticked, because going back past a release that added a migration does not work: the old server refuses the migrated file, the VM reports `broken`, and the server stays down until a restore. Read the releases in between before you tick it.
 
-The deploy job creates a GitHub deployment of the environment `meng-vm` whose payload names the image, pinned by digest. [`deployer.sh`](deployer.sh) on the VM (the unit [`meng-deployer.service`](meng-deployer.service)) polls the public GitHub API for it every minute and applies it:
+The deploy job creates a GitHub deployment of the environment `meng-vm` whose payload names the image, pinned by digest, and its own workflow run. [`deployer.sh`](deployer.sh) on the VM (the unit [`meng-deployer.service`](meng-deployer.service)) polls the public GitHub API for it every 90 seconds, within the 60 calls an hour GitHub allows without a token, and applies it:
 
-1. Refuse any image that is not `docker.io/nghdong/meng-server:<tag>@sha256:<digest>`.
-2. Pull the new image while the old server still runs.
-3. Back up with [`backup.sh`](backup.sh) to `/backup/pre-<version>-<time>.sqlite`. `meng backup` copies a consistent snapshot of the running database and keeps it only if it passes SQLite's integrity check. A failed backup stops the deploy before anything changes.
-4. Write the image to `/var/lib/meng/image`, which [`start.sh`](start.sh) reads, and restart `meng`. systemd stops the stack with SIGTERM, and the server drains within its 40 s grace period.
-5. Wait up to 150 s for the container to run the new image and for `ok` from `/healthz`, asked inside the container, so a hiccup of Cloudflare does not roll back a good release. The tunnel is checked after that, and a tunnel that does not answer is only a warning in the job log.
-6. If the check fails, switch back to the previous image. The old server refuses a file that a newer migration changed (`user_version` above its `MIGRATIONS`), so a rollback never writes to that file. After a good deploy, prune the Docker images no longer in use, so the 30 GB disk does not fill up.
+1. Refuse it unless GitHub Actions created it for a run of "Release server" or "Deploy server" on main, still running, for the same commit, whose `production` environment Đông approved. Any token with `deployments: write` can create a deployment, so the deployment alone proves nothing; the approval does. An answer the VM cannot read also refuses.
+2. Refuse any image that is not `docker.io/nghdong/meng-server:<x.y.z>@sha256:<digest>`, and a lower version than the one running unless the request allows it.
+3. Pull the new image while the old server still runs.
+4. Back up with [`backup.sh`](backup.sh) to `/backup/pre-<version>-<time>.sqlite`. `meng backup` copies a consistent snapshot of the running database and keeps it only if it passes SQLite's integrity check. A failed backup stops the deploy before anything changes.
+5. Write the image to `/var/lib/meng/image`, which [`start.sh`](start.sh) reads, and restart `meng`. systemd stops the stack with SIGTERM, and the server drains within its 40 s grace period.
+6. Wait up to 150 s for the container to run the new image and for `ok` from `/healthz`, asked inside the container, so a hiccup of Cloudflare does not roll back a good release. The tunnel is checked after that, and a tunnel that does not answer is only a warning in the job log.
+7. If the check fails, switch back to the previous image. The old server refuses a file that a newer migration changed (`user_version` above its `MIGRATIONS`), so a rollback never writes to that file. After a good deploy, prune the Docker images no longer in use, so the 30 GB disk does not fill up.
 
-The VM reports each step in the guest attribute `meng/deploy`, which [`deploy.sh`](deploy.sh) prints in the job log and records on the GitHub deployment. The job fails unless the VM reports `ok`. GitHub gets no write access to GCP: `meng-deployer` can only read the VM and its guest attributes, and only a writer of the repository can create a deployment.
+The VM reports each step in the guest attribute `meng/deploy`, which [`deploy.sh`](deploy.sh) prints in the job log and records on the GitHub deployment. The job fails unless the VM reports `ok`. GitHub gets no write access to GCP: `meng-deployer` can only read the VM and its guest attributes. Only one deployment runs at a time: when two are created close together, the VM takes the newest, and the older job reports that it was superseded.
 
 The metadata `meng-image` is what a VM with no `/var/lib/meng/image` starts from, such as a new VM. Deploys do not change it, so set it by hand to the current image when you rebuild the VM.
 
-From a laptop signed in to gh, gcloud and Docker Hub, `deploy/gcp/release.sh --deploy` does the same without the buttons: it pushes `:<commit>` and calls `deploy.sh`. `deploy/gcp/deploy.sh <image>` alone deploys an image already pushed.
+From a laptop signed in to Docker Hub, `deploy/gcp/release.sh` checks, tests and pushes `:<commit>` to try an image by hand. It cannot deploy: every deploy goes through an approved run of the workflows.
 
 The image on Docker Hub is public, so it holds no secret: they reach the container only through `/run/meng`. Build in GitHub or on the laptop, not on the VM: the e2-micro has 1 GB of memory.
 
 ### When a deploy breaks
 
-If the previous image fails too, most likely because the new one ran a migration, the job fails with `broken` and the name of the backup taken in step 3. The server is down. A restore loses the writes made after that backup, so a person runs it. It moves the current files aside instead of deleting them:
+If the previous image fails too, most likely because the new one ran a migration, the job fails with `broken` and the name of the backup taken in step 4. The server is down. A restore loses the writes made after that backup, so a person runs it. It moves the current files aside instead of deleting them:
 
 ```bash
 gcloud compute ssh meng-server --zone us-west1-a --project gen-lang-client-0182936557

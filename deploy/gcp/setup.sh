@@ -27,6 +27,9 @@ if [ ! -s /var/lib/meng/image ]; then
   [ -n "$running" ] || running=$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/attributes/meng-image)
   printf '%s\n' "$running" > /var/lib/meng/image
 fi
+# The nightly backup used to overwrite meng.sqlite. Renamed, it becomes the oldest nightly one, which backup.sh prunes in time.
+legacy=/var/lib/docker/volumes/meng-backup/_data/meng.sqlite
+[ ! -f "$legacy" ] || mv "$legacy" "${legacy%/*}/nightly-legacy.sqlite"
 echo '17 3 * * * root /opt/meng/backup.sh nightly >>/var/log/meng-backup.log 2>&1' > /etc/cron.d/meng-backup
 systemctl daemon-reload
 systemctl enable meng.service meng-deployer.service >/dev/null

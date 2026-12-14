@@ -3,7 +3,7 @@
 #
 # Going back to a release older than a migration fails on purpose: the old server refuses the migrated file, so the
 # VM reports "broken" and the server stays down until a restore (deploy/gcp/README.md, "When a deploy breaks").
-# Read the releases in between for a migration before deploying an older one.
+# Read the releases in between for a migration before deploying an older one, then tick allow_downgrade.
 name: deploy server
 
 on:
@@ -12,6 +12,10 @@ on:
       version:
         description: 'A released version, such as 0.3.0. Not older than a migration: see the comment at the top'
         required: true
+      allow_downgrade:
+        description: 'Allow a version lower than the one running (the VM refuses it otherwise)'
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       image:
@@ -60,4 +64,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ steps.image.outputs.ref }}
+          MENG_ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade && 'true' || 'false' }}
         run: deploy/gcp/deploy.sh "$IMAGE"
