@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Resilience in distributed systems</title></head>
+<body style="font:18px/1.6 Georgia;max-width:700px;margin:40px auto">
+<h1>Resilience in distributed systems</h1>
+<p>Modern services fail in many small ways. Engineers who design them must assume partial outages.</p>
+<p id="target">A resilient system keeps serving requests even when a dependency is slow. It degrades gracefully instead of collapsing under load.</p>
+<p>Retries with backoff, timeouts and circuit breakers are the usual tools.</p>
+<script>
+window.chrome = { runtime: {
+  id: "harness",
+  // Harness không có bản ghi: chỉ thử nút M và popup. Gạch chân và hover cần extension thật.
+  sendMessage(m, cb){ console.log("sendMessage", JSON.stringify(m)); const res = m.type === "page_records" ? {records:[], gotoId:null} : {ok:true}; cb && cb(res); return Promise.resolve(res); },
+  onMessage: {addListener(){}},
+  connect(){ const ls=[]; return {
+    onMessage:{addListener:f=>ls.push(f)}, disconnect(){},
+    postMessage(req){ console.log("REQ", JSON.stringify(req));
+      const emit=(m,t)=>setTimeout(()=>ls.forEach(f=>f(m)),t);
+      if(req.mode==="word") emit({type:"dict",data:{source:"google-gtx",translation:"đàn hồi",phonetic:"/rəˈzilēənt/",
+        senses:[{pos:"tính từ",terms:["bật lên","dội lên"]}],
+        definitions:[{pos:"tính từ",gloss:"able to withstand or recover quickly from difficult conditions.",example:"babies are far more resilient than parents realize"}]}},100);
+      // Tra từ: giả lập background tách mục bằng parser thật. ?old=1 thử định dạng cũ "Dòng 1: …".
+      const answer = new URLSearchParams(location.search).has("old")
+        ? ["Dòng 1: Bền vững, chịu lỗi tốt.\n", "Dòng 2: Nói về hệ thống phần mềm.\n", "Dòng 3: Một hệ thống bền vững vẫn phục vụ yêu cầu."]
+        : ["Nghĩa: bền vững, chịu lỗi tốt\nTừ gốc: resilient\nGiải thích: Ở đây nói về hệ thống phần mềm nên không dịch là \"đàn hồi\".\n",
+           "Dịch câu: Một hệ thống bền vững vẫn phục vụ yêu cầu ngay cả khi một thành phần phụ thuộc bị chậm."];
+      let streamed = "";
+      answer.forEach((t,i)=>{ streamed += t; const snap = streamed;
+        emit(req.mode==="word" ? {type:"ai_word",data:window.parseWordAnswer(snap),text:snap} : {type:"ai_delta",text:t},400+i*300); });
+      emit({type:"ai_done",usageText:"412 token vào · 57 token ra · ~$0.00007"},1100); emit({type:"saved",id:7},1200);
+    }};}
+}, storage: { local: {get: async (d) => d}, onChanged: {addListener(){}} } };
+</script>
+<script type="module">
+import { parseWordAnswer } from "../../src/lib/answer.js";
+window.parseWordAnswer = parseWordAnswer;
+</script>
+<script src="../../src/lib/match.js"></script>
+<script src="../../src/content/text-index.js"></script>
+<script src="../../src/content/marks.js"></script>
+<script src="../../src/content/hover.js"></script>
+<script src="../../src/content/content.js"></script>
+</body></html>

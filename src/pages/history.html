@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Meng: lịch sử tra</title>
+  <link rel="stylesheet" href="pages.css" />
+</head>
+<body>
+  <main>
+    <header class="bar">
+      <h1>Lịch sử tra</h1>
+      <div class="actions">
+        <input id="q" type="search" placeholder="Tìm…" />
+        <select id="filter">
+          <option value="">Tất cả</option>
+          <option value="word">Từ</option>
+          <option value="paragraph">Đoạn</option>
+        </select>
+        <select id="sort">
+          <option value="">Mới nhất</option>
+          <option value="count">Tra nhiều nhất</option>
+        </select>
+        <label class="check"><input id="showHidden" type="checkbox" /> Hiện mục đã ẩn</label>
+        <button id="export">Xuất JSON</button>
+        <a href="options.html">Cài đặt</a>
+      </div>
+    </header>
+    <p id="count" class="hint"></p>
+    <details class="bulk">
+      <summary>Xoá hàng loạt</summary>
+      <div class="actions">
+        <select id="page"></select>
+        <button id="deletePage" class="danger">Xoá trang này</button>
+        <button id="deleteAll" class="danger">Xoá tất cả</button>
+      </div>
+      <p class="hint">Xoá ở đây là xoá hẳn, mất cả kết quả Claude đã lưu. Muốn bỏ một từ khỏi danh sách (vd. đã thuộc) thì bấm <b>Ẩn</b> trên thẻ. Muốn chỉ ẩn đánh dấu trên trang thì dùng nút ẩn trong side panel.</p>
+    </details>
+    <div id="list"></div>
+  </main>
+  <script type="module" src="history.js"></script>
+</body>
+</html>

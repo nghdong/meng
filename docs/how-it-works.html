@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Meng: extension hoạt động thế nào</title>
+<style>
+  :root {
+    --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #f9fafb;
+    --blue: #2563eb; --blue-bg: #eff6ff; --green: #047857; --green-bg: #ecfdf5;
+    --amber: #92400e; --amber-bg: #fffbeb; --purple: #6d28d9; --purple-bg: #f5f3ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  main { max-width: 900px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 30px; margin: 0 0 4px; }
+  h2 { font-size: 22px; margin: 48px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 24px 0 8px; }
+  p, li { max-width: 72ch; }
+  code { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: #f3f4f6; padding: 1px 5px; border-radius: 4px; }
+  .lead { color: var(--muted); font-size: 18px; margin: 0 0 24px; }
+  .toc { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 20px; }
+  .toc ol { margin: 6px 0; padding-left: 20px; }
+  a { color: var(--blue); }
+
+  /* Sơ đồ kiến trúc */
+  .arch { display: grid; grid-template-columns: 1fr 48px 1fr 48px 1fr; align-items: stretch; gap: 0; margin: 20px 0; }
+  .zone { background: #fff; border: 2px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .zone h4 { margin: 0 0 6px; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; }
+  .zone ul { margin: 0; padding-left: 18px; font-size: 14px; }
+  .zone.page { border-color: #bfdbfe; background: var(--blue-bg); } .zone.page h4 { color: var(--blue); }
+  .zone.bg { border-color: #a7f3d0; background: var(--green-bg); } .zone.bg h4 { color: var(--green); }
+  .zone.net { border-color: #fde68a; background: var(--amber-bg); } .zone.net h4 { color: var(--amber); }
+  .arrow { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 22px; }
+  .store { margin: 0 auto; max-width: 520px; text-align: center; }
+  .zone.db { border-color: #ddd6fe; background: var(--purple-bg); } .zone.db h4 { color: var(--purple); }
+  .down { text-align: center; color: var(--muted); font-size: 22px; line-height: 1; margin: 6px 0; }
+  @media (max-width: 720px) { .arch { grid-template-columns: 1fr; } .arrow { transform: rotate(90deg); height: 36px; } }
+
+  /* Các bước */
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps > li { counter-increment: s; position: relative; padding: 10px 14px 10px 52px; margin: 10px 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+  .steps > li::before { content: counter(s); position: absolute; left: 14px; top: 10px; width: 26px; height: 26px; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+  .who { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 4px; margin-right: 6px; }
+  .who.page { background: var(--blue-bg); color: var(--blue); }
+  .who.bg { background: var(--green-bg); color: var(--green); }
+  .who.net { background: var(--amber-bg); color: var(--amber); }
+  .who.db { background: var(--purple-bg); color: var(--purple); }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card h3 { margin-top: 0; }
+
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #f3f4f6; font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  .note { background: var(--amber-bg); border-left: 4px solid #f59e0b; padding: 10px 14px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Meng: extension hoạt động thế nào</h1>
+  <p class="lead">Bôi đen chữ tiếng Anh trên bất kỳ trang nào, bấm nút <b>M</b>: tra từ hoặc dịch đoạn theo ngữ cảnh. Mọi lần tra được lưu lại, gạch chân ngay trên trang, và liệt kê trong side panel.</p>
+
+  <nav class="toc">
+    <b>Nội dung</b>
+    <ol>
+      <li><a href="#tong-quan">Bức tranh tổng thể</a></li>
+      <li><a href="#tra-tu">Luồng tra một từ</a></li>
+      <li><a href="#dich-doan">Luồng dịch một đoạn</a></li>
+      <li><a href="#ngu-canh">Ngữ cảnh được lấy thế nào</a></li>
+      <li><a href="#nguon">Nguồn dữ liệu</a></li>
+      <li><a href="#luu">Lưu những gì</a></li>
+      <li><a href="#danh-dau">Đánh dấu và hover</a></li>
+      <li><a href="#side-panel">Side panel</a></li>
+      <li><a href="#an-xoa">Ẩn, xoá và ignore list</a></li>
+      <li><a href="#chi-phi">Token và chi phí</a></li>
+      <li><a href="#gioi-han">Giới hạn hiện tại</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="tong-quan">1. Bức tranh tổng thể</h2>
+  <p>Extension có ba phần chạy ở ba nơi khác nhau, nói chuyện với nhau qua tin nhắn của Chrome:</p>
+
+  <div class="arch">
+    <div class="zone page">
+      <h4>Trên trang web</h4>
+      <ul>
+        <li>Content script <code>content.js</code></li>
+        <li>Bắt chữ bôi đen</li>
+        <li>Lấy ngữ cảnh</li>
+        <li>Vẽ nút M và popup</li>
+        <li>Gạch chân, hover</li>
+      </ul>
+    </div>
+    <div class="arrow">⇄</div>
+    <div class="zone bg">
+      <h4>Background</h4>
+      <ul>
+        <li>Service worker <code>background/</code></li>
+        <li>Gọi mạng (không dính CORS)</li>
+        <li>Giữ API key</li>
+        <li>Ghi lịch sử</li>
+      </ul>
+    </div>
+    <div class="arrow">⇄</div>
+    <div class="zone net">
+      <h4>Internet</h4>
+      <ul>
+        <li>Google Translate</li>
+        <li>Free Dictionary</li>
+        <li>Claude API (Haiku 5.5)</li>
+      </ul>
+    </div>
+  </div>
+  <div class="down">⇣</div>
+  <div class="store">
+    <div class="zone db">
+      <h4>IndexedDB trong máy</h4>
+      Lịch sử tra: chữ đã chọn, kết quả, ngữ cảnh, prompt, số token. Xem ở <b>side panel</b> và trang <b>Lịch sử</b>.
+    </div>
+  </div>
+
+  <p><b>Vì sao tách như vậy?</b> Content script chạy chung với trang web nên bị giới hạn: không gọi được API khác tên miền và không nên giữ API key. Background là phần riêng của extension, có quyền gọi mạng tới các tên miền khai báo trong <code>manifest.json</code>, và trang web không đọc được bộ nhớ của nó.</p>
+
+  <h2 id="tra-tu">2. Luồng tra một từ</h2>
+  <p>Áp dụng khi chọn tối đa 3 từ, tối đa 40 ký tự, và không có dấu <code>. ! ? ; :</code>.</p>
+  <ol class="steps">
+    <li><span class="who page">Trang</span>Bạn bôi đen <i>ability</i>. Content script đọc chữ được chọn và hiện nút <b>M</b> cạnh dòng cuối của selection. Vùng bôi đen chưa bị đổi. Nút M tự ẩn khi vùng bôi đen mất đi, hoặc khi trang đổi URL kiểu SPA (popup đang mở cũng đóng theo).</li>
+    <li><span class="who page">Trang</span>Bạn bấm M. Nếu mép vùng chọn nằm giữa một từ, ví dụ <i>bilit</i>, content script tự bôi hết từ đó ngay trên trang. Tắt việc này ở trang cài đặt. Sau đó nó lấy ngữ cảnh (câu, đoạn, tiêu đề, URL), mở popup và gửi yêu cầu cho background.</li>
+    <li><span class="who bg">Background</span>Nếu trùng hoàn toàn với chỗ đã tra, hiện kết quả cũ kèm nút <b>Tra lại</b>, không gọi API và không tạo bản ghi mới. Chỗ đã tra mà lần trước Claude lỗi hoặc chưa có key thì tra mới. Nếu không, gọi song song Google Translate (nghĩa tiếng Việt theo loại từ) và Free Dictionary (phiên âm IPA, định nghĩa tiếng Anh). Gộp lại rồi gửi về popup ngay khi xong. Từ đã có trong lịch sử thì lấy lại nghĩa từ điển, không gọi mạng.</li>
+    <li><span class="who net">Claude</span>Cùng lúc đó, nếu đã có key và bạn không tắt giải nghĩa từ ở trang cài đặt, background gửi câu chứa từ cùng cả đoạn cho Claude, hỏi "từ này nghĩa gì <i>trong câu này</i>" và dòng <code>Từ gốc:</code>. Câu trả lời được stream: từng mảnh chữ chuyển về popup ngay khi tới. Đã có kết quả cho đúng từ và đúng câu này thì dùng lại, không gọi Claude.</li>
+    <li><span class="who db">Lưu</span>Xong (kể cả khi Claude lỗi), background ghi một bản ghi vào IndexedDB. Popup hiện "Đã lưu ✓" và nút "Bỏ lưu". Chỗ vừa tra được gạch chân.</li>
+  </ol>
+
+  <h2 id="dich-doan">3. Luồng dịch một đoạn</h2>
+  <p>Áp dụng với các lựa chọn còn lại, tối đa 3000 ký tự. Giống luồng tra từ nhưng bỏ bước từ điển:</p>
+  <ol class="steps">
+    <li><span class="who page">Trang</span>Lấy đoạn được chọn, cùng khoảng 800 ký tự của đoạn trước và đoạn sau, cùng tiêu đề bài.</li>
+    <li><span class="who net">Claude</span>Dịch đoạn được chọn sang tiếng Việt. Đoạn trước/sau chỉ để Claude hiểu đúng ý (ví dụ "it" chỉ cái gì), không dịch.</li>
+    <li><span class="who db">Lưu</span>Lưu bản dịch, prompt và số token.</li>
+  </ol>
+  <p>Popup dịch đoạn chỉ hiện bản dịch, không lặp lại câu đang bôi đen. Nút đọc 🔊 nằm cạnh nhãn "Bản dịch". Tra từ vẫn hiện từ đã chọn ở đầu popup.</p>
+
+  <h2 id="ngu-canh">4. Ngữ cảnh được lấy thế nào</h2>
+  <div class="two">
+    <div class="card">
+      <h3>Đoạn chứa selection</h3>
+      <p>Đi ngược từ chỗ bôi đen lên tới thẻ khối gần nhất (<code>p</code>, <code>li</code>, <code>blockquote</code>, <code>td</code>, <code>h1</code>…<code>div</code>). Lấy chữ của khối đó, tối đa 2000 ký tự, căn quanh chỗ bôi đen nếu đoạn quá dài.</p>
+    </div>
+    <div class="card">
+      <h3>Câu chứa từ</h3>
+      <p>Trong đoạn, tìm dấu <code>. ! ?</code> gần nhất phía trước và phía sau chỗ bôi đen. Câu này được lưu kèm từ, để sau xem lại vẫn biết từ được dùng thế nào.</p>
+    </div>
+    <div class="card">
+      <h3>Đoạn trước và sau</h3>
+      <p>Các khối anh em đứng trước và sau, mỗi phía tối đa 800 ký tự. Bỏ qua <code>script</code>, <code>style</code>, <code>nav</code>, <code>footer</code>… để không lẫn mã hay menu.</p>
+    </div>
+    <div class="card">
+      <h3>Tiêu đề và URL</h3>
+      <p>Lấy từ <code>document.title</code> (hoặc thẻ <code>h1</code>) và địa chỉ trang. Giúp Claude biết bài thuộc lĩnh vực nào, và giúp bạn mở lại bài từ lịch sử.</p>
+    </div>
+  </div>
+
+  <h2 id="nguon">5. Nguồn dữ liệu</h2>
+  <table>
+    <tr><th>Nguồn</th><th>Lấy gì</th><th>Ghi chú</th></tr>
+    <tr><td>Google Translate (<code>client=gtx</code>)</td><td>Nghĩa tiếng Việt, nghĩa theo loại từ, định nghĩa</td><td>Endpoint nội bộ, miễn phí, không chính thức. Có thể đổi hoặc chặn bất cứ lúc nào.</td></tr>
+    <tr><td>Google Translate (<code>client=dict-chrome-ex</code>)</td><td>Như trên</td><td>Dự phòng khi nguồn trên lỗi hoặc trả rỗng.</td></tr>
+    <tr><td>Free Dictionary API</td><td>Phiên âm IPA, định nghĩa tiếng Anh</td><td>API công khai, miễn phí. Không có tiếng Việt.</td></tr>
+    <tr><td>Claude API, Haiku 5.5</td><td>Nghĩa theo ngữ cảnh, dịch đoạn</td><td>Dùng key của bạn, tính tiền theo token. Effort <code>low</code> cho nhanh.</td></tr>
+  </table>
+
+  <h2 id="luu">6. Lưu những gì</h2>
+  <p>Mỗi lần tra là một bản ghi trong IndexedDB (store <code>lookups</code>). Trang Lịch sử hiển thị, tìm kiếm và xuất toàn bộ ra JSON.</p>
+  <p>Trang Lịch sử gộp các lần tra cùng một từ (theo từ gốc, như side panel) hoặc cùng một đoạn thành một mục, ghi số lần tra. Tra cùng từ trong cùng câu chỉ tính một lần, kể cả khi bấm <b>Tra lại</b> hay lần trước chưa có kết quả Claude: mục chỉ hiện bản đầy đủ nhất và ghi "tra N lần ở câu này", side panel cũng vậy. Mục hiện đầy đủ lần tra mới nhất, các lần ở câu khác nằm trong "N lần tra trước" với nghĩa và câu ngữ cảnh riêng. Chọn <b>Tra nhiều nhất</b> để đưa lên đầu những từ đã tra ở nhiều câu, thường là từ còn chưa nhớ.</p>
+  <p>Mỗi bản ghi giữ:</p>
+  <ul>
+    <li>chữ đã chọn và chế độ tra (từ hoặc đoạn)</li>
+    <li>kết quả từ điển, câu trả lời của Claude, và thông báo lỗi nếu có</li>
+    <li>ngữ cảnh: URL, tiêu đề, câu, đoạn, đoạn trước và đoạn sau</li>
+    <li>URL đã chuẩn hoá (bỏ <code>utm_*</code> và <code>#...</code>), đoạn chữ cùng phần chữ ngay trước và sau nó để tìm lại vị trí</li>
+    <li>từ gốc do Claude trả về</li>
+    <li>nguyên văn prompt gửi Claude, số token, và chi phí ước tính</li>
+  </ul>
+  <p class="note">Lịch sử nằm trong bộ nhớ của extension. Gỡ extension là mất, nên thỉnh thoảng bấm <b>Xuất JSON</b> để giữ bản sao.</p>
+
+  <h2 id="danh-dau">7. Đánh dấu và hover</h2>
+  <p>Mỗi lần tra là một vùng độc lập, gạch chân mảnh ngay trên chữ. Tra cả đoạn thì chỉ có một dấu chấm nhỏ ở ký tự cuối đoạn, thường rơi đúng vào dấu chấm cuối câu. Trang không bị sửa DOM.</p>
+  <div class="two">
+    <div class="card">
+      <h3>Hover chỗ đã tra</h3>
+      <p>Sau khoảng 200ms, popup nhỏ hiện nghĩa theo ngữ cảnh, không gọi API. Hover dấu cuối đoạn thì popup mở cạnh dấu đó, ghi "Bản dịch đã lưu" và hiện bản dịch, không lặp lại câu gốc. Link "Chi tiết" mở side panel. Vùng lồng nhau thì vùng nhỏ nhất thắng, kèm link "Cũng nằm trong: …". Đang kéo bôi đen thì không hiện, và từ trong link vẫn bấm được.</p>
+    </div>
+    <div class="card">
+      <h3>Hover chỗ chưa tra</h3>
+      <p>Chỗ chưa tra chỉ hiện khi đang chọn từ đó trong side panel, hoặc khi bật "Luôn gạch chân cả chỗ chưa tra" ở trang cài đặt. Popup hiện nghĩa từ điển và nút "Hỏi Claude nghĩa ở câu này". Không tự gọi Claude; bấm nút thì tạo bản ghi mới cho vị trí đó.</p>
+    </div>
+    <div class="card">
+      <h3>Sau khi tải lại trang</h3>
+      <p>Khi mở trang có bản ghi, content script nạp sẵn bản ghi rồi tìm lại từng đoạn chữ lúc trình duyệt rảnh, nên hover không cần service worker. Nội dung tải thêm và đổi URL kiểu SPA được theo dõi.</p>
+    </div>
+    <div class="card">
+      <h3>Nhóm theo từ gốc</h3>
+      <p><i>bank</i> và <i>banks</i> là một mục. Claude cho biết từ gốc; khi chưa có, Meng dùng quy tắc đuôi <code>-s</code>, <code>-ed</code>, <code>-ing</code>. So theo ranh giới từ, không phân biệt hoa thường. Cụm từ chỉ khớp đúng nguyên cụm.</p>
+    </div>
+  </div>
+
+  <h2 id="side-panel">8. Side panel</h2>
+  <p>Bấm icon extension để mở. Mặc định panel hiện các từ của trang đang mở, sắp theo vị trí, và tự đổi khi chuyển tab. Chế độ <b>Tất cả</b> sắp theo thời gian tra.</p>
+  <ul>
+    <li>Mỗi từ là một mục, ví dụ <code>bank 2/5 ↑ ↓</code>: đã tra 2 trong 5 chỗ đang hiện, kèm các nghĩa đã tra và "3 chỗ khác · chưa tra".</li>
+    <li>Bấm từ để xem chi tiết; mọi vị trí của từ đó sáng lên như Ctrl+F. Nút <b>Cuộn tới</b> đưa vị trí vào giữa màn hình và nhấp nháy nhẹ.</li>
+    <li>↑↓ đi theo thứ tự trên trang, quay vòng ở cuối, bỏ qua chữ bị ẩn. Số đếm cập nhật khi trang tải thêm nội dung.</li>
+    <li>Chữ không còn tìm thấy thì bản ghi vẫn ở đây, ghi "Không còn trên trang".</li>
+    <li>Ở chế độ Tất cả, ↑↓ chỉ áp dụng cho trang đang mở. Trang khác hiện thành link: bấm thì chuyển tới tab đó, hoặc mở trang mới rồi cuộn.</li>
+  </ul>
+
+  <h2 id="an-xoa">9. Ẩn, xoá và ignore list</h2>
+  <div class="two">
+    <div class="card">
+      <h3>Ẩn đánh dấu</h3>
+      <p>Thêm trang hoặc cả website vào ignore list, bằng nút trong side panel. Dữ liệu còn nguyên, bỏ ra là hiện lại. Danh sách đầy đủ nằm ở trang cài đặt. Trang bị ignore không gạch chân, không hover, không quét, nhưng bôi đen tra từ vẫn chạy và vẫn lưu.</p>
+    </div>
+    <div class="card">
+      <h3>Ẩn khỏi lịch sử</h3>
+      <p>Nút <b>Ẩn</b> trên mỗi mục ở trang Lịch sử, dành cho từ đã thuộc. Mục biến khỏi danh sách nhưng bản ghi còn nguyên, nên kết quả Claude vẫn được dùng lại và lần tra sau vẫn vào mục đó. Bật <b>Hiện mục đã ẩn</b> để thấy lại và bấm <b>Bỏ ẩn</b>. Việc ẩn chưa ảnh hưởng tới đánh dấu trên trang hay side panel.</p>
+    </div>
+    <div class="card">
+      <h3>Xoá hẳn</h3>
+      <p>Xoá từng lần tra ở side panel hoặc trang Lịch sử. Trang Lịch sử có mục <b>Xoá hàng loạt</b> theo trang hoặc tất cả, phải xác nhận trước. Không khôi phục được.</p>
+    </div>
+  </div>
+
+  <h2 id="chi-phi">10. Token và chi phí</h2>
+  <p>Claude tính tiền theo token: phần gửi đi (prompt + ngữ cảnh) là token <b>vào</b>, phần trả lời là token <b>ra</b>. Extension lưu hai con số này vào mỗi bản ghi.</p>
+  <div class="two">
+    <div class="card">
+      <h3>Giá Haiku 5.5</h3>
+      <p>0,10 USD / 1 triệu token vào<br />0,50 USD / 1 triệu token ra</p>
+    </div>
+    <div class="card">
+      <h3>Ví dụ một lần tra từ</h3>
+      <p>~400 token vào + ~60 token ra<br />≈ 0,00007 USD. 100 USD đủ cho hơn 1 triệu lần.</p>
+    </div>
+  </div>
+  <p>Popup hiện số token sau mỗi lần gọi Claude. Trang Lịch sử hiện tổng token và chi phí ước tính của toàn bộ lịch sử, không phụ thuộc bộ lọc. Chi phí được tính lại từ số token nên xoá mục nào thì tổng giảm theo. Trang này cũng mở được "Prompt gửi đi" để xem nguyên văn những gì đã gửi.</p>
+
+  <h2 id="gioi-han">11. Giới hạn hiện tại</h2>
+  <ul>
+    <li><b>Key nằm trong máy:</b> MVP cho một người dùng nên không có backend. Muốn cho người khác dùng thì phải chuyển key về backend riêng.</li>
+    <li><b>Nguồn Google không chính thức:</b> nếu bị chặn, phần từ điển trống nhưng Claude vẫn trả lời.</li>
+    <li><b>Dịch đoạn cần key:</b> nếu chưa có key, popup nhắc mở cài đặt và lần dịch đó không được lưu.</li>
+    <li><b>Trong ô nhập liệu chỉ tra được, không đánh dấu:</b> bôi đen bằng chuột trong <code>input</code>, <code>textarea</code> hay vùng soạn thảo (như ô nguồn của Google Translate) vẫn hiện nút M, trừ ô mật khẩu. Chữ trong <code>input</code> và <code>textarea</code> không được gạch chân hay hover, và nút M đặt theo vị trí nhả chuột.</li>
+    <li><b>Tự bôi hết từ chỉ áp dụng cho chữ Latin:</b> vùng chọn trong Shadow DOM của trang giữ nguyên, và không tự mở ra câu hay đoạn.</li>
+    <li><b>Đánh dấu chỉ ở frame trên cùng:</b> trong iframe vẫn tra được nhưng không gạch chân. Chữ trong Shadow DOM của trang không được quét.</li>
+    <li><b>Chưa có:</b> ôn tập, game, kho từ vựng, đồng bộ giữa các máy.</li>
+  </ul>
+  <p>Lý do của các quyết định này: <a href="decisions.md">decisions.md</a>.</p>
+</main>
+</body>
+</html>

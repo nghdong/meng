@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Meng: tra từ tiếng Anh",
+  "version": "0.1.0",
+  "description": "Bôi đen để tra từ hoặc dịch đoạn tiếng Anh theo ngữ cảnh. Lưu lại mọi lần tra.",
+  "permissions": ["storage", "sidePanel"],
+  "host_permissions": [
+    "https://translate.googleapis.com/*",
+    "https://api.dictionaryapi.dev/*",
+    "https://api.anthropic.com/*"
+  ],
+  "background": {
+    "service_worker": "src/background/index.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "css": ["src/content/marks.css"],
+      "js": [
+        "src/lib/match.js",
+        "src/content/text-index.js",
+        "src/content/marks.js",
+        "src/content/hover.js",
+        "src/content/content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_title": "Meng: từ đã tra"
+  },
+  "side_panel": {
+    "default_path": "src/pages/sidepanel.html"
+  },
+  "options_page": "src/pages/options.html"
+}

@@ -1,0 +1,7 @@
+/* Đánh dấu của Meng (CSS Custom Highlight API, xem src/content/marks.js). */
+::highlight(meng-looked) { text-decoration: underline 1px #2563eb; text-underline-offset: 3px; }
+::highlight(meng-open) { text-decoration: underline dotted 1px #9ca3af; text-underline-offset: 3px; }
+::highlight(meng-para) { text-decoration: underline dotted 3px #2563eb; text-underline-offset: 3px; }
+::highlight(meng-focus) { background-color: #fef08a; color: #111827; }
+::highlight(meng-current) { background-color: #fb923c; color: #111827; }
+::highlight(meng-flash) { background-color: #fde047; color: #111827; }

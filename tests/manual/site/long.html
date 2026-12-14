@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Long page</title></head><body style="font:16px/1.5 Georgia;max-width:800px;margin:20px auto">
+<p id="first">The opening bank of this very long document keeps going for a while.</p><div id="root"></div>
+<script>
+const words="system market river data model network signal theory process value bank banks running structure".split(" ");
+let html="";
+for(let i=0;i<20000;i++){let s="";for(let j=0;j<40;j++)s+=words[(i*7+j*13)%words.length]+(j%9==8?". ":" ");html+="<p>"+s+" <b>item "+i+"</b> <span>end</span></p>";}
+document.getElementById("root").innerHTML=html;
+window.__stalls=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.__stalls.push(Math.round(e.duration))}).observe({entryTypes:["longtask"]});
+</script></body></html>

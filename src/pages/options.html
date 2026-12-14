@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Meng: cài đặt</title>
+  <link rel="stylesheet" href="pages.css" />
+</head>
+<body>
+  <main class="narrow">
+    <h1>Cài đặt</h1>
+
+    <label for="apiKey">Claude API key</label>
+    <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-..." />
+    <p class="hint">Lấy ở Claude Console → API keys. Key chỉ lưu trong máy này (chrome.storage.local), extension gửi thẳng tới api.anthropic.com.</p>
+
+    <p class="hint">Model: Claude Haiku 5.5.</p>
+
+    <label class="check"><input id="aiForWords" type="checkbox" /> Dùng Claude giải nghĩa từ theo ngữ cảnh (ngoài từ điển)</label>
+    <label class="check"><input id="underlineAll" type="checkbox" /> Luôn gạch chân cả chỗ chưa tra của các từ đã tra</label>
+    <label class="check"><input id="snapToWord" type="checkbox" /> Khi bấm nút M, tự bôi hết từ nếu mới bôi được một phần</label>
+
+    <button id="save">Lưu</button>
+    <span id="status" class="hint"></span>
+
+    <h2>Không đánh dấu trên</h2>
+    <p class="hint">Bỏ một dòng ra thì đánh dấu hiện lại, dữ liệu vẫn còn nguyên. Ở các trang này, bôi đen tra từ vẫn chạy và vẫn lưu.</p>
+    <ul id="hosts" class="ignore"></ul>
+    <ul id="pages" class="ignore"></ul>
+    <form id="addHost" class="actions">
+      <input id="host" placeholder="vd. news.ycombinator.com" />
+      <button>Thêm website</button>
+    </form>
+
+    <p><a href="history.html">Xem lịch sử tra →</a></p>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>
