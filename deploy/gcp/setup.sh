@@ -15,6 +15,8 @@ if ! command -v docker >/dev/null; then
   apt-get update -qq
   apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
 fi
+# deployer.sh reads the GitHub API with jq.
+command -v jq >/dev/null || { apt-get update -qq && apt-get install -y -qq jq >/dev/null; }
 install -d /opt/meng /var/lib/meng
 install -m 0644 compose.yaml /opt/meng/compose.yaml
 install -m 0755 start.sh backup.sh deployer.sh /opt/meng/

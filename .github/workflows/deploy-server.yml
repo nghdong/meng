@@ -1,12 +1,16 @@
-# Deploys one server image to the VM. "Release server" calls it after a release; run it by hand to deploy an
-# earlier release again. The VM backs up, switches, checks /healthz and rolls back by itself (deploy/gcp/deployer.sh).
+# Deploys one server image to the VM. "Release server" calls it after a release; run it by hand from main to deploy
+# an earlier release again. The VM backs up, switches, checks /healthz and rolls back by itself (deploy/gcp/deployer.sh).
+#
+# Going back to a release older than a migration fails on purpose: the old server refuses the migrated file, so the
+# VM reports "broken" and the server stays down until a restore (deploy/gcp/README.md, "When a deploy breaks").
+# Read the releases in between for a migration before deploying an older one.
 name: deploy server
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'A released version, such as 0.3.0 (the image docker.io/nghdong/meng-server:<version>)'
+        description: 'A released version, such as 0.3.0. Not older than a migration: see the comment at the top'
         required: true
   workflow_call:
     inputs:
@@ -24,16 +28,18 @@ permissions:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Only this environment may act as meng-deployer (deploy/gcp/setup-ci.sh). Limit it to main and server-v* tags.
+    # Limited to main and needs Đông's approval. Only this environment may read the VM as meng-deployer.
     environment: production
     permissions:
       contents: read
+      deployments: write
       id-token: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: inputs.image == ''
       - name: Pin the version to its digest
         id: image
@@ -46,11 +52,12 @@ jobs:
           image=docker.io/nghdong/meng-server:$VERSION
           digest=$(docker buildx imagetools inspect "$image" --format '{{json .Manifest.Digest}}' | tr -d '"')
           echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
-      - uses: google-github-actions/auth@v3
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOYER_SA }}
-      - uses: google-github-actions/setup-gcloud@v3
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - env:
+          GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ steps.image.outputs.ref }}
         run: deploy/gcp/deploy.sh "$IMAGE"

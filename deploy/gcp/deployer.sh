@@ -1,19 +1,24 @@
 #!/bin/sh
-# Runs on the VM as root, under meng-deployer.service. Waits for a deploy request in the instance metadata
-# `meng-deploy` ("<image> <request id>"), then backs up, switches, checks /healthz, and rolls back on failure.
-# It reports each step in the guest attribute meng/deploy as "<state> <request id> <image> <detail>",
-# which deploy.sh reads from the runner. States: running, ok, rolled-back, broken, failed.
+# Runs on the VM as root, under meng-deployer.service. Polls the public GitHub API for the newest deployment of the
+# environment `meng-vm` of nghdong/meng, whose payload names the image. Then it pulls, backs up, switches, checks
+# /healthz inside the VM, and goes back to the previous image on failure.
+# It reports each step in the guest attribute meng/deploy as "<state> <deployment id> <image> <detail>",
+# which deploy.sh reads. States: running, ok, rolled-back, broken, failed, refused.
 #
-# The VM needs no permission beyond what it has: it never writes the metadata. The image it runs is the file
-# $STATE/image, which start.sh reads; the metadata `meng-image` is only the fallback for a VM with no such file.
+# GitHub needs no write permission on GCP for this: only a writer of the repository can create a deployment, and
+# the VM runs only an image of docker.io/nghdong/meng-server pinned by digest. The image it runs is the file
+# $STATE/image, which start.sh reads.
 set -u
 META=http://metadata.google.internal/computeMetadata/v1
 STATE=${MENG_STATE:-/var/lib/meng}
-URL=${MENG_HEALTH_URL:-https://meng-app.nguyenhuydong.com/healthz}
+API=${MENG_DEPLOY_API:-https://api.github.com/repos/nghdong/meng/deployments?environment=meng-vm&per_page=1}
+ALLOWED=${MENG_IMAGE_PATTERN:-'^docker\.io/nghdong/meng-server:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$'}
+TUNNEL=${MENG_TUNNEL_URL:-https://meng-app.nguyenhuydong.com/healthz}
 TRIES=${MENG_HEALTH_TRIES:-30}
 INTERVAL=${MENG_HEALTH_INTERVAL:-5}
+POLL=${MENG_POLL_SECONDS:-60}
 BACKUP=${MENG_BACKUP_CMD:-/opt/meng/backup.sh}
-# Tests set MENG_DEPLOYER_ONCE=1 to handle one answer of the metadata server and stop.
+# Tests set MENG_DEPLOYER_ONCE=1 to handle one answer of the GitHub API and stop.
 ONCE=${MENG_DEPLOYER_ONCE:-0}
 
 log() { echo "meng-deployer: $*" >&2; }
@@ -23,16 +28,22 @@ report() {
     "$META/instance/guest-attributes/meng/deploy" >/dev/null 2>&1 || log 'could not write the guest attribute: is enable-guest-attributes set?'
 }
 running_image() { docker inspect -f '{{.Config.Image}}' meng 2>/dev/null; }
+# The server inside the container, without the tunnel: a hiccup of Cloudflare must not roll back a good release.
+local_ok() {
+  docker exec meng bun -e 'const r = await fetch("http://127.0.0.1:8787/healthz"); process.exit((await r.text()) === "ok" ? 0 : 1)' >/dev/null 2>&1
+}
 
-# Healthy: the meng container runs the image asked for, and /healthz answers ok through the tunnel.
 healthy() {
   i=0
   while [ "$i" -lt "$TRIES" ]; do
     sleep "$INTERVAL"
-    if [ "$(running_image)" = "$1" ] && [ "$(curl -fsS --max-time 5 "$URL" 2>/dev/null || true)" = ok ]; then return 0; fi
+    if [ "$(running_image)" = "$1" ] && local_ok; then return 0; fi
     i=$((i + 1))
   done
   return 1
+}
+tunnel_note() {
+  if [ "$(curl -fsS --max-time 10 "$TUNNEL" 2>/dev/null || true)" = ok ]; then echo tunnel-ok; else echo tunnel-unreachable; fi
 }
 
 switch() {
@@ -43,6 +54,10 @@ switch() {
 
 deploy() {
   want=$1 id=$2
+  if ! printf '%s' "$want" | grep -Eq "$ALLOWED"; then
+    report "refused $id $want not-an-allowed-image"
+    return
+  fi
   previous=$(cat "$STATE/image" 2>/dev/null || true)
   if [ "$want" = "$previous" ] && [ "$(running_image)" = "$want" ]; then
     report "ok $id $want already-live"
@@ -56,7 +71,7 @@ deploy() {
   fi
   if [ -z "$previous" ]; then
     switch "$want"
-    if healthy "$want"; then report "ok $id $want first-image"; else report "broken $id $want first-image-unhealthy"; fi
+    if healthy "$want"; then report "ok $id $want first-image $(tunnel_note)"; else report "broken $id $want first-image-unhealthy"; fi
     return
   fi
   report "running $id $want backup"
@@ -68,7 +83,9 @@ deploy() {
   report "running $id $want switch $backup"
   switch "$want"
   if healthy "$want"; then
-    report "ok $id $want $backup"
+    report "ok $id $want $backup $(tunnel_note)"
+    # Keep only the images in use; the one just replaced is not needed again once the new one is healthy.
+    docker image prune --all --force >/dev/null 2>&1 || true
     return
   fi
   log "$want failed /healthz: rolling back to $previous"
@@ -83,27 +100,22 @@ deploy() {
 }
 
 mkdir -p "$STATE"
-etag=0
+etag=
 while true; do
   headers=$(mktemp) body=$(mktemp)
-  code=$(curl -sS -o "$body" -D "$headers" -w '%{http_code}' -H 'Metadata-Flavor: Google' \
-    "$META/instance/attributes/meng-deploy?wait_for_change=true&timeout_sec=3600&last_etag=$etag" 2>/dev/null || echo 000)
+  # A conditional request that answers 304 does not count against the 60 an hour GitHub allows without a token.
+  code=$(curl -sS -o "$body" -D "$headers" -w '%{http_code}' --max-time 30 -H 'Accept: application/vnd.github+json' \
+    ${etag:+-H "If-None-Match: $etag"} "$API" 2>/dev/null || echo 000)
   if [ "$code" = 200 ]; then
     etag=$(sed -n 's/^[Ee][Tt]ag: *//p' "$headers" | tr -d '\r')
-    set -f
-    # shellcheck disable=SC2046
-    set -- $(cat "$body")
-    set +f
-    want=${1:-} id=${2:-}
-    if [ -n "$want" ] && [ -n "$id" ] && [ "$id" != "$(cat "$STATE/handled" 2>/dev/null || true)" ]; then
+    id=$(jq -r '.[0].id // empty' "$body")
+    want=$(jq -r '.[0].payload.image // empty' "$body")
+    if [ -n "$id" ] && [ -n "$want" ] && [ "$id" != "$(cat "$STATE/handled" 2>/dev/null || true)" ]; then
       printf '%s\n' "$id" > "$STATE/handled"
       deploy "$want" "$id"
     fi
-  else
-    # 404: no request yet. Anything else: the metadata server is busy or the network is down.
-    etag=0
-    [ "$ONCE" = 1 ] || sleep 30
   fi
   rm -f "$headers" "$body"
   [ "$ONCE" = 1 ] && exit 0
+  sleep "$POLL"
 done

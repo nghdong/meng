@@ -6,6 +6,8 @@ import { parseArgs } from 'node:util';
  *
  *  `bun tools/release.ts next --prefix <p> --bump patch|minor|major [--floor <x.y.z>] [--version <x.y.z>]`
  *    prints the next version after the highest `<p>x.y.z` tag (and after `--floor`), or checks an explicit `--version`.
+ *  `bun tools/release.ts notes --since <tag> --part server|extension [--image <ref>]`
+ *    prints the release notes: the commits since `<tag>` that touch that part, newest first.
  *  `bun tools/release.ts privacy --base <commit>`
  *    fails when the extension's permissions changed since `<commit>` but `privacy.html` or `STORE.md` did not. */
 
@@ -54,6 +56,19 @@ export function nextVersion(tags: readonly string[], prefix: string, bump: Bump,
   return { version: show(version), previousTag };
 }
 
+/** What each release ships, as git pathspecs: the server image holds the webapp, the extension zip none of the server. */
+export const PARTS = {
+  server: ['apps/server', 'apps/web', 'packages', ':!packages/store-idb', 'Dockerfile', 'bun.lock'],
+  extension: ['apps/extension', 'packages', ':!packages/store-sqlite', 'assets/brand', 'bun.lock'],
+} as const;
+export type Part = keyof typeof PARTS;
+
+export function releaseNotes(part: Part, since: string | null, subjects: readonly string[], image: string | null): string {
+  const lines = subjects.length > 0 ? subjects.map((subject) => `- ${subject}`) : [`- No change to the ${part} since ${since ?? 'the start'}.`];
+  const changes = since === null ? '## Changes' : `## Changes since ${since}`;
+  return [...(image === null ? [] : [`Image: \`${image}\``, '']), changes, '', ...lines, ''].join('\n');
+}
+
 export const MANIFEST = 'apps/extension/manifest.json';
 export const RELEASE_TS = 'apps/extension/release.ts';
 export const PRIVACY_FILES = ['apps/web/public/privacy.html', 'apps/extension/STORE.md'] as const;
@@ -93,7 +108,10 @@ function main(argv: string[]): number {
   const [command, ...rest] = argv;
   const { values } = parseArgs({
     args: rest,
-    options: { prefix: { type: 'string' }, bump: { type: 'string', default: 'patch' }, floor: { type: 'string' }, version: { type: 'string' }, base: { type: 'string' } },
+    options: {
+      prefix: { type: 'string' }, bump: { type: 'string', default: 'patch' }, floor: { type: 'string' }, version: { type: 'string' }, base: { type: 'string' },
+      since: { type: 'string' }, part: { type: 'string' }, image: { type: 'string' },
+    },
   });
   if (command === 'next') {
     if (values.prefix === undefined) throw new Error('next needs --prefix, such as server-v or ext-v');
@@ -107,6 +125,15 @@ function main(argv: string[]): number {
     output('previous_tag', previousTag ?? '');
     return 0;
   }
+  if (command === 'notes') {
+    const part = values.part as Part;
+    if (!(part in PARTS)) throw new Error(`--part must be one of ${Object.keys(PARTS).join(', ')}`);
+    const since = values.since === undefined || values.since === '' ? null : values.since;
+    const subjects = git('log', '--no-merges', '--format=%s', ...(since === null ? ['HEAD'] : [`${since}..HEAD`]), '--', ...PARTS[part])
+      .split('\n').filter((line) => line !== '');
+    process.stdout.write(releaseNotes(part, since, subjects, values.image ?? null));
+    return 0;
+  }
   if (command === 'privacy') {
     if (values.base === undefined) throw new Error('privacy needs --base <commit>');
     const changed = git('diff', '--name-only', `${values.base}...HEAD`).split('\n').filter((path) => path !== '');
@@ -116,7 +143,7 @@ function main(argv: string[]): number {
     console.log(problem ?? (before === after ? 'privacy: the permissions did not change' : 'privacy: the permissions changed, and so did the privacy page and STORE.md'));
     return problem === null ? 0 : 1;
   }
-  console.error('usage: bun tools/release.ts next|privacy …');
+  console.error('usage: bun tools/release.ts next|notes|privacy …');
   return 2;
 }
 

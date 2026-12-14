@@ -39,34 +39,37 @@ The settings that are not secret (`MENG_PUBLIC_URL`, `MENG_TRUSTED_PROXY_HOPS`, 
 
 ## Release and deploy
 
-Merging to main deploys nothing. A release is cut by hand from the Actions tab of GitHub:
+Merging to main deploys nothing. A release is cut by hand from the Actions tab of GitHub, on the branch main (the workflows refuse any other):
 
-- **Release server** (`.github/workflows/release-server.yml`): choose patch, minor or major, or type a version. It runs check and test, pushes `docker.io/nghdong/meng-server:<version>` (and `:<commit>`), tags `server-v<version>`, writes a GitHub release that lists the PRs merged since the last one, then deploys. The release stays a pre-release until the VM reports ok.
-- **Deploy server** (`.github/workflows/deploy-server.yml`): deploys a version already released, for example to go back to an earlier one.
+- **Release server** (`.github/workflows/release-server.yml`): choose patch, minor or major, or type a version. It runs check and test, pushes `docker.io/nghdong/meng-server:<version>` (and `:<commit>`), tags `server-v<version>`, writes a GitHub release with the commits to the server since the last one, then deploys once Đông approves the `production` environment. The release stays a pre-release until the VM reports ok.
+- **Deploy server** (`.github/workflows/deploy-server.yml`): deploys a version already released, for example to go back to an earlier one. Going back past a release that added a migration does not work: the old server refuses the migrated file, the VM reports `broken`, and the server stays down until a restore. Read the releases in between before you deploy an older one.
 
-A deploy writes the request in the metadata of the VM, and [`deployer.sh`](deployer.sh) on the VM (the unit [`meng-deployer.service`](meng-deployer.service)) applies it:
+The deploy job creates a GitHub deployment of the environment `meng-vm` whose payload names the image, pinned by digest. [`deployer.sh`](deployer.sh) on the VM (the unit [`meng-deployer.service`](meng-deployer.service)) polls the public GitHub API for it every minute and applies it:
 
-1. Pull the new image while the old server still runs.
-2. Back up with [`backup.sh`](backup.sh) to `/backup/pre-<version>-<time>.sqlite`. `meng backup` copies a consistent snapshot of the running database and keeps it only if it passes SQLite's integrity check. A failed backup stops the deploy before anything changes.
-3. Write the image to `/var/lib/meng/image`, which [`start.sh`](start.sh) reads, and restart `meng`. systemd stops the stack with SIGTERM, and the server drains within its 40 s grace period.
-4. Wait up to 150 s for the container to run the new image and for `ok` from `/healthz` through the tunnel.
-5. If the check fails, switch back to the previous image. The old server refuses a file that a newer migration changed (`user_version` above its `MIGRATIONS`), so a rollback never writes to that file.
+1. Refuse any image that is not `docker.io/nghdong/meng-server:<tag>@sha256:<digest>`.
+2. Pull the new image while the old server still runs.
+3. Back up with [`backup.sh`](backup.sh) to `/backup/pre-<version>-<time>.sqlite`. `meng backup` copies a consistent snapshot of the running database and keeps it only if it passes SQLite's integrity check. A failed backup stops the deploy before anything changes.
+4. Write the image to `/var/lib/meng/image`, which [`start.sh`](start.sh) reads, and restart `meng`. systemd stops the stack with SIGTERM, and the server drains within its 40 s grace period.
+5. Wait up to 150 s for the container to run the new image and for `ok` from `/healthz`, asked inside the container, so a hiccup of Cloudflare does not roll back a good release. The tunnel is checked after that, and a tunnel that does not answer is only a warning in the job log.
+6. If the check fails, switch back to the previous image. The old server refuses a file that a newer migration changed (`user_version` above its `MIGRATIONS`), so a rollback never writes to that file. After a good deploy, prune the Docker images no longer in use, so the 30 GB disk does not fill up.
 
-The VM reports each step in the guest attribute `meng/deploy`, which [`deploy.sh`](deploy.sh) prints in the job log. The job fails unless the VM reports `ok`. The VM needs no new permission: it never writes the metadata, only reads it.
+The VM reports each step in the guest attribute `meng/deploy`, which [`deploy.sh`](deploy.sh) prints in the job log and records on the GitHub deployment. The job fails unless the VM reports `ok`. GitHub gets no write access to GCP: `meng-deployer` can only read the VM and its guest attributes, and only a writer of the repository can create a deployment.
 
-From a laptop, `deploy/gcp/release.sh --deploy` does the same without GitHub: it pushes `:<commit>` and calls `deploy.sh`. `deploy/gcp/deploy.sh <image>` alone deploys an image already pushed.
+The metadata `meng-image` is what a VM with no `/var/lib/meng/image` starts from, such as a new VM. Deploys do not change it, so set it by hand to the current image when you rebuild the VM.
+
+From a laptop signed in to gh, gcloud and Docker Hub, `deploy/gcp/release.sh --deploy` does the same without the buttons: it pushes `:<commit>` and calls `deploy.sh`. `deploy/gcp/deploy.sh <image>` alone deploys an image already pushed.
 
 The image on Docker Hub is public, so it holds no secret: they reach the container only through `/run/meng`. Build in GitHub or on the laptop, not on the VM: the e2-micro has 1 GB of memory.
 
 ### When a deploy breaks
 
-If the previous image fails too, most likely because the new one ran a migration, the job fails with `broken` and the name of the backup taken in step 2. The server is down. A restore loses the writes made after that backup, so a person runs it:
+If the previous image fails too, most likely because the new one ran a migration, the job fails with `broken` and the name of the backup taken in step 3. The server is down. A restore loses the writes made after that backup, so a person runs it. It moves the current files aside instead of deleting them:
 
 ```bash
 gcloud compute ssh meng-server --zone us-west1-a --project gen-lang-client-0182936557
 sudo systemctl stop meng
 sudo docker run --rm -u 0 --entrypoint sh -v meng-data:/data -v meng-backup:/backup "$(cat /var/lib/meng/image)" \
-  -c 'rm -f /data/* && cp /backup/<backup file> /data/meng.sqlite && chown 1000:1000 /data/meng.sqlite'
+  -c 'aside=/backup/before-restore-$(date -u +%Y%m%dT%H%M%SZ) && mkdir "$aside" && mv /data/* "$aside"/ && cp /backup/<backup file> /data/meng.sqlite && chown 1000:1000 /data/meng.sqlite'
 sudo systemctl start meng
 ```
 
@@ -74,12 +77,14 @@ A migration runs once and has no down step, so going back from a release that ad
 
 ### One-time setup for GitHub Actions
 
-Run once by the project owner, from a laptop signed in to gcloud. Everything it creates is free:
+Run once by the project owner, in this order. Everything it creates is free:
 
-1. `deploy/gcp/setup-ci.sh` creates the Workload Identity pool that trusts only `nghdong/meng`, the service account `meng-deployer` (set the metadata of `meng-server` and read its guest attributes, nothing else) and `meng-cws` (no GCP role), and turns on guest attributes on the VM. No key is made: GitHub gets a token for one job at a time.
-2. Copy this directory to the VM and run `setup.sh` again (see below), which installs `backup.sh`, `deployer.sh` and `meng-deployer.service`. It restarts `meng`, which takes a few seconds.
-3. In GitHub, create the environments `production` and `chrome-web-store`, each limited to the branch `main`, and set the repository variables that `setup-ci.sh` prints, plus `DOCKERHUB_USERNAME`, `CWS_PUBLISHER_ID` (Chrome Web Store dashboard, Account) and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with read and write on `nghdong/meng-server`).
+1. In GitHub, Settings > Environments, create three environments, each with "Deployment branches" set to `main` only: `production`, with Đông as required reviewer; `chrome-web-store`; and `docker-hub`, holding the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with read and write on `nghdong/meng-server`). Do this first: a job that names an environment that does not exist makes GitHub create it with no protection.
+2. From a laptop signed in to gcloud, run `deploy/gcp/setup-ci.sh`. It creates the Workload Identity pool, which trusts only tokens of this repository (by its id) on main, the service account `meng-deployer` (read the VM and its guest attributes, nothing else) and `meng-cws` (no GCP role), and turns on guest attributes on the VM. No key is made: GitHub gets a token for one job at a time.
+3. Set the repository variables that `setup-ci.sh` prints, plus `DOCKERHUB_USERNAME` and `CWS_PUBLISHER_ID` (Chrome Web Store dashboard, Account).
 4. In the Chrome Web Store dashboard, add `meng-cws@gen-lang-client-0182936557.iam.gserviceaccount.com` under Account > Service accounts.
+5. Copy this directory to the VM and run `setup.sh` again (below). It installs jq, `backup.sh`, `deployer.sh` and `meng-deployer.service`, and restarts `meng`, which takes a few seconds.
+6. In the ruleset of main, require the status checks `check`, `test` and `privacy`, so a red CI cannot merge.
 
 ## Set up a new VM
 
@@ -94,7 +99,7 @@ gcloud compute ssh meng-server --zone us-west1-a --command 'cd /tmp && sudo sh s
 
 ## Backup and restore
 
-The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume, and `backup.sh` keeps the 7 newest files there and deletes the older ones. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
+The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
 
 ## Extension
 

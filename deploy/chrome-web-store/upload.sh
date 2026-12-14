@@ -17,7 +17,15 @@ out=$(mktemp)
 call() {
   code=$(curl -sS -o "$out" -w '%{http_code}' -H "Authorization: Bearer $CWS_TOKEN" "$@")
   cat "$out"; echo
-  case $code in 2??) ;; *) echo "Chrome Web Store answered HTTP $code" >&2; exit 1 ;; esac
+  case $code in
+    2??) ;;
+    *)
+      echo "Chrome Web Store answered HTTP $code" >&2
+      if grep -qi 'review' "$out"; then
+        echo 'an earlier version is most likely still in review: wait for it, or cancel that submission in the dashboard, then run the release again' >&2
+      fi
+      exit 1 ;;
+  esac
 }
 field() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$out" | head -n 1; }
 

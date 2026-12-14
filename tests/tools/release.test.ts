@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { MANIFEST, PRIVACY_FILES, RELEASE_TS, highestTag, nextVersion, permissionSurface, privacyProblem } from '../../tools/release.ts';
+import { MANIFEST, PARTS, PRIVACY_FILES, RELEASE_TS, highestTag, nextVersion, permissionSurface, privacyProblem, releaseNotes } from '../../tools/release.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
 const manifestText = readFileSync(join(ROOT, MANIFEST), 'utf8');
@@ -47,4 +47,12 @@ test('a permission change needs the privacy page and STORE.md in the same PR; ot
     assert.equal(privacyProblem(before, after, [MANIFEST, ...PRIVACY_FILES]), null);
   }
   assert.notEqual(permissionSurface(null, releaseText), before, 'a manifest that did not exist before counts as a change');
+});
+
+test('release notes list only the changes to their own part, and say so when there is none', () => {
+  assert.equal(releaseNotes('server', 'server-v0.1.0', ['Fix the quota (#12)'], 'docker.io/nghdong/meng-server:0.1.1@sha256:x'),
+    'Image: `docker.io/nghdong/meng-server:0.1.1@sha256:x`\n\n## Changes since server-v0.1.0\n\n- Fix the quota (#12)\n');
+  assert.equal(releaseNotes('extension', null, [], null), '## Changes\n\n- No change to the extension since the start.\n');
+  assert.ok(!PARTS.server.some((path) => path.startsWith('apps/extension')) && PARTS.server.includes(':!packages/store-idb'));
+  assert.ok(!PARTS.extension.some((path) => path.startsWith('apps/server')) && PARTS.extension.includes(':!packages/store-sqlite'));
 });

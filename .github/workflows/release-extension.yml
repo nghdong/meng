@@ -1,4 +1,4 @@
-# The "Release extension" button: check, test, compute the next version from the ext-v* tags, build the store zip,
+# The "Release extension" button, from main only: check, test, compute the next version from the ext-v* tags, build the store zip,
 # upload it to the Chrome Web Store, tag ext-v<version> and write the GitHub release with the zip.
 # The upload stays a draft for a person to review and submit, unless the repository variable CWS_AUTO_SUBMIT is true.
 name: release extension
@@ -24,22 +24,24 @@ permissions:
 
 jobs:
   ci:
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
 
   release:
     needs: ci
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Only this environment may act as meng-cws (deploy/gcp/setup-ci.sh). Limit it to main.
+    # Limited to main. Only this environment may act as meng-cws (deploy/gcp/setup-ci.sh).
     environment: chrome-web-store
     permissions:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
@@ -58,7 +60,7 @@ jobs:
           zip_file=$PWD/meng-$VERSION-store.zip
           (cd apps/extension/dist-store && zip -qrX "$zip_file" .)
           echo "file=$zip_file" >> "$GITHUB_OUTPUT"
-      - uses: google-github-actions/auth@v3
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         id: auth
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
@@ -81,6 +83,5 @@ jobs:
           ZIP: ${{ steps.zip.outputs.file }}
           STATE: ${{ vars.CWS_AUTO_SUBMIT == 'true' && 'submitted for review' || 'uploaded as a draft, waiting for review and submit in the dashboard' }}
         run: |
-          set -- --target "$GITHUB_SHA" --title "Extension $TAG" --generate-notes --latest=false --notes "Chrome Web Store: $STATE."
-          [ -n "$PREVIOUS" ] && set -- "$@" --notes-start-tag "$PREVIOUS"
-          gh release create "$TAG" "$ZIP" "$@"
+          { echo "Chrome Web Store: $STATE."; echo; bun tools/release.ts notes --since "$PREVIOUS" --part extension; } > notes.md
+          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "Extension $TAG" --latest=false --notes-file notes.md

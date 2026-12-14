@@ -1,5 +1,7 @@
 #!/bin/sh
-# Runs on the VM as root. Writes a backup of the live database into the meng-backup volume and keeps the newest $KEEP.
+# Runs on the VM as root. Writes a backup of the live database into the meng-backup volume and keeps the newest $KEEP
+# of its kind: the kind is the label up to its first dash, so nightly backups and pre-deploy ones (pre-<version>)
+# never push each other out.
 #
 #   /opt/meng/backup.sh <label>      e.g. nightly, or pre-0.3.0 before a deploy
 #
@@ -15,9 +17,10 @@ case $label in
 esac
 file=$label-$(date -u +%Y%m%dT%H%M%SZ).sqlite
 docker exec meng meng backup "/backup/$file" >&2
+kind=${label%%-*}
 # Newest first by modification time; a .tmp left by a cut run is not a backup and is not counted.
 # shellcheck disable=SC2012
-ls -1t "$VOLUME"/*.sqlite 2>/dev/null | tail -n +"$((KEEP + 1))" | while read -r old; do
+ls -1t "$VOLUME/$kind"-*.sqlite 2>/dev/null | tail -n +"$((KEEP + 1))" | while read -r old; do
   rm -f -- "$old"
   echo "backup.sh: pruned $(basename "$old")" >&2
 done
