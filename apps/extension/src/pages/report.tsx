@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Bug, ChevronDown, ChevronRight, Copy, Flag, ImagePlus, Lightbulb, Puzzle, RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
+import { Bug, ChevronDown, ChevronRight, Copy, Flag, ImagePlus, Lightbulb, Puzzle, RefreshCw, ShieldCheck, TriangleAlert, WifiOff, X } from 'lucide-react';
 import type { ReportId, ReportKind } from '@meng/domain';
 import { REPORT_LIMITS, reportImageTypeOf } from '@meng/domain';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
@@ -106,6 +106,7 @@ function Report() {
   const details = useMemo(() => (opening === null || facts === null || picked === null ? [] : detailsOf(opening, facts, picked, share)), [opening, facts, picked, share]);
   const draft = draftOf(kind, text, replyTo, details, shots);
   const fromError = opening?.error !== null && opening?.error !== undefined;
+  const payload = previewOf(draft, shots, { label: (key) => t.maybe(`report.field.${key}`), kind: (one) => t(`report.kind.${one}`), empty: t('report.field.empty') });
   const needsText = !(fromError && kind === 'bug') && text.trim() === '';
 
   if (prefs === null || opening === null || picked === null) return null;
@@ -191,12 +192,13 @@ function Report() {
     : phase.code === 'server_too_old' ? t('report.failed.too_old')
     : phase.code === 'rate_limited' ? t('report.failed.rate_limited')
     : phase.code === 'session_expired' ? t('report.failed.session_expired')
+    : phase.code === 'capacity_exhausted' ? t('report.failed.busy')
     : phase.code === 'invalid_request' || phase.code === 'too_large' ? t('report.failed.refused')
     : phase.code === 'offline' ? t('report.failed.offline') : t('report.failed.other');
 
   return (
     <main data-meng-report data-meng-report-phase={phase.kind} data-meng-report-from={opening.from}
-      className="isolate mx-auto grid max-w-[620px] grid-cols-[minmax(0,1fr)] gap-4 px-6 pt-10 pb-12 max-sm:px-3.5 max-sm:pt-6"
+      className="isolate mx-auto grid max-w-[668px] grid-cols-[minmax(0,1fr)] gap-4 px-6 pt-10 pb-12 max-sm:px-3.5 max-sm:pt-6"
       onPaste={(event) => { if (phase.kind === 'form' || phase.kind === 'failed') void addFiles([...event.clipboardData.files]); }}>
       {(phase.kind === 'form' || phase.kind === 'sending' || phase.kind === 'failed') && (
         <>
@@ -210,9 +212,9 @@ function Report() {
 
           {phase.kind === 'failed' && (
             <div role="alert" data-meng-report-failed={phase.code} className="flex items-start gap-2.5 rounded-xl bg-red-soft p-3.5 text-sm leading-5">
-              <WifiOff className="mt-0.5 shrink-0 text-red-press" />
+              {phase.code === 'offline' ? <WifiOff className="mt-0.5 shrink-0 text-red-press" /> : <TriangleAlert className="mt-0.5 shrink-0 text-red-press" />}
               <div className="grid gap-2">
-                <p><b>{failedTitle}</b> {STOPS.has(phase.code) ? '' : t('report.failed.body')}</p>
+                <p><b className="text-red-press">{failedTitle}</b> {STOPS.has(phase.code) ? '' : t('report.failed.body')}</p>
                 <div className="flex flex-wrap gap-2">
                   {!NO_RETRY.has(phase.code) && <Button size="sm" variant="secondary" className="bg-surface" onClick={send}><RefreshCw />{t('report.retry')}</Button>}
                   <Button size="sm" variant="secondary" className="bg-surface" onClick={() => setPreview(true)}><Copy />{t('report.copyForEmail')}</Button>
@@ -383,8 +385,8 @@ function Report() {
             </div>
             <Button variant="ghost" size="icon-sm" aria-label={t('report.preview.close')} onClick={() => setPreview(false)}><X /></Button>
           </AlertDialogHeader>
-          <pre className="mx-4.5 min-h-0 overflow-auto rounded-lg bg-paper px-3.5 py-3 font-mono text-xs leading-[19px] whitespace-pre-wrap text-ink" data-meng-report-payload>{previewOf(draft, shots)}</pre>
-          <Copied t={t} text={previewOf(draft, shots)} onClose={() => setPreview(false)} />
+          <pre className="mx-4.5 min-h-0 overflow-auto rounded-lg bg-paper px-3.5 py-3 font-mono text-xs leading-[19px] whitespace-pre-wrap text-ink" data-meng-report-payload>{payload}</pre>
+          <Copied t={t} text={payload} onClose={() => setPreview(false)} />
         </AlertDialogContent>
       </AlertDialog>
     </main>

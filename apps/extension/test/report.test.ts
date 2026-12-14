@@ -5,6 +5,7 @@ import { REPORT_LIMITS } from '@meng/domain';
 import { SNAPSHOT_CHARS, skeletonOf, snapshotOf } from '../src/content/snapshot.ts';
 import type { ReportOpening } from '../src/protocol.ts';
 import type { Facts } from '../src/pages/report-state.ts';
+import { translator } from '@meng/ui/i18n';
 import { PLAIN_OPENING, detailsOf, draftOf, hostOf, itemsOf, picksOf, previewOf } from '../src/pages/report-state.ts';
 
 /** Just enough of the DOM for `skeletonOf`: elements with a class, text nodes, parents and children. */
@@ -25,10 +26,10 @@ function textNode(data: string): Fake {
 
 test('the skeleton shows the tags around the selection, marks where it starts and ends, and drops every attribute but class', () => {
   const word = textNode('Message length');
-  const list = el('ul', 'specs', el('li', null, el('p', null, word)), el('li', null, el('p', null, 'File size limit')));
+  const list = el('ul', 'specs', el('li', null, el('p', null, word)), el('li', null, el('p', null, 'File size', el('br', null), ' limit')));
   el('body', null, el('main', null, list));
   const html = skeletonOf({ commonAncestorContainer: word as never, startContainer: word as never, startOffset: 8, endContainer: word as never, endOffset: 14 });
-  assert.equal(html, '<main><ul class="specs"><li><p>Message ⟦length⟧</p></li><li><p>File size limit</p></li></ul></main>');
+  assert.equal(html, '<main><ul class="specs"><li><p>Message ⟦length⟧</p></li><li><p>File size<br> limit</p></li></ul></main>');
   assert.doesNotMatch(html, /onclick|steal/);
 });
 
@@ -105,10 +106,23 @@ test('the preview shows every field the draft sends, and values stay within REPO
   const shots = [{ name: 'a.png', type: 'image/png' as const, data: 'iVBO', bytes: 2048 }];
   const draft = draftOf('bug', '  Popup không hiện  ', 'linh@example.test', details, shots);
   assert.equal(draft.message, 'Popup không hiện');
-  const text = previewOf(draft, shots);
-  for (const { key } of draft.details) assert.match(text, new RegExp(`^${key} `, 'm'));
-  assert.match(text, /^images\s+a\.png \(2 KB\)$/m);
-  assert.match(text, /^reply_to\s+linh@example\.test$/m);
+  const raw = previewOf(draft, shots, { label: () => null, kind: (one) => one, empty: '(empty)' });
+  for (const { key } of draft.details) assert.match(raw, new RegExp(`^${key} `, 'm'));
+  assert.match(raw, /^images\s+a\.png \(2 KB\)$/m);
+  assert.match(raw, /^reply_to\s+linh@example\.test$/m);
+});
+
+test('the preview labels every field in the interface language, with no technical key left, and keeps the values as they travel', () => {
+  const t = translator('vi');
+  const opening: ReportOpening = { ...FROM_POPUP, spot: { ...FROM_POPUP.spot!, anchor: { exact: 'lengthFile', prefix: 'Message\n   ', suffix: '\n size' } } };
+  const details = detailsOf(opening, FACTS, { ...picksOf(opening), spot: true, host: true }, true);
+  const draft = draftOf('bug', '', null, details, []);
+  const text = previewOf(draft, [], { label: (key) => t.maybe(`report.field.${key}`), kind: (one) => t(`report.kind.${one}`), empty: t('report.field.empty') });
+  for (const { key } of details) assert.doesNotMatch(text, new RegExp(`^${key}\\b`, 'm'), `${key} has a label`);
+  assert.match(text, /^Loại\s+Mình gặp lỗi$/m);
+  assert.match(text, /^Lời nhắn\s+\(để trống\)$/m);
+  assert.match(text, /^Trình duyệt\s+Google Chrome 143/m);
+  assert.match(text, /^Vị trí\s+…Message ⟦lengthFile⟧ size…$/m, 'whitespace of the page is one space');
 });
 
 test('hostOf names a web host, a PDF and a local file without guessing', () => {

@@ -94,7 +94,27 @@ describe('POST /v1/reports', () => {
     assert.equal(await codeOf(lane.send('POST', '/v1/reports', { token, body: small })), 'ok');
   });
 
-  test('reports older than keepDays are purged before a new one is kept, and a full store refuses with capacity_exhausted', { timeout: 10_000 }, async () => {
+  test('a refused report does not count against the report bucket, but every body spends report_bytes', { timeout: 20_000 }, async () => {
+    const lane = openLane();
+    const token = await guestToken(lane);
+    const fake = draft({ images: [{ type: 'image/png', name: 'a.png', data: Buffer.from('not a png at all').toString('base64') }] });
+    for (let n = 0; n < RATE_LIMITS.report.max + 5; n++) assert.equal(await codeOf(lane.send('POST', '/v1/reports', { token, body: fake })), 'invalid_request');
+    assert.equal(await codeOf(lane.send('POST', '/v1/reports', { token, body: draft() })), 'ok');
+    const big = draft({ images: [0, 1, 2].map((n) => ({ type: 'image/png' as const, name: `${n}.png`, data: png(REPORT_LIMITS.imageBytes - 1) })) });
+    const codes: string[] = [];
+    for (let n = 0; n < 6; n++) codes.push(await codeOf(lane.send('POST', '/v1/reports', { token, body: big, peer: '203.0.113.7' })));
+    assert.deepEqual(codes, ['ok', 'ok', 'ok', 'rate_limited', 'rate_limited', 'rate_limited'], 'three full reports of about 20 MiB fill the 64 MiB of an hour');
+  });
+
+  test(`the server reads ${2} report bodies at a time and asks the next to wait`, { timeout: 20_000 }, async () => {
+    const lane = openLane();
+    const token = await guestToken(lane);
+    const codes = await Promise.all([0, 1, 2].map((n) => codeOf(lane.send('POST', '/v1/reports', { token, body: draft(), peer: `198.51.100.${n}` }))));
+    assert.deepEqual(codes.sort(), ['capacity_exhausted', 'ok', 'ok']);
+    assert.equal(await codeOf(lane.send('POST', '/v1/reports', { token, body: draft() })), 'ok', 'a slot frees once a report is read');
+  });
+
+  test('reports older than keepDays are purged before a new one is kept, and a full store lets the oldest go', { timeout: 10_000 }, async () => {
     const lane = openLane();
     const token = await guestToken(lane);
     const old = await json(await lane.send('POST', '/v1/reports', { token, body: draft() }));
@@ -103,9 +123,25 @@ describe('POST /v1/reports', () => {
     assert.equal(lane.store.read.report(old.body.id as ReportId), null);
     assert.equal(lane.store.read.reports(null, 10).items.length, 1);
     lane.store.write((tx) => tx.reports.add({
-      id: 'M-FULL00' as ReportId, at: lane.now as Timestamp, sender: 'g:x', kind: 'bug', message: '', replyTo: null, details: [], images: [],
-    }, REPORT_LIMITS.storeBytes));
+      id: 'M-FULL00' as ReportId, at: (lane.now - 2 * DAY_MS) as Timestamp, sender: 'g:x', kind: 'bug', message: '', replyTo: null, details: [], images: [],
+    }, REPORT_LIMITS.storeBytes - 10));
+    lane.now += 1;
+    const kept = await json(await lane.send('POST', '/v1/reports', { token, body: draft() }));
+    assert.equal(kept.status, 200);
+    assert.equal(lane.store.read.report('M-FULL00' as ReportId), null, 'the oldest report made room');
+    assert.ok(lane.store.read.report(kept.body.id as ReportId) !== null);
+  });
+
+  test('once the screenshots of a day weigh dayImageBytes, reports with images wait for the next day and reports without still go', { timeout: 10_000 }, async () => {
+    const lane = openLane();
+    const token = await guestToken(lane);
+    lane.store.write((tx) => tx.reports.add({
+      id: 'M-DAY000' as ReportId, at: lane.now as Timestamp, sender: 'g:x', kind: 'bug', message: '', replyTo: null, details: [], images: [],
+    }, REPORT_LIMITS.dayImageBytes));
     assert.equal(await codeOf(lane.send('POST', '/v1/reports', { token, body: draft() })), 'capacity_exhausted');
+    assert.equal((await lane.send('POST', '/v1/reports', { token, body: draft({ images: [] }) })).status, 200);
+    lane.now += DAY_MS;
+    assert.equal((await lane.send('POST', '/v1/reports', { token, body: draft() })).status, 200);
   });
 });
 

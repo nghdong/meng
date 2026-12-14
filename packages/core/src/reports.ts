@@ -17,7 +17,10 @@ export interface ReportsTx {
   remove(id: ReportId, sender: string): boolean;
   /** Deletes every report that arrived before `before`, and returns how many. */
   purge(before: Timestamp): number;
-  bytes(): number;
+  /** The weight of the reports that arrived at `since` or later, or of all of them. */
+  bytes(since: Timestamp | null): number;
+  /** Deletes the oldest reports until the rest weigh at most `keep`, and returns how many it deleted. */
+  trim(keep: number): number;
 }
 /** The operator's view, through `meng reports`. Newest first; the cursor is the last row's id. */
 export interface ReportReads {
@@ -28,7 +31,10 @@ export interface ReportReads {
 export const senderOf = (principal: Principal): string => (principal.kind === 'guest' ? `g:${principal.guest}` : `u:${principal.user}`);
 export const keptSince = (now: Timestamp): Timestamp => (now - REPORT_LIMITS.keepDays * 86_400_000) as Timestamp;
 
-/** Purges expired reports first, so they never count against the cap. Checks that every image is the type it claims, by its first bytes. */
+/** Purges expired reports first. Checks that every image is the type it claims, by its first bytes.
+ *  Screenshots of one UTC day weigh at most `REPORT_LIMITS.dayImageBytes` together, so a flood fills one day, not the store: past that, a report with
+ *  images is refused with 'capacity_exhausted' until the next day, and a report without images still goes through. When the store is full, the oldest
+ *  reports go to make room, so reports never stop for weeks. */
 export function fileReport(tx: ReportsTx, draft: ReportDraft, sender: string, now: Timestamp): ReportReceipt {
   tx.purge(keptSince(now));
   const images = draft.images.map(({ type, name, data }, index): StoredImage => {
@@ -40,7 +46,10 @@ export function fileReport(tx: ReportsTx, draft: ReportDraft, sender: string, no
   const text = new TextEncoder();
   const bytes = 256 + text.encode(JSON.stringify([draft.kind, draft.message, draft.replyTo, draft.details])).length
     + images.reduce((sum, image) => sum + image.bytes.length + text.encode(image.name).length, 0);
-  if (tx.bytes() + bytes > REPORT_LIMITS.storeBytes) throw refused('capacity_exhausted', 'the server holds as many reports as it can: try again later');
+  if (images.length > 0 && tx.bytes(dayStart(now)) + bytes > REPORT_LIMITS.dayImageBytes) {
+    throw refused('capacity_exhausted', 'the screenshots of today are full: send it without images, or tomorrow');
+  }
+  if (tx.bytes(null) + bytes > REPORT_LIMITS.storeBytes) tx.trim(REPORT_LIMITS.storeBytes - bytes);
   let id = newReportId();
   while (tx.has(id)) id = newReportId();
   tx.add({ id, at: now, sender, kind: draft.kind, message: draft.message, replyTo: draft.replyTo, details: draft.details, images }, bytes);
@@ -52,6 +61,7 @@ export function withdrawReport(tx: ReportsTx, id: ReportId, sender: string): voi
   if (!tx.remove(id, sender)) throw refused('not_found', 'no such report from this sender');
 }
 
+const dayStart = (now: Timestamp): Timestamp => (Math.floor(now / 86_400_000) * 86_400_000) as Timestamp;
 const CODE_LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const newReportId = (): ReportId => `M-${Array.from({ length: 6 }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join('')}` as ReportId;
 const refused = (code: MengError['code'], message: string): MengError => ({ code, message });

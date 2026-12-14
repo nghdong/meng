@@ -6,6 +6,7 @@ export const SNAPSHOT_CHARS = 300;
 const CLASS_CHARS = 60;
 const [ELEMENT, TEXT] = [1, 3];
 const WALK_CHARS = 20_000;
+const VOID = new Set(['BR', 'HR', 'IMG', 'INPUT', 'WBR', 'AREA', 'COL', 'EMBED', 'SOURCE', 'TRACK']);
 const SKIPPED = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'CANVAS', 'IFRAME', 'MENG-ROOT']);
 /** Marks the selection inside the HTML, so a report shows where it began and ended among the tags. */
 export const [OPEN, CLOSE] = ['⟦', '⟧'];
@@ -57,6 +58,7 @@ export function skeletonOf(range: Pick<Range, 'commonAncestorContainer' | 'start
     const tag = element.tagName.toLowerCase();
     const className = element.getAttribute('class')?.trim().replace(/\s+/g, ' ').slice(0, CLASS_CHARS) ?? '';
     push(`<${tag}${className === '' ? '' : ` class="${escape(className)}"`}>`);
+    if (VOID.has(element.tagName.toUpperCase())) return;
     if (SKIPPED.has(element.tagName.toUpperCase())) push('…');
     else {
       const boundary = (at: number): void => {

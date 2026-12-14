@@ -12,7 +12,7 @@ import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Channel } from '../content/channel.ts';
 import { runSurface } from '../content/page.ts';
 import { endRect } from '../content/popup.ts';
-import type { PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
+import type { ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
 import type { RecentFiles, RecentSource } from '@meng/store-idb';
 import { openRecentFiles } from '@meng/store-idb';
 import { readExtensionPrefs, readPdfNotes, readPdfView, readPdfViews, writePdfNotes, writePdfView } from '../storage.ts';
@@ -217,6 +217,11 @@ function Viewer() {
   const picker = useRef<HTMLInputElement>(null);
   const engineRef = useRef<Promise<Engine> | null>(null);
   const channel = useRef<Promise<Channel> | null>(null);
+  /** A report from the reader carries its last lookup, which the user may attach as "Chỗ bạn vừa tra". */
+  const reportFromPdf = async (error: ErrorLogEntry | null) => {
+    const spot = await (channel.current ?? Promise.resolve(null)).then((one) => one?.lastLookup() ?? null, () => null);
+    openReport({ from: 'pdf', kind: 'bug', error, spot, url: spot?.url ?? null, lookup: null });
+  };
   const [engine, setEngine] = useState<Engine | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [title, setTitle] = useState('');
@@ -459,7 +464,7 @@ function Viewer() {
         const text = code === 'viewer_file_access' ? t('viewer.fileAccess', { switch: t(fileSwitchLabel(chrome.i18n.getUILanguage())) }) : errorText(t, code);
         logError(code, 'pdf');
         const report = !code.startsWith('viewer_') || code === 'viewer_pdf_unreadable' || code === 'viewer_pdf_invalid'
-          ? [{ label: t('popup.report'), run: () => openReport({ from: 'pdf', kind: 'bug', error: { code, at: Date.now(), surface: 'pdf' }, spot: null, url: null, lookup: null }) }] : [];
+          ? [{ label: t('popup.report'), run: () => { void reportFromPdf({ code, at: Date.now(), surface: 'pdf' }); } }] : [];
         setError({ text, retry, actions: [...(actionsFor?.(code) ?? []), ...report], actionsFor });
       });
   };
@@ -881,7 +886,7 @@ function Viewer() {
           {pdf !== null && engine !== null && (
             <Dock t={t} open={dockOpen} engine={engine} pages={pdf.numPages} page={page} chapter={here?.title ?? null} scale={scale} sidebar={sidebar} split={split}
               finding={finding} found={found} menu={menu} title={title} ways={ways}
-              onReport={() => { setMenu(null); openReport({ from: 'pdf', kind: 'bug', error: null, spot: null, url: null, lookup: null }); }}
+              onReport={() => { setMenu(null); void reportFromPdf(null); }}
               onSidebar={() => { jump(); setSidebar(!sidebar); }} onPage={goTo} onFind={() => setFinding(true)} onCloseFind={closeFind}
               onMenu={(next) => {
                 if (next === null) reveal(DOCK.peekKey);

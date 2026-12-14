@@ -19,10 +19,11 @@ export interface ReportDraft { kind: ReportKind; message: string; replyTo: strin
 export interface ReportReceipt { id: ReportId; keptUntil: Timestamp }
 
 /** Lengths count code points. `imageBytes` counts decoded bytes. `keepDays`: the server deletes a report this long after it arrived.
- *  `storeBytes`: once the reports on the server weigh this much, it refuses new ones with 'capacity_exhausted' until old ones expire. */
+ *  `storeBytes`: the most the reports on the server weigh; past it, the oldest go first.
+ *  `dayImageBytes`: the most the reports with screenshots of one UTC day weigh together; past it, those are refused until the next day. */
 export const REPORT_LIMITS = {
   message: 5000, replyTo: 254, details: 40, detailKey: 40, detailValue: 4000, images: 3, imageName: 200, imageBytes: 5 * 1024 * 1024,
-  keepDays: 90, storeBytes: 1024 * 1024 * 1024,
+  keepDays: 90, storeBytes: 1024 * 1024 * 1024, dayImageBytes: 256 * 1024 * 1024,
 } as const;
 
 /** The type an image's first bytes show, whatever its file name says. A file saved as `.png` is often JPEG or WebP. */

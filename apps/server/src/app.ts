@@ -47,10 +47,12 @@ export const RATE_LIMITS = {
   read: { per: 'minute', max: 120 },
   search: { per: 'minute', max: 20 },
   usage: { per: 'minute', max: 30 },
-  report: { per: 'hour', max: 10 },
+  report: { per: 'hour', max: 20 },
+  report_bytes: { per: 'hour', max: 64 * 1024 * 1024 },
 } as const;
 export type RateBucket = keyof typeof RATE_LIMITS;
-export interface RateLimiter { check(bucket: RateBucket, key: string): boolean }
+/** `check` spends `amount` (1 by default) and says whether the bucket still holds; `allows` only looks. */
+export interface RateLimiter { check(bucket: RateBucket, key: string, amount?: number): boolean; allows(bucket: RateBucket, key: string): boolean }
 const PERIOD_MS = { minute: 60_000, hour: 3_600_000 } as const;
 const windowEnd = (bucket: RateBucket, now: number): Timestamp => {
   const period = PERIOD_MS[RATE_LIMITS[bucket].per];
@@ -58,15 +60,20 @@ const windowEnd = (bucket: RateBucket, now: number): Timestamp => {
 };
 export function memoryRateLimiter(clock: Clock): RateLimiter {
   const counts = new Map<RateBucket, { window: number; keys: Map<string, number> }>();
+  const keysOf = (bucket: RateBucket): Map<string, number> => {
+    const window = windowEnd(bucket, clock.now());
+    let current = counts.get(bucket);
+    if (current === undefined || current.window !== window) counts.set(bucket, current = { window, keys: new Map() });
+    return current.keys;
+  };
   return {
-    check(bucket, key) {
-      const window = windowEnd(bucket, clock.now());
-      let current = counts.get(bucket);
-      if (current === undefined || current.window !== window) counts.set(bucket, current = { window, keys: new Map() });
-      const used = (current.keys.get(key) ?? 0) + 1;
-      current.keys.set(key, used);
+    check(bucket, key, amount = 1) {
+      const keys = keysOf(bucket);
+      const used = (keys.get(key) ?? 0) + amount;
+      keys.set(key, used);
       return used <= RATE_LIMITS[bucket].max;
     },
+    allows: (bucket, key) => (keysOf(bucket).get(key) ?? 0) < RATE_LIMITS[bucket].max,
   };
 }
 
@@ -328,11 +335,12 @@ export function createApp(deps: ServerDeps): App {
 
   const hono = new Hono<Env>();
   const address = (c: Ctx) => clientAddress(c.req.raw, c.env.peer, config.trustedProxyHops);
-  const metered = (handler: (c: Ctx, limit: (bucket: RateBucket, key: string) => void) => Promise<Response>) => guarded(async (c) => {
+  let reportsTaking = 0;
+  const metered = (handler: (c: Ctx, limit: (bucket: RateBucket, key: string, amount?: number) => void) => Promise<Response>) => guarded(async (c) => {
     let charged = false;
-    const limit = (bucket: RateBucket, key: string) => {
+    const limit = (bucket: RateBucket, key: string, amount = 1) => {
       charged = true;
-      if (!deps.rateLimiter.check(bucket, key)) throw { ...error('rate_limited', `too many requests in the ${bucket} bucket`), retryAt: windowEnd(bucket, clock.now()) };
+      if (!deps.rateLimiter.check(bucket, key, amount)) throw { ...error('rate_limited', `too many requests in the ${bucket} bucket`), retryAt: windowEnd(bucket, clock.now()) };
     };
     try {
       return await handler(c, limit);
@@ -341,6 +349,29 @@ export function createApp(deps: ServerDeps): App {
       throw thrown;
     }
   });
+  /** A report body may weigh `BATCH.reportBytes`, and reading one takes a few times that in memory, so the server reads `REPORTS_AT_ONCE` of them at a time
+   *  and answers the next 'capacity_exhausted'. An address spends `report_bytes` on every body it sends, and the `report` bucket only on a report the
+   *  server kept, so a send that failed does not cost a school behind one address one of its reports. */
+  const takeReport = async (request: Request, session: Session, key: string, limit: (bucket: RateBucket, key: string, amount?: number) => void, spec: RouteSpec) => {
+    if (!deps.rateLimiter.allows('report', key)) limit('report', key);
+    if (reportsTaking >= REPORTS_AT_ONCE) throw error('capacity_exhausted', 'the server is taking other reports: try again in a minute');
+    reportsTaking++;
+    try {
+      const declared = Number(request.headers.get('content-length') ?? '');
+      const known = Number.isFinite(declared) && declared > 0;
+      if (known) limit('report_bytes', key, Math.min(declared, BATCH.reportBytes));
+      let size = 0;
+      const read = await readBody(request, BATCH.reportBytes, (bytes) => { size = bytes; });
+      if (!known) limit('report_bytes', key, size);
+      const body = parseRequest('POST /v1/reports', { params: {}, query: new URLSearchParams(), body: read });
+      if (spec.access === 'public' || spec.serve === null) throw error('not_found', 'POST /v1/reports is not served');
+      const response = await spec.serve({ session, request, query: new URLSearchParams(), body });
+      deps.rateLimiter.check('report', key);
+      return response;
+    } finally {
+      reportsTaking--;
+    }
+  };
   for (const [name, spec] of Object.entries(ROUTES) as Array<[RouteName, RouteSpec]>) {
     hono.on(spec.method, spec.path, metered(async (c, limit) => {
       const request = c.req.raw;
@@ -355,8 +386,9 @@ export function createApp(deps: ServerDeps): App {
       if (spec.takes !== 'both' && spec.takes !== session.principal.kind) {
         throw session.principal.kind === 'guest' ? error('unauthenticated', 'sign in first') : error('forbidden', 'this route takes a guest token only');
       }
+      if (name === 'POST /v1/reports') return takeReport(request, session, address(c), limit, spec);
       limit(spec.bucket(query, null), spec.access === 'session_by_address' ? address(c) : principalKey(session));
-      const body = spec.method === 'GET' ? null : await readBody(request, name === 'POST /v1/reports' ? BATCH.reportBytes : BATCH.bodyBytes);
+      const body = spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes);
       const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body });
       if (spec.serve === null) throw error('not_found', `${name} is not served yet`);
       const response = await spec.serve({ session, request, query, body: parsed });
@@ -518,7 +550,7 @@ const isLive = (grant: Grant, now: number): boolean => grant.revokedAt === null 
 const utcDay = (at: number): number => Math.floor(at / 86_400_000);
 const principalKey = ({ principal }: Session): string => (principal.kind === 'guest' ? `g:${principal.guest}` : `u:${principal.user}`);
 
-async function readBody(request: Request, limit: number): Promise<Json | null> {
+async function readBody(request: Request, limit: number, measured?: (bytes: number) => void): Promise<Json | null> {
   const declared = Number(request.headers.get('content-length') ?? '0');
   if (declared > limit) throw error('too_large', `the body is over ${limit} bytes`);
   if (request.body === null) return null;
@@ -535,6 +567,7 @@ async function readBody(request: Request, limit: number): Promise<Json | null> {
     }
     chunks.push(value);
   }
+  measured?.(size);
   if (size === 0) return null;
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Json;
@@ -709,6 +742,7 @@ function printUsage(day: string, rows: ReturnType<Store['read']['usage']>): void
 }
 
 const REPORTS_SHOWN = 100;
+const REPORTS_AT_ONCE = 2;
 /** Report text comes from anyone, so a control character (an escape sequence that rewrites the operator's terminal) is shown as U+FFFD. */
 const shown = (text: string): string => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, '\ufffd');
 function printReports(rows: ReportSummary[]): void {

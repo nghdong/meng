@@ -23,6 +23,8 @@ export interface Channel {
   redraw(): void;
   hasMarks(): boolean;
   prefs(): ExtensionPrefs;
+  /** The last lookup of this surface, for a report opened from it. */
+  lastLookup(): LookupSnapshot | null;
 }
 
 export async function openChannel(link: Link, view: View, around: Surroundings): Promise<Channel> {
@@ -84,5 +86,5 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
   const loaded = await link.prefs();
   prefs ??= loaded;
   await refresh();
-  return { refresh, redraw, hasMarks, prefs: () => prefs ?? loaded };
+  return { refresh, redraw, hasMarks, prefs: () => prefs ?? loaded, lastLookup: () => view.lastLookup() };
 }

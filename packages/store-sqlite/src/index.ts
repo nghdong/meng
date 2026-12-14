@@ -396,7 +396,10 @@ function reportsOn(sql: Sql): ReportsTx {
     },
     remove: (id, sender) => sql.get('DELETE FROM reports WHERE id = ? AND sender = ? RETURNING id', id, sender) !== undefined,
     purge: (before) => sql.all('DELETE FROM reports WHERE at < ? RETURNING id', before).length,
-    bytes: () => sql.get<{ total: number | null }>('SELECT SUM(bytes) AS total FROM reports')?.total ?? 0,
+    bytes: (since) => sql.get<{ total: number | null }>('SELECT SUM(bytes) AS total FROM reports WHERE at >= ?', since ?? 0)?.total ?? 0,
+    trim: (keep) => sql.all(
+      `DELETE FROM reports WHERE id IN (SELECT id FROM (SELECT id, SUM(bytes) OVER (ORDER BY at DESC, id DESC) AS running FROM reports) WHERE running > ?)
+       RETURNING id`, keep).length,
   };
 }
 function reportReadsOn(sql: Sql): ReportReads {

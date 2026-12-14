@@ -63,7 +63,7 @@ export function detailsOf(opening: ReportOpening, facts: Facts, picked: Picked, 
     add('selected', spot.selected);
     add('snapped', spot.snapped);
     add('sentence', spot.sentence);
-    if (spot.anchor !== null) add('anchor', `…${spot.anchor.prefix}⟦${spot.anchor.exact}⟧${spot.anchor.suffix}…`);
+    if (spot.anchor !== null) add('anchor', `…${spot.anchor.prefix}⟦${spot.anchor.exact}⟧${spot.anchor.suffix}…`.replace(/\s+/g, ' '));
     if (spot.html !== '') add('html', spot.html);
     add('looked_up_at', `${time(spot.at)}Z`);
   }
@@ -82,14 +82,21 @@ export function draftOf(kind: ReportKind, message: string, replyTo: string | nul
   return { kind, message: message.trim(), replyTo, details, images: shots.map(({ name, type, data }) => ({ name: cut(name, REPORT_LIMITS.imageName), type, data })) };
 }
 
-/** The text of "Xem đúng những gì sẽ gửi", the same that "Chép nội dung" copies: every field of the draft, the images by name and size. */
-export function previewOf(draft: ReportDraft, shots: Shot[]): string {
-  const pad = (key: string) => key.padEnd(14);
-  const lines = [`${pad('kind')}${draft.kind}`, `${pad('message')}${draft.message === '' ? '(empty)' : draft.message}`];
-  if (shots.length > 0) lines.push(`${pad('images')}${shots.map((shot) => `${shot.name} (${Math.ceil(shot.bytes / 1024)} KB)`).join(', ')}`);
-  if (draft.replyTo !== null) lines.push(`${pad('reply_to')}${draft.replyTo}`);
-  if (draft.details.length > 0) lines.push('');
-  for (const { key, value } of draft.details) lines.push(`${pad(key)}${value.replace(/\n/g, `\n${' '.repeat(14)}`)}`);
+/** How the preview names a field: the label of the interface language, or `null` to show the key as it travels. */
+export interface PreviewWords { label(key: string): string | null; kind(kind: ReportKind): string; empty: string }
+
+/** The text of "Xem đúng những gì sẽ gửi", the same that "Chép nội dung" copies: every field of the draft under its label, the images by name and size.
+ *  The values are what the server keeps; only the labels are translated. */
+export function previewOf(draft: ReportDraft, shots: Shot[], words: PreviewWords): string {
+  const rows: Array<[string, string]> = [['kind', words.kind(draft.kind)], ['message', draft.message === '' ? words.empty : draft.message]];
+  if (shots.length > 0) rows.push(['images', shots.map((shot) => `${shot.name} (${Math.ceil(shot.bytes / 1024)} KB)`).join(', ')]);
+  if (draft.replyTo !== null) rows.push(['reply_to', draft.replyTo]);
+  const first = rows.length;
+  for (const { key, value } of draft.details) rows.push([key, value]);
+  const labelled = rows.map(([key, value]): [string, string] => [words.label(key) ?? key, value]);
+  const width = Math.max(...labelled.map(([label]) => label.length)) + 2;
+  const lines = labelled.map(([label, value]) => `${label.padEnd(width)}${value.replace(/\n/g, `\n${' '.repeat(width)}`)}`);
+  if (lines.length > first) lines.splice(first, 0, '');
   return lines.join('\n');
 }
 

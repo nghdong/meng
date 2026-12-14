@@ -250,6 +250,8 @@ svg { display: block; flex: none; }
 .btn:hover { background: ${tokens.muted}; }
 .btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; }
 .btn.primary:hover { background: ${tokens.primaryHover}; }
+.btn.ghost { background: transparent; }
+.btn.ghost:hover { background: rgba(255, 255, 255, .55); }
 .cap { flex: none; margin-top: 8px; color: ${tokens.faintForeground}; font: 12px/16px ${tokens.font}; }
 .foot { flex: none; margin-top: 8px; font-size: 13px; line-height: 18px; color: ${tokens.mutedForeground}; }
 .link { color: ${tokens.primary}; font: 700 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
@@ -670,8 +672,9 @@ export function createPopup(handlers: PopupHandlers) {
       note.append(text);
       if (notice.buttons.length > 0) {
         const acts = make('div', 'note-acts');
+        const reportable = notice.buttons.some(([action]) => action === 'report');
         notice.buttons.forEach(([action, label], index) => {
-          const button = make('button', index === 0 ? 'btn primary' : 'btn', t(label));
+          const button = make('button', action === 'report' ? 'btn ghost' : index === 0 && !reportable ? 'btn primary' : 'btn', t(label));
           button.dataset.action = action;
           button.addEventListener('click', trusted(() => handlers.action(action)));
           acts.append(button);
