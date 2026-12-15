@@ -37,6 +37,7 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `LedgerTx`, `gatesOf`, `reserve`, `settle`, `release`, `closeStale`, `recordByok`, `recordGuestUsage` | [`packages/core/src/billing.ts`](../packages/core/src/billing.ts) |
 | `AccountsTx`, `Grant`, `quotaKeyOf`, `userIdOf` | [`packages/core/src/accounts.ts`](../packages/core/src/accounts.ts) |
 | `ReportsTx`, `ReportReads`, `StoredReport`, `fileReport`, `withdrawReport`, `senderOf` | [`packages/core/src/reports.ts`](../packages/core/src/reports.ts) |
+| `ActivityTx`, `ActivityReads`, `ActivityCounts`, `ActivityCounter`, `periodsOf` | [`packages/core/src/activity.ts`](../packages/core/src/activity.ts) |
 | `buildPrompt`, `parseAnswer`, `ExplainEvent` | [`packages/prompt/src/index.ts`](../packages/prompt/src/index.ts) |
 | `ProviderAdapter`, `explain` | [`packages/providers/src/index.ts`](../packages/providers/src/index.ts) |
 | `Routes`, `BATCH`, `chunk`, `parseRequest`, `readResponse` | [`packages/wire/src/index.ts`](../packages/wire/src/index.ts) |
@@ -186,6 +187,7 @@ Each piece of state and its only writer:
 | The ledger, budget counters | `reserve`, `settle`, `release`, `closeStale`, and `recordByok`. `openGate`, `closeGate`, and `commitDraft` call them inside `Store.write`. The `serve` command of `run` also calls `closeStale` once at start-up | read through `GET /v1/me` and `GET /v1/budget` |
 | Guest usage counters | `recordGuestUsage`, which the `POST /v1/usage` route calls inside `Store.write` | the operator reads them with the `meng usage` command |
 | Reports ("Báo lỗi hoặc góp ý") | `fileReport` and `withdrawReport`, which the report routes call inside `Store.write`. `fileReport` also purges reports older than `REPORT_LIMITS.keepDays`, and so does `serve`, at start-up and every 6 hours. Deleting an account deletes its reports | the operator reads them with the `meng reports` command |
+| Active people counters | `serve`, every 5 minutes and on stop, through `App.flushActivity` and `Tx.activity`. The keys of the people seen stay in the memory of `ActivityCounter`; only the numbers are written | the operator reads them with the `meng stats` command |
 | Accounts, identities, sessions | the sign-in, token exchange, revocation, and account deletion routes of `apps/server`, through `Tx.accounts` inside `Store.write` | read through `GET /v1/me` and `GET /v1/grants` |
 | The device session, the replica, drafts, the change queue | `DeviceStore`, one transaction per method | the content script and the extension pages read through `Meng` |
 | Tokens, BYOK keys, preferences | `apps/extension`, in `chrome.storage.local` | `@meng/client` reads them through `AuthDriver` and `PrefsDriver`. BYOK keys never leave the device, because the `Routes` table has no field that holds a key |
@@ -273,6 +275,7 @@ The DDL is the first element of `MIGRATIONS` in [`store-sqlite`](../packages/sto
 | `funds` | `(owner, period)` | `used`, the gate counter derived from `ledger` |
 | `usage_daily` | `(day, provider, model)` | the count and the four token counts of the BYOK lookups that guests report |
 | `closed_accounts` | `quota_key` | the number of accounts that an identity has deleted |
+| `activity` | `period` | for one UTC day (`2026-12-15`), ISO week (`2026-W51`) or month (`2026-12`): how many different users and guests made a signed call, and how many looked something up |
 
 Notes on invariants:
 
@@ -281,7 +284,7 @@ Notes on invariants:
 - `lookups.facts` has no `UPDATE` statement except the erase. Only `lemma`, `hidden`, and `rev` are updated. `raw` is the raw text of the answer. It stays on the server and is not synced. `answer` in `facts` is its parsed form, and it can be rebuilt when the parser is wrong.
 - The fingerprint of an entity family is the sum of `entityStamp` over every row of that family. Each write function of `VaultTx` moves it in the same transaction. The last sync page carries it to the device (section 3.3).
 - No row of the four entity tables is deleted while the account exists. An erased lookup leaves a tombstone. A removed ignore rule is a row with `ignored` equal to 0.
-- Deleting an account deletes its `users` row, and every table that points at it follows. `ledger`, `funds`, and `closed_accounts` do not point at `users`, because they are owned by a `QuotaKey`. `usage_daily` belongs to no one.
+- Deleting an account deletes its `users` row, and every table that points at it follows. `ledger`, `funds`, and `closed_accounts` do not point at `users`, because they are owned by a `QuotaKey`. `usage_daily` and `activity` belong to no one.
 - `ledger` has one row for each AI call the project pays for, and one row for each BYOK lookup of a signed-in user. A guest BYOK lookup has no row there. It only adds to `usage_daily`.
 - `ledger.day` and `ledger.at` come from the server clock. The server does not compare a lookup `id` with its clock, so a device with a wrong clock can still look things up.
 
@@ -433,6 +436,7 @@ Each `store-idb` transaction does `await` only on its own IndexedDB requests. An
 | Quota check (the gate) | one transaction that reads one `lookups` row, the recall candidates, one `ledger` row, and two or three `funds` rows, then writes or does not | atomic |
 | Sync, pull | `pullPage` → `Reads.changedSince`, the union of four ranges by `rev`, with `VaultHead` in the same snapshot | 1 row read when nothing is new |
 | Export | The webapp uses `GET /v1/vault/export`, page by page in key order. The extension uses `reads.exportPage`, page by page in key order over the union of the replica, the drafts, and `local`. Each key gives exactly one row, even if the store changes during the export | everything, in pages |
+| Active people | the `meng stats` command calls `Reads.activity` with the last 30 days, 12 weeks and 12 months, each by key | 54 rows |
 | Cost report | the `meng usage` command calls `Reads.usage`, which reads `ledger` by `ix_ledger_day` plus the `usage_daily` rows of that day | the number of AI calls that day |
 
 The word list groups at read time, over the data of one user. `lookups` is an ordinary table with a rowid, because its rows are a few KB long, and a rough measurement showed a table without rowid about nine times slower at 50,000 lookups. All write transactions run one after another in one process, and each transaction has only a few statements by key.
@@ -481,7 +485,7 @@ The statements below must hold at all times. Most are enforced by a type or by a
 - The client cannot send a prompt. `Capture` has no prompt, mode, or key field. `PromptInput` has no URL field.
 - The server saves content only for signed-in users. `Tx.vault` needs a `UserId`, and the `Principal` of a guest has no such field.
 - A BYOK key does not leave the device. `UsageReport` has no content field and no lookup id.
-- No route that a guest can call leaves a new row per request. `POST /v1/usage` only adds to a daily counter. A quota lookup that the provider did not accept leaves no row.
+- No route that a guest can call leaves a new row per request. `POST /v1/usage` only adds to a daily counter. Counting active people writes one row per period, never a key. A quota lookup that the provider did not accept leaves no row.
 - Each account has a storage cap, and each identity has a cap on ledger rows per day. No account can fill the disk of the whole instance.
 - No route returns a list without a cap.
 - Each AI call the project pays for has a ledger row, inserted before the call, in the transaction that checked every counter. That row is removed only when the provider did not accept the request.

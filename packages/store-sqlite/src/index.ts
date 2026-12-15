@@ -6,6 +6,7 @@ import type { LookupIndex, Reads, Store, Tx, VaultTx } from '@meng/core';
 import { userIdOf } from '@meng/core/accounts';
 import type { Account, AccountsTx, Grant } from '@meng/core/accounts';
 import type { LedgerTx } from '@meng/core/billing';
+import type { ActivityReads, ActivityRow, ActivityTx } from '@meng/core/activity';
 import type { ReportReads, ReportSummary, ReportsTx, StoredReport } from '@meng/core/reports';
 import type {
   ChangeBody, ChangeId, ClientId, ContractId, Digest, DictionaryEntry, Entity, EntityFamily, ErasedLookup, GrantId, GuestId, IgnoreRule, ImportEntity,
@@ -164,6 +165,9 @@ CREATE TABLE report_images (
   report_id TEXT NOT NULL REFERENCES reports (id) ON DELETE CASCADE, position INTEGER NOT NULL, type TEXT NOT NULL, name TEXT NOT NULL, data BLOB NOT NULL,
   PRIMARY KEY (report_id, position)
 ) STRICT;`,
+`CREATE TABLE activity (
+  period TEXT PRIMARY KEY, seen_users INTEGER NOT NULL, seen_guests INTEGER NOT NULL, lookup_users INTEGER NOT NULL, lookup_guests INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;`,
 ];
 
 /** On macOS, Bun uses the system SQLite, which keeps the `-wal` and `-shm` files after the last close unless this is off. */
@@ -293,7 +297,7 @@ function storeOn(db: Database): Store {
 }
 
 function txOn(sql: Sql): Tx {
-  return { vault: (owner) => vaultOn(sql, owner), ledger: ledgerOn(sql), accounts: accountsOn(sql), reports: reportsOn(sql) };
+  return { vault: (owner) => vaultOn(sql, owner), ledger: ledgerOn(sql), accounts: accountsOn(sql), reports: reportsOn(sql), activity: activityOn(sql) };
 }
 
 interface LedgerRow {
@@ -425,6 +429,31 @@ function reportsOn(sql: Sql): ReportsTx {
        RETURNING id`, keep).length,
   };
 }
+function activityOn(sql: Sql): ActivityTx {
+  return {
+    add: (period, counts) => sql.run(
+      `INSERT INTO activity (period, seen_users, seen_guests, lookup_users, lookup_guests) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (period) DO UPDATE SET seen_users = seen_users + excluded.seen_users, seen_guests = seen_guests + excluded.seen_guests,
+         lookup_users = lookup_users + excluded.lookup_users, lookup_guests = lookup_guests + excluded.lookup_guests`,
+      period, counts.seenUsers, counts.seenGuests, counts.lookupUsers, counts.lookupGuests),
+  };
+}
+function activityReadsOn(sql: Sql): ActivityReads {
+  interface ActivityDbRow { period: string; seen_users: number; seen_guests: number; lookup_users: number; lookup_guests: number }
+  return {
+    activity(periods) {
+      const asked = periods.slice(0, BATCH_PAGE);
+      if (asked.length === 0) return [];
+      const rows = sql.all<ActivityDbRow>(`SELECT period, seen_users, seen_guests, lookup_users, lookup_guests FROM activity
+        WHERE period IN (${asked.map(() => '?').join(', ')})`, ...asked);
+      const byPeriod = new Map(rows.map((row) => [row.period, row]));
+      return asked.flatMap((period): ActivityRow[] => {
+        const row = byPeriod.get(period);
+        return row === undefined ? [] : [{ period, seenUsers: row.seen_users, seenGuests: row.seen_guests, lookupUsers: row.lookup_users, lookupGuests: row.lookup_guests }];
+      });
+    },
+  };
+}
 function reportReadsOn(sql: Sql): ReportReads {
   return {
     reports(cursor, limit) {
@@ -505,6 +534,7 @@ function readsOn(sql: Sql, snapshot: <T>(read: () => T) => T): Reads {
   };
   return {
     ...reportReadsOn(sql),
+    ...activityReadsOn(sql),
     account: (user) => accountOf(sql, user),
     grantBySecret(secretHash) {
       const row = sql.get<GrantRow>(`SELECT ${GRANT_COLUMNS} FROM grants WHERE secret_hash = ?`, secretHash);

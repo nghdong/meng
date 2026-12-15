@@ -106,6 +106,14 @@ gcloud compute ssh meng-server --zone us-west1-a --command 'cd /tmp && sudo sh s
 
 The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
 
+## Count active people
+
+```sh
+sudo docker exec meng meng stats   # people seen per day (30), ISO week (12) and month (12), users and guests apart
+```
+
+`seen` is anyone whose extension or webapp made a signed call, which a signed-in extension does every 30 minutes while Chrome is open. `lookup` is who looked something up. Only the numbers are kept. A deploy forgets who was already seen that day, so a person active before and after it counts twice.
+
 ## Read the reports
 
 Reports from "Báo lỗi hoặc góp ý" stay in the database, at most 90 days. Read them on the VM:

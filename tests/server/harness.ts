@@ -205,7 +205,7 @@ function wrapTx(tx: Tx, recorded: Recorded, pending: Pending): Tx {
     deleteUser(user) { tx.accounts.deleteUser(user); pending.deleted.push(user); },
   };
   return {
-    ledger, accounts, reports: tx.reports,
+    ledger, accounts, reports: tx.reports, activity: tx.activity,
     vault(owner) {
       recorded.owners.add(owner);
       const vault = tx.vault(owner);

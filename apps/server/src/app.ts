@@ -8,6 +8,8 @@ import { closeStale, recordGuestUsage } from '@meng/core/billing';
 import { quotaKeyOf } from '@meng/core/accounts';
 import { fileReport, keptSince, senderOf, withdrawReport } from '@meng/core/reports';
 import type { ReportSummary, StoredReport } from '@meng/core/reports';
+import type { ActivityRow } from '@meng/core/activity';
+import { ActivityCounter, dayPeriod, monthPeriod, weekPeriod } from '@meng/core/activity';
 import type { Grant } from '@meng/core/accounts';
 import type { GrantId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
@@ -80,6 +82,8 @@ export function memoryRateLimiter(clock: Clock): RateLimiter {
 export interface App {
   fetch(request: Request, peer: string): Promise<Response>;
   drain(timeoutMs: number): Promise<void>;
+  /** Writes how many more people were seen since the last call, see `ActivityCounter`. */
+  flushActivity(): void;
 }
 
 type RouteSpec = { method: 'GET' | 'POST' | 'DELETE'; path: string; bucket: (query: URLSearchParams, body: unknown) => RateBucket } & (
@@ -97,6 +101,7 @@ export function createApp(deps: ServerDeps): App {
   const web: WebFiles = deps.web ?? new Map();
   const running = new Set<Promise<void>>();
   let draining = false;
+  const activity = new ActivityCounter();
   const logins = new OneTimeCodes<{ client: 'extension'; redirectUri: string; challenge: string; state: string | null; ui: PageLocale | null } | { client: 'web' }>(LOGIN_MS);
   const codes = new OneTimeCodes<{ user: UserId; challenge: string }>(60_000);
   const callbackUrl = `${config.publicUrl}/oauth/idp/google/callback`;
@@ -386,6 +391,7 @@ export function createApp(deps: ServerDeps): App {
       if (spec.takes !== 'both' && spec.takes !== session.principal.kind) {
         throw session.principal.kind === 'guest' ? error('unauthenticated', 'sign in first') : error('forbidden', 'this route takes a guest token only');
       }
+      activity.see(principalKey(session), LOOKUP_ROUTES.has(name) ? 'lookup' : 'seen', clock.now());
       if (name === 'POST /v1/reports') return takeReport(request, session, address(c), limit, spec);
       limit(spec.bucket(query, null), spec.access === 'session_by_address' ? address(c) : principalKey(session));
       const body = spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes);
@@ -482,8 +488,19 @@ export function createApp(deps: ServerDeps): App {
       await Promise.race([Promise.allSettled([...running]), new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
       clearTimeout(timer);
     },
+    flushActivity() {
+      const rows = activity.flush(clock.now());
+      if (rows.length === 0) return;
+      try {
+        store.write((tx) => { for (const { period, ...counts } of rows) tx.activity.add(period, counts); });
+      } catch (thrown) {
+        activity.unflush(rows);
+        throw thrown;
+      }
+    },
   };
 }
+const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/lookups', 'POST /v1/drafts', 'POST /v1/usage']);
 
 type Env = { Bindings: { peer: string } };
 type Ctx = Context<Env>;
@@ -655,7 +672,7 @@ function groupOf(raw: string): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
-export const COMMANDS = ['serve', 'backup', 'usage', 'reports'] as const;
+export const COMMANDS = ['serve', 'backup', 'usage', 'reports', 'stats'] as const;
 export async function run(argv: string[], env: Record<string, string | undefined>): Promise<number> {
   const [command = 'serve', ...args] = argv;
   const dbFile = env.MENG_DB || ENV.MENG_DB.default;
@@ -681,6 +698,20 @@ export async function run(argv: string[], env: Record<string, string | undefined
         const store = openSqliteStore(dbFile);
         try {
           printUsage(day, store.read.usage(day));
+        } finally {
+          store.close();
+        }
+        return 0;
+      }
+      case 'stats': {
+        if (args.length > 0) {
+          console.error('usage: meng stats');
+          return 2;
+        }
+        if (!existsSync(dbFile)) throw new Error(`no data file at ${dbFile}`);
+        const store = openSqliteStore(dbFile);
+        try {
+          printStats(Date.now() as Timestamp, (periods) => store.read.activity(periods));
         } finally {
           store.close();
         }
@@ -741,6 +772,31 @@ function printUsage(day: string, rows: ReturnType<Store['read']['usage']>): void
   if (rows.length === 0) console.log('no lookups on this day');
 }
 
+const STATS_DAYS = 30;
+const STATS_WEEKS = 12;
+const STATS_MONTHS = 12;
+/** One table per kind of period, newest first. A period with no row prints zeros: nobody signed was seen, or the server was not counting yet. */
+export function printStats(now: Timestamp, activity: (periods: string[]) => ActivityRow[]): void {
+  const back = (count: number, period: (at: Timestamp) => string, step: (index: number) => Timestamp): string[] =>
+    [...new Set(Array.from({ length: count }, (_, index) => period(step(index))))];
+  const day = 86_400_000;
+  const tables: Array<[string, string[]]> = [
+    ['day', back(STATS_DAYS, dayPeriod, (index) => (now - index * day) as Timestamp)],
+    ['week', back(STATS_WEEKS, weekPeriod, (index) => (now - index * 7 * day) as Timestamp)],
+    ['month', back(STATS_MONTHS, monthPeriod, (index) => { const at = new Date(now); return Date.UTC(at.getUTCFullYear(), at.getUTCMonth() - index, 1) as Timestamp; })],
+  ];
+  console.log('people seen by the server (UTC); seen = any signed call, lookup = looked something up');
+  for (const [name, periods] of tables) {
+    const rows = new Map(activity(periods).map((row) => [row.period, row]));
+    console.log('');
+    console.log([name, 'seen_users', 'seen_guests', 'lookup_users', 'lookup_guests'].join('\t'));
+    for (const period of periods) {
+      const row = rows.get(period);
+      console.log([period, row?.seenUsers ?? 0, row?.seenGuests ?? 0, row?.lookupUsers ?? 0, row?.lookupGuests ?? 0].join('\t'));
+    }
+  }
+}
+
 const REPORTS_SHOWN = 100;
 const REPORTS_AT_ONCE = 2;
 /** Report text comes from anyone, so a control character (an escape sequence that rewrites the operator's terminal) is shown as U+FFFD. */
@@ -784,12 +840,16 @@ export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'provi
   const web = parts.webDir === undefined ? undefined : loadWebFiles(parts.webDir);
   const app = createApp({ config, store, providers: parts.providers, clock, rateLimiter: memoryRateLimiter(clock), idp: parts.idp, web });
   const host = parts.host ?? '0.0.0.0';
+  const flushActivity = () => { try { app.flushActivity(); } catch (thrown) { console.error(`activity flush failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`); } };
+  const counting = setInterval(flushActivity, ACTIVITY_FLUSH_MS);
   const { server, port } = await listen(app, config.port, host);
   console.log(`meng listening on ${host}:${port}`);
   console.log(`meng webapp at ${config.publicUrl}`);
   await stopping;
   console.log('meng stopping: waiting for running lookups');
   await app.drain(30_000);
+  clearInterval(counting);
+  flushActivity();
   let grace: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([new Promise<void>((resolve) => server.close(() => resolve())), new Promise<void>((resolve) => { grace = setTimeout(resolve, STOP_GRACE_MS); })]);
   clearTimeout(grace);
@@ -800,3 +860,4 @@ export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'provi
 }
 const STOP_GRACE_MS = 1_000;
 const REPORT_PURGE_MS = 6 * 3_600_000;
+const ACTIVITY_FLUSH_MS = 5 * 60_000;
