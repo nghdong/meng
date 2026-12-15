@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { MANIFEST, PARTS, PRIVACY_FILES, RELEASE_TS, highestTag, nextVersion, permissionSurface, privacyProblem, releaseNotes } from '../../tools/release.ts';
+import { MANIFEST, PARTS, PRIVACY_FILES, RELEASE_TS, highestTag, nextVersion, permissionSurface, privacyProblem, releaseNotes, versionOfImage, wireProblem, WIRE } from '../../tools/release.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
 const manifestText = readFileSync(join(ROOT, MANIFEST), 'utf8');
@@ -55,4 +55,24 @@ test('release notes list only the changes to their own part, and say so when the
   assert.equal(releaseNotes('extension', null, [], null), '## Changes\n\n- No change to the extension since the start.\n');
   assert.ok(!PARTS.server.some((path) => path.startsWith('apps/extension')) && PARTS.server.includes(':!packages/store-idb'));
   assert.ok(!PARTS.extension.some((path) => path.startsWith('apps/server')) && PARTS.extension.includes(':!packages/store-sqlite'));
+});
+
+const LIVE = `docker.io/nghdong/meng-server:0.1.0@sha256:${'a'.repeat(64)}`;
+
+test('an extension release waits for a server that knows its contract', () => {
+  assert.equal(versionOfImage(LIVE), '0.1.0');
+  assert.equal(versionOfImage('docker.io/nghdong/meng-server:9f1a6f7'), null, 'an image pushed by hand has no release');
+  assert.equal(versionOfImage(`docker.io/other/meng-server:0.1.0@sha256:${'a'.repeat(64)}`), null);
+  assert.equal(wireProblem(LIVE, []), null, 'same contract as the live server');
+  assert.match(wireProblem(LIVE, ['packages/wire/src/index.ts']) ?? '', /server-v0\.1\.0.*packages\/wire\/src\/index\.ts.*Release server/);
+  assert.match(wireProblem(null, []) ?? '', /no server deploy/);
+  assert.match(wireProblem('docker.io/nghdong/meng-server:9f1a6f7', []) ?? '', /not a released version/);
+  assert.deepEqual([...WIRE], ['packages/wire/src', 'packages/domain/src']);
+});
+
+test('a server release names the contract files that changed, ahead of the changes', () => {
+  const notes = releaseNotes('server', 'server-v0.1.0', ['Add a route'], null, ['packages/wire/src/index.ts']);
+  assert.ok(notes.indexOf('wire contract changed since server-v0.1.0') < notes.indexOf('## Changes'));
+  assert.match(notes, /never changed or removed/);
+  assert.doesNotMatch(releaseNotes('server', 'server-v0.1.0', ['Fix'], null), /wire contract/, 'no section when the contract stayed');
 });
