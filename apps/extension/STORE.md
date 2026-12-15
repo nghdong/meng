@@ -6,6 +6,8 @@ What the Chrome Web Store dashboard asks for, with the answers for this build. T
 
 The usual way is the **Release extension** workflow in the Actions tab of GitHub (`.github/workflows/release-extension.yml`). Choose patch, minor or major, or type a version. It runs check and test, computes the version from the `ext-v*` tags, builds `--store` with that version, uploads the zip to the store, tags `ext-v<version>` and attaches the zip to a GitHub release. The upload stays a draft: open the dashboard, look at it and submit it for review. Setting the repository variable `CWS_AUTO_SUBMIT` to `true` makes the workflow submit it too. The store takes no new upload while an earlier version is still in review: wait for that review, or cancel it in the dashboard, before you run the workflow.
 
+Server first: the workflow stops when the server live on the VM does not answer every route of this build with the same shapes (`compatSource` in `tools/release.ts` type-checks each request and response of `@meng/wire` against that server release), because this extension would call what that server does not answer. Run "Release server" and let it deploy, then run this one. Tick skip_server_check only when the new routes are not called yet.
+
 `manifest.json` is not edited for a release. Its `version` is a floor: the version already in the store when the tags began (0.2.0), and the release goes above both it and the last tag. By hand:
 
 ```bash
