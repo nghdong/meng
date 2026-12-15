@@ -4,9 +4,10 @@ export type PageLocale = 'vi' | 'en';
 export const pageLocaleOf = (value: string | null): PageLocale | null => (value === 'vi' || value === 'en' ? value : null);
 
 /** The bridge stays long enough to read its one line about what Meng asks Google for; the farewell long enough to read its title.
- *  A bar along the bottom fills over that time, so the move to the next page reads as planned, not as a jump. */
-export const BRIDGE_SECONDS = 2.2;
-export const FAREWELL_SECONDS = 1.2;
+ *  A bar along the bottom fills over that time, so the move to the next page reads as planned, not as a jump.
+ *  Whole seconds only: browsers drop the fraction of a meta refresh time, so 0.8 refreshes at once. */
+export const BRIDGE_SECONDS = 2;
+export const FAREWELL_SECONDS = 1;
 
 const TEXT = {
   vi: {
@@ -86,7 +87,7 @@ p{margin:0;max-width:440px;font-size:16px;line-height:1.5;font-weight:${ground =
 .more:focus-visible{outline:3px solid #1f0b05;outline-offset:3px}
 @keyframes bob{0%,100%{translate:0 0}50%{translate:0 -6px}}
 .bob{animation:bob 1.6s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.bob{animation:none}}
+@media (prefers-reduced-motion:reduce){.bob{animation:none}.timer{display:none}}
 </style>
 </head>
 <body>${body}

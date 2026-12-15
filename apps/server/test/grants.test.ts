@@ -113,6 +113,8 @@ describe('authorization code', () => {
     const bridge = await authorize.text();
     assert.match(bridge, /Bay sang Google\./);
     assert.doesNotMatch(bridge, /<script/);
+    // Browsers drop the fraction of a refresh time, so each page names whole seconds, at least one.
+    assert.ok(Number.isInteger(BRIDGE_SECONDS) && Number.isInteger(FAREWELL_SECONDS) && FAREWELL_SECONDS >= 1);
     assert.match(bridge, new RegExp(`content="${BRIDGE_SECONDS};url=`));
     assert.ok(bridge.includes(`animation:fill ${BRIDGE_SECONDS}s`) && bridge.includes('class="timer"'));
     const google = new URL((/http-equiv="refresh" content="[\d.]+;url=([^"]+)"/.exec(bridge)?.[1] ?? '').replaceAll('&#38;', '&'));
