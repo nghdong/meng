@@ -113,7 +113,7 @@ const LEAD_IN = /["“”'‘’]|nghĩa là|ở đây/iu;
 export function leadOf(meaning: string): string | null {
   const at = meaning.search(LEAD_BREAK);
   let lead = (at === -1 ? meaning : meaning.slice(0, at)).trimEnd();
-  /* One bare word before a bracket keeps the bracket: "số (báo, tạp chí)" or "ô (trong bảng tính)", where "số" or "ô" alone says little (real answers, 15/12/2026). */
+  /* One bare word before a bracket keeps the bracket: "số (báo, tạp chí)" or "ô (trong bảng tính)", where "số" or "ô" alone says little (real answers, 15/12/2026). The prompt now asks for no brackets; this still reads answers stored before, and a model that adds one anyway. */
   const close = at === -1 ? -1 : meaning.slice(at).search(/[)）]/u);
   if (close !== -1 && /[(（]/u.test(meaning[at] ?? '') && !/\s/u.test(lead)) lead = meaning.slice(0, at + close + 1).trimEnd();
   return lead === '' || lead.length > LEAD_MAX || LEAD_IN.test(lead) ? null : lead;

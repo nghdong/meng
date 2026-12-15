@@ -1,9 +1,9 @@
 /**
  * The lookups the eval asks every model about. Each case is one selection in one sentence, as the extension would send it.
- * `book` cases are sentences taken word for word from public-domain Project Gutenberg texts; `written` cases were written for the eval
- * to hit a known trap. `good` and `wrong` are Vietnamese glosses a person checked; the judge reads them as a guide, not as the only answers.
+ * `book` cases are sentences taken word for word from public-domain Project Gutenberg texts; `written` cases were written for the eval,
+ * most to hit a known trap and the `plain` ones to check that everyday words still get a full gloss. `good` and `wrong` are Vietnamese glosses a person checked; the judge reads them as a guide, not as the only answers.
  */
-export type CaseKind = 'polysemy' | 'phrasal' | 'inflection' | 'idiom' | 'archaic' | 'split';
+export type CaseKind = 'plain' | 'polysemy' | 'phrasal' | 'inflection' | 'idiom' | 'archaic' | 'split';
 export type CaseSource =
   | { kind: 'book'; title: string; author: string; gutenberg: number }
   | { kind: 'written' };
@@ -206,11 +206,41 @@ export const CASES: readonly EvalCase[] = [
   {
     id: 'cell-spreadsheet', kind: 'polysemy', text: 'cell', source: WRITTEN, title: 'Spreadsheet tutorial',
     sentence: 'Type the total into the cell at the bottom of the column.',
-    lemmas: ['cell'], sense: 'one box of a spreadsheet grid', good: ['ô', 'ô (bảng tính)'], wrong: ['tế bào', 'phòng giam', 'pin', 'điện thoại di động'],
+    lemmas: ['cell'], sense: 'one box of a spreadsheet grid', good: ['ô', 'ô tính', 'ô trong bảng tính'], wrong: ['tế bào', 'phòng giam', 'pin', 'điện thoại di động'],
   },
   {
     id: 'parking-fine', kind: 'polysemy', text: 'fine', source: WRITTEN, title: 'Daily life',
     sentence: 'I got a parking fine for leaving my car outside the hospital.',
     lemmas: ['fine'], sense: 'money paid as a punishment', good: ['tiền phạt', 'vé phạt'], wrong: ['tốt', 'ổn', 'mịn'],
+  },
+  {
+    id: 'plain-happy', kind: 'plain', text: 'happy', source: WRITTEN, title: 'Message to a friend',
+    sentence: "I'm so happy you could come to my birthday party.",
+    lemmas: ['happy'], sense: 'feeling pleased and glad', good: ['vui', 'vui mừng', 'hạnh phúc'], wrong: ['may mắn', 'sẵn lòng'],
+  },
+  {
+    id: 'plain-table', kind: 'plain', text: 'table', source: WRITTEN, title: 'Classroom rules',
+    sentence: 'Please put your books on the table before the test starts.',
+    lemmas: ['table'], sense: 'a piece of furniture with a flat top', good: ['bàn', 'cái bàn'], wrong: ['bảng', 'bảng biểu'],
+  },
+  {
+    id: 'plain-quickly', kind: 'plain', text: 'quickly', source: WRITTEN, title: 'Diary',
+    sentence: 'She finished her homework quickly and went outside to play.',
+    lemmas: ['quickly'], sense: 'fast, in a short time', good: ['nhanh', 'nhanh chóng'], wrong: ['sớm'],
+  },
+  {
+    id: 'plain-went', kind: 'inflection', text: 'went', source: WRITTEN, title: 'Weekend story',
+    sentence: 'Last Sunday we went to the beach with our cousins.',
+    lemmas: ['go'], sense: 'travelled to a place (past of go)', good: ['đi', 'đã đi'], wrong: ['trở nên'],
+  },
+  {
+    id: 'plain-cheap', kind: 'plain', text: 'cheap', source: WRITTEN, title: 'Shopping tips',
+    sentence: 'The food at this market is cheap and very tasty.',
+    lemmas: ['cheap'], sense: 'low in price', good: ['rẻ', 'giá rẻ'], wrong: ['kém chất lượng', 'keo kiệt'],
+  },
+  {
+    id: 'plain-neighbours', kind: 'inflection', text: 'neighbours', source: WRITTEN, title: 'Community newsletter',
+    sentence: 'Our neighbours helped us carry the new sofa upstairs.',
+    lemmas: ['neighbour', 'neighbor'], sense: 'people who live next to or near us', good: ['hàng xóm', 'người hàng xóm'], wrong: ['khu phố'],
   },
 ];

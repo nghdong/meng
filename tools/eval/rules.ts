@@ -7,15 +7,16 @@ import type { EvalCase } from './cases.ts';
  * What the prompt asks of an answer and what the popup needs to show it, checked by code. A failed check names the rule.
  * parsed: `parseAnswer` found a meaning. complete: the model stopped on its own. sections: lemma, explanation and translation are all there.
  * format: the answer opens on the meaning line and has no markdown. lead: the popup finds a first sense to bold.
- * short: the meaning has at most 12 words. noPhrase, noQuotes, noEcho: the meaning has no "ở đây"-style lead-in, no quotes, no English word.
- * brief: the explanation has at most two sentences and 45 words.
+ * short: the meaning has at most 10 words. noPhrase, noQuotes, noEcho: the meaning has no "ở đây"-style lead-in, no quotes, no English word.
+ * brackets: the meaning has no bracket. (The popup still bolds a bracket after one bare word, for answers stored before the prompt said so.)
+ * brief: the explanation has at most two sentences and 35 words. The limits are the prompt's own.
  */
-export const ANSWER_RULES = ['parsed', 'complete', 'sections', 'format', 'lead', 'short', 'noPhrase', 'noQuotes', 'noEcho', 'brief'] as const;
+export const ANSWER_RULES = ['parsed', 'complete', 'sections', 'format', 'lead', 'short', 'noPhrase', 'noQuotes', 'noEcho', 'brackets', 'brief'] as const;
 export type AnswerRule = (typeof ANSWER_RULES)[number];
 export interface RuleResult { failed: AnswerRule[]; words: number; lemmaOk: boolean }
 
-const MAX_WORDS = 12;
-const MAX_EXPLANATION_WORDS = 45;
+const MAX_WORDS = 10;
+const MAX_EXPLANATION_WORDS = 35;
 const PHRASES = /ở đây|nghĩa là|có nghĩa|tức là/iu;
 const QUOTES = /["“”‘’«»]/u;
 const MARKDOWN = /\*\*|__|`|^\s*#|^\s*[-*•]\s/mu;
@@ -35,6 +36,7 @@ export function checkAnswer(input: { raw: string; answer: Answer | null; stop: s
   if (PHRASES.test(meaning)) failed.push('noPhrase');
   if (QUOTES.test(meaning)) failed.push('noQuotes');
   if ([testCase.text, ...testCase.lemmas].some((english) => echoes(meaning, english))) failed.push('noEcho');
+  if (/[(（]/u.test(meaning)) failed.push('brackets');
   const explanation = section('explanation');
   if (sentences(explanation) > 2 || countWords(explanation) > MAX_EXPLANATION_WORDS) failed.push('brief');
   const lemma = word?.lemma ?? '';

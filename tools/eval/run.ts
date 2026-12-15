@@ -1,5 +1,7 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import type { Answer, Capture, LookupId, Timestamp, TokenUsage } from '@meng/domain';
 import { deriveKeys } from '@meng/domain';
 import { parseAnswer } from '@meng/prompt';
@@ -13,9 +15,11 @@ import type { AnswerRule } from './rules.ts';
 import { ANSWER_RULES, checkAnswer } from './rules.ts';
 
 /**
- * Usage: bun tools/eval/run.ts [--models a,b] [--only case,case] [--repeat n] [--attempts n] [--judge model | --no-judge] [--label text]
+ * Usage: bun tools/eval/run.ts [--models a,b] [--against git-ref] [--only case,case] [--repeat n] [--attempts n] [--judge model | --no-judge] [--label text]
  * Runs every case through the same `explain` and `parseAnswer` the server uses, checks each answer by rule,
  * has a Claude model grade the answers blind, and writes tools/eval/out/<time>.json. Needs MENG_ANTHROPIC_API_KEY and MENG_GEMINI_API_KEY.
+ * `--against main` also runs every model on the prompt of that git ref, in a temporary worktree, and names those answers `<model>@main`,
+ * so the judge grades both prompts in the same call.
  */
 /** `price` is in micro USD per token, for a model the adapter has no price for. */
 interface ModelSpec { adapter: ProviderAdapter; key: string; thinkingLevel?: string; price?: TokenUsage }
@@ -45,6 +49,9 @@ const ATTEMPT_MS = 90_000;
 const MAX_WAIT_S = 300;
 const repeat = Math.max(1, Number(option('repeat') ?? 1));
 const cases = CASES.filter((testCase) => only === undefined || only.includes(testCase.id));
+const against = option('against');
+const rowsOut = option('rows-out');
+const ROOT = resolve(import.meta.dirname, '../..');
 
 for (const model of models) if (MODELS[model] === undefined) fail(`unknown model ${model}; known: ${Object.keys(MODELS).join(', ')}`);
 for (const name of new Set([...models.map((model) => MODELS[model]!.key), ...(judgeModel === null ? [] : ['MENG_ANTHROPIC_API_KEY'])])) {
@@ -59,7 +66,8 @@ interface Row {
 }
 
 const attempts = installRetryingFetch();
-const rows: Row[] = (await Promise.all(models.map(async (model) => {
+const otherRows = against === undefined ? Promise.resolve([]) : rowsAt(against);
+const ownRows = Promise.all(models.map(async (model) => {
   const out: Row[] = [];
   for (let trial = 1; trial <= repeat; trial++) {
     for (const testCase of cases) {
@@ -69,7 +77,13 @@ const rows: Row[] = (await Promise.all(models.map(async (model) => {
     }
   }
   return out;
-}))).flat();
+}));
+const rows: Row[] = [...(await ownRows).flat(), ...await otherRows];
+const names = [...models, ...(against === undefined ? [] : models.map((model) => `${model}@${against}`))];
+if (rowsOut !== undefined) {
+  writeFileSync(rowsOut, JSON.stringify(rows));
+  process.exit(0);
+}
 
 let judgeTokens = { input: 0, output: 0 };
 if (judgeModel !== null) {
@@ -81,6 +95,7 @@ if (judgeModel !== null) {
     try {
       const result = await judge({ apiKey, model: judgeModel, testCase, answers, signal: AbortSignal.timeout(180_000) });
       for (const row of forCase) row.verdict = result.verdicts.get(row.model) ?? null;
+      for (const row of forCase) if (row.verdict === null) process.stderr.write(`judge ${testCase.id}: no verdict for ${row.model}\n`);
       judgeTokens = { input: judgeTokens.input + result.inputTokens, output: judgeTokens.output + result.outputTokens };
     } catch (error) {
       process.stderr.write(`judge ${testCase.id}: ${String(error)}\n`);
@@ -91,8 +106,8 @@ if (judgeModel !== null) {
 const previous = latestRun();
 mkdirSync(OUT, { recursive: true });
 const file = join(OUT, `${new Date().toISOString().replace(/[:.]/g, '-')}${label === '' ? '' : `-${label}`}.json`);
-const summaries = models.map((model) => summarize(model, rows.filter((row) => row.model === model)));
-writeFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), label, judge: judgeModel, repeat, cases: cases.map((c) => c.id), summaries, rows }, null, 2)}\n`);
+const summaries = names.map((name) => summarize(name, rows.filter((row) => row.model === name)));
+writeFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), label, judge: judgeModel, repeat, against: against ?? null, cases: cases.map((c) => c.id), summaries, rows }, null, 2)}\n`);
 
 console.log(report(summaries, previous));
 console.log(details(rows));
@@ -136,6 +151,32 @@ async function lookup(model: string, testCase: EvalCase, trial: number): Promise
   row.attempts = attempts.get(model)?.count ?? 0;
   Object.assign(row, checkAnswer({ raw: row.raw, answer, stop: row.stop }, testCase));
   return row;
+}
+
+/**
+ * Runs the same lookups on the prompt of a git ref: a temporary worktree of HEAD gets this eval as it is on disk and the ref's
+ * packages/prompt/src, then a child run of this script writes its rows, renamed here to `<model>@<ref>`.
+ */
+async function rowsAt(ref: string): Promise<Row[]> {
+  const dir = mkdtempSync(join(tmpdir(), 'meng-eval-'));
+  const git = (...gitArgs: string[]): string => execFileSync('git', ['-C', ROOT, ...gitArgs], { encoding: 'utf8' });
+  try {
+    git('worktree', 'add', '--detach', dir, 'HEAD');
+    cpSync(join(ROOT, 'tools/eval'), join(dir, 'tools/eval'), { recursive: true, filter: (path) => !path.includes('/out') });
+    execFileSync('git', ['-C', dir, 'checkout', ref, '--', 'packages/prompt/src']);
+    execFileSync('bun', ['install', '--frozen-lockfile'], { cwd: dir, stdio: 'ignore' });
+    const out = join(dir, 'rows.json');
+    const childArgs = ['tools/eval/run.ts', '--models', models.join(','), '--repeat', String(repeat), '--attempts', String(ATTEMPTS), '--rows-out', out];
+    if (only !== undefined) childArgs.push('--only', only.join(','));
+    const child = spawn('bun', childArgs, { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
+    child.stderr.on('data', (chunk: Buffer) => process.stderr.write(chunk.toString().replace(/^(\S+)/gmu, `$1@${ref}`)));
+    const code = await new Promise<number | null>((done) => child.on('close', done));
+    if (code !== 0) throw new Error(`the run on ${ref} ended with code ${String(code)}`);
+    return (JSON.parse(readFileSync(out, 'utf8')) as Row[]).map((row) => ({ ...row, model: `${row.model}@${ref}` }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    git('worktree', 'prune');
+  }
 }
 
 function captureOf(testCase: EvalCase): Capture {

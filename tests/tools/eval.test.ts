@@ -16,11 +16,13 @@ test('a well-formed answer passes every rule and its lemma matches', () => {
 
 test('each rule names the flaw it catches', () => {
   assert.deepEqual(check(GOOD.replace('nghiêng, chao nghiêng', 'ở đây "bank" nghĩa là nghiêng')).failed, ['lead', 'noPhrase', 'noQuotes', 'noEcho']);
-  assert.deepEqual(check(GOOD.replace('nghiêng, chao nghiêng', 'một hai ba bốn năm sáu bảy tám chín mười mười một mười hai')).failed, ['lead', 'short']);
+  assert.deepEqual(check(GOOD.replace('nghiêng, chao nghiêng', 'một hai ba bốn năm sáu bảy tám chín mười mười một')).failed, ['lead', 'short']);
   assert.deepEqual(check(`**${GOOD}**`).failed, ['format']);
   assert.deepEqual(check(`Đây là câu trả lời.\n${GOOD}`).failed, ['format']);
   assert.deepEqual(check(GOOD.replace(/\nDịch câu:.*/u, '')).failed, ['sections']);
   assert.deepEqual(check(GOOD.replace('Máy bay nghiêng thân khi rẽ.', 'Một. Hai. Ba.')).failed, ['brief']);
+  assert.deepEqual(check(GOOD.replace('nghiêng, chao nghiêng', 'chao nghiêng (máy bay)')).failed, ['brackets']);
+  assert.deepEqual(check(GOOD.replace('Máy bay nghiêng thân khi rẽ.', 'Máy bay nghiêng ...rẽ. '.repeat(1) + 'một '.repeat(34))).failed, ['brief']);
   assert.deepEqual(check(GOOD, 'max_tokens').failed, ['complete']);
   assert.deepEqual(check('Không có gì').failed, ['parsed', 'format']);
   assert.equal(check(GOOD.replace('Từ gốc: bank', 'Từ gốc: banks')).lemmaOk, false);
