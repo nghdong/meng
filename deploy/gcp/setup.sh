@@ -32,5 +32,5 @@ legacy=/var/lib/docker/volumes/meng-backup/_data/meng.sqlite
 [ ! -f "$legacy" ] || mv "$legacy" "${legacy%/*}/nightly-legacy.sqlite"
 echo '17 3 * * * root /opt/meng/backup.sh nightly >>/var/log/meng-backup.log 2>&1' > /etc/cron.d/meng-backup
 systemctl daemon-reload
-systemctl enable meng.service meng-deployer.service >/dev/null
+systemctl reenable meng.service meng-deployer.service >/dev/null 2>&1
 systemctl restart meng.service meng-deployer.service

@@ -60,6 +60,18 @@ jobs:
           zip_file=$PWD/meng-$VERSION-store.zip
           (cd apps/extension/dist-store && zip -qrX "$zip_file" .)
           echo "file=$zip_file" >> "$GITHUB_OUTPUT"
+      # Tag first: if a later step fails, the version is spent and the next run takes the next one, which the store has
+      # never seen. The release stays a pre-release until the upload succeeds.
+      - name: Tag and write the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PREVIOUS: ${{ steps.version.outputs.previous_tag }}
+          ZIP: ${{ steps.zip.outputs.file }}
+        run: |
+          bun tools/release.ts notes --since "$PREVIOUS" --part extension > changes.md
+          { echo 'Chrome Web Store: not uploaded yet.'; echo; cat changes.md; } > notes.md
+          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "Extension $TAG" --latest=false --prerelease --notes-file notes.md
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         id: auth
         with:
@@ -75,13 +87,11 @@ jobs:
           ZIP: ${{ steps.zip.outputs.file }}
           SUBMIT: ${{ vars.CWS_AUTO_SUBMIT == 'true' && '--submit' || '' }}
         run: deploy/chrome-web-store/upload.sh "$ZIP" "$SUBMIT"
-      - name: Tag and write the release
+      - name: Mark the release uploaded
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
-          PREVIOUS: ${{ steps.version.outputs.previous_tag }}
-          ZIP: ${{ steps.zip.outputs.file }}
           STATE: ${{ vars.CWS_AUTO_SUBMIT == 'true' && 'submitted for review' || 'uploaded as a draft, waiting for review and submit in the dashboard' }}
         run: |
-          { echo "Chrome Web Store: $STATE."; echo; bun tools/release.ts notes --since "$PREVIOUS" --part extension; } > notes.md
-          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "Extension $TAG" --latest=false --notes-file notes.md
+          { echo "Chrome Web Store: $STATE."; echo; cat changes.md; } > notes.md
+          gh release edit "$TAG" --prerelease=false --latest=false --notes-file notes.md

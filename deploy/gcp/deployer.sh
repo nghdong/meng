@@ -3,7 +3,12 @@
 # environment `meng-vm` of nghdong/meng, whose payload names the image and the workflow run that asks for it.
 # It acts only when that run is the "Release server" or "Deploy server" workflow on main, still running, and Đông
 # approved its `production` environment (verify). Then it pulls, backs up, switches, checks /healthz inside the VM,
-# and goes back to the previous image on failure. It refuses to go to a lower version unless the request says so.
+# and goes back to the previous image on failure. It refuses to go to a lower version unless the request says so,
+# and refuses a tag that does not name the digest it carries.
+#
+# State in $STATE: image (what start.sh runs), handled (the last deployment decided), attempts (retries of a
+# deployment GitHub could not yet confirm), journal (a deploy cut between the switch and its verdict, finished at
+# the next start), deployments.json (the last answer of GitHub, reused on a 304).
 # It reports each step in the guest attribute meng/deploy as "<state> <deployment id> <image> <detail>",
 # which deploy.sh reads. States: running, ok, rolled-back, broken, failed, refused.
 #
@@ -23,6 +28,8 @@ INTERVAL=${MENG_HEALTH_INTERVAL:-5}
 # 40 polls an hour, under the 60 an hour that GitHub allows a caller with no token.
 POLL=${MENG_POLL_SECONDS:-90}
 BACKUP=${MENG_BACKUP_CMD:-/opt/meng/backup.sh}
+# A run GitHub cannot confirm yet (a stale cache, an API hiccup, an approval still settling) is asked again this many polls.
+RETRIES=${MENG_VERIFY_RETRIES:-10}
 # Tests set MENG_DEPLOYER_ONCE=1 to handle one answer of the GitHub API and stop.
 ONCE=${MENG_DEPLOYER_ONCE:-0}
 
@@ -39,23 +46,25 @@ lower() {
   [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$1" ]
 }
 
-# Prints why the deployment in the file $1 must not run, or nothing. Fails closed: an answer it cannot read refuses.
+# Sets why to the reason the deployment in the file $1 must not run (empty when it may), and run_path to its workflow.
+# Fails closed: an answer it cannot read refuses. transient is 1 when asking again later may give another answer.
 verify() {
+  why='' transient=0 run_path=''
   creator=$(jq -r '.[0].creator.login // empty' "$1")
   sha=$(jq -r '.[0].sha // empty' "$1")
   run_id=$(jq -r '.[0].payload.run_id // empty' "$1")
-  [ "$creator" = 'github-actions[bot]' ] || { echo not-created-by-a-workflow; return; }
-  case $run_id in ''|*[!0-9]*) echo no-run-id; return ;; esac
-  run=$(github "actions/runs/$run_id") || { echo run-unreadable; return; }
-  path=$(printf '%s' "$run" | jq -r '.path // empty')
-  case " $WORKFLOWS " in *" $path "*) ;; *) echo "not-a-release-workflow"; return ;; esac
-  [ "$(printf '%s' "$run" | jq -r '.head_branch // empty')" = main ] || { echo run-not-on-main; return; }
-  [ "$(printf '%s' "$run" | jq -r '.head_sha // empty')" = "$sha" ] || { echo run-of-another-commit; return; }
-  [ "$(printf '%s' "$run" | jq -r '.status // empty')" = in_progress ] || { echo run-not-running; return; }
-  approvals=$(github "actions/runs/$run_id/approvals") || { echo approvals-unreadable; return; }
+  [ "$creator" = 'github-actions[bot]' ] || { why='not-created-by-a-workflow'; return; }
+  case $run_id in ''|*[!0-9]*) why='no-run-id'; return ;; esac
+  run=$(github "actions/runs/$run_id") || { why='run-unreadable' transient=1; return; }
+  run_path=$(printf '%s' "$run" | jq -r '.path // empty')
+  case " $WORKFLOWS " in *" $run_path "*) ;; *) why='not-a-release-workflow'; return ;; esac
+  [ "$(printf '%s' "$run" | jq -r '.head_branch // empty')" = main ] || { why='run-not-on-main'; return; }
+  [ "$(printf '%s' "$run" | jq -r '.head_sha // empty')" = "$sha" ] || { why='run-of-another-commit'; return; }
+  [ "$(printf '%s' "$run" | jq -r '.status // empty')" = in_progress ] || { why='run-not-running' transient=1; return; }
+  approvals=$(github "actions/runs/$run_id/approvals") || { why='approvals-unreadable' transient=1; return; }
   printf '%s' "$approvals" | jq -e --arg who "$APPROVER" \
     'any(.[]; .state == "approved" and .user.login == $who and any(.environments[]; .name == "production"))' >/dev/null ||
-    { echo production-not-approved; return; }
+    { why='production-not-approved' transient=1; return; }
 }
 
 running_image() { docker inspect -f '{{.Config.Image}}' meng 2>/dev/null; }
@@ -83,8 +92,48 @@ switch() {
   systemctl restart meng
 }
 
+# The tag must name the digest: Docker ignores a tag next to a digest, so `:9.9.9@<old digest>` would pass the
+# version checks. Pulling the tag and comparing its digest binds the two. A "Release server" run also built the image
+# from the commit of the deployment, which the image's revision label says.
+bound() {
+  want=$1 sha=$2
+  tagged=${want%@*} digest=${want#*@}
+  docker pull --quiet "$tagged" >/dev/null 2>&1 || { echo pull-failed; return; }
+  case " $(docker inspect -f '{{range .RepoDigests}}{{.}} {{end}}' "$tagged" 2>/dev/null) " in
+    *"/meng-server@$digest "*|*" nghdong/meng-server@$digest "*) ;;
+    *) echo tag-does-not-name-this-digest; return ;;
+  esac
+  if [ "$run_path" = .github/workflows/release-server.yml ] &&
+    [ "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$tagged" 2>/dev/null)" != "$sha" ]; then
+    echo image-not-built-from-this-commit
+  fi
+}
+
+# Health check, then the verdict: ok, or back to the previous image. Also finishes a deploy cut by a restart.
+finish() {
+  id=$1 want=$2 previous=$3 backup=$4
+  if healthy "$want"; then
+    rm -f "$STATE/journal"
+    report "ok $id $want $backup $(tunnel_note)"
+    # Keep only the images in use; the one just replaced is not needed again once the new one is healthy.
+    docker image prune --all --force >/dev/null 2>&1 || true
+    return
+  fi
+  log "$want failed /healthz: rolling back to $previous"
+  switch "$previous"
+  rm -f "$STATE/journal"
+  if healthy "$previous"; then
+    report "rolled-back $id $want $previous $backup"
+  else
+    # The old server refuses a file that a newer migration touched, so it fails here without writing.
+    # Releasing a fixed version rolls forward with no loss; a restore loses the writes made after the backup.
+    # A person decides: deploy/gcp/README.md, "When a deploy breaks".
+    report "broken $id $want $previous $backup"
+  fi
+}
+
 deploy() {
-  want=$1 id=$2 downgrade=$3
+  want=$1 id=$2 downgrade=$3 sha=$4
   if ! printf '%s' "$want" | grep -Eq "$ALLOWED"; then
     report "refused $id $want not-an-allowed-image"
     return
@@ -96,12 +145,18 @@ deploy() {
     report "refused $id $want downgrade-from-$old_version"
     return
   fi
-  if [ "$want" = "$previous" ] && [ "$(running_image)" = "$want" ]; then
+  if [ "$want" = "$previous" ] && [ "$(running_image)" = "$want" ] && local_ok; then
     report "ok $id $want already-live"
     return
   fi
   report "running $id $want pull"
   # Pull before the stop, so the server is down only for the restart.
+  unbound=$(bound "$want" "$sha")
+  case $unbound in
+    '') ;;
+    pull-failed) report "failed $id $want pull-failed"; return ;;
+    *) report "refused $id $want $unbound"; return ;;
+  esac
   if ! docker pull --quiet "$want" >/dev/null; then
     report "failed $id $want pull-failed"
     return
@@ -113,31 +168,55 @@ deploy() {
   fi
   report "running $id $want backup"
   tag=$(printf '%s' "${want##*/}" | sed 's/@.*//; s/^[^:]*://; s/[^A-Za-z0-9._-]/-/g')
-  if ! backup=$("$BACKUP" "pre-$tag"); then
+  # backup.sh falls back to a one-off container of the previous image when meng is down, so a broken
+  # server can still roll forward to a fixed release.
+  if ! backup=$("$BACKUP" "pre-$tag" "$previous"); then
     report "failed $id $want backup-failed"
     return
   fi
   report "running $id $want switch $backup"
+  printf '%s %s %s %s\n' "$id" "$want" "$previous" "$backup" > "$STATE/journal"
   switch "$want"
-  if healthy "$want"; then
-    report "ok $id $want $backup $(tunnel_note)"
-    # Keep only the images in use; the one just replaced is not needed again once the new one is healthy.
-    docker image prune --all --force >/dev/null 2>&1 || true
-    return
+  finish "$id" "$want" "$previous" "$backup"
+}
+
+# Decides the newest deployment in the file $1, once. A deployment GitHub cannot confirm yet is asked again.
+consider() {
+  id=$(jq -r '.[0].id // empty' "$1")
+  want=$(jq -r '.[0].payload.image // empty' "$1")
+  [ -n "$id" ] && [ -n "$want" ] || return 0
+  [ "$id" != "$(cat "$STATE/handled" 2>/dev/null || true)" ] || return 0
+  verify "$1"
+  if [ -n "$why" ] && [ "$transient" = 1 ]; then
+    a_id='' a_tries=0
+    [ ! -s "$STATE/attempts" ] || read -r a_id a_tries < "$STATE/attempts"
+    tries=0
+    [ "$a_id" != "$id" ] || tries=$a_tries
+    tries=$((tries + 1))
+    if [ "$tries" -lt "$RETRIES" ]; then
+      printf '%s %s\n' "$id" "$tries" > "$STATE/attempts"
+      report "waiting $id $want $why"
+      return 0
+    fi
   fi
-  log "$want failed /healthz: rolling back to $previous"
-  switch "$previous"
-  if healthy "$previous"; then
-    report "rolled-back $id $want $previous $backup"
+  printf '%s\n' "$id" > "$STATE/handled"
+  rm -f "$STATE/attempts"
+  if [ -n "$why" ]; then
+    report "refused $id $want $why"
   else
-    # The old server refuses a file that a newer migration touched, so it fails here without writing.
-    # A restore loses the writes made after the backup, so a person decides: deploy/gcp/README.md, "When a deploy breaks".
-    report "broken $id $want $previous $backup"
+    deploy "$want" "$id" "$(jq -r '.[0].payload.allow_downgrade // false' "$1")" "$(jq -r '.[0].sha // empty' "$1")"
   fi
 }
 
 mkdir -p "$STATE"
+if [ -s "$STATE/journal" ]; then
+  # Cut between the switch and the verdict (a reboot, a restart of this unit): finish it now.
+  read -r j_id j_want j_previous j_backup < "$STATE/journal"
+  report "running $j_id $j_want resumed"
+  finish "$j_id" "$j_want" "$j_previous" "$j_backup"
+fi
 etag=
+cache=$STATE/deployments.json
 while true; do
   headers=$(mktemp) body=$(mktemp)
   code=$(curl -sS -o "$body" -D "$headers" -w '%{http_code}' --max-time 30 -H 'Accept: application/vnd.github+json' \
@@ -146,15 +225,8 @@ while true; do
   case $code in
     200)
       etag=$(sed -n 's/^[Ee][Tt]ag: *//p' "$headers" | tr -d '\r')
-      id=$(jq -r '.[0].id // empty' "$body")
-      want=$(jq -r '.[0].payload.image // empty' "$body")
-      downgrade=$(jq -r '.[0].payload.allow_downgrade // false' "$body")
-      if [ -n "$id" ] && [ -n "$want" ] && [ "$id" != "$(cat "$STATE/handled" 2>/dev/null || true)" ]; then
-        printf '%s\n' "$id" > "$STATE/handled"
-        why=$(verify "$body")
-        if [ -n "$why" ]; then report "refused $id $want $why"; else deploy "$want" "$id" "$downgrade"; fi
-      fi ;;
-    304) ;;
+      if jq -e 'type == "array"' "$body" >/dev/null 2>&1; then mv "$body" "$cache"; consider "$cache"; fi ;;
+    304) [ ! -s "$cache" ] || consider "$cache" ;;
     403|429)
       reset=$(sed -n 's/^[Xx]-[Rr]ate[Ll]imit-[Rr]eset: *//p' "$headers" | tr -d '\r')
       wait=$(( ${reset:-0} - $(date +%s) ))

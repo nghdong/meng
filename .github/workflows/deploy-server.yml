@@ -38,7 +38,7 @@ jobs:
     # Limited to main and needs Đông's approval. Only this environment may read the VM as meng-deployer.
     environment: production
     permissions:
-      contents: read
+      contents: write
       deployments: write
       id-token: write
     steps:
@@ -47,14 +47,16 @@ jobs:
         if: inputs.image == ''
       - name: Pin the version to its digest
         id: image
+        shell: bash
         env:
           IMAGE: ${{ inputs.image }}
           VERSION: ${{ inputs.version }}
         run: |
           if [ -n "$IMAGE" ]; then echo "ref=$IMAGE" >> "$GITHUB_OUTPUT"; exit 0; fi
-          case $VERSION in *[!0-9.]*|'') echo "not a version: $VERSION" >&2; exit 1 ;; esac
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version such as 0.3.0: $VERSION" >&2; exit 1; }
           image=docker.io/nghdong/meng-server:$VERSION
           digest=$(docker buildx imagetools inspect "$image" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no image $image on Docker Hub" >&2; exit 1; }
           echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
@@ -66,3 +68,12 @@ jobs:
           IMAGE: ${{ steps.image.outputs.ref }}
           MENG_ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade && 'true' || 'false' }}
         run: deploy/gcp/deploy.sh "$IMAGE"
+      # A release whose own deploy failed stays a pre-release; deploying it here later makes it a full release.
+      - if: inputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: server-v${{ inputs.version }}
+        run: |
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false
+          fi

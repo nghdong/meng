@@ -9,7 +9,7 @@
 # with no protection.
 #
 # Creates, all free of charge:
-#   - the pool `github` and its provider `meng`, which trust only GitHub's tokens for the repository nghdong/meng
+#   - the pool `meng-github` (its own, so no other repository's provider shares its principals) and its provider `meng`, which trust only GitHub's tokens for the repository nghdong/meng
 #     (by its id, which a deleted and recreated repository of the same name does not get)
 #   - the service account meng-deployer: may read the VM and its guest attributes, nothing else, and only from a job
 #     in the GitHub environment `production`. The deploy request itself goes through GitHub (deployer.sh), so this
@@ -24,7 +24,7 @@ PROJECT=gen-lang-client-0182936557
 ZONE=us-west1-a
 VM=meng-server
 REPO_ID=1496442548  # nghdong/meng: gh api repos/nghdong/meng --jq .id
-POOL=github
+POOL=meng-github
 PROVIDER=meng
 gc() { gcloud --project "$PROJECT" --quiet "$@"; }
 exists() { "$@" >/dev/null 2>&1; }
@@ -33,12 +33,18 @@ number=$(gc projects describe "$PROJECT" --format='value(projectNumber)')
 gc services enable iamcredentials.googleapis.com sts.googleapis.com chromewebstore.googleapis.com
 
 exists gc iam workload-identity-pools describe "$POOL" --location global ||
-  gc iam workload-identity-pools create "$POOL" --location global --display-name 'GitHub Actions'
-exists gc iam workload-identity-pools providers describe "$PROVIDER" --location global --workload-identity-pool "$POOL" ||
+  gc iam workload-identity-pools create "$POOL" --location global --display-name 'GitHub Actions for nghdong/meng'
+MAPPING='google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.environment=assertion.environment,attribute.ref=assertion.ref'
+CONDITION="assertion.repository_id == '$REPO_ID' && assertion.ref == 'refs/heads/main'"
+if exists gc iam workload-identity-pools providers describe "$PROVIDER" --location global --workload-identity-pool "$POOL"; then
+  # Bring a provider made by an earlier run of this script up to date.
+  gc iam workload-identity-pools providers update-oidc "$PROVIDER" --location global --workload-identity-pool "$POOL" \
+    --attribute-mapping "$MAPPING" --attribute-condition "$CONDITION" >/dev/null
+else
   gc iam workload-identity-pools providers create-oidc "$PROVIDER" --location global --workload-identity-pool "$POOL" \
     --display-name 'nghdong/meng' --issuer-uri https://token.actions.githubusercontent.com \
-    --attribute-mapping 'google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.environment=assertion.environment,attribute.ref=assertion.ref' \
-    --attribute-condition "assertion.repository_id == '$REPO_ID' && assertion.ref == 'refs/heads/main'"
+    --attribute-mapping "$MAPPING" --attribute-condition "$CONDITION"
+fi
 principal() { echo "principalSet://iam.googleapis.com/projects/$number/locations/global/workloadIdentityPools/$POOL/attribute.environment/$1"; }
 
 account() {

@@ -12,4 +12,5 @@ Restart=on-failure
 RestartSec=10
 
 [Install]
-WantedBy=multi-user.target
+# Requires stops (or restarts) this unit with Docker; WantedBy docker.service starts it again when Docker starts after a stop.
+WantedBy=multi-user.target docker.service

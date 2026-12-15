@@ -1,7 +1,7 @@
 #!/bin/sh
 # Asks the VM to deploy an image and waits for the answer. Runs only in the deploy job of
-# .github/workflows/deploy-server.yml: the VM checks that the run named in the request is that job's, on main,
-# running and approved, so a request from anywhere else is refused.
+# .github/workflows/deploy-server.yml: the VM checks that the workflow run named in the request is a release or
+# deploy run on main, still running and approved for production, so a request from anywhere else is refused.
 #
 #   deploy/gcp/deploy.sh <image>      e.g. docker.io/nghdong/meng-server:0.3.0@sha256:…
 #
@@ -18,6 +18,12 @@ WAIT=${MENG_DEPLOY_WAIT:-900}
 run=${GITHUB_RUN_ID:?deploy.sh runs in the deploy job of GitHub Actions, whose run the VM checks}
 downgrade=${MENG_ALLOW_DOWNGRADE:-false}
 [ "$downgrade" = true ] || downgrade=false
+
+# Fail now, not after 15 minutes of silence, if the read access to the VM is broken (a wrong variable, IAM).
+if ! gcloud --project "$PROJECT" --quiet compute instances describe "$VM" --zone "$ZONE" --format='value(name)' >/dev/null; then
+  echo "== cannot read the VM $VM: check GCP_WIF_PROVIDER, GCP_DEPLOYER_SA and deploy/gcp/setup-ci.sh" >&2
+  exit 1
+fi
 
 id=$(printf '{"ref":"%s","environment":"meng-vm","auto_merge":false,"required_contexts":[],"production_environment":true,"description":"%s","payload":{"image":"%s","run_id":%s,"allow_downgrade":%s}}' \
   "${GITHUB_SHA:?}" "Deploy $image" "$image" "$run" "$downgrade" | gh api "repos/$REPO/deployments" --input - --jq .id)
@@ -41,16 +47,18 @@ while :; do
   esac
   if [ "${2:-}" = "$id" ]; then
     case ${1:-} in
+      waiting) ;;
       ok)
         case $report in *tunnel-unreachable*) echo "warning: the server is healthy on the VM, but $image does not answer through the tunnel yet" >&2 ;; esac
         status success 'live'; echo "== live: $image"; exit 0 ;;
       rolled-back) status failure 'rolled back'; echo "== $image failed /healthz; the VM went back to ${4:-the previous image}" >&2; exit 1 ;;
       failed|refused) status failure "${4:-failed}"; echo "== nothing changed on the VM: ${1:-} ${4:-}" >&2; exit 1 ;;
       broken)
-        status error 'server down: restore needed'
+        status error 'server down'
         cat >&2 <<EOT
 == $image failed, and so did the previous image ${4:-}, most likely because the new one ran a migration.
-The server is down. Restore the backup taken before this deploy, ${5:-}: deploy/gcp/README.md, "When a deploy breaks".
+The server is down. Release a fixed version (no data lost), or restore the backup taken before this deploy,
+${5:-}: deploy/gcp/README.md, "When a deploy breaks".
 EOT
         exit 1 ;;
     esac
