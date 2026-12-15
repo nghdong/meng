@@ -3,9 +3,11 @@
 export type PageLocale = 'vi' | 'en';
 export const pageLocaleOf = (value: string | null): PageLocale | null => (value === 'vi' || value === 'en' ? value : null);
 
-/** The bridge stays long enough to read its one line about what Meng asks Google for; the farewell is a beat, then Chrome closes the window. */
-export const BRIDGE_SECONDS = 1.4;
-export const FAREWELL_SECONDS = 0.8;
+/** The bridge stays long enough to read its one line about what Meng asks Google for; the farewell long enough to read its title.
+ *  A bar along the bottom fills over that time, so the move to the next page reads as planned, not as a jump.
+ *  Whole seconds only: browsers drop the fraction of a meta refresh time, so 0.8 refreshes at once. */
+export const BRIDGE_SECONDS = 2;
+export const FAREWELL_SECONDS = 1;
 
 const TEXT = {
   vi: {
@@ -43,7 +45,8 @@ export function bridgePage(locale: PageLocale, next: string): string {
     <h1>${escape(t.bridgeTitle)}</h1>
     <p>${escape(t.bridgeBody)}</p>
     <span class="pill" role="status">${escape(t.bridgeMoving)}</span>
-    <a class="more" href="${escape(next)}">${escape(t.bridgeLink)}</a>`);
+    <a class="more" href="${escape(next)}">${escape(t.bridgeLink)}</a>
+    <div class="timer" aria-hidden="true"><i></i></div>`);
 }
 
 export function farewellPage(locale: PageLocale, next: string): string {
@@ -52,7 +55,8 @@ export function farewellPage(locale: PageLocale, next: string): string {
     <img class="bird" src="/oauth/chim-lac-cheer.svg" alt="" width="150" height="150">
     <h1>${escape(t.farewellTitle)}</h1>
     <p role="status">${escape(t.farewellBody)}</p>
-    <a class="more" href="${escape(next)}">${escape(t.farewellLink)}</a>`);
+    <a class="more" href="${escape(next)}">${escape(t.farewellLink)}</a>
+    <div class="timer" aria-hidden="true"><i></i></div>`);
 }
 
 function page(locale: PageLocale, title: string, next: string, seconds: number, ground: 'cream' | 'yellow', body: string): string {
@@ -76,11 +80,14 @@ p{margin:0;max-width:440px;font-size:16px;line-height:1.5;font-weight:${ground =
 .bird{width:150px;height:150px}
 .tape{position:absolute;top:22px;left:-40px;rotate:-6deg;background:#1f0b05;color:#ffd23f;font:800 12px/1 Allo,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;padding:9px 48px;white-space:nowrap}
 .pill{display:inline-flex;align-items:center;border:2.5px solid #1f0b05;border-radius:999px;background:#fff;padding:7px 16px;font:800 12px/1 Allo,system-ui,sans-serif;text-transform:uppercase;letter-spacing:.03em;box-shadow:2px 2px 0 #1f0b05}
-.more{position:absolute;bottom:18px;font-size:13px;color:#5c3a2a}
+.more{position:absolute;bottom:22px;font-size:13px;color:#5c3a2a}
+.timer{position:absolute;left:0;right:0;bottom:0;height:6px;background:rgba(31,11,5,.14)}
+.timer i{display:block;height:100%;width:100%;background:#1f0b05;transform-origin:left;animation:fill ${seconds}s linear both}
+@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .more:focus-visible{outline:3px solid #1f0b05;outline-offset:3px}
 @keyframes bob{0%,100%{translate:0 0}50%{translate:0 -6px}}
 .bob{animation:bob 1.6s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.bob{animation:none}}
+@media (prefers-reduced-motion:reduce){.bob{animation:none}.timer{display:none}}
 </style>
 </head>
 <body>${body}

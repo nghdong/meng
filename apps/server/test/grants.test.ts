@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { BRIDGE_SECONDS, FAREWELL_SECONDS } from '../src/oauth-pages.ts';
+import { googleIdp } from '../src/oauth.ts';
 import { authorizationCode, capture, codeOf, guestToken, json, openLane, ORIGIN, REDIRECT, setCookie, signIn, webAuthorize, webCallback, webSignIn } from './kit.ts';
 
 const DAY = 86_400_000;
@@ -111,16 +113,26 @@ describe('authorization code', () => {
     const bridge = await authorize.text();
     assert.match(bridge, /Bay sang Google\./);
     assert.doesNotMatch(bridge, /<script/);
+    // Browsers drop the fraction of a refresh time, so each page names whole seconds, at least one.
+    assert.ok(Number.isInteger(BRIDGE_SECONDS) && Number.isInteger(FAREWELL_SECONDS) && FAREWELL_SECONDS >= 1);
+    assert.match(bridge, new RegExp(`content="${BRIDGE_SECONDS};url=`));
+    assert.ok(bridge.includes(`animation:fill ${BRIDGE_SECONDS}s`) && bridge.includes('class="timer"'));
     const google = new URL((/http-equiv="refresh" content="[\d.]+;url=([^"]+)"/.exec(bridge)?.[1] ?? '').replaceAll('&#38;', '&'));
     assert.equal(google.origin, 'https://idp.test');
     const callback = await lane.send('GET', `/oauth/idp/google/callback?${new URLSearchParams({ state: google.searchParams.get('state') ?? '', code: 'erin' })}`);
     assert.equal(callback.status, 200);
     const farewell = await callback.text();
     assert.match(farewell, /Xong rồi\./);
+    assert.match(farewell, new RegExp(`content="${FAREWELL_SECONDS};url=[^]*animation:fill ${FAREWELL_SECONDS}s`));
     const back = new URL((/http-equiv="refresh" content="[\d.]+;url=([^"]+)"/.exec(farewell)?.[1] ?? '').replaceAll('&#38;', '&'));
     assert.deepEqual([back.origin + back.pathname, back.searchParams.get('state'), back.searchParams.get('code') !== null], [REDIRECT, 's2', true]);
     const english = await lane.send('GET', `/oauth/authorize?${new URLSearchParams({ client: 'extension', redirect_uri: REDIRECT, code_challenge: 'c'.repeat(43), code_challenge_method: 'S256', ui: 'en' })}`);
     assert.match(await english.text(), /Off to Google\./);
+  });
+
+  test('Google always shows its account chooser, so the user sees which account signs in', () => {
+    const url = new URL(googleIdp({ kind: 'google', clientId: 'id', clientSecret: 'secret' }).authorizeUrl({ state: 's', redirectUri: 'https://meng.test/cb', loginHint: null }));
+    assert.equal(url.searchParams.get('prompt'), 'select_account');
   });
 
   test('a code exchanged with its own verifier is refused the second time', async () => {
