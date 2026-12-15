@@ -12,13 +12,14 @@ import { Button } from '@meng/ui/components/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@meng/ui/components/dropdown-menu';
 import { IconProvider } from '@meng/ui/components/icon-provider';
 import { Mascot } from '@meng/ui/components/mascot';
+import type { MascotPose } from '@meng/ui/components/mascot';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@meng/ui/components/tooltip';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut } from '@meng/ui/i18n';
 import type { LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest } from '../protocol.ts';
 import { readDevicePrefs, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
-import { viewerUrl } from './reader-link.ts';
+import { offerPicked, pickedViewerUrl, viewerUrl } from './reader-link.ts';
 import { extensionSettingsUrl, fileHint, fileSwitchLabel } from './file-access.ts';
 import { SignInCard, signingIn, useSignIn } from './sign-in.tsx';
 import './styles.css';
@@ -276,7 +277,18 @@ function Panel() {
   const openViewer = (file: PdfTab | null = null): void => {
     endPdfHint();
     if (file === null) return void chrome.tabs.create({ url: chrome.runtime.getURL('viewer.html') });
-    const url = chrome.runtime.getURL(viewerUrl(file.url));
+    openBeside(viewerUrl(file.url));
+  };
+  /** Chrome keeps a `file://` tab out of Meng's sight while file access is off, so the user picks the file again; the dialog has to open on the click, here, and the handle crosses to the reader. */
+  const choosePdf = (): void => {
+    endPdfHint();
+    const open = window.showOpenFilePicker;
+    if (open === undefined) return openViewer();
+    void open({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }], excludeAcceptAllOption: true, id: 'meng-pdf' })
+      .then(([handle]) => { if (handle !== undefined) openBeside(pickedViewerUrl(offerPicked(handle))); }, () => {});
+  };
+  const openBeside = (path: string): void => {
+    const url = chrome.runtime.getURL(path);
     void chrome.tabs.create({ url, ...(tabIndex.current === null ? {} : { index: tabIndex.current + 1 }), ...(tabId === null ? {} : { openerTabId: tabId }) })
       .catch(() => chrome.tabs.create({ url }))
       .catch(fail);
@@ -321,15 +333,16 @@ function Panel() {
   );
 
   const pdf = state?.page.kind === 'pdf';
-  /** Only where the plain "Meng PDF" button stands, and a show counts only once it is on screen. */
-  const showPdfHint = loaded && pdfHintsLeft > 0 && !pdf && !inReader && pdfTab === null;
+  /** Only on a page Meng reads, where the plain "Meng PDF" button stands and no other bird talks; a show counts only once it is on screen. */
+  const showPdfHint = loaded && pdfHintsLeft > 0 && state !== null && !pdf && !inReader;
   const countPdfHint = (): void => {
     if (hintCounted.current) return;
     hintCounted.current = true;
     void writeExtensionPrefs({ pdfHintsLeft: pdfHintsLeft - 1 });
   };
   const host = state === null ? (pdfTab === null ? null : hostOfUrl(pdfTab.url)) : hostOf(state.page);
-  const title = state?.page.title ?? pdfTab?.title ?? null;
+  const hidden = loaded && state === null && error === null && pdfTab === null && !inReader;
+  const title = state?.page.title ?? pdfTab?.title ?? (hidden ? t('panel.hiddenTab') : null);
   const signInNow = signIn.state;
   const birdFree = signInNow.kind === 'idle' || signInNow.kind === 'refused' || (signInNow.kind === 'failed' && signInNow.code === 'extension_not_allowed');
   return (
@@ -354,24 +367,23 @@ function Panel() {
           </div>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-5 *:flex-none" data-meng-panel-body>
-          {showPdfHint && <PdfHint t={t} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
+          {showPdfHint && <PdfHint t={t} bird={birdFree} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
           <SignInCard t={t} state={signIn.state} library={library} onRetry={signIn.start} onDismiss={signIn.dismiss} onChangeServer={openOptions('advanced')} onOpenOptions={openOptions('account')} />
           {error !== null && <Trouble t={t} code={error} onRetry={retry} />}
           {loaded && state === null && error === null && pdfTab !== null && (
-            <Empty pose={birdFree ? 'normal' : null} title={t('panel.pdfTitle')} data="pdf-tab">
-              <p className="max-w-[270px] text-ink-soft">{t('panel.pdfHint')}</p>
-            </Empty>
+            <Chat data="pdf-tab">
+              <Said pose={birdFree ? 'normal' : null}>
+                <Bubble>{t('panel.pdfChatIs')}</Bubble>
+                <Bubble>{t('panel.pdfChatOpen')}<Do><Button size="sm" onClick={() => openViewer(pdfTab)} data-meng-open-file><FileText data-icon="inline-start" />{t('panel.openFile')}</Button></Do></Bubble>
+              </Said>
+            </Chat>
           )}
           {loaded && state === null && error === null && pdfTab === null && inReader && (
             <Empty pose={birdFree ? 'normal' : null} title={t('panel.readerEmptyTitle')} data="reader-empty">
               <p className="max-w-[270px] text-ink-soft">{t('panel.readerEmpty')}</p>
             </Empty>
           )}
-          {loaded && state === null && error === null && pdfTab === null && !inReader && (
-            <Empty pose={birdFree ? 'think' : null} title={t('panel.noTextTitle')} data="no-text">
-              <NoTextFixes t={t} file={hint} onReload={reloadTab} onReader={() => openViewer()} />
-            </Empty>
-          )}
+          {hidden && <NoTextChat t={t} fileOff={hint} bird={birdFree} onReload={reloadTab} onChoosePdf={choosePdf} />}
           {state !== null && ignored && marks !== null && (
             <>
               <div className="flex flex-col items-center gap-2 rounded-xl border border-cream-line bg-cream px-4 pt-4 pb-4.5 text-center" data-meng-ignored={marks.ignoredBy.map((rule) => rule.scope).join(' ')}>
@@ -394,7 +406,7 @@ function Panel() {
           {state !== null && !ignored && marks !== null && (
             <>
               {placed.length === 0 && missing.length === 0 && (
-                <Empty pose={birdFree ? 'normal' : null} title={t('panel.emptyTitle')} data="empty">
+                <Empty pose={birdFree && !showPdfHint ? 'normal' : null} title={t('panel.emptyTitle')} data="empty">
                   <p className="max-w-[270px] text-ink-soft">{withParts(t('panel.empty'), {
                     m: <span className="mx-0.5 inline-flex size-5 items-center justify-center rounded-[6px] bg-red-deep align-middle font-page text-[11px] leading-none font-extrabold text-white shadow-[0_0_0_1.5px_#fff,var(--shadow-bubble)]" data-meng-hint-m>M</span>,
                     keys: <Kbd>{altShortcut('M')}</Kbd>,
@@ -612,36 +624,35 @@ function StepButton({ label, onClick, data, children }: { label: string; onClick
   );
 }
 
-/** Meng PDF sits beside ⋯ with its name on it, since an icon alone went unnoticed (Đông, 15/12/2026). On a tab that shows a PDF in Chrome's viewer it turns red and opens that file;
- *  in Meng's reader it is hidden; elsewhere it opens the empty reader. */
+/** Meng PDF sits beside ⋯ with its name on it, since an icon alone went unnoticed (Đông, 15/12/2026). It stays quiet: on a tab that shows a PDF in Chrome's viewer the red button is in the bird's words,
+ *  and this one opens that file too; in Meng's reader it is hidden; elsewhere it opens the empty reader. */
 function ReaderButton({ t, file, onOpen }: { t: Translate; file: PdfTab | null; onOpen: () => void }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button variant={file === null ? 'secondary' : 'default'} size="sm" onClick={onOpen} data-meng-open-reader={file === null ? 'empty' : 'file'} />}>
-        <FileText data-icon="inline-start" />{t(file === null ? 'panel.readPdf' : 'panel.openFile')}
+      <TooltipTrigger render={<Button variant="secondary" size="sm" onClick={onOpen} data-meng-open-reader={file === null ? 'empty' : 'file'} />}>
+        <FileText data-icon="inline-start" />{t('panel.readPdf')}
       </TooltipTrigger>
       <TooltipContent side="bottom">{t(file === null ? 'panel.openViewer' : 'panel.openThisFile')}</TooltipContent>
     </Tooltip>
   );
 }
 
-/** Sits at the top of the body under the "Meng PDF" button the first `PDF_HINTS` times the panel shows that button. It pushes the list down rather than float over it,
+/** The bird's tip at the top of the body, the first `PDF_HINTS` times the panel shows the "Meng PDF" button. It pushes the list down rather than float over it,
  *  so the word the popup's Chi tiết opened is never under it. */
-function PdfHint({ t, onShown, onTry, onDismiss }: { t: Translate; onShown: () => void; onTry: () => void; onDismiss: () => void }) {
+function PdfHint({ t, bird, onShown, onTry, onDismiss }: { t: Translate; bird: boolean; onShown: () => void; onTry: () => void; onDismiss: () => void }) {
   useEffect(() => { onShown(); }, [onShown]);
   return (
-    <section aria-labelledby="meng-pdf-hint" className="relative ml-auto w-full max-w-[300px] rounded-xl border border-hair bg-surface px-3.5 pt-3.5 pb-3 text-[13px] leading-[18px]" data-meng-pdf-hint>
-      <span className="absolute -top-[7px] right-[84px] size-3 rotate-45 rounded-[2px] border-t border-l border-hair bg-surface" aria-hidden="true" />
-      <div className="relative flex items-start gap-2">
-        <h2 id="meng-pdf-hint" className="mb-1 flex-1 text-sm leading-5 font-extrabold">{t('panel.pdfNewTitle')}</h2>
-        <Button variant="ghost" size="icon-xs" className="-mt-0.5 -mr-1 text-ink-muted" aria-label={t('panel.pdfNewClose')} onClick={onDismiss}><X /></Button>
-      </div>
-      <p className="relative mb-3 text-ink-soft">{t('panel.pdfNewBody')}</p>
-      <div className="relative flex gap-2">
-        <Button size="sm" onClick={onTry} data-meng-pdf-hint-try>{t('panel.pdfNewTry')}</Button>
-        <Button size="sm" variant="secondary" onClick={onDismiss} data-meng-pdf-hint-later>{t('panel.pdfNewLater')}</Button>
-      </div>
-    </section>
+    <Chat data="pdf-hint">
+      <Said pose={bird ? 'happy' : null}>
+        <Bubble>
+          {withParts(t('panel.pdfTip'), { button: <b className="font-bold">{t('panel.readPdf')}</b> })}
+          <Do>
+            <Button size="sm" onClick={onTry} data-meng-pdf-hint-try>{t('panel.pdfNewTry')}</Button>
+            <Button size="sm" variant="ghost" onClick={onDismiss} data-meng-pdf-hint-later>{t('panel.pdfNewLater')}</Button>
+          </Do>
+        </Bubble>
+      </Said>
+    </Chat>
   );
 }
 
@@ -719,30 +730,77 @@ function Empty({ pose, title, data, children }: { pose: 'normal' | 'think' | nul
   );
 }
 
-/** Why a tab may have no text, each cause on its own row with its own way out, all quiet buttons: one notice, not a stack of them (Đông, 15/12/2026).
- *  The file row shows only while Chrome keeps file:// from Meng; without the `tabs` permission the panel cannot tell a file:// tab apart, so the row names the address. */
-function NoTextFixes({ t, file, onReload, onReader }: { t: Translate; file: boolean; onReload: () => void; onReader: () => void }) {
-  const rows: Array<{ key: string; title: string; how?: ReactNode; button: string; run: () => void }> = [
-    { key: 'reload', title: t('panel.fixReload'), button: t('panel.reloadTab'), run: onReload },
-    ...(file ? [{ key: 'file', title: t('panel.fixFile'), how: withParts(t('panel.fixFileHow'), { switch: <b className="text-ink">{t(fileSwitchLabel(chrome.i18n.getUILanguage()))}</b> }),
-      button: t('panel.fixFileButton'), run: () => void chrome.tabs.create({ url: extensionSettingsUrl(chrome.runtime.id) }) }] : []),
-    { key: 'pdf', title: t('panel.fixPdf'), how: t('panel.fixPdfHow'), button: t('panel.openViewer'), run: onReader },
-  ];
+/** The bird talks instead of listing every cause at once (Đông, 15/12/2026): it asks what the tab shows, and the answer brings one way out with one button.
+ *  Chrome hides a tab Meng cannot read, a `file://` one included even with `activeTab`, so the panel has to ask. Only one bird at a time: the avatar moves to the newest words. */
+function Chat({ data, children }: { data: string; children: ReactNode }) {
+  return <div className="grid gap-2.5 pt-1" data-meng-chat={data}>{children}</div>;
+}
+
+function Said({ pose, indent = false, children }: { pose: MascotPose | null; indent?: boolean; children: ReactNode }) {
   return (
-    <div className="grid w-full gap-2">
-      <p className="text-ink-soft">{t('panel.noTextIntro')}</p>
-      <div className="overflow-hidden rounded-xl border border-hair bg-surface text-left" data-meng-no-text-fixes>
-        {rows.map((row) => (
-          <div key={row.key} className="flex items-center gap-3 border-t border-hair-soft px-3.5 py-3 first:border-t-0" data-meng-fix={row.key}>
-            <div className="min-w-0 flex-1 text-[13px] leading-[18px]">
-              <p className="font-bold text-ink">{row.title}</p>
-              {row.how !== undefined && <p className="mt-0.5 text-ink-soft">{row.how}</p>}
-            </div>
-            <Button size="sm" variant="secondary" onClick={row.run}>{row.button}</Button>
-          </div>
-        ))}
-      </div>
+    <div className={`flex items-end gap-2 ${pose === null && indent ? 'pl-16' : ''}`}>
+      {pose !== null && <Mascot pose={pose} size={56} />}
+      <div className="grid min-w-0 justify-items-start gap-1.5">{children}</div>
     </div>
+  );
+}
+
+function Bubble({ children }: { children: ReactNode }) {
+  return <div className="max-w-[264px] rounded-[4px_16px_16px_16px] border border-hair bg-surface px-3.5 py-2.5 text-sm leading-5 text-ink" data-meng-bubble>{children}</div>;
+}
+
+function Do({ children }: { children: ReactNode }) {
+  return <span className="mt-2.5 flex flex-wrap items-center gap-2">{children}</span>;
+}
+
+type Answer = 'pdf' | 'web' | 'file';
+const ANSWER: Record<Answer, MessageKey> = { pdf: 'panel.chatPdf', web: 'panel.chatWeb', file: 'panel.chatFile' };
+
+function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate; fileOff: boolean; bird: boolean; onReload: () => void; onChoosePdf: () => void }) {
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [later, setLater] = useState(false);
+  const switchName = <b className="font-bold">{t(fileSwitchLabel(chrome.i18n.getUILanguage()))}</b>;
+  const settings = () => void chrome.tabs.create({ url: extensionSettingsUrl(chrome.runtime.id) });
+  const choices: Answer[] = fileOff ? ['pdf', 'web', 'file'] : ['pdf', 'web'];
+  const other = <Button size="sm" variant="ghost" onClick={() => { setAnswer(null); setLater(false); }} data-meng-chat-other>{t('panel.chatOther')}</Button>;
+  return (
+    <Chat data={answer ?? 'ask'}>
+      <Said pose={bird && answer === null ? 'think' : null} indent={bird}>
+        <Bubble>{t('panel.chatHello')}</Bubble>
+        <Bubble>{t('panel.chatAsk')}</Bubble>
+      </Said>
+      {answer === null && (
+        <div className={`flex flex-wrap justify-end gap-1.5 ${bird ? 'pl-16' : ''}`}>
+          {choices.map((key) => (
+            <button key={key} type="button" onClick={() => setAnswer(key)} data-meng-chat-choice={key}
+              className="min-h-9 cursor-pointer rounded-full border border-cream-line bg-surface px-3.5 text-[13px] leading-[18px] font-bold text-ink hover:bg-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+              {t(ANSWER[key])}
+            </button>
+          ))}
+        </div>
+      )}
+      {answer !== null && (
+        <>
+          <p className="ml-auto max-w-[220px] rounded-[16px_4px_16px_16px] bg-sunk px-3.5 py-2 text-sm leading-5 font-semibold" data-meng-chat-answer>{t(ANSWER[answer])}</p>
+          <Said pose={bird ? 'happy' : null}>
+            {answer === 'pdf' && (
+              <Bubble>{t('panel.chatPdfReply')}<Do><Button size="sm" onClick={onChoosePdf} data-meng-choose-pdf><FileText data-icon="inline-start" />{t('panel.choosePdf')}</Button>{other}</Do></Bubble>
+            )}
+            {answer === 'web' && <Bubble>{t('panel.chatWebReply')}<Do><Button size="sm" onClick={onReload} data-meng-reload>{t('panel.reloadTab')}</Button>{other}</Do></Bubble>}
+            {answer === 'file' && <Bubble>{withParts(t('panel.chatFileReply'), { switch: switchName })}<Do><Button size="sm" onClick={settings} data-meng-file-settings>{t('panel.fixFileButton')}</Button>{other}</Do></Bubble>}
+          </Said>
+          {answer === 'pdf' && fileOff && (
+            <div className={`grid justify-items-start gap-2 ${bird ? 'pl-16' : ''}`}>
+              <button type="button" aria-expanded={later} onClick={() => setLater(!later)} data-meng-chat-later
+                className="flex cursor-pointer items-center gap-1.5 rounded-md text-[13px] leading-[18px] font-bold text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                {t('panel.chatPdfLater')}<span className="flex text-ink-muted"><Chevron open={later} /></span>
+              </button>
+              {later && <Bubble>{withParts(t('panel.chatPdfSwitch'), { switch: switchName })}<Do><Button size="sm" variant="secondary" onClick={settings}>{t('panel.fixFileButton')}</Button></Do></Bubble>}
+            </div>
+          )}
+        </>
+      )}
+    </Chat>
   );
 }
 

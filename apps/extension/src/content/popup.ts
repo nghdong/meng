@@ -193,8 +193,10 @@ svg { display: block; flex: none; }
 .htxt { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; flex: 1 1 auto; min-width: 0; }
 .word { font: 600 19px/24px ${tokens.headwordFont}; letter-spacing: -.005em; overflow-wrap: anywhere; }
 .word.label { font: 800 11px/14px ${tokens.font}; letter-spacing: .06em; text-transform: uppercase; }
-.phon, .lemma { font-size: 13px; color: ${tokens.mutedForeground}; }
-.lemma b { font-weight: 700; color: ${tokens.foreground}; }
+.phon { font-size: 13px; color: ${tokens.mutedForeground}; }
+/* "dạng khác của run" on a line of its own under the head, so it never squeezes in after the phonetics (Đông, 15/12/2026). */
+.lm-sub { flex: none; margin: -1px 0 1px; font: 13px/18px ${tokens.font}; color: ${tokens.faintForeground}; }
+.lm-sub b { font-weight: 700; color: ${tokens.foreground}; }
 .acts { display: inline-flex; align-items: center; flex: none; margin-left: 8px; margin-right: -6px; }
 .ib { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: ${tokens.controlRadius}; color: ${tokens.foreground}; }
 .ib:hover { background: ${tokens.muted}; }
@@ -497,16 +499,18 @@ export function createPopup(handlers: PopupHandlers) {
     return button;
   };
 
+  const lemmaLine = (lemma: string): HTMLElement => {
+    const line = make('div', 'lm-sub');
+    const [before, after = ''] = t('popup.lemmaOf').split('{word}');
+    line.append(document.createTextNode(before ?? ''), make('b', null, lemma), document.createTextNode(after));
+    return line;
+  };
+
   const head = (view: PopupView): HTMLElement => {
     const line = make('div', 'head');
     const text = make('span', 'htxt');
     text.append(make('span', view.passage ? 'word label' : 'word', view.passage ? t('popup.ai.passage') : model!.text));
     if (view.phonetic !== null) text.append(make('span', 'phon', view.phonetic));
-    if (view.lemma !== null) {
-      const lemma = make('span', 'lemma', `${t('popup.lemma')} `);
-      lemma.append(make('b', null, view.lemma));
-      text.append(lemma);
-    }
     line.append(text);
     if (!view.icons) return line;
     const acts = make('span', 'acts');
@@ -658,6 +662,7 @@ export function createPopup(handlers: PopupHandlers) {
     card ??= make('div', 'card enter');
     if (fresh) card.addEventListener('mousedown', (event) => event.stopPropagation());
     const parts: Node[] = [head(view)];
+    if (view.lemma !== null) parts.push(lemmaLine(view.lemma));
     if (view.meaning === 'waiting') parts.push(make('span', 'skel'));
     else if (view.meaning !== null) parts.push(meaningLine(view.meaning));
     shownFrom = view.meaning === null || view.meaning === 'waiting' ? null : view.meaning.from;

@@ -33,7 +33,7 @@ import { recentId } from './pdf/recent.ts';
 import { Sidebar } from './pdf/sidebar.tsx';
 import { clampRatio } from './pdf/view.ts';
 import { extensionSettingsUrl, fileSwitchLabel } from './file-access.ts';
-import { viewerFileOf } from './reader-link.ts';
+import { pickedOf, takePicked, viewerFileOf } from './reader-link.ts';
 import './styles.css';
 import './viewer.css';
 
@@ -527,6 +527,19 @@ function Viewer() {
   };
   /** Opened from the side panel on a tab's PDF: the file opens at once, from that tab, or through a background tab if it was closed meanwhile. The address drops the file, so a reload shows the empty reader with the file under "Gần đây". */
   const asked = useRef(viewerFileOf(location.search));
+  /** Picked in the side panel, where Chrome kept the tab's file out of Meng's reach. */
+  const handedOver = useRef(pickedOf(location.search));
+  useEffect(() => {
+    const id = handedOver.current;
+    if (id === null) return;
+    handedOver.current = null;
+    history.replaceState(null, '', location.pathname);
+    show(async () => {
+      const handle = await takePicked(id);
+      if (handle === null) throw { code: 'viewer_pick_lost' };
+      return fromHandle(handle, true)();
+    }, (code) => (code === 'viewer_pick_lost' || code === 'viewer_file_gone' ? [{ label: t('viewer.pickAgain'), run: pickFile }] : []));
+  });
   useEffect(() => {
     const url = asked.current;
     if (url === null) return;
