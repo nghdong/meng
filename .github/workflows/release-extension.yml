@@ -15,7 +15,7 @@ on:
         description: 'Or an exact version, such as 0.3.0 (leave empty to use bump)'
         required: false
       skip_server_check:
-        description: 'Release even though the wire contract changed since the server live on the VM (only when the extension calls nothing new)'
+        description: 'Release even though the live server does not answer every route of this build (only when the new routes are never called yet)'
         type: boolean
         default: false
 
@@ -50,22 +50,14 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      # Server first: the live server is the image of the newest meng-vm deployment the VM reported live (deploy/gcp/deploy.sh).
-      # The run stops when the wire contract changed since that release, unless skip_server_check is ticked.
-      - name: Check that the live server knows this extension's contract
+      # Server first: the routes this build calls must exist, with the same shapes, on the server the VM runs now.
+      - name: Check that the live server answers this extension
         if: ${{ !inputs.skip_server_check }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          deployed=
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=meng-vm&per_page=30" --jq '.[].id'); do
-            state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
-            if [ "$state" = success ]; then
-              deployed=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id" --jq '.payload.image // ""')
-              break
-            fi
-          done
-          bun tools/release.ts wire --deployed "$deployed"
+          live=$(deploy/gcp/live-image.sh)
+          bun tools/release.ts compat --live "$live" --client .
       # manifest.json holds a floor: the version already in the store when the tags began.
       - id: version
         env:
