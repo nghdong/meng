@@ -40,7 +40,16 @@ report() {
   curl -fsS -X PUT -H 'Metadata-Flavor: Google' --data "$* $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     "$META/instance/guest-attributes/meng/deploy" >/dev/null 2>&1 || log 'could not write the guest attribute: is enable-guest-attributes set?'
 }
-github() { curl -fsS --max-time 30 -H 'Accept: application/vnd.github+json' "$REPO_API/$1"; }
+# Prints the answer of GitHub for $1. Fails with 2 when GitHub limits the rate, 1 on any other failure.
+github() {
+  answer=$(mktemp)
+  code=$(curl -sS -o "$answer" -w '%{http_code}' --max-time 30 -H 'Accept: application/vnd.github+json' "$REPO_API/$1" 2>/dev/null || echo 000)
+  case $code in
+    200) cat "$answer"; rm -f "$answer" ;;
+    403|429) rm -f "$answer"; return 2 ;;
+    *) rm -f "$answer"; return 1 ;;
+  esac
+}
 version_of() { printf '%s' "$1" | sed -n 's/^[^@]*:\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)@.*/\1/p'; }
 # Exit 0 when version $1 is lower than version $2.
 lower() {
@@ -50,7 +59,7 @@ lower() {
 # Sets why to the reason the deployment in the file $1 must not run (empty when it may), and run_path to its workflow.
 # Fails closed: an answer it cannot read refuses. transient is 1 when asking again later may give another answer.
 verify() {
-  why='' transient=0 run_path=''
+  why='' transient=0 run_path='' limited=0
   creator=$(jq -r '.[0].creator.login // empty' "$1")
   sha=$(jq -r '.[0].sha // empty' "$1")
   run_id=$(jq -r '.[0].payload.run_id // empty' "$1")
@@ -60,7 +69,7 @@ verify() {
   [ "$creator" = 'github-actions[bot]' ] || { why='not-created-by-a-workflow'; return; }
   case $run_id in ''|*[!0-9]*) why='no-run-id'; return ;; esac
   case $attempt in ''|*[!0-9]*) why='no-run-attempt'; return ;; esac
-  run=$(github "actions/runs/$run_id") || { why='run-unreadable' transient=1; return; }
+  run=$(github "actions/runs/$run_id") || { [ $? = 2 ] && limited=1; why='run-unreadable' transient=1; return; }
   run_path=$(printf '%s' "$run" | jq -r '.path // empty')
   case " $WORKFLOWS " in *" $run_path "*) ;; *) why='not-a-release-workflow'; return ;; esac
   [ "$(printf '%s' "$run" | jq -r '.head_branch // empty')" = main ] || { why='run-not-on-main'; return; }
@@ -69,10 +78,10 @@ verify() {
   [ "$(printf '%s' "$run" | jq -r '.status // empty')" = in_progress ] || { why='run-not-running' transient=1; return; }
   # The deploy job of this very attempt is running: it starts only after Đông approves production for this attempt,
   # so a re-run of an old run, or a deployment made beside a run, does not count.
-  jobs=$(github "actions/runs/$run_id/attempts/$attempt/jobs?per_page=100") || { why='jobs-unreadable' transient=1; return; }
+  jobs=$(github "actions/runs/$run_id/attempts/$attempt/jobs?per_page=100") || { [ $? = 2 ] && limited=1; why='jobs-unreadable' transient=1; return; }
   printf '%s' "$jobs" | jq -e 'any(.jobs[]; (.name == "deploy" or (.name | endswith("/ deploy"))) and .status == "in_progress")' >/dev/null ||
     { why='deploy-job-not-running' transient=1; return; }
-  approvals=$(github "actions/runs/$run_id/approvals") || { why='approvals-unreadable' transient=1; return; }
+  approvals=$(github "actions/runs/$run_id/approvals") || { [ $? = 2 ] && limited=1; why='approvals-unreadable' transient=1; return; }
   printf '%s' "$approvals" | jq -e --arg who "$APPROVER" \
     'any(.[]; .state == "approved" and .user.login == $who and any(.environments[]; .name == "production"))' >/dev/null ||
     { why='production-not-approved' transient=1; return; }
@@ -81,7 +90,7 @@ verify() {
   version=$(version_of "$image")
   if [ "$run_path" = .github/workflows/release-server.yml ]; then
     [ "$downgrade" = false ] || { why='release-may-not-downgrade'; return; }
-    tag=$(github "git/ref/tags/server-v$version") || { why='release-tag-unreadable' transient=1; return; }
+    tag=$(github "git/ref/tags/server-v$version") || { [ $? = 2 ] && limited=1; why='release-tag-unreadable' transient=1; return; }
     tag_sha=$(printf '%s' "$tag" | jq -r '.object.sha // empty')
     [ "$tag_sha" = "$sha" ] || { why='image-not-released-by-this-run'; return; }
   else
@@ -233,10 +242,11 @@ consider() {
     [ ! -s "$STATE/attempts" ] || read -r a_id a_tries < "$STATE/attempts"
     tries=0
     [ "$a_id" != "$id" ] || tries=$a_tries
-    tries=$((tries + 1))
+    # A rate limit says nothing about the run, so it does not use up a try.
+    [ "$limited" = 1 ] || tries=$((tries + 1))
     if [ "$tries" -lt "$RETRIES" ]; then
       printf '%s %s\n' "$id" "$tries" > "$STATE/attempts"
-      report "waiting $id $want $why"
+      if [ "$limited" = 1 ]; then report "waiting $id $want $why-rate-limited"; else report "waiting $id $want $why"; fi
       return 0
     fi
   fi

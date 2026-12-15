@@ -88,7 +88,7 @@ Run once by the project owner, in this order. Everything it creates is free:
 3. Set the repository variables that `setup-ci.sh` prints, plus `DOCKERHUB_USERNAME` and `CWS_PUBLISHER_ID` (Chrome Web Store dashboard, Account).
 4. In the Chrome Web Store dashboard, add `meng-cws@gen-lang-client-0182936557.iam.gserviceaccount.com` under Account > Service accounts.
 5. Copy this directory to the VM and run `setup.sh` again (below). It installs jq, `backup.sh`, `deployer.sh` and `meng-deployer.service`, and restarts `meng`, which takes a few seconds.
-6. In the ruleset of main, require the status checks `check`, `test` and `privacy`, so a red CI cannot merge. Add a ruleset that lets only the workflows create tags `server-v*` and `ext-v*`, since a tag pushed by hand shifts the next version.
+6. In the ruleset of main, require the status checks `check`, `test` and `privacy`, so a red CI cannot merge. Do not push tags `server-v*` or `ext-v*` by hand: a tag shifts the next version. (A ruleset cannot enforce this, because the workflows create tags with the Actions token, which a ruleset cannot list as a bypass.)
 7. Check it: `sudo systemctl status meng-deployer` on the VM shows it polling; `gcloud compute instances get-guest-attributes meng-server --zone us-west1-a --query-path=meng/` answers (empty before the first deploy); the first "Release server" then deploys for real; running "Deploy server" with that same version afterwards should end in `ok … already-live`.
 
 ## Set up a new VM

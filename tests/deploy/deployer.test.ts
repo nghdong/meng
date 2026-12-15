@@ -24,10 +24,15 @@ while [ $# -gt 0 ]; do
 done
 case $url in
   */guest-attributes/*) printf '%s\n' "$data" >> "$FAKE/reports" ;;
-  */actions/runs/*/approvals) cat "$FAKE/approvals" ;;
-  */actions/runs/*/jobs*) cat "$FAKE/jobs" ;;
-  */git/ref/tags/*) tag=$(basename "$url"); [ -f "$FAKE/tag-$tag" ] && cat "$FAKE/tag-$tag" || exit 22 ;;
-  */actions/runs/*) cat "$FAKE/run" ;;
+  */actions/runs/*|*/git/ref/tags/*)
+    if [ -f "$FAKE/limited" ]; then printf 403; exit; fi
+    case $url in
+      */approvals) file=$FAKE/approvals ;;
+      */jobs*) file=$FAKE/jobs ;;
+      */git/ref/tags/*) file=$FAKE/tag-$(basename "$url") ;;
+      *) file=$FAKE/run ;;
+    esac
+    if [ -f "$file" ]; then cp "$file" "$out"; printf 200; else printf 404; fi ;;
   */deployments*)
     if [ -f "$FAKE/request" ]; then cp "$FAKE/request" "$out"; else echo '[]' > "$out"; fi
     printf 'ETag: "e1"\r\n' > "$head"; printf 200 ;;
@@ -71,7 +76,7 @@ echo "/backup/$1-20261214T000000Z.sqlite"
 interface Lane {
   running: string | null; good: string[]; request?: string; handled?: string; fail?: Array<'pull' | 'backup'>; tunnel?: boolean;
   run?: Record<string, unknown>; approvals?: unknown[]; registry?: string[]; attempts?: string; journal?: string;
-  jobs?: unknown[]; tags?: Record<string, string>; slowFirst?: string;
+  jobs?: unknown[]; tags?: Record<string, string>; slowFirst?: string; limited?: boolean;
 }
 
 const SHA = 'c0ffee';
@@ -108,6 +113,7 @@ function deploy(lane: Lane): { reports: string[]; image: string | null; restarts
     const tags = lane.tags ?? Object.fromEntries(versions.map((v) => [`server-v${v.slice('meng-server:'.length, -1)}`, SHA]));
     for (const [tag, sha] of Object.entries(tags)) writeFileSync(join(fake, `tag-${tag}`), JSON.stringify({ object: { sha, type: 'commit' } }));
     if (lane.slowFirst !== undefined) writeFileSync(join(fake, 'slow'), lane.slowFirst);
+    if (lane.limited === true) writeFileSync(join(fake, 'limited'), '');
     const asked = lane.request === undefined ? [] : (JSON.parse(lane.request) as Array<{ payload: { image: string } }>).map((item) => item.payload.image);
     const images = [...lane.good, ...asked, ...(lane.running === null ? [] : [lane.running])].filter((image) => /^[^@;]+@sha256:[0-9a-f]+$/.test(image));
     const registry = lane.registry ?? images.map((image) => `${image.split('@')[0]} ${image.split('@')[1]} ${SHA}`);
@@ -256,6 +262,9 @@ test('a run GitHub cannot confirm yet is asked again for a few polls, then refus
     assert.deepEqual([last.image, last.handled, last.attempts], [OLD, '45', null], why);
     assert.equal(last.reports.at(-1), `refused 45 ${NEW} ${why}`);
   }
+  const limited = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 45), attempts: '45 9', limited: true });
+  assert.deepEqual([limited.handled, limited.attempts], [null, '45 9'], 'a rate limit uses up no try');
+  assert.equal(limited.reports.at(-1), `waiting 45 ${NEW} run-unreadable-rate-limited`);
   const confirmed = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 45), attempts: '45 3' });
   assert.deepEqual([confirmed.image, confirmed.attempts], [NEW, null], 'confirmed on a later poll, it deploys');
 });
