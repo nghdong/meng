@@ -5,6 +5,8 @@
 # VM reports "broken" and the server stays down until a restore (deploy/gcp/README.md, "When a deploy breaks").
 # Read the releases in between for a migration before deploying an older one, then tick allow_downgrade.
 name: deploy server
+# The VM reads this title to check that the image and allow_downgrade of the request are what this run was asked for.
+run-name: Deploy server ${{ inputs.version }}${{ inputs.allow_downgrade && ' allow-downgrade' || '' }}
 
 on:
   workflow_dispatch:
@@ -34,7 +36,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50
     # Limited to main and needs Đông's approval. Only this environment may read the VM as meng-deployer.
     environment: production
     permissions:

@@ -25,6 +25,8 @@ done
 case $url in
   */guest-attributes/*) printf '%s\n' "$data" >> "$FAKE/reports" ;;
   */actions/runs/*/approvals) cat "$FAKE/approvals" ;;
+  */actions/runs/*/jobs*) cat "$FAKE/jobs" ;;
+  */git/ref/tags/*) tag=$(basename "$url"); [ -f "$FAKE/tag-$tag" ] && cat "$FAKE/tag-$tag" || exit 22 ;;
   */actions/runs/*) cat "$FAKE/run" ;;
   */deployments*)
     if [ -f "$FAKE/request" ]; then cp "$FAKE/request" "$out"; else echo '[]' > "$out"; fi
@@ -44,7 +46,14 @@ case $1 in
       *revision*) printf '%s' "$4" ;;
     esac ;;
   pull) [ ! -f "$FAKE/pull-fails" ] ;;
-  exec) grep -qxF "$(cat "$FAKE/running")" "$FAKE/good" 2>/dev/null ;;
+  exec)
+    running=$(cat "$FAKE/running")
+    # $FAKE/slow names an image that fails its first health check run, as a server still migrating would.
+    if [ -f "$FAKE/slow" ] && [ "$(cat "$FAKE/slow")" = "$running" ] && [ ! -f "$FAKE/slow-seen" ]; then
+      [ "$(cat "$FAKE/restarts" 2>/dev/null | wc -l)" -ge 3 ] || exit 1
+      : > "$FAKE/slow-seen"
+    fi
+    grep -qxF "$running" "$FAKE/good" 2>/dev/null ;;
   image) echo "$*" >> "$FAKE/prunes" ;;
 esac
 `,
@@ -62,13 +71,17 @@ echo "/backup/$1-20261214T000000Z.sqlite"
 interface Lane {
   running: string | null; good: string[]; request?: string; handled?: string; fail?: Array<'pull' | 'backup'>; tunnel?: boolean;
   run?: Record<string, unknown>; approvals?: unknown[]; registry?: string[]; attempts?: string; journal?: string;
+  jobs?: unknown[]; tags?: Record<string, string>; slowFirst?: string;
 }
 
 const SHA = 'c0ffee';
-const RUN = { id: 7, path: '.github/workflows/release-server.yml', head_branch: 'main', head_sha: SHA, status: 'in_progress', event: 'workflow_dispatch' };
+const RUN = { id: 7, path: '.github/workflows/release-server.yml', head_branch: 'main', head_sha: SHA, status: 'in_progress', event: 'workflow_dispatch', run_attempt: 1, display_title: 'release server' };
+const DEPLOY_RUN = (title: string): Record<string, unknown> => ({ path: '.github/workflows/deploy-server.yml', display_title: title });
+const JOBS = [{ name: 'ci / check', status: 'completed' }, { name: 'deploy / deploy', status: 'in_progress' }];
 const APPROVED = [{ state: 'approved', user: { login: 'nghdong' }, environments: [{ name: 'production' }] }];
-const github = (image: string, id: number, extra: { creator?: string; allow_downgrade?: boolean; run_id?: number } = {}): string =>
-  JSON.stringify([{ id, sha: SHA, environment: 'meng-vm', creator: { login: extra.creator ?? 'github-actions[bot]' }, payload: { image, run_id: extra.run_id ?? 7, allow_downgrade: extra.allow_downgrade ?? false } }]);
+const github = (image: string, id: number, extra: { creator?: string; allow_downgrade?: boolean; run_id?: number; run_attempt?: number } = {}): string =>
+  JSON.stringify([{ id, sha: SHA, environment: 'meng-vm', creator: { login: extra.creator ?? 'github-actions[bot]' },
+    payload: { image, run_id: extra.run_id ?? 7, run_attempt: extra.run_attempt ?? 1, allow_downgrade: extra.allow_downgrade ?? false } }]);
 
 function deploy(lane: Lane): { reports: string[]; image: string | null; restarts: number; backups: string[]; prunes: number; handled: string | null; attempts: string | null; journal: boolean } {
   const fake = mkdtempSync(join(tmpdir(), 'meng-deployer-'));
@@ -89,6 +102,12 @@ function deploy(lane: Lane): { reports: string[]; image: string | null; restarts
     for (const what of lane.fail ?? []) writeFileSync(join(fake, `${what}-fails`), '');
     if (lane.tunnel !== false) writeFileSync(join(fake, 'tunnel'), '');
     writeFileSync(join(fake, 'run'), JSON.stringify({ ...RUN, ...lane.run }));
+    writeFileSync(join(fake, 'jobs'), JSON.stringify({ jobs: lane.jobs ?? JOBS }));
+    // A release run tags server-v<version> on its commit: by default every version asked for has its tag on SHA.
+    const versions = [...(lane.request === undefined ? [] : [lane.request]), ...lane.good].join(' ').match(/meng-server:(\d+\.\d+\.\d+)@/g) ?? [];
+    const tags = lane.tags ?? Object.fromEntries(versions.map((v) => [`server-v${v.slice('meng-server:'.length, -1)}`, SHA]));
+    for (const [tag, sha] of Object.entries(tags)) writeFileSync(join(fake, `tag-${tag}`), JSON.stringify({ object: { sha, type: 'commit' } }));
+    if (lane.slowFirst !== undefined) writeFileSync(join(fake, 'slow'), lane.slowFirst);
     const asked = lane.request === undefined ? [] : (JSON.parse(lane.request) as Array<{ payload: { image: string } }>).map((item) => item.payload.image);
     const images = [...lane.good, ...asked, ...(lane.running === null ? [] : [lane.running])].filter((image) => /^[^@;]+@sha256:[0-9a-f]+$/.test(image));
     const registry = lane.registry ?? images.map((image) => `${image.split('@')[0]} ${image.split('@')[1]} ${SHA}`);
@@ -138,10 +157,10 @@ test('the health check runs inside the VM: a tunnel that does not answer is a wa
 
 test('the VM runs only an image of nghdong/meng-server pinned by digest', () => {
   const sha = `docker.io/nghdong/meng-server:${'f'.repeat(40)}@sha256:${'c'.repeat(64)}`;
-  for (const image of ['docker.io/someone/evil:1.0.0@sha256:' + 'c'.repeat(64), 'docker.io/nghdong/meng-server:0.2.0', `${NEW};reboot`, sha]) {
+  for (const image of ['docker.io/someone/evil:1.0.0@sha256:' + 'c'.repeat(64), 'docker.io/nghdong/meng-server:0.2.0', `${NEW};reboot`, sha, `${NEW}\nx`, `x\n${NEW}`]) {
     const result = deploy({ running: OLD, good: [OLD, image], request: github(image, 44) });
     assert.deepEqual([result.image, result.restarts, result.backups], [OLD, 0, []], image);
-    assert.equal(result.reports.at(-1), `refused 44 ${image} not-an-allowed-image`);
+    assert.equal(result.reports.at(-1), 'refused 44 - not-an-allowed-image');
   }
 });
 
@@ -153,8 +172,12 @@ test('an image that fails /healthz is rolled back to the image that ran before',
   assert.equal(result.reports.at(-1), `rolled-back 42 ${NEW} ${OLD} /backup/pre-0.2.0-20261214T000000Z.sqlite`);
 });
 
-test('when the old image fails too, the VM reports broken with the backup to restore, and restores nothing by itself', () => {
+test('when the old image fails too, the new one is tried once more, and only then is the server reported broken', () => {
+  const slow = deploy({ running: OLD, good: [NEW], request: github(NEW, 42), slowFirst: NEW });
+  assert.deepEqual([slow.image, slow.restarts, slow.journal], [NEW, 3, false], 'a migration that was only slow');
+  assert.equal(slow.reports.at(-1), `ok 42 ${NEW} /backup/pre-0.2.0-20261214T000000Z.sqlite slow-start tunnel-ok`);
   const result = deploy({ running: OLD, good: [], request: github(NEW, 42) });
+  assert.deepEqual([result.image, result.restarts], [NEW, 3], 'the new image stays: the old one cannot open the migrated file');
   assert.equal(result.reports.at(-1), `broken 42 ${NEW} ${OLD} /backup/pre-0.2.0-20261214T000000Z.sqlite`);
 });
 
@@ -193,8 +216,28 @@ test('only a running release or deploy workflow on main, approved for production
     assert.deepEqual([result.image, result.restarts, result.handled], [OLD, 0, '45'], why);
     assert.equal(result.reports.at(-1), `refused 45 ${NEW} ${why}`);
   }
-  const viaDeploy = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 46), run: { path: '.github/workflows/deploy-server.yml' } });
+  const viaDeploy = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 46), run: DEPLOY_RUN('Deploy server 0.2.0') });
   assert.equal(viaDeploy.image, NEW, 'the Deploy server workflow may deploy too');
+});
+
+test('the approval is bound to this attempt of the run and to the image it asked for', () => {
+  const cases: Array<[Partial<Lane>, string, Parameters<typeof github>[2]?]> = [
+    [{ run: { run_attempt: 2 } }, 'not-the-current-attempt'],
+    [{}, 'release-may-not-downgrade', { allow_downgrade: true }],
+    [{ tags: { 'server-v0.2.0': 'an-older-commit' } }, 'image-not-released-by-this-run'],
+    [{ run: DEPLOY_RUN('Deploy server 0.1.0') }, 'image-not-asked-by-this-run'],
+    [{ run: DEPLOY_RUN('Deploy server 0.2.0') }, 'image-not-asked-by-this-run', { allow_downgrade: true }],
+  ];
+  for (const [lane, why, extra] of cases) {
+    const result = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 60, extra), ...lane });
+    assert.deepEqual([result.image, result.restarts, result.handled], [OLD, 0, '60'], why);
+    assert.equal(result.reports.at(-1), `refused 60 ${NEW} ${why}`);
+  }
+  const waiting = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 61), jobs: [{ name: 'deploy / deploy', status: 'waiting' }] });
+  assert.deepEqual([waiting.image, waiting.handled], [OLD, null]);
+  assert.equal(waiting.reports.at(-1), `waiting 61 ${NEW} deploy-job-not-running`, 'the deploy job waits for the approval of this attempt');
+  const noTag = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 62), tags: {} });
+  assert.equal(noTag.reports.at(-1), `waiting 62 ${NEW} release-tag-unreadable`);
 });
 
 test('a run GitHub cannot confirm yet is asked again for a few polls, then refused', () => {
@@ -226,7 +269,7 @@ test('the tag must name the digest it carries, and a release image must come fro
   const otherCommit = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 52),
     registry: [`docker.io/nghdong/meng-server:0.2.0 ${NEW.split('@')[1]} deadbeef`] });
   assert.equal(otherCommit.reports.at(-1), `refused 52 ${NEW} image-not-built-from-this-commit`);
-  const redeploy = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 53), run: { path: '.github/workflows/deploy-server.yml' },
+  const redeploy = deploy({ running: OLD, good: [OLD, NEW], request: github(NEW, 53), run: DEPLOY_RUN('Deploy server 0.2.0'),
     registry: [`docker.io/nghdong/meng-server:0.2.0 ${NEW.split('@')[1]} deadbeef`] });
   assert.equal(redeploy.image, NEW, 'Deploy server runs an earlier release, built from an earlier commit');
 });
@@ -245,7 +288,7 @@ test('a lower version needs allow_downgrade, since an image older than a migrati
   const down = deploy({ running: NEW, good: [OLD, NEW], request: github(OLD, 47) });
   assert.deepEqual([down.image, down.restarts], [NEW, 0]);
   assert.equal(down.reports.at(-1), `refused 47 ${OLD} downgrade-from-0.2.0`);
-  const asked = deploy({ running: NEW, good: [OLD, NEW], request: github(OLD, 48, { allow_downgrade: true }) });
+  const asked = deploy({ running: NEW, good: [OLD, NEW], request: github(OLD, 48, { allow_downgrade: true }), run: DEPLOY_RUN('Deploy server 0.1.0 allow-downgrade') });
   assert.equal(asked.image, OLD);
   const ten = `docker.io/nghdong/meng-server:0.10.0@sha256:${'d'.repeat(64)}`;
   assert.equal(deploy({ running: NEW, good: [NEW, ten], request: github(ten, 49) }).image, ten, '0.10.0 is above 0.2.0');

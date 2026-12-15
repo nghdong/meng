@@ -23,10 +23,11 @@ APPROVER=${MENG_APPROVER:-nghdong}
 WORKFLOWS='.github/workflows/release-server.yml .github/workflows/deploy-server.yml'
 ALLOWED='^docker\.io/nghdong/meng-server:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$'
 TUNNEL=${MENG_TUNNEL_URL:-https://meng-app.nguyenhuydong.com/healthz}
-TRIES=${MENG_HEALTH_TRIES:-30}
+# 5 minutes: a long migration, or a slow read of the secrets at start, must not look like a failure.
+TRIES=${MENG_HEALTH_TRIES:-60}
 INTERVAL=${MENG_HEALTH_INTERVAL:-5}
-# 40 polls an hour, under the 60 an hour that GitHub allows a caller with no token.
-POLL=${MENG_POLL_SECONDS:-90}
+# 30 polls an hour, plus 4 calls per deployment to verify it, under the 60 an hour GitHub allows a caller with no token.
+POLL=${MENG_POLL_SECONDS:-120}
 BACKUP=${MENG_BACKUP_CMD:-/opt/meng/backup.sh}
 # A run GitHub cannot confirm yet (a stale cache, an API hiccup, an approval still settling) is asked again this many polls.
 RETRIES=${MENG_VERIFY_RETRIES:-10}
@@ -53,18 +54,41 @@ verify() {
   creator=$(jq -r '.[0].creator.login // empty' "$1")
   sha=$(jq -r '.[0].sha // empty' "$1")
   run_id=$(jq -r '.[0].payload.run_id // empty' "$1")
+  attempt=$(jq -r '.[0].payload.run_attempt // empty' "$1")
+  image=$(jq -r '.[0].payload.image // empty' "$1")
+  downgrade=$(jq -r '.[0].payload.allow_downgrade // false' "$1")
   [ "$creator" = 'github-actions[bot]' ] || { why='not-created-by-a-workflow'; return; }
   case $run_id in ''|*[!0-9]*) why='no-run-id'; return ;; esac
+  case $attempt in ''|*[!0-9]*) why='no-run-attempt'; return ;; esac
   run=$(github "actions/runs/$run_id") || { why='run-unreadable' transient=1; return; }
   run_path=$(printf '%s' "$run" | jq -r '.path // empty')
   case " $WORKFLOWS " in *" $run_path "*) ;; *) why='not-a-release-workflow'; return ;; esac
   [ "$(printf '%s' "$run" | jq -r '.head_branch // empty')" = main ] || { why='run-not-on-main'; return; }
   [ "$(printf '%s' "$run" | jq -r '.head_sha // empty')" = "$sha" ] || { why='run-of-another-commit'; return; }
+  [ "$(printf '%s' "$run" | jq -r '.run_attempt // empty')" = "$attempt" ] || { why='not-the-current-attempt'; return; }
   [ "$(printf '%s' "$run" | jq -r '.status // empty')" = in_progress ] || { why='run-not-running' transient=1; return; }
+  # The deploy job of this very attempt is running: it starts only after Đông approves production for this attempt,
+  # so a re-run of an old run, or a deployment made beside a run, does not count.
+  jobs=$(github "actions/runs/$run_id/attempts/$attempt/jobs?per_page=100") || { why='jobs-unreadable' transient=1; return; }
+  printf '%s' "$jobs" | jq -e 'any(.jobs[]; (.name == "deploy" or (.name | endswith("/ deploy"))) and .status == "in_progress")' >/dev/null ||
+    { why='deploy-job-not-running' transient=1; return; }
   approvals=$(github "actions/runs/$run_id/approvals") || { why='approvals-unreadable' transient=1; return; }
   printf '%s' "$approvals" | jq -e --arg who "$APPROVER" \
     'any(.[]; .state == "approved" and .user.login == $who and any(.environments[]; .name == "production"))' >/dev/null ||
     { why='production-not-approved' transient=1; return; }
+  # The image must be what this run asked for. A release run tagged server-v<version> on its own commit and never goes
+  # down; a Deploy server run names its version (and allow-downgrade) in its title, which run-name sets at dispatch.
+  version=$(version_of "$image")
+  if [ "$run_path" = .github/workflows/release-server.yml ]; then
+    [ "$downgrade" = false ] || { why='release-may-not-downgrade'; return; }
+    tag=$(github "git/ref/tags/server-v$version") || { why='release-tag-unreadable' transient=1; return; }
+    tag_sha=$(printf '%s' "$tag" | jq -r '.object.sha // empty')
+    [ "$tag_sha" = "$sha" ] || { why='image-not-released-by-this-run'; return; }
+  else
+    title="Deploy server $version"
+    [ "$downgrade" = true ] && title="$title allow-downgrade"
+    [ "$(printf '%s' "$run" | jq -r '.display_title // empty')" = "$title" ] || { why='image-not-asked-by-this-run'; return; }
+  fi
 }
 
 running_image() { docker inspect -f '{{.Config.Image}}' meng 2>/dev/null; }
@@ -121,9 +145,17 @@ finish() {
   fi
   log "$want failed /healthz: rolling back to $previous"
   switch "$previous"
-  rm -f "$STATE/journal"
   if healthy "$previous"; then
+    rm -f "$STATE/journal"
     report "rolled-back $id $want $previous $backup"
+    return
+  fi
+  # The old server refusing the file means the new one migrated it, and may only have been slow: try it once more.
+  log "$previous does not start either: trying $want once more"
+  switch "$want"
+  rm -f "$STATE/journal"
+  if healthy "$want"; then
+    report "ok $id $want $backup slow-start $(tunnel_note)"
   else
     # The old server refuses a file that a newer migration touched, so it fails here without writing.
     # Releasing a fixed version rolls forward with no loss; a restore loses the writes made after the backup.
@@ -134,6 +166,7 @@ finish() {
 
 deploy() {
   want=$1 id=$2 downgrade=$3 sha=$4
+  case $want in *[[:space:]]*) report "refused $id - not-an-allowed-image"; return ;; esac
   if ! printf '%s' "$want" | grep -Eq "$ALLOWED"; then
     report "refused $id $want not-an-allowed-image"
     return
@@ -186,6 +219,14 @@ consider() {
   want=$(jq -r '.[0].payload.image // empty' "$1")
   [ -n "$id" ] && [ -n "$want" ] || return 0
   [ "$id" != "$(cat "$STATE/handled" 2>/dev/null || true)" ] || return 0
+  # The form of the image first: it is decisive and needs no call to GitHub.
+  case $want in *[[:space:]]*) why='not-an-allowed-image' ;; *) why='' ;; esac
+  if [ -n "$why" ] || ! printf '%s' "$want" | grep -Eq "$ALLOWED"; then
+    printf '%s\n' "$id" > "$STATE/handled"
+    # Not echoed: a refused image may hold anything, a newline included.
+    report "refused $id - not-an-allowed-image"
+    return 0
+  fi
   verify "$1"
   if [ -n "$why" ] && [ "$transient" = 1 ]; then
     a_id='' a_tries=0

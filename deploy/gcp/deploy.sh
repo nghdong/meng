@@ -14,7 +14,9 @@ REPO=${MENG_REPO:-nghdong/meng}
 PROJECT=${MENG_GCP_PROJECT:-gen-lang-client-0182936557}
 ZONE=${MENG_GCP_ZONE:-us-west1-a}
 VM=${MENG_VM:-meng-server}
-WAIT=${MENG_DEPLOY_WAIT:-900}
+# The worst case on the VM: 10 polls of 2 minutes waiting for GitHub to confirm the run, a pull, a backup, and three
+# health checks of 5 minutes (new image, old image, new image again).
+WAIT=${MENG_DEPLOY_WAIT:-2700}
 run=${GITHUB_RUN_ID:?deploy.sh runs in the deploy job of GitHub Actions, whose run the VM checks}
 downgrade=${MENG_ALLOW_DOWNGRADE:-false}
 [ "$downgrade" = true ] || downgrade=false
@@ -25,8 +27,8 @@ if ! gcloud --project "$PROJECT" --quiet compute instances describe "$VM" --zone
   exit 1
 fi
 
-id=$(printf '{"ref":"%s","environment":"meng-vm","auto_merge":false,"required_contexts":[],"production_environment":true,"description":"%s","payload":{"image":"%s","run_id":%s,"allow_downgrade":%s}}' \
-  "${GITHUB_SHA:?}" "Deploy $image" "$image" "$run" "$downgrade" | gh api "repos/$REPO/deployments" --input - --jq .id)
+id=$(printf '{"ref":"%s","environment":"meng-vm","auto_merge":false,"required_contexts":[],"production_environment":true,"description":"%s","payload":{"image":"%s","run_id":%s,"run_attempt":%s,"allow_downgrade":%s}}' \
+  "${GITHUB_SHA:?}" "Deploy $image" "$image" "$run" "${GITHUB_RUN_ATTEMPT:?}" "$downgrade" | gh api "repos/$REPO/deployments" --input - --jq .id)
 echo "== deploy $image (GitHub deployment $id)"
 status() { gh api "repos/$REPO/deployments/$id/statuses" -f state="$1" -f description="$2" >/dev/null || true; }
 status in_progress 'waiting for the VM'
