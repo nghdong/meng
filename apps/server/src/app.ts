@@ -135,7 +135,10 @@ export function createApp(deps: ServerDeps): App {
         const ping = setInterval(() => send(': ping\n\n'), 15_000);
         void (async () => {
           try {
-            for (let next = await first; !next.done; next = await events.next()) send(encodeEvent(next.value));
+            for (let next = await first; !next.done; next = await events.next()) {
+              send(encodeEvent(next.value));
+              if (next.value.type === 'done' && next.value.outcome.kind !== 'unanswered') activity.see(principalKey(session), 'lookup', clock.now());
+            }
           } catch (thrown) {
             console.error(`lookup stream failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
           } finally {
@@ -501,7 +504,8 @@ export function createApp(deps: ServerDeps): App {
     },
   };
 }
-const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/lookups', 'POST /v1/drafts', 'POST /v1/usage']);
+/** `POST /v1/lookups` answers 200 before it knows, so `streamLookup` counts it once the AI or the vault answered. */
+const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/drafts', 'POST /v1/usage']);
 
 type Env = { Bindings: { peer: string } };
 type Ctx = Context<Env>;

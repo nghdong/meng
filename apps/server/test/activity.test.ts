@@ -94,6 +94,10 @@ describe('Test 35: counting active people', () => {
     await lane.send('GET', '/v1/me', { token: first });
     assert.equal((await lane.send('POST', '/v1/usage', { token: first, body: { entries: [{ lookupId: 'x' }] } })).status, 422);
     assert.equal((await lane.send('POST', '/v1/lookups', { token: first, body: { capture: { text: '' }, force: false } })).status, 422);
+    lane.script = async function* () { yield* []; throw new Error('provider down'); };
+    const failed = await lane.send('POST', '/v1/lookups', { token: first, body: { capture: capture(), force: false } });
+    assert.equal(failed.status, 200);
+    assert.equal(((await events(failed)).last.outcome as { kind: string }).kind, 'unanswered');
     assert.equal((await lane.send('POST', '/v1/usage', { token: second, body: usage })).status, 204);
     const { access } = await signIn(lane, 'alice');
     await lane.send('GET', '/v1/me', { token: access });

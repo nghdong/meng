@@ -1,7 +1,7 @@
 import type { Timestamp } from '@meng/domain';
 
-/** How many different principals the server saw in one period. `seen` counts any signed call, `lookup` only the lookup calls that succeeded
- *  (`POST /v1/lookups`, `POST /v1/drafts`, `POST /v1/usage`). Users and guests are counted apart, and a guest is a guest token, that is one
+/** How many different principals the server saw in one period. `seen` counts any signed call, `lookup` only the lookups that went through
+ *  (`POST /v1/lookups` that ended with an answer, `POST /v1/drafts` and `POST /v1/usage` that answered 2xx). Users and guests are counted apart, and a guest is a guest token, that is one
  *  install of the extension, not one person. `runs` is how many runs of the server saw someone in the period: each run counts its people
  *  afresh, so with `runs` above 1 a count is an upper bound. */
 export interface ActivityCounts { seenUsers: number; seenGuests: number; lookupUsers: number; lookupGuests: number; runs: number }
