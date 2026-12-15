@@ -13,15 +13,17 @@ import type { AnswerRule } from './rules.ts';
 import { ANSWER_RULES, checkAnswer } from './rules.ts';
 
 /**
- * Usage: bun tools/eval/run.ts [--models a,b] [--only case,case] [--repeat n] [--judge model | --no-judge] [--label text]
+ * Usage: bun tools/eval/run.ts [--models a,b] [--only case,case] [--repeat n] [--attempts n] [--judge model | --no-judge] [--label text]
  * Runs every case through the same `explain` and `parseAnswer` the server uses, checks each answer by rule,
  * has a Claude model grade the answers blind, and writes tools/eval/out/<time>.json. Needs MENG_ANTHROPIC_API_KEY and MENG_GEMINI_API_KEY.
  */
-interface ModelSpec { adapter: ProviderAdapter; key: string; thinkingLevel?: string }
+/** `price` is in micro USD per token, for a model the adapter has no price for. */
+interface ModelSpec { adapter: ProviderAdapter; key: string; thinkingLevel?: string; price?: TokenUsage }
 const MODELS: Record<string, ModelSpec> = {
   'claude-haiku-5-5': { adapter: anthropicAdapter, key: 'MENG_ANTHROPIC_API_KEY' },
   // Gemini 3.8 and 4 models refuse thinkingLevel 'minimal', the level the adapter sends for Gemini 3.5. 'low' is the lowest they take.
-  'gemini-3.8-flash': { adapter: googleAdapter, key: 'MENG_GEMINI_API_KEY', thinkingLevel: 'low' },
+  // Third-party listings of 2026-12-15, not Google's own page: $0.75 / $3.75 per million tokens, said to double on 2027-01-01.
+  'gemini-3.8-flash': { adapter: googleAdapter, key: 'MENG_GEMINI_API_KEY', thinkingLevel: 'low', price: { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 } },
   'gemini-4-hydrogen': { adapter: googleAdapter, key: 'MENG_GEMINI_API_KEY', thinkingLevel: 'low' },
   'gemini-3.5-flash-lite': { adapter: googleAdapter, key: 'MENG_GEMINI_API_KEY' },
 };
@@ -38,6 +40,9 @@ const models = (option('models')?.split(',') ?? DEFAULT_MODELS);
 const only = option('only')?.split(',');
 const judgeModel = args.includes('--no-judge') ? null : option('judge') ?? 'claude-opus-5-5';
 const label = option('label') ?? '';
+const ATTEMPTS = Math.max(1, Number(option('attempts') ?? 12));
+const ATTEMPT_MS = 90_000;
+const MAX_WAIT_S = 300;
 const repeat = Math.max(1, Number(option('repeat') ?? 1));
 const cases = CASES.filter((testCase) => only === undefined || only.includes(testCase.id));
 
@@ -114,7 +119,9 @@ async function lookup(model: string, testCase: EvalCase, trial: number): Promise
       row.raw = event.raw;
       row.stop = event.stop;
       row.usage = event.usage;
-      row.costMicroUsd = spec.adapter.costMicroUsd(model, event.usage);
+      const usage = event.usage;
+      row.costMicroUsd = spec.adapter.costMicroUsd(model, usage)
+        ?? (spec.price === undefined ? null : usage.input * spec.price.input + usage.output * spec.price.output + usage.cacheRead * spec.price.cacheRead + usage.cacheWrite * spec.price.cacheWrite);
       answer = parseAnswer(event.raw, event.contract);
       if (answer.kind === 'word') {
         const { sections } = answer;
@@ -161,12 +168,27 @@ function installRetryingFetch(): Map<string, { started: number; count: number }>
     if (model === null || spec === undefined) return plain(input, init);
     for (let attempt = 1; ; attempt++) {
       state.set(model, { started: performance.now(), count: attempt });
-      const response = await plain(input, { ...init, body });
-      if (![429, 500, 502, 503, 504, 529].includes(response.status) || attempt === 8) return response;
-      const text = await response.text().catch(() => '');
-      const asked = /"retryDelay":\s*"(\d+(?:\.\d+)?)s"/u.exec(text)?.[1] ?? response.headers.get('retry-after');
+      // A stalled request counts as a failed attempt. The cap also covers the stream, which ends well within it.
+      const stalled = AbortSignal.timeout(ATTEMPT_MS);
+      const signal = init?.signal === undefined || init.signal === null ? stalled : AbortSignal.any([init.signal, stalled]);
+      let status: number;
+      let asked: string | null | undefined = null;
+      try {
+        const response = await plain(input, { ...init, body, signal });
+        if (![429, 500, 502, 503, 504, 529].includes(response.status) || attempt === ATTEMPTS) return response;
+        const text = await response.text().catch(() => '');
+        status = response.status;
+        asked = /"retryDelay":\s*"(\d+(?:\.\d+)?)s"/u.exec(text)?.[1] ?? response.headers.get('retry-after');
+      } catch (error) {
+        if (!stalled.aborted || init?.signal?.aborted === true || attempt === ATTEMPTS) throw error;
+        status = 0;
+      }
       const wait = asked === null || asked === undefined ? Math.min(60, 5 * 2 ** (attempt - 1)) : Number(asked) + 1;
-      process.stderr.write(`${model}: HTTP ${response.status}, retry ${attempt} in ${wait}s\n`);
+      if (wait > MAX_WAIT_S) {
+        process.stderr.write(`${model}: HTTP ${status}, the vendor asks to wait ${Math.round(wait / 60)} minutes (a daily quota?); giving up on this lookup\n`);
+        return new Response(null, { status });
+      }
+      process.stderr.write(`${model}: ${status === 0 ? 'no answer' : `HTTP ${status}`}, retry ${attempt} in ${wait}s\n`);
       await new Promise((resolve) => setTimeout(resolve, wait * 1000));
     }
   };

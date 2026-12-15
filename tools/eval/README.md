@@ -8,7 +8,9 @@ bun tools/eval/run.ts --models gemini-4-hydrogen,claude-haiku-5-5 --repeat 2 --l
 bun tools/eval/run.ts --only plane-bank,saw-off --no-judge
 ```
 
-It needs `MENG_ANTHROPIC_API_KEY` and, for Gemini, `MENG_GEMINI_API_KEY`. One full run of 34 cases on two models costs a few cents for Haiku plus about $0.30 for the judge; Gemini on the free tier costs nothing but often answers 503, which the runner retries.
+It needs `MENG_ANTHROPIC_API_KEY` and, for Gemini, `MENG_GEMINI_API_KEY`. One run of 34 cases costs under one cent per model for the lookups and about $0.25 per model for the judge.
+
+The free tier of the Gemini API is not enough: it allows 20 requests a day per model (Gemini 3.8 Flash and Gemini 4 Hydrogen, December 2026), and it often answers 503 when the model is busy. A full run needs a key on a paid project. The runner retries 429 and 5xx answers, but gives up on a lookup when the vendor asks it to wait more than five minutes, which is what a spent daily quota looks like.
 
 ## What it does
 
