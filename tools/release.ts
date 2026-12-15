@@ -105,7 +105,10 @@ export function compatSource(server: string, client: string, routes: readonly st
   const lines = [
     `import type { Routes as Server } from '${server}';`, `import type { Routes as Client } from '${client}';`,
     // The server refuses a field it does not know, so every field the client may send, at any depth, must be one the server reads.
-    'type Known<S, C> = [C] extends [readonly (infer CI)[]] ? ([S] extends [readonly (infer SI)[]] ? Known<SI, CI> : false)',
+    // Each branch of a union the client may send must be known to some branch the server reads; null and undefined carry no field.
+    'type Known<S, C> = [Each<NonNullable<S>, NonNullable<C>>] extends [true] ? true : false;',
+    'type Each<S, C> = C extends unknown ? (true extends (S extends unknown ? One<S, C> : never) ? true : false) : never;',
+    'type One<S, C> = [C] extends [readonly (infer CI)[]] ? ([S] extends [readonly (infer SI)[]] ? Known<SI, CI> : false)',
     '  : [C] extends [object] ? ([S] extends [object] ? ([Exclude<keyof C, keyof S>] extends [never] ? All<{ [K in keyof C & keyof S]-?: Known<S[K], C[K]> }> : false) : true) : true;',
     'type All<T> = [T[keyof T]] extends [true] ? true : false;',
   ];
@@ -209,13 +212,13 @@ function compat(serverRef: string, clientRef: string): string[] {
   }
 }
 
-/** The extension builds users may still run: the last three `ext-v` tags, and the build in the store before the tags began
- *  (the commit that last set the version of `manifest.json`) until three tags exist. */
+/** The commit of extension 0.2.0, the build in the Chrome Web Store before the first `ext-v` tag. */
+export const STORE_BUILD = 'ba07174f5b3409d60a7a337e299b4576e8f358dc';
+
+/** The extension builds users may still run: the last three `ext-v` tags, and `STORE_BUILD` until three tags exist. */
 function recentClients(): string[] {
   const tags = nonEmpty(git('tag', '--list', 'ext-v*', '--sort=-version:refname')).slice(0, 3);
-  if (tags.length >= 3) return tags;
-  const floor = nonEmpty(git('log', '-1', '--format=%H', '-G"version"', '--', MANIFEST))[0];
-  return floor === undefined ? tags : [...tags, floor];
+  return tags.length >= 3 ? tags : [...tags, STORE_BUILD];
 }
 const at = (commit: string, path: string): string | null => {
   try {

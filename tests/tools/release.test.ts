@@ -116,6 +116,20 @@ test('compat runs tsc and catches each kind of break, and lets additions through
       "  'POST /v1/a': { request: { ids: { id: string }[]; strict: boolean }; response: { state: Open<'on' | 'off'> } };",
       "  'GET /v1/b': { request: null; response: { n: string } };",
     ].join('\n'));
+    const unions = wire('unions', [
+      "  'POST /v1/a': { request: { ids: { id: string }[] }; response: { state: Open<'on' | 'off'> } };",
+      "  'POST /v1/t': { request: { kind: 'a'; x: string } | { kind: 'b'; y: string }; response: null };",
+      "  'POST /v1/m': { request: { meta?: { a: string }; at: { b: string } | null }; response: null };",
+    ].join('\n'));
+    const unionsGrown = wire('unionsGrown', [
+      "  'POST /v1/t': { request: { kind: 'a'; x: string } | { kind: 'b'; y: string; z?: string }; response: null };",
+      "  'POST /v1/m': { request: { meta?: { a: string; c?: string }; at: { b: string; d?: string } | null }; response: null };",
+    ].join('\n'));
+    assert.deepEqual(checkCompat(unions, unions), [], 'a union, an optional object and a nullable object agree with themselves');
+    assert.deepEqual(checkCompat(unions, unionsGrown).sort(), [
+      'POST /v1/m: this client sends a field the server does not know',
+      'POST /v1/t: this client sends a field the server does not know',
+    ], 'a new field inside one branch of a union, an optional object or a nullable object');
     assert.deepEqual(checkCompat(grown, old), [], 'a new route, a new answer field and a grown Open list do not break an old client');
     assert.deepEqual(checkCompat(narrowed, old).sort(), [
       'GET /v1/b: this client cannot read what the server answers',
