@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { MANIFEST, PARTS, PRIVACY_FILES, RELEASE_TS, highestTag, nextVersion, permissionSurface, privacyProblem, releaseNotes, routeNames, compatSource, compatProblems, versionOfImage, WIRE } from '../../tools/release.ts';
+import { MANIFEST, PARTS, PRIVACY_FILES, RELEASE_TS, highestTag, nextVersion, permissionSurface, privacyProblem, releaseNotes, routeNames, compatSource, compatProblems, checkCompat, versionOfImage, WIRE } from '../../tools/release.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
 const manifestText = readFileSync(join(ROOT, MANIFEST), 'utf8');
@@ -92,4 +93,40 @@ test('a server release names the contract files that changed, ahead of the chang
   const live = releaseNotes('server', 'server-v0.3.0', ['Add a route'], null, ['packages/wire/src/index.ts'], 'server-v0.1.0');
   assert.match(live, /contract changed since server-v0\.1\.0/, 'the contract is compared with the server live on the VM');
   assert.match(live, /## Changes since server-v0\.3\.0/, 'the changes still list what is new since the last release');
+});
+
+test('compat runs tsc and catches each kind of break, and lets additions through', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'meng-compat-test-'));
+  const wire = (name: string, routes: string) => {
+    const file = join(dir, `${name}.ts`);
+    writeFileSync(file, `type Open<T extends string> = T | (string & { readonly __open?: never });\nexport interface Routes {\n${routes}\n}\n`);
+    return file;
+  };
+  try {
+    const old = wire('old', [
+      "  'POST /v1/a': { request: { ids: { id: string }[] }; response: { state: Open<'on' | 'off'> } };",
+      "  'GET /v1/b': { request: null; response: { n: number } };",
+    ].join('\n'));
+    const grown = wire('grown', [
+      "  'POST /v1/a': { request: { ids: { id: string; note?: string }[] }; response: { state: 'on' | 'off' | 'paused'; extra: string } };",
+      "  'GET /v1/b': { request: null; response: { n: number } };",
+      "  'GET /v1/c': { request: null; response: null };",
+    ].join('\n'));
+    const narrowed = wire('narrowed', [
+      "  'POST /v1/a': { request: { ids: { id: string }[]; strict: boolean }; response: { state: Open<'on' | 'off'> } };",
+      "  'GET /v1/b': { request: null; response: { n: string } };",
+    ].join('\n'));
+    assert.deepEqual(checkCompat(grown, old), [], 'a new route, a new answer field and a grown Open list do not break an old client');
+    assert.deepEqual(checkCompat(narrowed, old).sort(), [
+      'GET /v1/b: this client cannot read what the server answers',
+      'POST /v1/a: the server refuses the request this client sends',
+    ]);
+    assert.deepEqual(checkCompat(old, grown).sort(), [
+      'GET /v1/c: the server has no such route',
+      'POST /v1/a: this client cannot read what the server answers',
+      'POST /v1/a: this client sends a field the server does not know',
+    ], 'a new client against an old server: a missing route, an answer field it expects, and an optional field deep in a list');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

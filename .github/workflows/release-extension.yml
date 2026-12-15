@@ -55,7 +55,9 @@ jobs:
         if: ${{ !inputs.skip_server_check }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun tools/release.ts compat --live "$(deploy/gcp/live-image.sh)" --client .
+        run: |
+          live=$(deploy/gcp/live-image.sh)
+          bun tools/release.ts compat --live "$live" --client .
       # manifest.json holds a floor: the version already in the store when the tags began.
       - id: version
         env:

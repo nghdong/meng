@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -102,13 +102,20 @@ export function routeNames(wireSource: string): string[] {
 /** A file that type-checks only if a client can talk to a server: the server has every route the client calls,
  *  takes the client's request, and answers what the client reads. `Open` lists stay open, so a new value is not a break. */
 export function compatSource(server: string, client: string, routes: readonly string[]): string {
-  const lines = [`import type { Routes as Server } from '${server}';`, `import type { Routes as Client } from '${client}';`];
+  const lines = [
+    `import type { Routes as Server } from '${server}';`, `import type { Routes as Client } from '${client}';`,
+    // The server refuses a field it does not know, so every field the client may send, at any depth, must be one the server reads.
+    'type Known<S, C> = [C] extends [readonly (infer CI)[]] ? ([S] extends [readonly (infer SI)[]] ? Known<SI, CI> : false)',
+    '  : [C] extends [object] ? ([S] extends [object] ? ([Exclude<keyof C, keyof S>] extends [never] ? All<{ [K in keyof C & keyof S]-?: Known<S[K], C[K]> }> : false) : true) : true;',
+    'type All<T> = [T[keyof T]] extends [true] ? true : false;',
+  ];
   for (const route of routes) {
     const name = JSON.stringify(route);
     lines.push(
       `export const has${lines.length}: keyof Server = ${name};`,
       `export const takes${lines.length}: Server[${name} & keyof Server]['request'] = null as unknown as Client[${name}]['request'];`,
       `export const answers${lines.length}: Client[${name}]['response'] = null as unknown as Server[${name} & keyof Server]['response'];`,
+      `export const knows${lines.length}: Known<Server[${name} & keyof Server]['request'], Client[${name}]['request']> = true;`,
     );
   }
   return `${lines.join('\n')}\n`;
@@ -123,6 +130,7 @@ export function compatProblems(source: string, tscOutput: string): string[] {
     const route = /"([^"]+)"/.exec(line)?.[1] ?? '?';
     const kind = line.startsWith('export const has') ? 'the server has no such route'
       : line.startsWith('export const takes') ? 'the server refuses the request this client sends'
+      : line.startsWith('export const knows') ? 'this client sends a field the server does not know'
       : 'this client cannot read what the server answers';
     problems.add(`${route}: ${kind}`);
   }
@@ -150,6 +158,7 @@ export function privacyProblem(before: string, after: string, changed: readonly 
     + 'the privacy page names every host the extension talks to, and STORE.md holds the justification the Chrome Web Store asks for each permission';
 }
 
+const ROOT = join(import.meta.dirname, '..');
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' });
 const nonEmpty = (text: string): string[] => text.split('\n').filter((line) => line !== '');
 
@@ -157,7 +166,7 @@ const nonEmpty = (text: string): string[] => text.split('\n').filter((line) => l
 function snapshot(ref: string, dir: string): string {
   mkdirSync(dir, { recursive: true });
   if (ref === '.') {
-    execFileSync('cp', ['-R', '--parents', 'packages/wire/src', 'packages/domain/src', dir]);
+    for (const path of ['packages/wire/src', 'packages/domain/src']) cpSync(path, join(dir, path), { recursive: true });
   } else {
     try {
       git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
@@ -171,17 +180,15 @@ function snapshot(ref: string, dir: string): string {
   return wire;
 }
 
-/** The problems of a client of `clientRef` talking to a server of `serverRef`; empty when they agree. */
-function compat(serverRef: string, clientRef: string): string[] {
-  const dir = mkdtempSync(join(tmpdir(), 'meng-compat-'));
+/** The problems of a client whose `Routes` live in the file `client` talking to a server whose `Routes` live in `server`; empty when they agree. */
+export function checkCompat(server: string, client: string): string[] {
+  const dir = mkdtempSync(join(tmpdir(), 'meng-compat-check-'));
   try {
-    const server = snapshot(serverRef, join(dir, 'server'));
-    const client = snapshot(clientRef, join(dir, 'client'));
     const source = compatSource(server, client, routeNames(readFileSync(client, 'utf8')));
     writeFileSync(join(dir, 'compat.ts'), source);
-    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ extends: join(process.cwd(), 'tsconfig.base.json'), files: ['compat.ts'] }));
+    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ extends: join(ROOT, 'tsconfig.base.json'), files: ['compat.ts'] }));
     try {
-      execFileSync(join(process.cwd(), 'node_modules/.bin/tsc'), ['-p', dir], { encoding: 'utf8' });
+      execFileSync(join(ROOT, 'node_modules/.bin/tsc'), ['-p', dir], { encoding: 'utf8' });
       return [];
     } catch (error) {
       const out = String((error as { stdout?: unknown }).stdout ?? '');
@@ -193,10 +200,22 @@ function compat(serverRef: string, clientRef: string): string[] {
   }
 }
 
-/** The extension builds users may still run: the last three `ext-v` tags, or the commit that set the version in the store before the tags began. */
+function compat(serverRef: string, clientRef: string): string[] {
+  const dir = mkdtempSync(join(tmpdir(), 'meng-compat-'));
+  try {
+    return checkCompat(snapshot(serverRef, join(dir, 'server')), snapshot(clientRef, join(dir, 'client')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The extension builds users may still run: the last three `ext-v` tags, and the build in the store before the tags began
+ *  (the commit that last set the version of `manifest.json`) until three tags exist. */
 function recentClients(): string[] {
   const tags = nonEmpty(git('tag', '--list', 'ext-v*', '--sort=-version:refname')).slice(0, 3);
-  return tags.length > 0 ? tags : [git('log', '-1', '--format=%H', '-G"version"', '--', MANIFEST).trim()];
+  if (tags.length >= 3) return tags;
+  const floor = nonEmpty(git('log', '-1', '--format=%H', '-G"version"', '--', MANIFEST))[0];
+  return floor === undefined ? tags : [...tags, floor];
 }
 const at = (commit: string, path: string): string | null => {
   try {
