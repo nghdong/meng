@@ -242,7 +242,7 @@ export function inProcessServer(options: { origin?: string; port?: number; limit
   let floor = 0;
   const clock = { now: () => Math.max(Date.now(), floor) as Timestamp };
   let snapshots = 0;
-  const rateLimiter = options.limits === false ? { check: () => true } : memoryRateLimiter(clock);
+  const rateLimiter = options.limits === false ? { check: () => true, allows: () => true } : memoryRateLimiter(clock);
   const provider = fakeProvider({ delayMs: 0, log: () => {} });
   let hold: Promise<void> | null = null;
   const held: ProviderAdapter = {

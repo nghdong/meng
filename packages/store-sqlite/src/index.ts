@@ -6,10 +6,11 @@ import type { LookupIndex, Reads, Store, Tx, VaultTx } from '@meng/core';
 import { userIdOf } from '@meng/core/accounts';
 import type { Account, AccountsTx, Grant } from '@meng/core/accounts';
 import type { LedgerTx } from '@meng/core/billing';
+import type { ReportReads, ReportSummary, ReportsTx, StoredReport } from '@meng/core/reports';
 import type {
   ChangeBody, ChangeId, ClientId, ContractId, Digest, DictionaryEntry, Entity, EntityFamily, ErasedLookup, GrantId, GuestId, IgnoreRule, ImportEntity,
   LedgerEntry, LedgerPrincipal, LemmaKey, LibraryReads, LoggedChange, Lookup, LookupFacts, LookupId, LookupKeys, LookupQuery, MengError, PageKey, PayerSource, PlaceKey, QuotaKey,
-  RecallCandidate, Rev, SpotKey, Timestamp, TokenUsage, UserId, VaultHead, Word, WordKey, WordStats, WordSummary,
+  RecallCandidate, ReportId, ReportImageType, ReportKind, Rev, SpotKey, Timestamp, TokenUsage, UserId, VaultHead, Word, WordKey, WordStats, WordSummary,
 } from '@meng/domain';
 import {
   KEYS_VERSION, LIFETIME, LIMITS, captureOf, deriveKeys, entityBytes, entityStamp, foldSearch, ignoreRulePage, includesFolded, keepsStatus, lookupCursor, moveDigest,
@@ -130,6 +131,16 @@ export const MIGRATIONS: readonly string[] = [`
 `,
 `CREATE INDEX ix_lookups_lemma_id ON lookups (user_id, lemma, id, spot_key) WHERE lemma IS NOT NULL;
 CREATE INDEX ix_lookups_meaning ON lookups (user_id, lemma, id) WHERE lemma IS NOT NULL AND hidden = 0 AND facts ->> '$.answer.kind' = 'word';`,
+`CREATE TABLE reports (
+  id TEXT PRIMARY KEY, at INTEGER NOT NULL, sender TEXT NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL, reply_to TEXT,
+  details TEXT NOT NULL, bytes INTEGER NOT NULL
+) STRICT;
+CREATE INDEX ix_reports_at ON reports (at);
+CREATE INDEX ix_reports_sender ON reports (sender);
+CREATE TABLE report_images (
+  report_id TEXT NOT NULL REFERENCES reports (id) ON DELETE CASCADE, position INTEGER NOT NULL, type TEXT NOT NULL, name TEXT NOT NULL, data BLOB NOT NULL,
+  PRIMARY KEY (report_id, position)
+) STRICT;`,
 ];
 
 /** On macOS, Bun uses the system SQLite, which keeps the `-wal` and `-shm` files after the last close unless this is off. */
@@ -259,7 +270,7 @@ function storeOn(db: Database): Store {
 }
 
 function txOn(sql: Sql): Tx {
-  return { vault: (owner) => vaultOn(sql, owner), ledger: ledgerOn(sql), accounts: accountsOn(sql) };
+  return { vault: (owner) => vaultOn(sql, owner), ledger: ledgerOn(sql), accounts: accountsOn(sql), reports: reportsOn(sql) };
 }
 
 interface LedgerRow {
@@ -355,6 +366,7 @@ function accountsOn(sql: Sql): AccountsTx {
       const found = accountOf(sql, user);
       if (found === null) return;
       sql.run('DELETE FROM users WHERE id = ?', user);
+      sql.run('DELETE FROM reports WHERE sender = ?', `u:${user}`);
       sql.run('INSERT INTO closed_accounts (quota_key, count) VALUES (?, 1) ON CONFLICT (quota_key) DO UPDATE SET count = count + 1', found.quota);
     },
     createGrant(grant, secretHash) {
@@ -369,6 +381,62 @@ function accountsOn(sql: Sql): AccountsTx {
     revokeGrant: (id, at) => sql.run('UPDATE grants SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', at, id),
   };
 }
+
+interface ReportRow { id: string; at: number; sender: string; kind: string; message: string; reply_to: string | null; details: string; bytes: number }
+const REPORT_COLUMNS = 'id, at, sender, kind, message, reply_to, details, bytes';
+function reportsOn(sql: Sql): ReportsTx {
+  return {
+    has: (id) => sql.get('SELECT 1 FROM reports WHERE id = ?', id) !== undefined,
+    add(report, bytes) {
+      sql.run(`INSERT INTO reports (${REPORT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        report.id, report.at, report.sender, report.kind, report.message, report.replyTo, JSON.stringify(report.details), bytes);
+      report.images.forEach((image, position) => {
+        sql.run('INSERT INTO report_images (report_id, position, type, name, data) VALUES (?, ?, ?, ?, ?)', report.id, position, image.type, image.name, image.bytes);
+      });
+    },
+    remove: (id, sender) => sql.get('DELETE FROM reports WHERE id = ? AND sender = ? RETURNING id', id, sender) !== undefined,
+    purge: (before) => sql.all('DELETE FROM reports WHERE at < ? RETURNING id', before).length,
+    bytes: (since) => sql.get<{ total: number | null }>('SELECT SUM(bytes) AS total FROM reports WHERE at >= ?', since ?? 0)?.total ?? 0,
+    trim: (keep) => sql.all(
+      `DELETE FROM reports WHERE id IN (SELECT id FROM (SELECT id, SUM(bytes) OVER (ORDER BY at DESC, id DESC) AS running FROM reports) WHERE running > ?)
+       RETURNING id`, keep).length,
+  };
+}
+function reportReadsOn(sql: Sql): ReportReads {
+  return {
+    reports(cursor, limit) {
+      const take = pageLimit(limit, BATCH_PAGE);
+      const [at, id] = reportCursorOf(cursor);
+      const rows = sql.all<ReportRow & { images: number }>(
+        `SELECT ${REPORT_COLUMNS}, (SELECT COUNT(*) FROM report_images WHERE report_id = reports.id) AS images FROM reports
+         WHERE (at, id) < (?, ?) ORDER BY at DESC, id DESC LIMIT ?`, at, id, take);
+      const items = rows.map((row): ReportSummary => ({ ...summaryOf(row), images: row.images, bytes: row.bytes }));
+      const last = items.at(-1);
+      return { items, next: items.length === take && last !== undefined ? `${last.at}:${last.id}` : null };
+    },
+    report(id) {
+      const row = sql.get<ReportRow>(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = ?`, id);
+      if (row === undefined) return null;
+      const images = sql.all<{ type: string; name: string; data: Uint8Array }>('SELECT type, name, data FROM report_images WHERE report_id = ? ORDER BY position', id);
+      return {
+        ...summaryOf(row), details: JSON.parse(row.details) as StoredReport['details'],
+        images: images.map((image) => ({ type: image.type as ReportImageType, name: image.name, bytes: new Uint8Array(image.data) })),
+      };
+    },
+  };
+}
+function reportCursorOf(cursor: string | null): [number, string] {
+  if (cursor === null) return [Number.MAX_SAFE_INTEGER, ''];
+  const match = /^([0-9]+):(.+)$/.exec(cursor);
+  if (match === null) {
+    const invalid: MengError = { code: 'invalid_request', message: `invalid report cursor ${cursor}` };
+    throw invalid;
+  }
+  return [Number(match[1]), match[2] as string];
+}
+const summaryOf = (row: ReportRow) => ({
+  id: row.id as ReportId, at: row.at as Timestamp, sender: row.sender, kind: row.kind as ReportKind, message: row.message, replyTo: row.reply_to,
+});
 
 const dayOf = (at: Timestamp): string => new Date(at).toISOString().slice(0, 10);
 const monthOf = (at: Timestamp): string => new Date(at).toISOString().slice(0, 7);
@@ -413,6 +481,7 @@ function readsOn(sql: Sql, snapshot: <T>(read: () => T) => T): Reads {
     }
   };
   return {
+    ...reportReadsOn(sql),
     account: (user) => accountOf(sql, user),
     grantBySecret(secretHash) {
       const row = sql.get<GrantRow>(`SELECT ${GRANT_COLUMNS} FROM grants WHERE secret_hash = ?`, secretHash);

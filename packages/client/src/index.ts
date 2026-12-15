@@ -1,7 +1,7 @@
 import type {
   Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView,
   IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig,
-  TextQuoteAnchor, Timestamp, WordKey, WordStatus,
+  ReportDraft, ReportId, ReportReceipt, TextQuoteAnchor, Timestamp, WordKey, WordStatus,
 } from '@meng/domain';
 import type { KeyCheck } from '@meng/providers';
 import { BATCH, chunk, decodeExport, encodeExportHeader, encodeExportLines } from '@meng/wire';
@@ -99,6 +99,11 @@ export interface Meng extends MengLibrary {
   /** Asks the vendor whether it takes `apiKey`, with a request that costs nothing. Saves nothing. */
   checkKey(provider: ProviderId, apiKey: string): Promise<KeyCheck>;
   switchBackend(): Promise<void>;
+  /** Sends a report from the report page, with the session's token, or with the guest token on a device with no session.
+   *  A server that does not take reports yet gives 'server_too_old'. */
+  report(draft: ReportDraft): Promise<ReportReceipt>;
+  /** Deletes a report this device's account or guest sent. */
+  withdrawReport(id: ReportId): Promise<void>;
   onChange(listener: (notice: ChangeNotice) => void): void;
 }
 

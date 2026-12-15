@@ -1,6 +1,6 @@
 import type { PageMarks } from '@meng/client';
 import type { PageKey, PageRef } from '@meng/domain';
-import type { BackgroundNotice, ExtensionPrefs, PageState, PanelRequest, SurfaceNotice } from '../protocol.ts';
+import type { BackgroundNotice, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, SurfaceNotice } from '../protocol.ts';
 
 export interface Link {
   marks(page: PageRef): Promise<PageMarks>;
@@ -14,6 +14,7 @@ export interface View {
   state(): PageState;
   focus(lookupId: PageState['places'][number]['lookupId'], occurrence: number): void;
   lookUpHere(lookupId: PageState['places'][number]['lookupId'], occurrence: number): void;
+  lastLookup(): LookupSnapshot | null;
 }
 export interface Surroundings { top: boolean; tabId: number | null; pageKey: (page: PageRef) => PageKey }
 
@@ -22,6 +23,8 @@ export interface Channel {
   redraw(): void;
   hasMarks(): boolean;
   prefs(): ExtensionPrefs;
+  /** The last lookup of this surface, for a report opened from it. */
+  lastLookup(): LookupSnapshot | null;
 }
 
 export async function openChannel(link: Link, view: View, around: Surroundings): Promise<Channel> {
@@ -69,6 +72,13 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
         respond(view.state());
         return false;
       }
+      case 'last_lookup': {
+        const request = typed as Extract<PanelRequest, { type: 'last_lookup' }>;
+        const last = view.lastLookup();
+        if (last === null || (around.tabId !== null && around.tabId !== request.tabId)) return false;
+        respond(last);
+        return false;
+      }
       default:
         return false;
     }
@@ -76,5 +86,5 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
   const loaded = await link.prefs();
   prefs ??= loaded;
   await refresh();
-  return { refresh, redraw, hasMarks, prefs: () => prefs ?? loaded };
+  return { refresh, redraw, hasMarks, prefs: () => prefs ?? loaded, lastLookup: () => view.lastLookup() };
 }

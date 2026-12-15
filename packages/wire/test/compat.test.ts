@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type {
-  Capture, Change, ChangeId, ContractId, GrantId, ImportEntity, LemmaKey, LookupDraft, LookupEvent, LookupId, Me, MengError, Rev, SyncCursor, Timestamp, UsageReport, WordKey, WordQuery,
+  Capture, Change, ChangeId, ContractId, GrantId, ImportEntity, LemmaKey, LookupDraft, LookupEvent, LookupId, Me, MengError, ReportId, Rev, SyncCursor, Timestamp, UsageReport, WordKey, WordQuery,
 } from '@meng/domain';
 import { LIMITS } from '@meng/domain';
 import type { RouteName, Routes } from '../src/index.ts';
@@ -84,6 +84,12 @@ const requests = {
   'GET /v1/grants': null,
   'DELETE /v1/grants/{id}': { id: 'grant/1 x' as GrantId },
   'GET /v1/budget': null,
+  'POST /v1/reports': {
+    kind: 'bug', message: 'Bấm M thì popup không hiện', replyTo: 'ban@vidu.com',
+    details: [{ key: 'meng', value: '0.2.0' }, { key: 'errors', value: '20:02 popup internal' }],
+    images: [{ type: 'image/png', name: 'anh.png', data: 'iVBORw0KGgo=' }],
+  },
+  'DELETE /v1/reports/{id}': { id: 'M-7K2Q9X' as ReportId },
   'GET /v1/config': null,
   'POST /oauth/token': { grant_type: 'authorization_code', code: 'c', code_verifier: 'v' },
   'POST /oauth/revoke': null,

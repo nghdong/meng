@@ -2,7 +2,7 @@ import type { ClientLookupEvent } from '@meng/client';
 import type { Capture } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
-import type { ContentRequest, ExtensionPrefs, LookupPortRequest } from '../protocol.ts';
+import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
 import type { Channel, Link } from './channel.ts';
 import { openChannel } from './channel.ts';
@@ -10,6 +10,7 @@ import type { Regions } from './marks.ts';
 import { createMarker } from './marks.ts';
 import type { Anchor, PopupAction } from './popup.ts';
 import { createPopup, markModel } from './popup.ts';
+import { snapshotOf } from './snapshot.ts';
 import type { Surface, TextIndex } from './surface.ts';
 
 /** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
@@ -21,6 +22,8 @@ export interface SurfaceDeps {
   link: Link;
   top: boolean;
   tabId: number | null;
+  /** Which surface this is, for the error log and the report page: a web page's popup, or Meng's PDF reader. */
+  where: 'popup' | 'pdf';
   connect(): PortLike;
   /** False once the extension has been updated or reloaded under this page. */
   alive(): boolean;
@@ -51,21 +54,35 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   /** Lookups still streaming, and those discarded meanwhile: a discard waits for `settled`, since the lookup is saved only then. */
   const streaming = new Set<string>();
   const discardOnSettle = new Set<string>();
+  /** The last lookup and the last error of this surface, kept only in this frame's memory until the user opens the report page from here. */
+  let last: LookupSnapshot | null = null;
+  let lastError: ErrorLogEntry | null = null;
+  const logError = (code: string): void => {
+    lastError = { code, at: Date.now(), surface: deps.where };
+    if (code !== EXTENSION_RELOADED) deps.request({ type: 'log_error', code, surface: deps.where }).catch(() => {});
+  };
+  const fail = (error: { code: string; message: string }): void => {
+    logError(error.code);
+    popup.fail(error);
+  };
   const lookUp = (capture: Capture, anchor: Anchor, force: boolean, quota = false): void => {
     popup.hideBubble();
+    const page = capture.page;
+    last = snapshotOf(capture, anchor instanceof Range ? anchor : null, page.kind === 'web' ? page.url : page.url ?? `pdf:${page.fingerprint}`);
     shown = { capture, lookupId: capture.id, anchor };
     popup.open(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null });
     let port: PortLike;
     try {
       port = deps.connect();
     } catch {
-      popup.fail(RELOADED);
+      fail(RELOADED);
       return;
     }
     streaming.add(capture.id);
     port.onEvent((event) => {
       if (shown?.lookupId === capture.id) popup.apply(event);
       if (event.type === 'settled') {
+        if (event.error !== null) logError(String(event.error.code));
         port.close();
         streaming.delete(capture.id);
         if (discardOnSettle.delete(capture.id)) void send({ type: 'discard', id: capture.id }).then(() => channel.refresh(), () => {});
@@ -76,18 +93,18 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     port.onClose(() => {
       if (!streaming.delete(capture.id)) return;
       discardOnSettle.delete(capture.id);
-      if (shown?.lookupId === capture.id) popup.fail(deps.alive() ? INTERRUPTED : RELOADED);
+      if (shown?.lookupId === capture.id) fail(deps.alive() ? INTERRUPTED : RELOADED);
     });
     try {
       port.post(quota ? { capture, force, quota } : { capture, force });
     } catch {
       streaming.delete(capture.id);
-      popup.fail(RELOADED);
+      fail(RELOADED);
     }
   };
   /** A call to the background. Once the extension has reloaded under this page, the open card says to reload the page. */
   const send = (request: ContentRequest): Promise<unknown> => deps.request(request).catch((error: unknown) => {
-    if (typeof error === 'object' && error !== null && 'code' in error && error.code === EXTENSION_RELOADED) popup.fail(RELOADED);
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === EXTENSION_RELOADED) fail(RELOADED);
     throw error;
   });
   const act = (action: PopupAction): void => {
@@ -123,6 +140,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       case 'update':
         send({ type: action }).catch(() => {});
         return;
+      case 'report':
+        send({ type: 'open_report', opening: { from: deps.where, kind: 'bug', error: lastError, spot: last, url: last?.url ?? null, lookup: null } }).catch(() => {});
+        return;
       case 'reload':
         location.reload();
     }
@@ -149,6 +169,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
     },
     state: () => marker.state(surface.pageRef()),
+    lastLookup: () => last,
     focus: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => { marker.focus(lookupId, occurrence); },
     lookUpHere: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => {
       const place = marker.focus(lookupId, occurrence);

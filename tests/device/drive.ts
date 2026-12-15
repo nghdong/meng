@@ -290,7 +290,7 @@ async function startServer(mode: string): Promise<{ origin: string; server: Test
     server = inProcessServer({ origin, port, env, ...(unlimited ? { limits: false } : {}) });
     const app = flags['discard-stream'] ? createApp({
       config: pinnedServerConfig(origin, port, server.file, env), store: server.store, clock: { now: () => Date.now() as Timestamp },
-      rateLimiter: { check: () => true }, idp: fakeGoogle(), providers: { anthropic: heldAfterFirstChunk(fakeProvider({ delayMs: 0, log: () => {} })) },
+      rateLimiter: { check: () => true, allows: () => true }, idp: fakeGoogle(), providers: { anthropic: heldAfterFirstChunk(fakeProvider({ delayMs: 0, log: () => {} })) },
     }) : server.app;
     const { server: http } = await listen(app, port, '127.0.0.1');
     atExit(() => { http.closeAllConnections(); http.close(); });

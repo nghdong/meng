@@ -23,7 +23,7 @@ cd apps/extension/dist-store && zip -r ../meng-store.zip . && cd -
 - Icon: `assets/brand/app-icon/icon-128.png`, drawn from `packages/ui/src/assets/logos/app-icon.svg` (128 and 48) and `app-icon-small.svg` (32 and 16).
 - Screenshots: 1 to 5, 1280x800 or 640x400, of the real extension: the lookup popup on an English article, the underline and its hover card, the side panel, the PDF viewer, and the options page in both languages. Since 0.2.0 they are framed in the Landing look of Meng 2 (cream, ink borders, hard shadows, Dela Gothic One titles).
 - Small promo tile: 440x280.
-- Homepage: https://meng.nguyenhuydong.com. Support: https://github.com/nghdong/meng/issues.
+- Homepage: https://meng.nguyenhuydong.com. Support: https://meng.nguyenhuydong.com/support (`apps/landing/support.html`).
 
 ## Privacy tab
 
@@ -54,6 +54,8 @@ cd apps/extension/dist-store && zip -r ../meng-store.zip . && cd -
 - Web history: the URL of the page where a lookup happened, saved with the lookup.
 
 The PDF viewer's highlights, notes, reading position and list of recent files (file names, the URLs of web files, the handles of local files) stay on the device and are never sent, so they are not collected data. Opening a recent web file again opens its URL in a background tab, which needs no extra permission.
+
+The "Report a problem or share an idea" page (`report.html`) sends a report to the Meng server only when the user clicks Send, after showing every line it sends. Its data falls under the boxes above: the reply email (personally identifiable information), the spot around the last lookup and the page host or URL, both off by default (website content, web history). Screenshots are files the user picks; the extension never captures a tab, so no permission is added. The message is written to the developer, not between people, so it is not personal communications. Reports are kept 90 days.
 
 Leave the others unticked (health, financial, personal communications, location, user activity). Certify all three statements: no sale to third parties, no use unrelated to the single purpose, no use for credit decisions.
 
