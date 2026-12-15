@@ -90,7 +90,7 @@ jobs:
           DEPLOY: ${{ inputs.deploy }}
         run: |
           bun tools/release.ts notes --since "$PREVIOUS" --part server --image "$IMAGE" > notes.md
-          set -- --target "$GITHUB_SHA" --title "Server $TAG" --notes-file notes.md
+          set -- --target "$GITHUB_SHA" --title "Server v${TAG#server-v}" --notes-file notes.md
           if [ "$DEPLOY" = true ]; then set -- "$@" --prerelease; else set -- "$@" --latest; fi
           gh release create "$TAG" "$@"
 
