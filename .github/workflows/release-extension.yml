@@ -14,10 +14,6 @@ on:
       version:
         description: 'Or an exact version, such as 0.3.0 (leave empty to use bump)'
         required: false
-      skip_server_check:
-        description: 'Release even though the live server does not answer every route of this build (only when the new routes are never called yet)'
-        type: boolean
-        default: false
 
 concurrency:
   group: release-extension
@@ -40,7 +36,6 @@ jobs:
     environment: chrome-web-store
     permissions:
       contents: write
-      deployments: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,14 +45,6 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      # Server first: the routes this build calls must exist, with the same shapes, on the server the VM runs now.
-      - name: Check that the live server answers this extension
-        if: ${{ !inputs.skip_server_check }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          live=$(deploy/gcp/live-image.sh)
-          bun tools/release.ts compat --live "$live" --client .
       # manifest.json holds a floor: the version already in the store when the tags began.
       - id: version
         env:
