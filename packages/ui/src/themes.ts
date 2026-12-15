@@ -34,10 +34,27 @@ export const MENG_SHADOWS = {
 
 type Line = { color: string; style: 'wavy' | 'solid' | 'dotted'; thickness: string };
 
+/** The popup sits on someone else's page, mostly white: warm beige lines and fills read as an ivory film there, so its greys are neutral (Đông, 15/12/2026). Meng's red stays the one accent. */
+export const PAGE_GREYS = {
+  ink: '#141416',
+  inkSoft: '#4a4a52',
+  inkMuted: '#6b6b73',
+  sunk: '#f0f0f2',
+  sunkHover: '#e6e6e9',
+  hover: '#f6f6f7',
+  line: '#e1e1e5',
+  lineSoft: '#ececef',
+  quiet: '#f4f4f6',
+  redSoft: '#fdecea',
+  jadeSoft: '#e3f2ea',
+} as const;
+
 /** What the content script draws on someone else's page: the popup, the M button and the underline. */
 export interface PageStyle {
   /** Generic families only, since a page's `@font-face` can redefine any named family, even in a shadow root. */
   font: string;
+  /** The word looked up, at the head of the card. Generic families only, as for `font`. */
+  headwordFont: string;
   radius: string;
   controlRadius: string;
   background: string;
@@ -63,7 +80,7 @@ export interface PageStyle {
   success: string;
   successBackground: string;
   tooltipBackground: string;
-  /** The filled pin and the AI sparkle. */
+  /** The filled pin and the line under the open tab. */
   accent: string;
   /** The dot on the backup key icon. */
   warning: string;
@@ -78,32 +95,33 @@ export interface PageStyle {
 
 export const PAGE_STYLE: PageStyle = {
   font: 'system-ui, sans-serif',
+  headwordFont: 'ui-serif, serif',
   radius: '12px',
   controlRadius: '8px',
   background: MENG_COLORS.surface,
-  foreground: MENG_COLORS.ink,
-  muted: MENG_COLORS.sunk,
-  mutedHover: MENG_COLORS.sunkHover,
-  mutedForeground: MENG_COLORS.inkSoft,
-  faintForeground: MENG_COLORS.inkMuted,
-  hover: MENG_COLORS.paper,
+  foreground: PAGE_GREYS.ink,
+  muted: PAGE_GREYS.sunk,
+  mutedHover: PAGE_GREYS.sunkHover,
+  mutedForeground: PAGE_GREYS.inkSoft,
+  faintForeground: PAGE_GREYS.inkMuted,
+  hover: PAGE_GREYS.hover,
   primary: MENG_COLORS.redDeep,
   primaryHover: MENG_COLORS.redPress,
   primaryForeground: MENG_COLORS.onRed,
-  border: MENG_COLORS.hair,
-  divider: MENG_COLORS.hairSoft,
+  border: PAGE_GREYS.line,
+  divider: PAGE_GREYS.lineSoft,
   error: MENG_COLORS.redPress,
-  limitBackground: MENG_COLORS.cream,
-  errorBackground: MENG_COLORS.redSoft,
+  limitBackground: PAGE_GREYS.quiet,
+  errorBackground: PAGE_GREYS.redSoft,
   success: MENG_COLORS.jade,
-  successBackground: MENG_COLORS.jadeSoft,
-  tooltipBackground: MENG_COLORS.night,
-  accent: MENG_COLORS.yellow,
+  successBackground: PAGE_GREYS.jadeSoft,
+  tooltipBackground: PAGE_GREYS.ink,
+  accent: MENG_COLORS.redDeep,
   warning: MENG_COLORS.amber,
-  shadow: MENG_SHADOWS.float,
+  shadow: '0 1px 2px rgba(16,16,20,.06), 0 12px 32px rgba(16,16,20,.14)',
   bubbleShadow: MENG_SHADOWS.bubble,
   mark: { color: MENG_COLORS.red, style: 'wavy', thickness: '2px' },
   pending: { color: MENG_COLORS.bronze, style: 'dotted', thickness: '2px' },
-  focusRing: MENG_COLORS.ink,
+  focusRing: PAGE_GREYS.ink,
   focusBackground: 'rgba(255, 210, 63, 0.45)',
 };

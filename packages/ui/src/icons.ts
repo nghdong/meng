@@ -67,8 +67,9 @@ const KEY: IconNode = [
   ['path', { d: 'm21 2-9.6 9.6' }],
   ['circle', { cx: '7.5', cy: '15.5', r: '5.5' }],
 ];
-/** The Lucide icons the content script draws on a page: the popup's tabs, its three actions, the pin, the backup key and the two kinds of notice. */
+/** The Lucide icons the content script draws on a page: the sign of the AI's meaning, the popup's tabs, its three actions, the pin, the backup key and the two kinds of notice. */
 export const PAGE_ICONS = {
+  ai: AI_WAIT_NODE.map(({ d }) => ['path', { d }] as IconNode[number]),
   explanation: Lightbulb, translation: Languages, dictionary: BookOpen, pin: Pin,
   details: PanelRight, again: RotateCw, discard: Trash, key: KEY, limit: Hourglass, error: TriangleAlert, check: Check,
 } as const satisfies Record<string, IconNode>;

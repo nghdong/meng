@@ -5,9 +5,9 @@ import type { MarkView } from '@meng/client';
 import { translator } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi } from '../src/content/popup.ts';
 import { EXTENSION_RELOADED } from '../src/protocol.ts';
-import { bubbleSpot, cardSpot, endRect, pointerIn, dictionaryRows, markModel, noticeOf, popupCss, signInNotice, viewOf } from '../src/content/popup.ts';
+import { bubbleSpot, cardSpot, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf } from '../src/content/popup.ts';
 
-const GENERIC = new Set(['system-ui', 'sans-serif']);
+const GENERIC = new Set(['system-ui', 'sans-serif', 'ui-serif', 'serif']);
 
 const familiesOf = (css: string): string[] => [...css.matchAll(/\bfont(-family)?\s*:\s*([^;}]+)/g)].flatMap(([, longhand, value = '']) => {
   const list = longhand === undefined ? value.replace(/^.*?\d+(?:\.\d+)?(?:px|em|rem|%)(?:\s*\/\s*[\d.]+\w*)?\s+/, '') : value;
@@ -20,9 +20,11 @@ test('the popup and the M button drawn on a page use only generic font families'
   assert.deepEqual(families.filter((family) => !GENERIC.has(family)), [], 'a named family, which a page\'s @font-face can redefine');
 });
 
-test('the popup is the calm Meng 2 frame: a 1px hairline, a soft shadow, the red-deep primary and the AI wait sparkle', () => {
+test('the popup is the calm Meng 2 frame in neutral greys: a 1px hairline, a soft shadow, the red-deep primary and the AI wait sparkle', () => {
   const css = popupCss(PAGE_STYLE);
-  assert.match(css, /border: 1px solid #e4dacb/);
+  assert.match(css, /border: 1px solid #e1e1e5/);
+  assert.doesNotMatch(css, /#e4dacb|#ece4d6|#5c3a2a|#fdf4db/i, 'no warm beige on the page being read');
+  assert.match(css, /\.tab\[aria-selected="true"\] \{[^}]*inset 0 -2px 0 #c62a1a/, 'the open tab is underlined in red');
   assert.ok(css.includes(PAGE_STYLE.shadow));
   assert.match(css, /\.btn\.primary \{ background: #c62a1a/);
   assert.match(css, /width: 320px/);
@@ -49,7 +51,7 @@ test('a hover on the place that was looked up shows the same card: the meaning, 
   assert.equal(model.state, 'mark');
   assert.deepEqual(model.sections.map((section) => section.key), ['meaning', 'lemma', 'explanation', 'translation']);
   const view = viewOf(model, { selected: null, openPin: 'explanation', confirming: false }, t);
-  assert.deepEqual(view.meaning, { text: 'các dự luật', from: 'ai' });
+  assert.deepEqual(view.meaning, { text: 'các dự luật', from: 'ai', lead: 'các dự luật' });
   assert.equal(view.lemma, 'bill');
   assert.deepEqual(view.tabs.map((one) => one.tab), ['explanation', 'translation', 'dictionary']);
   assert.equal(view.open, 'explanation');
@@ -58,7 +60,7 @@ test('a hover on the place that was looked up shows the same card: the meaning, 
 
 test('the hover card of a lookup the AI did not explain opens the dictionary, with no tab row, and offers to look it up again', () => {
   const view = viewOf(markModel({ ...BILLS, meaning: null, sections: [], lemma: null }), { selected: null, openPin: 'explanation', confirming: false }, t);
-  assert.deepEqual(view.meaning, { text: 'dự luật', from: 'dictionary' });
+  assert.deepEqual(view.meaning, { text: 'dự luật', from: 'dictionary', lead: null });
   assert.deepEqual(view.tabs, []);
   assert.equal(view.dictionaryOnly, true);
   assert.equal(view.footer, 'noAnswer');
@@ -144,13 +146,13 @@ test('one lookup, beat by beat: a placeholder while the dictionary works, its gl
   assert.deepEqual(opened.tabs, []);
 
   const dictionary = viewOf(fresh({ dictionary: ENTRY }), PINNED, t);
-  assert.deepEqual(dictionary.meaning, { text: 'không ngừng', from: 'dictionary' }, 'regular weight');
+  assert.deepEqual(dictionary.meaning, { text: 'không ngừng', from: 'dictionary', lead: null }, 'regular weight');
   assert.equal(dictionary.wait, 'ai', 'the sparkle for the AI');
   assert.equal(dictionary.phonetic, '/rɪˈlent.ləs/');
   assert.deepEqual(dictionary.tabs, []);
 
   const streaming = viewOf(fresh({ dictionary: ENTRY, sections: [{ key: 'meaning', text: 'dồn dập' }, { key: 'explanation', text: 'Từ này' }] }), PINNED, t);
-  assert.deepEqual(streaming.meaning, { text: 'dồn dập', from: 'ai' }, 'bold, in place of the gloss');
+  assert.deepEqual(streaming.meaning, { text: 'dồn dập', from: 'ai', lead: 'dồn dập' }, 'in place of the gloss, its first sense bold');
   assert.equal(streaming.wait, null);
   assert.deepEqual(streaming.tabs, [{ tab: 'explanation', busy: true }, { tab: 'translation', busy: true }, { tab: 'dictionary', busy: false }]);
   assert.equal(streaming.open, 'explanation', 'the pinned tab opens by itself');
@@ -183,7 +185,7 @@ test('only the dictionary answered: it opens with no tab row, and the notice wit
   const view = viewOf(fresh({ dictionary: ENTRY, state: 'error', error: { code: 'quota_exhausted', message: '' } }), PINNED, t);
   assert.deepEqual(view.tabs, []);
   assert.equal(view.dictionaryOnly, true);
-  assert.deepEqual(view.meaning, { text: 'không ngừng', from: 'dictionary' });
+  assert.deepEqual(view.meaning, { text: 'không ngừng', from: 'dictionary', lead: null });
   assert.deepEqual(view.notice, { kind: 'limit', text: 'popup.notice.quota_exhausted', buttons: [['open_keys', 'popup.useOwnKey']] });
   const rows = dictionaryRows(ENTRY, true);
   assert.equal(rows.gloss, null, 'the gloss is already the meaning line');
@@ -274,4 +276,13 @@ test('a sign-in started from the trial notice that fails says why, in place of t
   assert.equal(signInNotice({ failed: 'offline' }, offered).text, 'signIn.offlineTitle');
   assert.equal(signInNotice({ failed: 'refused' }, offered).text, 'signIn.refusedTitle');
   assert.equal(signInNotice({ failed: 'something_new' }, offered).text, 'signIn.failedTitle');
+});
+
+test('only the first sense of the AI meaning is bold: the text before the first comma, semicolon or bracket, and a long meaning with no break is not bold at all', () => {
+  assert.equal(leadOf('kiên cường, mau phục hồi'), 'kiên cường');
+  assert.equal(leadOf('dồn dập'), 'dồn dập', 'a short meaning is all bold');
+  assert.equal(leadOf('dự luật; luật đang bàn'), 'dự luật');
+  assert.equal(leadOf('ngân hàng (nơi gửi tiền)'), 'ngân hàng');
+  assert.equal(leadOf('có khả năng chịu đựng và nhanh chóng phục hồi sau mọi khó khăn lớn'), null, 'too long to stand out');
+  assert.equal(leadOf(', lạ'), null, 'nothing before the break');
 });

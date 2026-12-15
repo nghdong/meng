@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CloudOff, Ellipsis, FileText, Flag, Languages, Lightbulb, Trash, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CloudOff, Ellipsis, FileText, Flag, Languages, Lightbulb, Trash, TriangleAlert, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { HistoryItem, MarkView, PageMarks, PendingSummary } from '@meng/client';
 import type { IgnoreRule, LookupId, Page, PageRef } from '@meng/domain';
@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@meng/
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut } from '@meng/ui/i18n';
 import type { LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest } from '../protocol.ts';
-import { readDevicePrefs } from '../storage.ts';
+import { readDevicePrefs, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
 import { viewerUrl } from './reader-link.ts';
 import { extensionSettingsUrl, fileHint, fileSwitchLabel } from './file-access.ts';
@@ -263,9 +263,23 @@ function Panel() {
     void eraseWord(mark, state.page).then(() => load(tabId)).catch(fail);
   };
   const signIn = useSignIn(() => void load(tabId).catch(fail));
+  /** The reader is easy to miss behind one button, so the panel points at it the first few times it opens (Đông, 15/12/2026). */
+  const [pdfHint, setPdfHint] = useState(false);
+  useEffect(() => {
+    void readExtensionPrefs().then(({ pdfHintsLeft }) => {
+      if (pdfHintsLeft === 0) return;
+      setPdfHint(true);
+      void writeExtensionPrefs({ pdfHintsLeft: pdfHintsLeft - 1 });
+    });
+  }, []);
+  const endPdfHint = (): void => {
+    setPdfHint(false);
+    void writeExtensionPrefs({ pdfHintsLeft: 0 });
+  };
   /** With a file, the reader opens next to the tab that shows it and reads the file from that tab (`viewerUrl`).
    *  Chrome refuses an `openerTabId` that is gone, so when that tab was closed meanwhile the reader opens at the end, and fetches the file through a tab of its own. */
   const openViewer = (file: PdfTab | null = null): void => {
+    endPdfHint();
     if (file === null) return void chrome.tabs.create({ url: chrome.runtime.getURL('viewer.html') });
     const url = chrome.runtime.getURL(viewerUrl(file.url));
     void chrome.tabs.create({ url, ...(tabIndex.current === null ? {} : { index: tabIndex.current + 1 }), ...(tabId === null ? {} : { openerTabId: tabId }) })
@@ -319,7 +333,7 @@ function Panel() {
   return (
     <TooltipProvider>
       <main data-meng-panel className="isolate flex h-full flex-col overflow-hidden bg-paper text-ink">
-        <header className="flex items-start gap-3 border-b border-hair px-4 pt-3.5 pb-3">
+        <header className="relative z-20 flex items-start gap-3 border-b border-hair px-4 pt-3.5 pb-3">
           <div className="min-w-0 flex-1">
             <h1 className="flex items-center gap-2 text-[17px] leading-6 font-extrabold">
               {t(pdf || inReader || pdfTab !== null ? 'panel.thisFile' : 'panel.thisPage')}
@@ -336,6 +350,7 @@ function Panel() {
             <PanelMenu t={t} open={menu} onOpenChange={setMenu} page={ignored ? null : state?.page ?? null} signedIn={signedIn}
             onOff={(rule) => setRules([{ ...rule, subdomains: false, ignored: true }])} onLibrary={openLibrary} onOptions={() => void chrome.runtime.openOptionsPage()} onReport={report} />
           </div>
+          {pdfHint && !pdf && !inReader && pdfTab === null && <PdfHint t={t} onTry={() => openViewer()} onDismiss={endPdfHint} />}
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-5 *:flex-none" data-meng-panel-body>
           <SignInCard t={t} state={signIn.state} library={library} onRetry={signIn.start} onDismiss={signIn.dismiss} onChangeServer={openOptions('advanced')} onOpenOptions={openOptions('account')} />
@@ -343,7 +358,6 @@ function Panel() {
           {loaded && state === null && error === null && pdfTab !== null && (
             <Empty pose={birdFree ? 'normal' : null} title={t('panel.pdfTitle')} data="pdf-tab">
               <p className="max-w-[270px] text-ink-soft">{t('panel.pdfHint')}</p>
-              <Button className="mt-1" onClick={() => openViewer(pdfTab)} data-meng-open-viewer="file"><FileText data-icon="inline-start" />{t('panel.openThisFile')}</Button>
             </Empty>
           )}
           {loaded && state === null && error === null && pdfTab === null && inReader && (
@@ -353,12 +367,7 @@ function Panel() {
           )}
           {loaded && state === null && error === null && pdfTab === null && !inReader && (
             <Empty pose={birdFree ? 'think' : null} title={t('panel.noTextTitle')} data="no-text">
-              {hint && <FileAccess t={t} />}
-              <p className="max-w-[290px] text-ink-soft">{t('panel.noText')}</p>
-              <div className="mt-1 flex flex-wrap justify-center gap-2">
-                <Button variant="secondary" onClick={reloadTab} data-meng-reload-tab>{t('panel.reloadTab')}</Button>
-                <Button onClick={() => openViewer()} data-meng-open-viewer>{t('panel.openViewer')}</Button>
-              </div>
+              <NoTextFixes t={t} file={hint} onReload={reloadTab} onReader={() => openViewer()} />
             </Empty>
           )}
           {state !== null && ignored && marks !== null && (
@@ -601,17 +610,31 @@ function StepButton({ label, onClick, data, children }: { label: string; onClick
   );
 }
 
-/** The PDF reader sits beside ⋯ so people find it. On a tab that shows a PDF in Chrome's viewer it opens that file, and a yellow dot says so; in Meng's reader it is hidden; elsewhere it opens the empty reader. */
+/** The PDF reader sits beside ⋯ with its name on it, since an icon alone went unnoticed (Đông, 15/12/2026). On a tab that shows a PDF in Chrome's viewer it turns red and opens that file;
+ *  in Meng's reader it is hidden; elsewhere it opens the empty reader. */
 function ReaderButton({ t, file, onOpen }: { t: Translate; file: PdfTab | null; onOpen: () => void }) {
-  const label = t(file === null ? 'panel.openViewer' : 'panel.openThisFile');
   return (
-    <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="icon" className="relative text-ink-soft" aria-label={label} onClick={onOpen} data-meng-open-reader={file === null ? 'empty' : 'file'} />}>
-        <FileText />
-        {file !== null && <span className="absolute top-[7px] right-[6px] size-2 rounded-full bg-yellow ring-[1.5px] ring-paper" aria-hidden="true" />}
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
+    <Button variant={file === null ? 'secondary' : 'default'} size="sm" onClick={onOpen} title={t(file === null ? 'panel.openViewer' : 'panel.openThisFile')} data-meng-open-reader={file === null ? 'empty' : 'file'}>
+      <FileText data-icon="inline-start" />{t(file === null ? 'panel.readPdf' : 'panel.openFile')}
+    </Button>
+  );
+}
+
+/** Hangs under the "Đọc PDF" button the first `PDF_HINTS` times the panel opens. */
+function PdfHint({ t, onTry, onDismiss }: { t: Translate; onTry: () => void; onDismiss: () => void }) {
+  return (
+    <section aria-labelledby="meng-pdf-hint" className="absolute top-[calc(100%-6px)] right-3 w-[min(280px,calc(100%-24px))] rounded-xl bg-surface px-3.5 pt-3.5 pb-3 text-[13px] leading-[18px] shadow-float" data-meng-pdf-hint>
+      <span className="absolute -top-1.5 right-[86px] size-3 rotate-45 rounded-[2px] bg-surface" aria-hidden="true" />
+      <div className="relative flex items-start gap-2">
+        <h2 id="meng-pdf-hint" className="mb-1 flex-1 text-sm leading-5 font-extrabold">{t('panel.pdfNewTitle')}</h2>
+        <Button variant="ghost" size="icon-xs" className="-mt-0.5 -mr-1 text-ink-muted" aria-label={t('panel.pdfNewClose')} onClick={onDismiss}><X /></Button>
+      </div>
+      <p className="relative mb-3 text-ink-soft">{t('panel.pdfNewBody')}</p>
+      <div className="relative flex gap-2">
+        <Button size="sm" onClick={onTry} data-meng-pdf-hint-try>{t('panel.pdfNewTry')}</Button>
+        <Button size="sm" variant="secondary" onClick={onDismiss} data-meng-pdf-hint-later>{t('panel.pdfNewLater')}</Button>
+      </div>
+    </section>
   );
 }
 
@@ -689,13 +712,29 @@ function Empty({ pose, title, data, children }: { pose: 'normal' | 'think' | nul
   );
 }
 
-/** A file on this computer: how to let Meng read it. It comes first, since turning the switch on is what the user needs to do. */
-function FileAccess({ t }: { t: Translate }) {
+/** Why a tab may have no text, each cause on its own row with its own way out, all quiet buttons: one notice, not a stack of them (Đông, 15/12/2026).
+ *  The file row shows only while Chrome keeps file:// from Meng; without the `tabs` permission the panel cannot tell a file:// tab apart, so the row names the address. */
+function NoTextFixes({ t, file, onReload, onReader }: { t: Translate; file: boolean; onReload: () => void; onReader: () => void }) {
+  const rows: Array<{ key: string; title: string; how?: ReactNode; button: string; run: () => void }> = [
+    { key: 'reload', title: t('panel.fixReload'), button: t('panel.reloadTab'), run: onReload },
+    ...(file ? [{ key: 'file', title: t('panel.fixFile'), how: withParts(t('panel.fixFileHow'), { switch: <b className="text-ink">{t(fileSwitchLabel(chrome.i18n.getUILanguage()))}</b> }),
+      button: t('panel.fixFileButton'), run: () => void chrome.tabs.create({ url: extensionSettingsUrl(chrome.runtime.id) }) }] : []),
+    { key: 'pdf', title: t('panel.fixPdf'), how: t('panel.fixPdfHow'), button: t('panel.openViewer'), run: onReader },
+  ];
   return (
-    <div className="mb-3 grid max-w-[300px] justify-items-center gap-2 rounded-xl border border-cream-line bg-cream px-4 pt-3.5 pb-4" data-meng-file-access>
-      <h3 className="text-[17px] leading-6 font-extrabold">{t('panel.fileTitle')}</h3>
-      <p>{withParts(t('panel.fileOff'), { switch: <b>{t(fileSwitchLabel(chrome.i18n.getUILanguage()))}</b> })}</p>
-      <Button className="mt-1" onClick={() => void chrome.tabs.create({ url: extensionSettingsUrl(chrome.runtime.id) })} data-meng-file-settings>{t('panel.fileOpenSettings')}</Button>
+    <div className="grid w-full gap-2">
+      <p className="text-ink-soft">{t('panel.noTextIntro')}</p>
+      <div className="overflow-hidden rounded-xl border border-hair bg-surface text-left" data-meng-no-text-fixes>
+        {rows.map((row) => (
+          <div key={row.key} className="flex items-center gap-3 border-t border-hair-soft px-3.5 py-3 first:border-t-0" data-meng-fix={row.key}>
+            <div className="min-w-0 flex-1 text-[13px] leading-[18px]">
+              <p className="font-bold text-ink">{row.title}</p>
+              {row.how !== undefined && <p className="mt-0.5 text-ink-soft">{row.how}</p>}
+            </div>
+            <Button size="sm" variant="secondary" onClick={row.run}>{row.button}</Button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

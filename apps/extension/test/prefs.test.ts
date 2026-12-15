@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_LOCALE, MESSAGES } from '@meng/ui/i18n';
-import { DEFAULT_EXTENSION_PREFS, M_TIPS, byokOf, extensionPrefsOf } from '../src/storage.ts';
+import { DEFAULT_EXTENSION_PREFS, M_TIPS, PDF_HINTS, byokOf, extensionPrefsOf } from '../src/storage.ts';
 
 test('Meng has one look: a UI style stored by an older version is dropped when read, and Options names no style', () => {
-  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5 });
+  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 });
   assert.deepEqual(extensionPrefsOf({ uiStyle: 'neon' } as Partial<typeof DEFAULT_EXTENSION_PREFS>), DEFAULT_EXTENSION_PREFS, 'written by a newer version');
   for (const messages of Object.values(MESSAGES)) assert.deepEqual(Object.keys(messages).filter((key) => key.startsWith('style.') || key.startsWith('options.style')), []);
 });
 
 test('the "underline every place" switch is gone: a value stored by an older version is dropped when read', () => {
   const stored = { underlineAll: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>;
-  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5 });
+  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 });
 });
 
 test('the interface language is Vietnamese on a new device, the stored choice is kept, and an unknown one falls back', () => {
@@ -29,6 +29,13 @@ test('the tooltip beside the M shows the first few times: a new device starts wi
   assert.equal(extensionPrefsOf({ mTipsLeft: 0 }).mTipsLeft, 0);
   assert.equal(extensionPrefsOf({ mTipsLeft: -3 }).mTipsLeft, 0);
   assert.equal(extensionPrefsOf({ mTipsLeft: 'x' as never }).mTipsLeft, M_TIPS);
+});
+
+test('the hint under "Đọc PDF" shows the first few times the panel opens, also on a device that stored prefs before the hint existed', () => {
+  assert.equal(extensionPrefsOf(undefined).pdfHintsLeft, PDF_HINTS);
+  assert.equal(extensionPrefsOf({ mTipsLeft: 0 }).pdfHintsLeft, PDF_HINTS, 'updated from 0.2.0');
+  assert.equal(extensionPrefsOf({ pdfHintsLeft: 0 }).pdfHintsLeft, 0);
+  assert.equal(extensionPrefsOf({ pdfHintsLeft: 9 }).pdfHintsLeft, PDF_HINTS);
 });
 
 test('the BYOK order: the one provider stored before Gemini becomes a list of one, and no key stored means an empty list', () => {

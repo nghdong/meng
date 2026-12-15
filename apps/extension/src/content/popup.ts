@@ -32,7 +32,7 @@ export interface PopupView {
   /** The dictionary form, when the AI gave one that is not the text looked up. */
   lemma: string | null;
   /** 'waiting' draws a placeholder bar while the dictionary has not answered. */
-  meaning: { text: string; from: 'ai' | 'dictionary' } | 'waiting' | null;
+  meaning: { text: string; from: 'ai' | 'dictionary'; lead: string | null } | 'waiting' | null;
   wait: 'dictionary' | 'ai' | 'translating' | null;
   /** In the order drawn: the tab pinned when the card opened first. Empty: no tab row. `busy`: the AI is still writing it. */
   tabs: Array<{ tab: PopupTab; busy: boolean }>;
@@ -104,6 +104,16 @@ const glossOf = (entry: Omit<DictionaryEntry, 'rev'> | null): string | null => {
 };
 const hasEntries = (entry: Omit<DictionaryEntry, 'rev'> | null): boolean => entry !== null && (entry.senses.length > 0 || entry.definitions.length > 0);
 
+/** A meaning line set all in bold is hard to read once it runs long (Đông, 15/12/2026), so only its first sense is bold: the text before the first comma, semicolon or bracket.
+ *  A meaning with no such break is bold only while it is short. */
+const LEAD_BREAK = /[,;(，；（]/u;
+const LEAD_MAX = 40;
+export function leadOf(meaning: string): string | null {
+  const at = meaning.search(LEAD_BREAK);
+  const lead = (at === -1 ? meaning : meaning.slice(0, at)).trimEnd();
+  return lead === '' || lead.length > LEAD_MAX ? null : lead;
+}
+
 export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView {
   const loading = model.state === 'loading';
   const entry = model.dictionary === 'loading' ? null : model.dictionary;
@@ -138,7 +148,7 @@ export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView 
   return {
     ...base, passage: false,
     lemma: lemma !== '' && lemma.toLowerCase() !== model.text.trim().toLowerCase() ? lemma : null,
-    meaning: meaning !== '' ? { text: meaning, from: 'ai' } : gloss !== null ? { text: gloss, from: 'dictionary' } : dictionaryLoading ? 'waiting' : null,
+    meaning: meaning !== '' ? { text: meaning, from: 'ai', lead: leadOf(meaning) } : gloss !== null ? { text: gloss, from: 'dictionary', lead: null } : dictionaryLoading ? 'waiting' : null,
     wait: dictionaryLoading && meaning === '' ? 'dictionary' : loading && !started ? 'ai' : null,
     tabs: ordered.map((tab) => ({ tab, busy: tab !== 'dictionary' && busy(tab) })),
     open: chosen !== null && ordered.includes(chosen) ? chosen : null,
@@ -161,6 +171,9 @@ export function partsOf(answer: Answer | null): PopupModel['sections'] | null {
   return [{ key: 'meaning', text: answer.meaning }, ...(answer.lemma === null ? [] : [{ key: 'lemma', text: answer.lemma }]), ...answer.sections.map(({ key, text }) => ({ key, text }))];
 }
 
+/** How long the meaning line takes to fade in when the AI's meaning takes the place of the dictionary's. */
+const SWAP_MS = 260;
+
 /** Page rules still reach `<meng-root>`, and its inherited properties flow in, so `:host { all: initial !important }` resets it, with `direction` and `unicode-bidi`, which `all` skips. */
 export const popupCss = (tokens: PageStyle): string => `
 :host { all: initial !important; direction: ltr !important; unicode-bidi: isolate !important; }
@@ -176,7 +189,7 @@ button:focus-visible, .tab:focus-visible { outline: 2px solid ${tokens.focusRing
 svg { display: block; flex: none; }
 .head { display: flex; align-items: center; flex: none; min-height: 28px; margin: -4px 0 -2px; }
 .htxt { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; flex: 1 1 auto; min-width: 0; }
-.word { font-weight: 700; overflow-wrap: anywhere; }
+.word { font: 600 19px/24px ${tokens.headwordFont}; letter-spacing: -.005em; overflow-wrap: anywhere; }
 .word.label { font: 800 11px/14px ${tokens.font}; letter-spacing: .06em; text-transform: uppercase; }
 .phon, .lemma { font-size: 13px; color: ${tokens.mutedForeground}; }
 .lemma b { font-weight: 700; color: ${tokens.foreground}; }
@@ -196,8 +209,18 @@ svg { display: block; flex: none; }
   background: ${tokens.background}; box-shadow: ${tokens.shadow}; font: 13px/18px ${tokens.font}; display: none; }
 .kpop::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
 .keyw:hover .kpop, .keyw:focus-within .kpop { display: block; }
-.mean { flex: none; margin-top: 2px; font: 700 16px/22px ${tokens.font}; text-wrap: pretty; overflow-wrap: anywhere; }
-.mean.dict { font-weight: 400; }
+.mean { flex: none; margin-top: 2px; font: 400 15px/22px ${tokens.font}; text-wrap: pretty; overflow-wrap: anywhere; }
+.mean .lead { font-weight: 650; }
+.mean.dict { color: ${tokens.mutedForeground}; }
+/* A small sign says where the meaning line comes from: the book for the dictionary, which knows nothing of the sentence, the sparkle for the AI's meaning in it. */
+.src { position: relative; display: inline-grid; margin-right: 6px; vertical-align: -1px; color: ${tokens.faintForeground}; }
+.src-ai { color: ${tokens.foreground}; }
+.src-ai path:first-child { fill: #ffd23f; }
+.src .tip { right: auto; left: -4px; }
+.src:hover > .tip { visibility: visible; }
+.mean.swap { animation: meng-swap ${SWAP_MS}ms ease-out both; }
+@keyframes meng-swap { from { opacity: 0; translate: 0 3px; } }
+@media (prefers-reduced-motion: reduce) { .mean.swap { animation: none; } }
 .skel { display: block; flex: none; width: 58%; height: 12px; margin: 7px 0 3px; border-radius: 6px; background: ${tokens.muted}; }
 .wait { display: flex; align-items: center; gap: 8px; flex: none; margin-top: 10px; min-height: 26px; color: ${tokens.mutedForeground}; font-size: 13px; }
 .dots { display: inline-flex; gap: 3px; }
@@ -210,11 +233,11 @@ svg { display: block; flex: none; }
   .dots i:nth-child(2) { animation-delay: .15s; }
   .dots i:nth-child(3) { animation-delay: .3s; }
 }
-.tabs { display: flex; gap: 2px; flex: none; margin-top: 10px; }
-.tab { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; height: 28px; border-radius: ${tokens.controlRadius};
+.tabs { display: flex; gap: 6px; flex: none; margin-top: 10px; border-bottom: 1px solid ${tokens.divider}; }
+.tab { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; height: 30px;
   color: ${tokens.mutedForeground}; font: 700 12px/1 ${tokens.font}; white-space: nowrap; cursor: pointer; outline: none; }
-.tab:hover { background: ${tokens.hover}; color: ${tokens.foreground}; }
-.tab[aria-selected="true"] { background: ${tokens.muted}; color: ${tokens.foreground}; }
+.tab:hover { color: ${tokens.foreground}; }
+.tab[aria-selected="true"] { color: ${tokens.foreground}; box-shadow: inset 0 -2px 0 ${tokens.accent}; }
 .pinb { display: inline-flex; align-items: center; justify-content: flex-end; width: 23px; height: 28px; color: inherit; }
 .pinb .tip { top: auto; right: auto; bottom: calc(100% + 6px); left: 0; }
 .tab:last-child:not(:first-child) .pinb .tip { left: auto; right: 0; }
@@ -267,7 +290,7 @@ svg { display: block; flex: none; }
 /* The tooltip hangs right under the M, its left edge on the M's, so it covers the line below the selection, not the selection. */
 .mtip { position: absolute; top: calc(100% - 2px); left: 0; display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 1px solid ${tokens.border}; border-radius: 6px;
   background: rgba(255, 255, 255, .96); color: ${tokens.faintForeground}; font: 500 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none;
-  box-shadow: 0 1px 2px rgba(31,11,5,.08); visibility: hidden; opacity: 0; translate: 0 -3px;
+  box-shadow: 0 1px 2px rgba(16,16,20,.08); visibility: hidden; opacity: 0; translate: 0 -3px;
   transition: opacity 120ms ease-out, translate 120ms ease-out, visibility 0s linear 120ms; }
 .m.flip .mtip { left: auto; right: 8px; }
 .m.up .mtip { top: auto; bottom: calc(100% - 2px); translate: 0 3px; }
@@ -387,6 +410,9 @@ export function createPopup(handlers: PopupHandlers) {
   /** Until the prefs arrive the M blooms without its tooltip. */
   let mTipsLeft = 0;
   let card: HTMLDivElement | null = null;
+  /** Where the meaning line of the last render came from. */
+  let shownFrom: 'ai' | 'dictionary' | null = null;
+  let swappedAt: number | null = null;
   let at: { anchor: Anchor; clippers: Element[] } | null = null;
   let bubbleAt: { anchor: Anchor; clippers: Element[] } | null = null;
   let t = translator(DEFAULT_LOCALE);
@@ -578,6 +604,27 @@ export function createPopup(handlers: PopupHandlers) {
     return row;
   };
 
+  /** The AI's meaning takes the place of the dictionary's gloss: the line fades in once, when it changes source, so the change is seen. */
+  const meaningLine = (meaning: Exclude<PopupView['meaning'], 'waiting' | null>): HTMLElement => {
+    const ai = meaning.from === 'ai';
+    const line = make('div', ai ? 'mean' : 'mean dict');
+    if (ai && shownFrom === 'dictionary') swappedAt = performance.now();
+    const since = swappedAt === null ? Infinity : performance.now() - swappedAt;
+    // Every chunk of the stream draws the line again: a later line picks the fade up where the last one was, so it is not cut short.
+    if (ai && since < SWAP_MS) {
+      line.classList.add('swap');
+      line.style.animationDelay = `-${Math.round(since)}ms`;
+    }
+    const label = t(ai ? 'popup.fromAi' : 'popup.fromDictionary');
+    const sign = make('span', ai ? 'src src-ai' : 'src');
+    sign.dataset.mengSource = meaning.from;
+    sign.append(iconSvg(ai ? PAGE_ICONS.ai : PAGE_ICONS.dictionary, { size: 14, label }), tip(label));
+    line.append(sign);
+    if (meaning.lead === null) line.append(document.createTextNode(meaning.text));
+    else line.append(make('span', 'lead', meaning.lead), document.createTextNode(meaning.text.slice(meaning.lead.length)));
+    return line;
+  };
+
   const dictionaryPanel = (alone: boolean): HTMLElement => {
     const panel = make('div', 'panel dictp');
     panel.setAttribute('role', alone ? 'region' : 'tabpanel');
@@ -610,7 +657,8 @@ export function createPopup(handlers: PopupHandlers) {
     if (fresh) card.addEventListener('mousedown', (event) => event.stopPropagation());
     const parts: Node[] = [head(view)];
     if (view.meaning === 'waiting') parts.push(make('span', 'skel'));
-    else if (view.meaning !== null) parts.push(make('div', view.meaning.from === 'ai' ? 'mean' : 'mean dict', view.meaning.text));
+    else if (view.meaning !== null) parts.push(meaningLine(view.meaning));
+    shownFrom = view.meaning === null || view.meaning === 'waiting' ? null : view.meaning.from;
     if (view.wait !== null) {
       const wait = make('div', 'wait');
       wait.dataset.mengWait = view.wait;
@@ -706,6 +754,8 @@ export function createPopup(handlers: PopupHandlers) {
       at = { anchor, clippers: clippersOf(anchor) };
       if (model !== null && card !== null) card.classList.remove('enter');
       if (model === null) card = null;
+      shownFrom = null;
+      swappedAt = null;
       stopConfirm();
       ui = { selected: null, openPin: pinned, confirming: false };
       if (signing !== 'done') signing = null;

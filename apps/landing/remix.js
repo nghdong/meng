@@ -48,7 +48,7 @@
     'hand.pass': 'streams in, readable before it ends',
     'fc.tag': 'Works offline', 'fc.h': 'Look it up once. Meet it again.',
     'hand.rev': 'hover to remember',
-    'fd.tag': 'PDF', 'fd.h': 'PDFs too. No copying into a translator.', 'fd.win': 'Meng PDF reader · ielts-reading.pdf',
+    'fd.tag': 'PDF', 'fd.h': 'PDFs too. No copying into a translator.', 'fd.win': 'Meng PDF · ielts-reading.pdf',
     'hand.pdf': 'passage on the left, questions on the right',
     'fe.tag': 'Side panel', 'fe.h': 'The whole page in one column.',
     'hand.panel1': 'click to jump to the spot', 'hand.panel2': 'underlines off, right here',
