@@ -73,7 +73,7 @@ export function releaseNotes(part: Part, since: string | null, subjects: readonl
   const changes = since === null ? '## Changes' : `## Changes since ${since}`;
   const contract = wire.length === 0 ? [] : [
     `## The wire contract changed since ${since ?? 'the start'}`, '',
-    'The extensions installed keep calling this server: a route or field may be added, never changed or removed. If this release breaks what an older extension calls, wait until the new extension is in the store, then raise `MENG_MIN_EXTENSION` so the older ones ask their user to update.', '',
+    'The extensions installed keep calling this server: a route or field may be added, never changed or removed. If this release breaks what an older extension calls, wait until the new extension is in the store, then raise `MENG_MIN_EXTENSION` in `deploy/gcp/compose.yaml` and copy it to the VM, so the older ones ask their user to update.', '',
     ...wire.map((file) => `- \`${file}\``), '',
   ];
   return [...(image === null ? [] : [`Image: \`${image}\``, '']), ...contract, changes, '', ...lines, ''].join('\n');
