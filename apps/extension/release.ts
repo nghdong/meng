@@ -20,21 +20,28 @@ export const DEFAULT_BACKEND = 'https://meng-app.nguyenhuydong.com';
 /** Pins the unpacked id that `MENG_EXTENSION_IDS` of `deploy/gcp/compose.yaml` lets sign in. Without a key, Chrome derives the id from the folder path, and the server refuses it. */
 export const UNPACKED_KEY = fileURLToPath(new URL('../../deploy/gcp/extension-key.pub', import.meta.url));
 
-export interface BuildArgs { backend?: string; dictionary?: string; key?: string; probe: boolean; store: boolean; out?: string }
-export interface BuildPlan { backend: URL; dictionary: URL | null; keyFile: string | null; probe: boolean; out: string }
+export interface BuildArgs { backend?: string; dictionary?: string; key?: string; probe: boolean; store: boolean; out?: string; version?: string }
+export interface BuildPlan { backend: URL; dictionary: URL | null; keyFile: string | null; probe: boolean; out: string; version: string | null }
 
-/** `store`: the Chrome Web Store upload. The store refuses a manifest with a `key` field and assigns its own id, and the upload is a release build. */
+/** A Chrome extension version: one to four dot-separated integers from 0 to 65535, with no leading zero. */
+export const isChromeVersion = (text: string): boolean =>
+  /^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){0,3}$/.test(text) && text.split('.').every((part) => Number(part) <= 65535);
+
+/** `store`: the Chrome Web Store upload. The store refuses a manifest with a `key` field and assigns its own id, and the upload is a release build.
+ *  `version`: replaces the `version` of `manifest.json` in the build. The release workflow computes it from the `ext-v*` tags, so `manifest.json` holds only a floor. */
 export function buildPlan(args: BuildArgs, here: string): BuildPlan {
   if (args.store) {
     const refused = [args.key !== undefined ? '--key' : null, args.dictionary !== undefined ? '--dictionary' : null, args.probe ? '--probe' : null].filter((flag) => flag !== null);
     if (refused.length > 0) throw new Error(`--store is the Chrome Web Store upload, which takes no ${refused.join(', ')}`);
   }
+  if (args.version !== undefined && !isChromeVersion(args.version)) throw new Error(`--version ${args.version} is not a Chrome extension version such as 0.2.1`);
   return {
     backend: new URL(args.backend ?? DEFAULT_BACKEND),
     dictionary: args.dictionary === undefined ? null : new URL(args.dictionary),
     keyFile: args.store ? null : args.key ?? UNPACKED_KEY,
     probe: args.probe,
     out: resolve(args.out ?? join(here, args.store ? 'dist-store' : 'dist')),
+    version: args.version ?? null,
   };
 }
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { test } from 'node:test';
-import { backupSqlite, openSqliteStore } from '../src/index.ts';
+import { backupSqlite, checkIntegrity, openSqliteStore } from '../src/index.ts';
 import { rowsOf, signUp, tempFile } from './fixtures.ts';
 
 const HANG = { timeout: 10_000 };
@@ -44,6 +44,28 @@ test('a closed store leaves only its data file, backupSqlite copies it, and a mi
     assert.deepEqual(readdirSync(dir).sort(), [basename(file), basename(target)], 'the backup left more than the data file and the copy');
     assert.throws(() => backupSqlite(`${file}.missing`, target), /unable to open/);
     assert.equal(existsSync(`${file}.missing`), false, 'the backup created the file it was asked to copy');
+  } finally {
+    cleanup();
+  }
+});
+
+test('checkIntegrity passes a good backup and refuses a damaged or foreign file, which backupSqlite would never put in place', HANG, () => {
+  const { file, cleanup } = tempFile();
+  const target = `${file}.backup`;
+  try {
+    const store = openSqliteStore(file);
+    for (const name of ['alice', 'bob', 'carol']) signUp(store, name);
+    store.close();
+    backupSqlite(file, target);
+    checkIntegrity(target);
+    const bytes = readFileSync(target);
+    const damaged = `${file}.damaged`;
+    const pageSize = bytes.readUInt16BE(16);
+    writeFileSync(damaged, Buffer.concat([bytes.subarray(0, pageSize), Buffer.alloc(bytes.length - pageSize, 0x5a)]));
+    assert.throws(() => checkIntegrity(damaged), /integrity check|not a readable SQLite file/);
+    const foreign = `${file}.txt`;
+    writeFileSync(foreign, 'not a database at all, but long enough to have a header of sorts'.repeat(100));
+    assert.throws(() => checkIntegrity(foreign), /not a readable SQLite file/);
   } finally {
     cleanup();
   }

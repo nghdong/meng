@@ -7,7 +7,7 @@ import type { WordKey } from '@meng/domain';
 import { ANTHROPIC_API_URL, GOOGLE_API_URL } from '@meng/providers';
 import { build } from 'vite';
 import type { Manifest } from '../release.ts';
-import { BRAND_ICONS, DEFAULT_BACKEND, PDF_WORKER, UNPACKED_KEY, buildPlan, builtManifest, distFiles, extensionId, loadsRemoteCode, manifestIcons, pagesBuild, refusePermissions, refuseRemoteCode, scriptBuild } from '../release.ts';
+import { BRAND_ICONS, DEFAULT_BACKEND, PDF_WORKER, UNPACKED_KEY, buildPlan, isChromeVersion, builtManifest, distFiles, extensionId, loadsRemoteCode, manifestIcons, pagesBuild, refusePermissions, refuseRemoteCode, scriptBuild } from '../release.ts';
 import { GOOGLE_SOURCE_URLS } from '../src/background/dictionary.ts';
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as Manifest & {
@@ -149,6 +149,17 @@ test('the store upload has no key, and refuses the flags of a lane build', () =>
   assert.equal(plan.keyFile, null);
   assert.equal(plan.out, join(here, 'dist-store'));
   assert.throws(() => buildPlan({ ...plain, store: true, key: 'k', dictionary: 'http://localhost:1', probe: true }, here), /takes no --key, --dictionary, --probe$/);
+});
+
+test('the release workflow stamps the version it computed, and a version Chrome would refuse stops the build', () => {
+  assert.equal(buildPlan(plain, here).version, null, 'with no flag the build keeps the version of manifest.json');
+  assert.equal(buildPlan({ ...plain, store: true, version: '0.2.1' }, here).version, '0.2.1');
+  for (const good of ['1', '0.2.1', '1.0.0.65535']) assert.ok(isChromeVersion(good), good);
+  for (const bad of ['', 'v0.2.1', '0.2.1-beta', '01.2', '1.2.3.4.5', '1.65536', '1..2']) {
+    assert.equal(isChromeVersion(bad), false, bad);
+    assert.throws(() => buildPlan({ ...plain, store: true, version: bad }, here), /is not a Chrome extension version/);
+  }
+  assert.ok(isChromeVersion(manifest.version), 'manifest.json holds a valid floor');
 });
 
 test('the extension id is the one Chrome shows for the key', () => {

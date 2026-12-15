@@ -1,0 +1,118 @@
+# The "Release server" button, from main only: check, test, push the image to Docker Hub, tag server-v<version>,
+# write the GitHub release with the changes to the server since the last one, then deploy.
+# Merges to main deploy nothing by themselves.
+name: release server
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Which part of the version goes up'
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: 'Or an exact version, such as 1.0.0 (leave empty to use bump)'
+        required: false
+      deploy:
+        description: 'Deploy to the VM after the release'
+        type: boolean
+        default: true
+
+concurrency:
+  group: release-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Limited to main; holds DOCKERHUB_TOKEN.
+    environment: docker-hub
+    permissions:
+      contents: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+        run: bun tools/release.ts next --prefix server-v --bump "$BUMP" --version "$VERSION"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            docker.io/nghdong/meng-server:${{ steps.version.outputs.version }}
+            docker.io/nghdong/meng-server:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - id: push
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "image=docker.io/nghdong/meng-server:$VERSION@$DIGEST" >> "$GITHUB_OUTPUT"
+      # A release waiting for its deploy is a pre-release; the promote job marks it latest once the VM reports ok.
+      - name: Tag and write the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PREVIOUS: ${{ steps.version.outputs.previous_tag }}
+          IMAGE: ${{ steps.push.outputs.image }}
+          DEPLOY: ${{ inputs.deploy }}
+        run: |
+          bun tools/release.ts notes --since "$PREVIOUS" --part server --image "$IMAGE" > notes.md
+          set -- --target "$GITHUB_SHA" --title "Server $TAG" --notes-file notes.md
+          if [ "$DEPLOY" = true ]; then set -- "$@" --prerelease; else set -- "$@" --latest; fi
+          gh release create "$TAG" "$@"
+
+  deploy:
+    needs: release
+    if: inputs.deploy && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      deployments: write
+      id-token: write
+    uses: ./.github/workflows/deploy-server.yml
+    with:
+      image: ${{ needs.release.outputs.image }}
+
+  promote:
+    needs: [release, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest

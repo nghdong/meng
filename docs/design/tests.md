@@ -47,7 +47,7 @@
 **Operations**
 
 - **Test 24.** **Migration.** A new file gets the right schema. The server refuses to run on a file whose `user_version` is higher than the one it knows. When `KEYS_VERSION` changes, the server rebuilds the three key columns from `facts`, the device rebuilds the key indexes, and both still sync with the other side while it uses the old rules. An ignore rule for a page set under the old key rules still matches that page under the new ones. `store-idb` opens a database whose version is higher than the one it knows.
-- **Test 25.** **Backup and restore.** `backup` run while the server writes gives a file that passes the SQLite integrity check. A second run to the same path gives a new, complete file. A backup killed halfway does not block the next run. A backup of a stopped server works and leaves only the data file and the copy. A restore by swapping the whole volume gives a server that runs at exactly the backup point.
+- **Test 25.** **Backup and restore.** `backup` run while the server writes gives a file that passes the SQLite integrity check, and `checkIntegrity` refuses a damaged file, so a bad copy never replaces the target. A second run to the same path gives a new, complete file. A backup killed halfway does not block the next run. A backup of a stopped server works and leaves only the data file and the copy. A restore by swapping the whole volume gives a server that runs at exactly the backup point.
 - **Test 26.** **Stop.** On a SIGTERM in the middle of a stream, that lookup closes its ledger row, a new lookup gets `503`, and after the process exits the data folder holds only one file. Also run it in a container, with the `docker run` command of design.md and a stream longer than 10 seconds.
 
 **Across the system**

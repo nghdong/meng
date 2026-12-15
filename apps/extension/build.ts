@@ -6,9 +6,10 @@ import { build } from 'vite';
 import type { Manifest } from './release.ts';
 import { BRAND_ICONS, PDF_WORKER, buildPlan, builtManifest, extensionId, distFiles, manifestIcons, pagesBuild, refusePermissions, refuseRemoteCode, scriptBuild } from './release.ts';
 
-/** `bun apps/extension/build.ts [--store] [--backend <url>] [--dictionary <url>] [--key <file>] [--probe] [--out <dir>]`.
+/** `bun apps/extension/build.ts [--store] [--version <x.y.z>] [--backend <url>] [--dictionary <url>] [--key <file>] [--probe] [--out <dir>]`.
  *  With no flag: the build to load unpacked, against the project's server, in `dist/`, with the id that server lets sign in.
  *  `--store`: the Chrome Web Store upload, in `dist-store/`, with no key. Loaded unpacked, it gets an id that no server lets sign in.
+ *  `--version`: the version written into the built manifest, in place of the one in `manifest.json`. The release workflow passes it.
  *  `--backend`: the default `backendUrl`. Its origin goes into the host permissions.
  *  `--dictionary`: lanes only. Points the three dictionary sources at `tests/fakes/dictionary.ts` instead of Google.
  *  `--key`: a file holding a base64 public key, in place of `deploy/gcp/extension-key.pub` (`MENG_EXTENSION_IDS` on the lane server).
@@ -17,13 +18,14 @@ const here = import.meta.dirname;
 const { values } = parseArgs({
   options: {
     store: { type: 'boolean', default: false }, backend: { type: 'string' }, dictionary: { type: 'string' }, key: { type: 'string' },
-    probe: { type: 'boolean', default: false }, out: { type: 'string' },
+    probe: { type: 'boolean', default: false }, out: { type: 'string' }, version: { type: 'string' },
   },
 });
 const plan = buildPlan(values, here);
 const { out, backend, dictionary } = plan;
 const key = plan.keyFile === null ? null : readFileSync(plan.keyFile, 'utf8').trim();
-const manifest = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8')) as Manifest;
+const source = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8')) as Manifest;
+const manifest: Manifest = plan.version === null ? source : { ...source, version: plan.version };
 const define = {
   __MENG_BACKEND__: JSON.stringify(backend.origin),
   __MENG_DICTIONARY__: JSON.stringify(dictionary === null ? null : dictionary.origin),
@@ -51,7 +53,7 @@ const built = builtManifest(manifest, origins, key);
 writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(built, null, 2)}\n`);
 
 const contentGzip = gzipSync(readFileSync(join(out, 'content.js')), { level: 9 }).length;
-console.log(`extension built in ${out}`);
+console.log(`extension ${manifest.version} built in ${out}`);
 console.log(`content.js ${contentGzip} bytes gzipped (budget ${CONTENT_BUDGET})`);
 console.log(`backend ${backend.origin}${dictionary === null ? '' : `, dictionary ${dictionary.origin}`}`);
 console.log(key === null ? 'no key: the Chrome Web Store upload. Do not load it unpacked, the server refuses its id' : `extension id ${extensionId(key)}`);

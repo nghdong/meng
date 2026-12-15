@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { MANIFEST, PARTS, PRIVACY_FILES, RELEASE_TS, highestTag, nextVersion, permissionSurface, privacyProblem, releaseNotes } from '../../tools/release.ts';
+
+const ROOT = join(import.meta.dirname, '../..');
+const manifestText = readFileSync(join(ROOT, MANIFEST), 'utf8');
+const releaseText = readFileSync(join(ROOT, RELEASE_TS), 'utf8');
+
+test('the next version follows the highest tag of its own prefix, compared as numbers', () => {
+  const tags = ['server-v0.9.0', 'server-v0.10.0', 'ext-v3.0.0', 'server-vX', 'v9.9.9', 'server-v0.10.0-rc1'];
+  assert.equal(highestTag(tags, 'server-v'), '0.10.0', '0.10.0 is above 0.9.0, and a tag that is not x.y.z is ignored');
+  assert.deepEqual(nextVersion(tags, 'server-v', 'patch'), { version: '0.10.1', previousTag: 'server-v0.10.0' });
+  assert.equal(nextVersion(tags, 'server-v', 'minor').version, '0.11.0');
+  assert.equal(nextVersion(tags, 'server-v', 'major').version, '1.0.0');
+  assert.deepEqual(nextVersion([], 'server-v', 'minor'), { version: '0.1.0', previousTag: null }, 'the first server release');
+});
+
+test('the extension starts above the version already in the store, which has no tag', () => {
+  assert.deepEqual(nextVersion([], 'ext-v', 'patch', '0.2.0'), { version: '0.2.1', previousTag: null });
+  assert.equal(nextVersion(['ext-v0.2.4'], 'ext-v', 'patch', '0.2.0').version, '0.2.5', 'a tag above the floor wins');
+  assert.equal(nextVersion(['ext-v0.2.4'], 'ext-v', 'patch', '0.3.0').version, '0.3.1', 'a floor above the tags wins');
+  assert.throws(() => nextVersion([], 'ext-v', 'patch', 'v0.2'), /not a version/);
+});
+
+test('an explicit version must be above every version released, so the store never sees a number twice', () => {
+  assert.equal(nextVersion(['ext-v0.2.1'], 'ext-v', 'patch', '0.2.0', '0.3.0').version, '0.3.0');
+  assert.throws(() => nextVersion(['ext-v0.2.1'], 'ext-v', 'patch', '0.2.0', '0.2.1'), /not above 0\.2\.1/);
+  assert.throws(() => nextVersion([], 'ext-v', 'patch', '0.2.0', '0.1.9'), /not above 0\.2\.0/);
+  assert.throws(() => nextVersion([], 'ext-v', 'patch', null, '1.0'), /not a version/);
+  assert.equal(nextVersion([], 'server-v', 'patch', null, '0.0.0').version, '0.0.0', 'with nothing released, any version goes');
+});
+
+test('a permission change needs the privacy page and STORE.md in the same PR; other manifest edits do not', () => {
+  const before = permissionSurface(manifestText, releaseText);
+  const parsed = JSON.parse(manifestText) as Record<string, unknown> & { permissions: string[]; host_permissions: string[] };
+  const withTabs = permissionSurface(JSON.stringify({ ...parsed, permissions: [...parsed.permissions, 'tabs'] }), releaseText);
+  const withHost = permissionSurface(JSON.stringify({ ...parsed, host_permissions: [...parsed.host_permissions, 'https://example.com/*'] }), releaseText);
+  const newBackend = permissionSurface(manifestText, releaseText.replace(/export const DEFAULT_BACKEND = '[^']*'/, "export const DEFAULT_BACKEND = 'https://other.example'"));
+  const newVersion = permissionSurface(JSON.stringify({ ...parsed, version: '9.9.9', description: 'x' }), releaseText);
+
+  assert.equal(privacyProblem(before, newVersion, [MANIFEST]), null, 'the version and description are not permissions');
+  for (const after of [withTabs, withHost, newBackend]) {
+    assert.match(privacyProblem(before, after, [MANIFEST]) ?? '', /privacy\.html and apps\/extension\/STORE\.md must change/);
+    assert.match(privacyProblem(before, after, [MANIFEST, PRIVACY_FILES[0]]) ?? '', /^[^]*STORE\.md must change/);
+    assert.equal(privacyProblem(before, after, [MANIFEST, ...PRIVACY_FILES]), null);
+  }
+  assert.notEqual(permissionSurface(null, releaseText), before, 'a manifest that did not exist before counts as a change');
+});
+
+test('release notes list only the changes to their own part, and say so when there is none', () => {
+  assert.equal(releaseNotes('server', 'server-v0.1.0', ['Fix the quota (#12)'], 'docker.io/nghdong/meng-server:0.1.1@sha256:x'),
+    'Image: `docker.io/nghdong/meng-server:0.1.1@sha256:x`\n\n## Changes since server-v0.1.0\n\n- Fix the quota (#12)\n');
+  assert.equal(releaseNotes('extension', null, [], null), '## Changes\n\n- No change to the extension since the start.\n');
+  assert.ok(!PARTS.server.some((path) => path.startsWith('apps/extension')) && PARTS.server.includes(':!packages/store-idb'));
+  assert.ok(!PARTS.extension.some((path) => path.startsWith('apps/server')) && PARTS.extension.includes(':!packages/store-sqlite'));
+});

@@ -7,7 +7,7 @@ The public instance runs on one free-tier e2-micro VM. Cloudflare terminates TLS
 | GCP project | `gen-lang-client-0182936557` |
 | VM | `meng-server`, e2-micro, `us-west1-a`, Debian 13, 30 GB pd-standard |
 | VM service account | `meng-server@gen-lang-client-0182936557.iam.gserviceaccount.com`: registry reader, log and metric writer, secret accessor on the `meng-*` secrets only |
-| Image | `docker.io/nghdong/meng-server:<git sha>`, public. The older images are in Artifact Registry, `us-west1-docker.pkg.dev/gen-lang-client-0182936557/meng/server`, which keeps the 3 newest |
+| Image | `docker.io/nghdong/meng-server:<version>` (also tagged `:<commit>`), public, deployed pinned by digest. The older images are in Artifact Registry, `us-west1-docker.pkg.dev/gen-lang-client-0182936557/meng/server`, which keeps the 3 newest |
 | Tunnel | `meng`, hostname `meng-app.nguyenhuydong.com` |
 | Extension ids | `akgeekfdaeghhjnjcdbfoggoomdbhnkh` from the Chrome Web Store, and `heejibmbojlpipmejnbbhpdfnefehckn` for a build loaded unpacked, fixed by [`extension-key.pub`](extension-key.pub). The private half is the secret `meng-extension-private-key` |
 
@@ -37,26 +37,59 @@ gcloud compute ssh meng-server --zone us-west1-a --command 'sudo systemctl resta
 
 The settings that are not secret (`MENG_PUBLIC_URL`, `MENG_TRUSTED_PROXY_HOPS`, `MENG_EXTENSION_IDS` and the quotas `MENG_PROJECT_UNITS_PER_MONTH`, `MENG_PERSONAL_UNITS_PER_DAY`, `MENG_GUEST_UNITS_LIFETIME`) are in [`compose.yaml`](compose.yaml). A change there needs no new image: copy the file to `/opt/meng/compose.yaml` on the VM and restart `meng`. `MENG_TRUSTED_PROXY_HOPS` is 1 because Cloudflare appends the client address to `X-Forwarded-For` and cloudflared adds no hop of its own.
 
-## Release a new image
+## Release and deploy
 
-[`release.sh`](release.sh) runs on the laptop, logged in to Docker Hub and to gcloud. It refuses a working tree with changes, so the image tag is always a commit:
+Merging to main deploys nothing. A release is cut by hand from the Actions tab of GitHub, on the branch main (the workflows refuse any other):
+
+- **Release server** (`.github/workflows/release-server.yml`): choose patch, minor or major, or type a version. It runs check and test, pushes `docker.io/nghdong/meng-server:<version>` (and `:<commit>`), tags `server-v<version>`, writes a GitHub release with the commits to the server since the last one, then deploys once Đông approves the `production` environment. The release stays a pre-release until the VM reports ok.
+- **Deploy server** (`.github/workflows/deploy-server.yml`): deploys a version already released, for example to go back to an earlier one. The VM refuses a lower version unless `allow_downgrade` is ticked, because going back past a release that added a migration does not work: the old server refuses the migrated file, the VM reports `broken`, and the server stays down until a restore. Read the releases in between before you tick it.
+
+The deploy job creates a GitHub deployment of the environment `meng-vm` whose payload names the image, pinned by digest, and its own workflow run. [`deployer.sh`](deployer.sh) on the VM (the unit [`meng-deployer.service`](meng-deployer.service)) polls the public GitHub API for it every 2 minutes, within the 60 calls an hour GitHub allows without a token, and applies it:
+
+1. Refuse it unless GitHub Actions created it for the current attempt of a run of "Release server" or "Deploy server" on main, for the same commit, whose `deploy` job is running (it starts only after Đông approves `production` for that attempt), and unless the image is what that run asked for: a Release server run tagged `server-v<version>` on that commit and never goes down; a Deploy server run carries the version, and `allow-downgrade` when ticked, in its title. Any token with `deployments: write` can create a deployment, so the deployment alone proves nothing; the approved run does. An answer the VM cannot read, or a run whose approval GitHub does not show yet, is asked again on the next polls (10 at most) and then refused.
+2. Refuse any image that is not `docker.io/nghdong/meng-server:<x.y.z>@sha256:<digest>`, a tag whose digest on Docker Hub is not that digest (Docker ignores a tag next to a digest, so the version would be a lie), an image of "Release server" whose revision label is not the deployment's commit, and a lower version than the one running unless the request allows it.
+3. Pull the new image while the old server still runs.
+4. Back up with [`backup.sh`](backup.sh) to `/backup/pre-<version>-<time>.sqlite`, through a one-off container of the previous image when `meng` does not answer. `meng backup` copies a consistent snapshot of the running database and keeps it only if it passes SQLite's integrity check. A failed backup stops the deploy before anything changes.
+5. Note the deploy in `/var/lib/meng/journal`, write the image to `/var/lib/meng/image`, which [`start.sh`](start.sh) reads, and restart `meng`. If the deployer is cut before step 7 decides (a reboot), it finishes steps 6 and 7 when it starts again. systemd stops the stack with SIGTERM, and the server drains within its 40 s grace period.
+6. Wait up to 5 minutes for the container to run the new image and for `ok` from `/healthz`, asked inside the container, so a hiccup of Cloudflare does not roll back a good release. The tunnel is checked after that, and a tunnel that does not answer is only a warning in the job log.
+7. If the check fails, switch back to the previous image. The old server refuses a file that a newer migration changed (`user_version` above its `MIGRATIONS`), so a rollback never writes to that file. If the old image does not start either, the new one has migrated the file and may only have been slow, so it gets one more try of 5 minutes before the VM reports `broken`. After a good deploy, prune the Docker images no longer in use, so the 30 GB disk does not fill up.
+
+The VM reports each step in the guest attribute `meng/deploy`, which [`deploy.sh`](deploy.sh) prints in the job log and records on the GitHub deployment. The job fails unless the VM reports `ok`. GitHub gets no write access to GCP: `meng-deployer` can only read the VM and its guest attributes. Only one deployment runs at a time: when two are created close together, the VM takes the newest, and the older job reports that it was superseded.
+
+The metadata `meng-image` is what a VM with no `/var/lib/meng/image` starts from, such as a new VM. Deploys do not change it, so set it by hand to the current image when you rebuild the VM.
+
+From a laptop signed in to Docker Hub, `deploy/gcp/release.sh` checks, tests and pushes `:<commit>` to try an image by hand. It cannot deploy: every deploy goes through an approved run of the workflows.
+
+The image on Docker Hub is public, so it holds no secret: they reach the container only through `/run/meng`. Build in GitHub or on the laptop, not on the VM: the e2-micro has 1 GB of memory.
+
+### When a deploy breaks
+
+If the previous image fails too, most likely because the new one ran a migration, the job fails with `broken` and the name of the backup taken in step 4. The server is down. There are two ways out:
+
+- **Roll forward** (no data lost): fix the bug, merge, and run "Release server" again. The VM backs up the stopped database with a one-off container of the previous image, so the deploy goes ahead even though `meng` does not start.
+- **Restore** the backup of step 4, which loses the writes made after it, so a person runs it. It moves the current files aside instead of deleting them:
 
 ```bash
-deploy/gcp/release.sh                              # check, test, push docker.io/nghdong/meng-server:<git sha>, build dist/meng-extension-<sha>.zip
-deploy/gcp/release.sh --deploy                     # the same, then deploy
-deploy/gcp/release.sh --deploy --release v0.2.0    # also tag v0.2.0 and create a GitHub release with the extension zip
+gcloud compute ssh meng-server --zone us-west1-a --project gen-lang-client-0182936557
+sudo systemctl stop meng
+sudo docker run --rm -u 0 --entrypoint sh -v meng-data:/data -v meng-backup:/backup "$(cat /var/lib/meng/image)" \
+  -c 'aside=/backup/before-restore-$(date -u +%Y%m%dT%H%M%SZ) && mkdir "$aside" && mv /data/* "$aside"/ && cp /backup/<backup file> /data/meng.sqlite && chown 1000:1000 /data/meng.sqlite'
+sudo systemctl start meng
 ```
 
-With `--deploy` it does these steps in order:
+A migration runs once and has no down step, so going back from a release that adds one always means a restore.
 
-1. `meng backup` to `/backup/pre-<sha>-<time>.sqlite` on the VM, and a gzipped copy in `~/.meng-backups` on the laptop, because the `meng-backup` volume sits on the same disk as the data.
-2. Set the metadata `meng-image` and restart `meng`. systemd stops the stack with SIGTERM, and the server drains within its 40 s grace period.
-3. Wait up to 150 s for `ok` from `/healthz` through the tunnel.
-4. If the check fails, set `meng-image` back to the previous image and restart. The old server refuses a file that a newer migration changed (`user_version` above its `MIGRATIONS`), so a rollback never writes to that file. If the old image fails to start for that reason, the script prints the restore steps for the backup from step 1, and you run them yourself, because a restore loses the writes made after it.
+### One-time setup for GitHub Actions
 
-A migration runs once and has no down step, so going back from a release that adds one means a restore.
+Run once by the project owner, in this order. Everything it creates is free:
 
-The image on Docker Hub is public, so it holds no secret: they reach the container only through `/run/meng`. Build on the laptop, not on the VM: the e2-micro has 1 GB of memory. To use Artifact Registry again, set `MENG_IMAGE_REPO=us-west1-docker.pkg.dev/gen-lang-client-0182936557/meng/server`.
+1. In GitHub, Settings > Environments, create three environments, each with "Deployment branches" set to `main` only: `production`, with Đông as required reviewer and "Prevent self-review" off (Đông starts the release and approves it); `chrome-web-store`; and `docker-hub`, holding the secret `DOCKERHUB_TOKEN`, a Docker Hub access token with read and write. A personal token reaches every repository of the account, not only `nghdong/meng-server`, so keep two-factor sign-in on the Docker Hub account: on a Deploy server run, what the image holds rests on that account. Do this first: a job that names an environment that does not exist makes GitHub create it with no protection.
+2. From a laptop signed in to gcloud, run `deploy/gcp/setup-ci.sh`. It creates the Workload Identity pool, which trusts only tokens of this repository (by its id) on main, the service account `meng-deployer` (read the VM and its guest attributes, nothing else) and `meng-cws` (no GCP role), and turns on guest attributes on the VM. No key is made: GitHub gets a token for one job at a time.
+3. Set the repository variables that `setup-ci.sh` prints, plus `DOCKERHUB_USERNAME` and `CWS_PUBLISHER_ID` (Chrome Web Store dashboard, Account).
+4. In the Chrome Web Store dashboard, add `meng-cws@gen-lang-client-0182936557.iam.gserviceaccount.com` under Account > Service accounts.
+5. Copy this directory to the VM and run `setup.sh` again (below). It installs jq, `backup.sh`, `deployer.sh` and `meng-deployer.service`, and restarts `meng`, which takes a few seconds.
+6. In the ruleset of main, require the status checks `check`, `test` and `privacy`, so a red CI cannot merge. Do not push tags `server-v*` or `ext-v*` by hand: a tag shifts the next version. (A ruleset cannot enforce this, because the workflows create tags with the Actions token, which a ruleset cannot list as a bypass.)
+7. Check it: `sudo systemctl status meng-deployer` on the VM shows it polling; `gcloud compute instances get-guest-attributes meng-server --zone us-west1-a --query-path=meng/` answers (empty before the first deploy); the first "Release server" then deploys for real; running "Deploy server" with that same version afterwards should end in `ok … already-live`.
 
 ## Set up a new VM
 
@@ -67,11 +100,11 @@ gcloud compute scp deploy/gcp/* meng-server:/tmp/ --zone us-west1-a
 gcloud compute ssh meng-server --zone us-west1-a --command 'cd /tmp && sudo sh setup.sh'
 ```
 
-`setup.sh` adds 1 GB of swap, installs Docker, installs [`meng.service`](meng.service) and the nightly backup in `/etc/cron.d/meng-backup`, then starts the stack. It is safe to run again.
+`setup.sh` adds 1 GB of swap, installs Docker, installs [`meng.service`](meng.service), the deployer and the nightly backup in `/etc/cron.d/meng-backup`, then starts the stack. It is safe to run again.
 
 ## Backup and restore
 
-The cron job runs `meng backup /backup/meng.sqlite` at 03:17 UTC into the `meng-backup` volume, which sits on the same disk as the data. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
+The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
 
 ## Read the reports
 
@@ -88,7 +121,7 @@ From the laptop, `gcloud compute scp --recurse <vm>:reports . --zone <zone>` bri
 
 ## Extension
 
-A build with no flag targets this instance and pins the unpacked id with `extension-key.pub`, so it can sign in. Load `apps/extension/dist` unpacked. The store upload is `--store`, see [STORE.md](../../apps/extension/STORE.md):
+A build with no flag targets this instance and pins the unpacked id with `extension-key.pub`, so it can sign in. Load `apps/extension/dist` unpacked. The store upload is `--store`, which the "Release extension" workflow builds and uploads, see [STORE.md](../../apps/extension/STORE.md):
 
 ```bash
 bun apps/extension/build.ts

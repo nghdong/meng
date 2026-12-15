@@ -1,0 +1,81 @@
+# Deploys one server image to the VM. "Release server" calls it after a release; run it by hand from main to deploy
+# an earlier release again. The VM backs up, switches, checks /healthz and rolls back by itself (deploy/gcp/deployer.sh).
+#
+# Going back to a release older than a migration fails on purpose: the old server refuses the migrated file, so the
+# VM reports "broken" and the server stays down until a restore (deploy/gcp/README.md, "When a deploy breaks").
+# Read the releases in between for a migration before deploying an older one, then tick allow_downgrade.
+name: deploy server
+# The VM reads this title to check that the image and allow_downgrade of the request are what this run was asked for.
+run-name: Deploy server ${{ inputs.version }}${{ inputs.allow_downgrade && ' allow-downgrade' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'A released version, such as 0.3.0. Not older than a migration: see the comment at the top'
+        required: true
+      allow_downgrade:
+        description: 'Allow a version lower than the one running (the VM refuses it otherwise)'
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      image:
+        description: 'The image to deploy, pinned by digest'
+        type: string
+        required: true
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    # Limited to main and needs Đông's approval. Only this environment may read the VM as meng-deployer.
+    environment: production
+    permissions:
+      contents: write
+      deployments: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: inputs.image == ''
+      - name: Pin the version to its digest
+        id: image
+        shell: bash
+        env:
+          IMAGE: ${{ inputs.image }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$IMAGE" ]; then echo "ref=$IMAGE" >> "$GITHUB_OUTPUT"; exit 0; fi
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version such as 0.3.0: $VERSION" >&2; exit 1; }
+          image=docker.io/nghdong/meng-server:$VERSION
+          digest=$(docker buildx imagetools inspect "$image" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no image $image on Docker Hub" >&2; exit 1; }
+          echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.image.outputs.ref }}
+          MENG_ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade && 'true' || 'false' }}
+        run: deploy/gcp/deploy.sh "$IMAGE"
+      # A release whose own deploy failed stays a pre-release; deploying it here later makes it a full release.
+      - if: inputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: server-v${{ inputs.version }}
+        run: |
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false
+          fi

@@ -1,0 +1,14 @@
+[Unit]
+Description=Meng deployer: applies approved deploys from GitHub
+After=docker.service network-online.target meng.service
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/meng/deployer.sh
+Restart=always
+RestartSec=10
+
+[Install]
+# Requires stops (or restarts) this unit with Docker; WantedBy docker.service starts it again when Docker starts after a stop.
+WantedBy=multi-user.target docker.service

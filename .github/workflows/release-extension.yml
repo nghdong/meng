@@ -1,0 +1,97 @@
+# The "Release extension" button, from main only: check, test, compute the next version from the ext-v* tags, build the store zip,
+# upload it to the Chrome Web Store, tag ext-v<version> and write the GitHub release with the zip.
+# The upload stays a draft for a person to review and submit, unless the repository variable CWS_AUTO_SUBMIT is true.
+name: release extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Which part of the version goes up'
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: 'Or an exact version, such as 0.3.0 (leave empty to use bump)'
+        required: false
+
+concurrency:
+  group: release-extension
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Limited to main. Only this environment may act as meng-cws (deploy/gcp/setup-ci.sh).
+    environment: chrome-web-store
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      # manifest.json holds a floor: the version already in the store when the tags began.
+      - id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+        run: bun tools/release.ts next --prefix ext-v --bump "$BUMP" --version "$VERSION" --floor "$(jq -r .version apps/extension/manifest.json)"
+      - name: Build the store zip
+        id: zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bun apps/extension/build.ts --store --version "$VERSION"
+          zip_file=$PWD/meng-$VERSION-store.zip
+          (cd apps/extension/dist-store && zip -qrX "$zip_file" .)
+          echo "file=$zip_file" >> "$GITHUB_OUTPUT"
+      # Tag first: if a later step fails, the version is spent and the next run takes the next one, which the store has
+      # never seen. The release stays a pre-release until the upload succeeds.
+      - name: Tag and write the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PREVIOUS: ${{ steps.version.outputs.previous_tag }}
+          ZIP: ${{ steps.zip.outputs.file }}
+        run: |
+          bun tools/release.ts notes --since "$PREVIOUS" --part extension > changes.md
+          { echo 'Chrome Web Store: not uploaded yet.'; echo; cat changes.md; } > notes.md
+          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "Extension $TAG" --latest=false --prerelease --notes-file notes.md
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: auth
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CWS_SA }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+      - name: Upload to the Chrome Web Store
+        env:
+          CWS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID || 'akgeekfdaeghhjnjcdbfoggoomdbhnkh' }}
+          ZIP: ${{ steps.zip.outputs.file }}
+          SUBMIT: ${{ vars.CWS_AUTO_SUBMIT == 'true' && '--submit' || '' }}
+        run: deploy/chrome-web-store/upload.sh "$ZIP" "$SUBMIT"
+      - name: Mark the release uploaded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          STATE: ${{ vars.CWS_AUTO_SUBMIT == 'true' && 'submitted for review' || 'uploaded as a draft, waiting for review and submit in the dashboard' }}
+        run: |
+          { echo "Chrome Web Store: $STATE."; echo; cat changes.md; } > notes.md
+          gh release edit "$TAG" --prerelease=false --latest=false --notes-file notes.md

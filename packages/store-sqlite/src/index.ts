@@ -38,6 +38,7 @@ export function openSqliteStore(file: string): Store {
  * `VACUUM INTO` refuses to overwrite, so the copy goes to a temporary path, cleared first, and is then renamed over `target`.
  * The connection is read-write because the system SQLite of macOS refuses a read-only one on a stopped store, whose `-shm` file is gone.
  * `VACUUM INTO` writes only to the temporary path, and `create: false` keeps a wrong `file` an error.
+ * The copy must pass `checkIntegrity` before it takes the place of `target`.
  */
 export function backupSqlite(file: string, target: string): void {
   const temporary = `${target}.tmp`;
@@ -50,7 +51,29 @@ export function backupSqlite(file: string, target: string): void {
   } finally {
     db.close(true);
   }
+  try {
+    checkIntegrity(temporary);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
   renameSync(temporary, target);
+}
+
+/** Throws unless `PRAGMA integrity_check` of the closed file `file` answers `ok`. `backupSqlite` runs it on the copy before the rename, so a bad copy never replaces a good backup. */
+export function checkIntegrity(file: string): void {
+  let answer: string[];
+  try {
+    const db = new Database(file, { readwrite: true, create: false });
+    try {
+      answer = db.query<{ integrity_check: string }, []>('PRAGMA integrity_check').all().map((row) => row.integrity_check);
+    } finally {
+      db.close(true);
+    }
+  } catch (error) {
+    throw new Error(`${file} is not a readable SQLite file: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (answer.length !== 1 || answer[0] !== 'ok') throw new Error(`${file} fails the integrity check: ${answer.slice(0, 5).join('; ')}`);
 }
 
 export const MIGRATIONS: readonly string[] = [`
