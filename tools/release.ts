@@ -140,7 +140,7 @@ function main(argv: string[]): number {
     const part = values.part as Part;
     if (!(part in PARTS)) throw new Error(`--part must be one of ${Object.keys(PARTS).join(', ')}`);
     const since = values.since === undefined || values.since === '' ? null : values.since;
-    const subjects = git('log', '--no-merges', '--format=%s', ...(since === null ? ['HEAD'] : [`${since}..HEAD`]), '--', ...PARTS[part])
+    const subjects = git('log', '--no-merges', '--min-parents=1', '--format=%s', ...(since === null ? ['HEAD'] : [`${since}..HEAD`]), '--', ...PARTS[part])
       .split('\n').filter((line) => line !== '');
     const wire = part === 'server' && since !== null ? nonEmpty(git('diff', '--name-only', `${since}..HEAD`, '--', ...WIRE)) : [];
     process.stdout.write(releaseNotes(part, since, subjects, values.image ?? null, wire));
