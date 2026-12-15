@@ -9,7 +9,9 @@ import { parseArgs } from 'node:util';
  *  `bun tools/release.ts notes --since <tag> --part server|extension [--image <ref>]`
  *    prints the release notes: the commits since `<tag>` that touch that part, newest first.
  *  `bun tools/release.ts privacy --base <commit>`
- *    fails when the extension's permissions changed since `<commit>` but `privacy.html` or `STORE.md` did not. */
+ *    fails when the extension's permissions changed since `<commit>` but `privacy.html` or `STORE.md` did not.
+ *  `bun tools/release.ts wire --deployed <image>`
+ *    fails when the wire contract changed since the server release that `<image>` (the image live on the VM) was built from. */
 
 export type Bump = 'patch' | 'minor' | 'major';
 export const BUMPS: readonly Bump[] = ['patch', 'minor', 'major'];
@@ -63,10 +65,36 @@ export const PARTS = {
 } as const;
 export type Part = keyof typeof PARTS;
 
-export function releaseNotes(part: Part, since: string | null, subjects: readonly string[], image: string | null): string {
+/** The contract between the extension and the server: the JSON on the wire and the types it carries.
+ *  The server must keep working with the extension already in the store, and an extension must not reach users before the server it calls. */
+export const WIRE = ['packages/wire/src', 'packages/domain/src'] as const;
+
+/** `wire` lists the contract files changed since `since`, so a server release says so where Đông reads before he approves the deploy. */
+export function releaseNotes(part: Part, since: string | null, subjects: readonly string[], image: string | null, wire: readonly string[] = []): string {
   const lines = subjects.length > 0 ? subjects.map((subject) => `- ${subject}`) : [`- No change to the ${part} since ${since ?? 'the start'}.`];
   const changes = since === null ? '## Changes' : `## Changes since ${since}`;
-  return [...(image === null ? [] : [`Image: \`${image}\``, '']), changes, '', ...lines, ''].join('\n');
+  const contract = wire.length === 0 ? [] : [
+    `## The wire contract changed since ${since ?? 'the start'}`, '',
+    'The extension in the store must keep working with this server: a route or field may be added, never changed or removed. Check before you approve the deploy.', '',
+    ...wire.map((file) => `- \`${file}\``), '',
+  ];
+  return [...(image === null ? [] : [`Image: \`${image}\``, '']), ...contract, changes, '', ...lines, ''].join('\n');
+}
+
+/** The version of a server image as the VM runs it, `docker.io/nghdong/meng-server:<x.y.z>@sha256:<digest>`, or null. */
+export function versionOfImage(image: string): string | null {
+  const match = /^docker\.io\/nghdong\/meng-server:([^@]+)@sha256:[0-9a-f]{64}$/.exec(image);
+  return match === null || parseVersion(match[1] ?? '') === null ? null : match[1] ?? null;
+}
+
+/** The extension release's problem, or null. `deployed` is the image of the last deploy the VM reported live; `changed` the contract files changed since its release. */
+export function wireProblem(deployed: string | null, changed: readonly string[]): string | null {
+  if (deployed === null) return 'no server deploy has been reported live, so nothing says the server answers what this extension calls: run "Release server" first';
+  const version = versionOfImage(deployed);
+  if (version === null) return `the live server image ${deployed} is not a released version, so its contract is unknown: run "Release server" first`;
+  if (changed.length === 0) return null;
+  return `the wire contract changed since server-v${version}, the server live on the VM (${changed.join(', ')}), `
+    + 'so this extension may call what that server does not answer: run "Release server" and let it deploy first';
 }
 
 export const MANIFEST = 'apps/extension/manifest.json';
@@ -91,6 +119,7 @@ export function privacyProblem(before: string, after: string, changed: readonly 
 }
 
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' });
+const nonEmpty = (text: string): string[] => text.split('\n').filter((line) => line !== '');
 const at = (commit: string, path: string): string | null => {
   try {
     return git('show', `${commit}:${path}`);
@@ -110,7 +139,7 @@ function main(argv: string[]): number {
     args: rest,
     options: {
       prefix: { type: 'string' }, bump: { type: 'string', default: 'patch' }, floor: { type: 'string' }, version: { type: 'string' }, base: { type: 'string' },
-      since: { type: 'string' }, part: { type: 'string' }, image: { type: 'string' },
+      since: { type: 'string' }, part: { type: 'string' }, image: { type: 'string' }, deployed: { type: 'string' },
     },
   });
   if (command === 'next') {
@@ -131,7 +160,8 @@ function main(argv: string[]): number {
     const since = values.since === undefined || values.since === '' ? null : values.since;
     const subjects = git('log', '--no-merges', '--format=%s', ...(since === null ? ['HEAD'] : [`${since}..HEAD`]), '--', ...PARTS[part])
       .split('\n').filter((line) => line !== '');
-    process.stdout.write(releaseNotes(part, since, subjects, values.image ?? null));
+    const wire = part === 'server' && since !== null ? nonEmpty(git('diff', '--name-only', `${since}..HEAD`, '--', ...WIRE)) : [];
+    process.stdout.write(releaseNotes(part, since, subjects, values.image ?? null, wire));
     return 0;
   }
   if (command === 'privacy') {
@@ -143,7 +173,15 @@ function main(argv: string[]): number {
     console.log(problem ?? (before === after ? 'privacy: the permissions did not change' : 'privacy: the permissions changed, and so did the privacy page and STORE.md'));
     return problem === null ? 0 : 1;
   }
-  console.error('usage: bun tools/release.ts next|notes|privacy …');
+  if (command === 'wire') {
+    const deployed = values.deployed === undefined || values.deployed === '' ? null : values.deployed;
+    const version = deployed === null ? null : versionOfImage(deployed);
+    const changed = version === null ? [] : nonEmpty(git('diff', '--name-only', `server-v${version}..HEAD`, '--', ...WIRE));
+    const problem = wireProblem(deployed, changed);
+    console.log(problem ?? `wire: the contract is the same as in server-v${version}, the server live on the VM`);
+    return problem === null ? 0 : 1;
+  }
+  console.error('usage: bun tools/release.ts next|notes|privacy|wire …');
   return 2;
 }
 
