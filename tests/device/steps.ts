@@ -297,6 +297,7 @@ export function inProcessServer(options: { origin?: string; port?: number; limit
       }
     },
     drain: (timeoutMs) => inner.drain(timeoutMs),
+    flushActivity: () => inner.flushActivity(),
   };
   let closed = false;
   const close = (): void => {

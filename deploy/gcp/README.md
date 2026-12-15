@@ -106,6 +106,18 @@ gcloud compute ssh meng-server --zone us-west1-a --command 'cd /tmp && sudo sh s
 
 The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
 
+## Count active people
+
+```sh
+sudo docker exec meng meng stats   # people seen per UTC day (30), ISO week (12) and month (12), users and guests apart
+```
+
+- `seen` is anyone whose extension or webapp made a signed call, which a signed-in extension does every 30 minutes while Chrome is open. `lookup` is who made a lookup that went through. Only the numbers are kept.
+- A guest is a guest token, that is one install of the extension: reinstalling makes a new guest. A guest on their own key is counted only when the extension reports usage ("Send anonymous usage numbers", on by default), and on the day the report arrives, which can be later than the lookup.
+- Each server run counts afresh, so a person active before and after a deploy counts twice. `runs` says how many runs a period spans: above 1, `seen` and `lookup` are upper bounds. `ledger_users` (signed-in users who looked up) and `ledger_guests` (guests on Meng's quota) come from the ledger and stay exact.
+- Someone who was a guest and then signed in within a period is in both columns, so do not add them up.
+- Days start at 00:00 UTC, which is 07:00 in Vietnam.
+
 ## Read the reports
 
 Reports from "Báo lỗi hoặc góp ý" stay in the database, at most 90 days. Read them on the VM:
