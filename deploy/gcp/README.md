@@ -106,6 +106,19 @@ gcloud compute ssh meng-server --zone us-west1-a --command 'cd /tmp && sudo sh s
 
 The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
 
+## Read the reports
+
+Reports from "Báo lỗi hoặc góp ý" stay in the database, at most 90 days. Read them on the VM:
+
+```sh
+sudo docker exec meng meng reports                        # the newest 100: code, time, kind, guest or user, reply address, images, message
+sudo docker exec meng meng reports M-7K2Q9A               # one report in full, with every attached detail
+sudo docker exec meng meng reports M-7K2Q9A /tmp/reports  # also writes its images as M-7K2Q9A-1.png, ... inside the container
+sudo docker cp meng:/tmp/reports ./reports                # copies them out to the VM
+```
+
+From the laptop, `gcloud compute scp --recurse <vm>:reports . --zone <zone>` brings them home. Delete the copies once the bug is fixed: a screenshot can show anything the user had on screen. Reply from the address in `reply_to`, and quote the code.
+
 ## Extension
 
 A build with no flag targets this instance and pins the unpacked id with `extension-key.pub`, so it can sign in. Load `apps/extension/dist` unpacked. The store upload is `--store`, which the "Release extension" workflow builds and uploads, see [STORE.md](../../apps/extension/STORE.md):

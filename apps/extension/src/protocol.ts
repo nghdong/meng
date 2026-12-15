@@ -1,4 +1,4 @@
-import type { Capture, LookupId, MengError, PageKey, PageRef } from '@meng/domain';
+import type { Capture, LookupId, MengError, PageKey, PageRef, ReportKind, TextQuoteAnchor } from '@meng/domain';
 import type { Meng } from '@meng/client';
 import type { Locale } from '@meng/ui/i18n';
 
@@ -9,11 +9,24 @@ export type PopupTab = 'explanation' | 'translation' | 'dictionary';
 export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number }
 
 /** A part of the options page that opens by itself when the page's URL ends with `#` and its name. */
-export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced';
+export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help';
 
 /** The code a content script gives itself once the extension has been updated or reloaded under it: Chrome cut it off, so every call fails until the page reloads.
  *  Not a code of the server (`ERRORS`). */
 export const EXTENSION_RELOADED = 'extension_reloaded';
+
+/** Where an error showed, and where the report page was opened from. */
+export type ReportSurface = 'popup' | 'panel' | 'pdf' | 'options';
+/** One line of the device's error log: the last `ERROR_LOG.size` errors within `ERROR_LOG.ms`, kept in `chrome.storage.local`. */
+export interface ErrorLogEntry { code: string; at: number; surface: ReportSurface }
+/** What a surface remembers of its last lookup, for the report's opt-in "where you just looked up": the selection, the text Meng snapped it to,
+ *  the sentence sent to the AI, the anchor, and about 300 characters of the page's HTML around the selection, attributes other than `class` dropped. */
+export interface LookupSnapshot { at: number; selected: string; snapped: string; sentence: string; anchor: TextQuoteAnchor | null; html: string; url: string }
+/** What an entry point hands the report page. `lookup`: the word card's lookup, for "Meng giải thích chưa đúng". */
+export interface ReportOpening {
+  from: ReportSurface; kind: ReportKind; error: ErrorLogEntry | null; spot: LookupSnapshot | null; url: string | null;
+  lookup: { text: string; sentence: string; meaning: string | null } | null;
+}
 
 export interface LookupPortRequest { capture: Capture; force: boolean; quota?: boolean }
 export type ContentRequest =
@@ -25,7 +38,9 @@ export type ContentRequest =
   | { type: 'discard'; id: LookupId }
   | { type: 'pin'; tab: PopupTab | null }
   | { type: 'm_tip_shown' }
-  | { type: 'update' };
+  | { type: 'update' }
+  | { type: 'log_error'; code: string; surface: ReportSurface }
+  | { type: 'open_report'; opening: ReportOpening };
 
 export type BackgroundNotice =
   | { type: 'marks_changed'; pages: PageKey[] | 'all' }
@@ -40,7 +55,8 @@ export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'acco
 export type PanelRequest =
   | { type: 'page_state'; tabId: number }
   | { type: 'focus'; tabId: number; lookupId: LookupId; occurrence: number }
-  | { type: 'look_up_here'; tabId: number; lookupId: LookupId; occurrence: number; requestId: string };
+  | { type: 'look_up_here'; tabId: number; lookupId: LookupId; occurrence: number; requestId: string }
+  | { type: 'last_lookup'; tabId: number };
 export interface PdfRequest { type: 'pdf_bytes'; url: string; offset: number; length: number }
 /** The viewer asks every tab which PDF file it shows, to offer the files open in other tabs. A tab that shows no PDF file does not answer. */
 export interface PdfTabRequest { type: 'pdf_tab' }

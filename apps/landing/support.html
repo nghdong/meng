@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hỗ trợ · Meng</title>
+<meta name="description" content="Báo lỗi hoặc góp ý cho Meng: cách báo ngay trong Meng, Meng gửi gì khi bạn báo, các lỗi hay gặp và email hỗ trợ.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Hỗ trợ · Meng">
+<meta property="og:description" content="Cần giúp? Meng nghe đây.">
+<meta property="og:image" content="https://meng.nguyenhuydong.com/share.jpg">
+<meta property="og:url" content="https://meng.nguyenhuydong.com/support">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png?v=2">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2">
+<link rel="canonical" href="https://meng.nguyenhuydong.com/support">
+<meta name="theme-color" content="#2e1309">
+<link rel="stylesheet" href="landing.css">
+<style>
+/* The m- classes and tokens come from landing.css. Classes of this page are sp-. */
+html { scroll-padding-top: 20px; }
+.sp-in { max-width: 1120px; margin: 0 auto; padding: 0 var(--gutter, 40px); }
+.sp-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 20px 0; }
+.sp-nav__sp { flex: 1; }
+.sp-nav a.sp-t { color: var(--ink); font-weight: 700; text-decoration: none; }
+.sp-nav a.sp-t:hover { text-decoration: underline; }
+.sp-lang { display: inline-flex; gap: 2px; padding: 3px; border: var(--stroke-md) solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); }
+.sp-lang button { min-width: 36px; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-pill); background: none; font: 800 12px/1 var(--font-sans); cursor: pointer; }
+.sp-lang button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.sp-lang button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.sp-hero { border-block: var(--stroke-lg) solid var(--ink); background: var(--cream); }
+.sp-hero .sp-in { display: flex; flex-wrap: wrap; align-items: center; gap: 32px; padding-block: 56px; }
+.sp-hero__txt { flex: 999 1 520px; display: grid; gap: 18px; }
+.sp-hero__bird { flex: 1 1 200px; width: 240px; max-width: 240px; height: auto; }
+.sp-h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.13; }
+.sp-h2 { font-size: clamp(26px, 4vw, 36px); line-height: 1.22; }
+.sp-lead { max-width: 600px; font-size: 19px; line-height: 28px; color: var(--ink-soft); }
+.sp-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; }
+.sp-sec { padding-block: 64px; }
+.sp-sec--tight { padding-top: 0; }
+.sp-sec__head { display: grid; gap: 10px; margin-bottom: 32px; }
+.sp-grid3 { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+.sp-card h3, .sp-box h3 { font: 800 19px/26px var(--font-sans); }
+.sp-card h3 { margin-top: 10px; }
+.sp-card p { margin-top: 6px; color: var(--ink-soft); font-size: 15px; line-height: 22px; }
+.sp-box { box-shadow: none; }
+.sp-box--jade { background: var(--jade-soft); }
+.sp-box--yellow { background: var(--yellow); }
+.sp-tips { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.sp-tip { flex: 1 1 300px; display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border: var(--stroke-md) solid var(--ink); border-radius: var(--radius-lg); background: var(--surface); font-size: 15px; line-height: 22px; }
+.sp-tip svg, .sp-list svg { flex: none; margin-top: 3px; }
+.sp-list { display: grid; gap: 8px; margin-top: 12px; padding: 0; list-style: none; font-size: 15px; line-height: 22px; }
+.sp-list li { display: flex; gap: 8px; align-items: flex-start; }
+.sp-never { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 24px; padding: 18px 22px; border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-xl); background: var(--night); color: var(--cream); box-shadow: var(--shadow-3); }
+.sp-never b { color: var(--yellow); font: 400 18px/24px var(--font-display); text-transform: uppercase; word-spacing: .18em; }
+.sp-never span { flex: 1 1 520px; }
+.sp-faq { display: grid; gap: 14px; }
+.sp-q { border: var(--stroke-md) solid var(--ink); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-2); }
+.sp-q summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 20px; font: 800 17px/24px var(--font-sans); list-style: none; cursor: pointer; }
+.sp-q summary::-webkit-details-marker { display: none; }
+.sp-q summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.sp-q summary span { flex: 1; }
+.sp-q[open] summary svg { rotate: 180deg; }
+.sp-q > div { padding: 0 20px 18px; color: var(--ink-soft); font-size: 15px; line-height: 23px; }
+.sp-mail { display: flex; flex-wrap: wrap; align-items: center; gap: 28px; padding: 28px; border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-xl); background: var(--yellow); box-shadow: var(--shadow-4); }
+.sp-mail__bird { width: 112px; height: 112px; }
+.sp-mail__txt { flex: 999 1 420px; display: grid; gap: 10px; }
+.sp-mail__txt h2 { font-size: 30px; line-height: 38px; }
+.sp-mail__txt p { font-size: 17px; line-height: 26px; overflow-wrap: anywhere; }
+.sp-foot { background: var(--night); color: var(--cream); border-top: var(--stroke-lg) solid var(--ink); }
+.sp-foot .sp-in { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding-block: 32px; font-size: 14px; }
+.sp-foot span { flex: 1 1 240px; }
+.sp-foot a { color: var(--cream); }
+@media (max-width: 640px) {
+  .sp-nav a.sp-t { display: none; }
+  .sp-hero .sp-in { padding-block: 40px; }
+  .sp-hero__bird { order: -1; width: 120px; flex: none; }
+  .sp-mail { padding: 22px; gap: 18px; }
+}
+</style>
+</head>
+<body>
+<div class="sp-in"><nav class="sp-nav" aria-label="Chính" data-i18n-label="nav.label">
+  <a href="/"><img src="img/meng-logo.svg" width="108" height="32" alt="Meng" data-i18n-alt="nav.logo"></a>
+  <span class="sp-nav__sp"></span>
+  <a class="sp-t" href="/"><span data-i18n="nav.home">Trang chủ</span></a>
+  <a class="sp-t" href="https://meng-app.nguyenhuydong.com/privacy.html"><span data-i18n="nav.privacy">Quyền riêng tư</span></a>
+  <span class="sp-lang" role="group" aria-label="Ngôn ngữ" data-i18n-label="lang.label"><button type="button" data-lang="vi" aria-pressed="true">VI</button><button type="button" data-lang="en" aria-pressed="false">EN</button></span>
+  <a class="m-btn m-btn--primary m-btn--sm" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener"><span data-i18n="nav.add">Thêm vào Chrome</span></a>
+</nav></div>
+
+<main>
+<header class="sp-hero"><div class="sp-in">
+  <div class="sp-hero__txt">
+    <p class="m-over"><span data-i18n="hero.over">Hỗ trợ</span></p>
+    <h1 class="m-display sp-h1"><span data-i18n="hero.title">Cần giúp? Meng nghe đây.</span></h1>
+    <p class="sp-lead"><span data-i18n="hero.lead">Cách nhanh nhất là báo ngay trong Meng. Lời bạn viết và thông tin để tìm lỗi đi cùng một lúc, và bạn xem hết trước khi gửi.</span></p>
+    <div class="sp-row"><a class="m-btn m-btn--primary m-btn--lg" href="#trong-meng"><span data-i18n="hero.how">Cách báo lỗi trong Meng</span></a><a class="m-btn m-btn--lg" href="#email"><span data-i18n="hero.mail">Gửi email</span></a></div>
+  </div>
+  <img class="sp-hero__bird m-bob" src="img/chim-lac-happy-l.svg" width="240" height="240" alt="Chim Lạc của Meng" data-i18n-alt="hero.bird">
+</div></header>
+
+<section class="sp-sec" id="trong-meng"><div class="sp-in">
+  <div class="sp-sec__head"><p class="m-over m-red"><span data-i18n="steps.over">Ba bước</span></p><h2 class="m-display sp-h2"><span data-i18n="steps.title">Báo lỗi ngay trong Meng.</span></h2></div>
+  <ol class="sp-grid3">
+    <li class="m-card sp-card"><span class="m-num">1</span><h3><span data-i18n="s1.t">Mở Tuỳ chọn của Meng</span></h3><p><span data-i18n="s1.p">Bấm chuột phải vào biểu tượng Meng trên thanh Chrome, chọn Tuỳ chọn. Hoặc mở side panel, bấm ⋯ rồi Báo lỗi hoặc góp ý.</span></p></li>
+    <li class="m-card sp-card"><span class="m-num">2</span><h3><span data-i18n="s2.t">Chọn Trợ giúp, rồi Báo lỗi hoặc góp ý</span></h3><p><span data-i18n="s2.p">Một trang mới mở ra, hỏi bạn có chuyện gì.</span></p></li>
+    <li class="m-card sp-card"><span class="m-num">3</span><h3><span data-i18n="s3.t">Kể như nhắn tin, rồi bấm Gửi</span></h3><p><span data-i18n="s3.p">Muốn biết Meng gửi kèm gì thì bấm mở ra xem, bỏ bớt hay bỏ hết đều được.</span></p></li>
+  </ol>
+  <div class="sp-tips">
+    <p class="sp-tip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg><span><span data-i18n="tip.popup"><b>Gặp lỗi trong popup?</b> Bấm Báo lỗi ngay cạnh Thử lại. Lỗi vừa gặp được gắn sẵn.</span></span></p>
+    <p class="sp-tip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></svg><span><span data-i18n="tip.flag"><b>Meng giải thích sai một từ?</b> Mở từ đó trong side panel, bấm lá cờ cạnh từ.</span></span></p>
+  </div>
+</div></section>
+
+<section class="sp-sec sp-sec--tight"><div class="sp-in">
+  <div class="sp-sec__head"><p class="m-over m-red"><span data-i18n="data.over">Nói thẳng</span></p><h2 class="m-display sp-h2"><span data-i18n="data.title">Meng gửi gì khi bạn báo lỗi.</span></h2></div>
+  <div class="sp-grid3">
+    <div class="m-card sp-box sp-box--jade"><h3><span data-i18n="always.t">Luôn gửi</span></h3><ul class="sp-list"><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="always.1">Lời bạn viết</span></li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="always.2">Bạn báo lỗi, giải thích sai hay góp ý</span></li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="always.3">Email để trả lời, nếu bạn để lại</span></li></ul></div>
+    <div class="m-card sp-box sp-box--yellow"><h3><span data-i18n="on.t">Bật sẵn, tắt được</span></h3><ul class="sp-list"><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="on.1">Phiên bản Meng, trình duyệt, hệ điều hành</span></li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="on.2">Đã đăng nhập hay chưa, tra bằng lượt của Meng hay key riêng</span></li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="on.3">Mã của các lỗi gần đây, kèm giờ và chỗ xảy ra</span></li></ul></div>
+    <div class="m-card m-card--sky sp-box"><h3><span data-i18n="opt.t">Chỉ khi bạn bật</span></h3><ul class="sp-list"><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="opt.1">Đoạn quanh chữ bạn vừa tra và cách Meng đọc nó</span></li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="opt.2">Tên trang, hoặc cả đường dẫn</span></li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="opt.3">Ảnh chụp màn hình bạn tự thêm</span></li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="opt.4">Từ và câu, khi báo giải thích chưa đúng</span></li></ul></div>
+  </div>
+  <p class="sp-never"><b><span data-i18n="never.t">Không bao giờ.</span></b><span><span data-i18n="never.p">Key AI của bạn, lịch sử tra từ, kho từ. Chữ của trang chỉ đi khi bạn bật, và chỉ đoạn quanh chữ bạn tra. Báo cáo đi thẳng về máy chủ của Meng, giữ 90 ngày rồi tự xoá, và bạn xoá được ngay sau khi gửi.</span></span></p>
+</div></section>
+
+<section class="sp-sec sp-sec--tight"><div class="sp-in">
+  <div class="sp-sec__head"><p class="m-over m-red"><span data-i18n="faq.over">Tự sửa trong một phút</span></p><h2 class="m-display sp-h2"><span data-i18n="faq.title">Lỗi hay gặp.</span></h2></div>
+  <div class="sp-faq">
+    <details class="sp-q" open><summary><span data-i18n="q1.q">Bôi đen chữ mà không thấy nút M?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div><span data-i18n="q1.a">Trang đó mở từ trước khi bạn cài hay cập nhật Meng. Tải lại trang là được. Trang của Chrome (chrome://) và Chrome Web Store không cho tiện ích nào chạy, kể cả Meng.</span></div></details>
+    <details class="sp-q"><summary><span data-i18n="q2.q">Mở file PDF trên máy mà không tra được?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div><span data-i18n="q2.a">Vào chrome://extensions, bấm Chi tiết ở Meng, bật “Cho phép truy cập vào các URL của tệp”.</span></div></details>
+    <details class="sp-q"><summary><span data-i18n="q3.q">Báo hết lượt tra?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div><span data-i18n="q3.a">Chưa đăng nhập thì có 30 lượt dùng thử. Đăng nhập thì có 1000 lượt mỗi ngày, mở lại vào hôm sau. Hoặc dùng key AI riêng: key Gemini lấy miễn phí ở Google AI Studio.</span></div></details>
+    <details class="sp-q"><summary><span data-i18n="q4.q">Muốn xoá hết dữ liệu của mình?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div><span data-i18n="q4.a">Mở kho từ, vào tài khoản, chọn xoá tài khoản. Chưa đăng nhập thì từ chỉ nằm trên máy bạn: gỡ Meng là xoá hết.</span></div></details>
+  </div>
+</div></section>
+
+<section class="sp-sec sp-sec--tight" id="email"><div class="sp-in">
+  <div class="sp-mail">
+    <img class="sp-mail__bird" src="img/chim-lac-think-m.svg" width="112" height="112" alt="">
+    <div class="sp-mail__txt"><h2 class="m-display"><span data-i18n="mail.t">Vẫn chưa ổn?</span></h2><p><b>nguyenhuydong1998@gmail.com</b><br><span data-i18n="mail.p">Không cài được hay không mở được Meng thì viết email. Có mã báo cáo (như M-7K2Q9A) thì ghi kèm. Meng do một người làm, thường trả lời trong vài ngày.</span></p></div>
+    <a class="m-btn m-btn--primary m-btn--lg" href="mailto:nguyenhuydong1998@gmail.com?subject=Meng"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg><span data-i18n="mail.b">Gửi email</span></a>
+  </div>
+</div></section>
+</main>
+
+<footer class="sp-foot"><div class="sp-in"><img src="img/meng-wordmark-cream.svg" height="24" alt="Meng"><span><span data-i18n="foot.p">Tra từ tiếng Anh, giải thích bằng tiếng Việt. Miễn phí.</span></span><a href="https://meng-app.nguyenhuydong.com/privacy.html"><span data-i18n="nav.privacy2">Quyền riêng tư</span></a><a href="/"><span data-i18n="nav.home2">Trang chủ</span></a></div></footer>
+
+<script>
+(function () {
+  var EN = {"nav.home":"Home","nav.privacy":"Privacy","nav.add":"Add to Chrome","hero.over":"Support","hero.title":"Need help? Meng is listening.","hero.lead":"The quickest way is to report from inside Meng. Your words and the details that help find the problem go together, and you see all of it before you send.","hero.how":"How to report in Meng","hero.mail":"Send an email","steps.over":"Three steps","steps.title":"Report it inside Meng.","s1.t":"Open Meng’s options","s1.p":"Right-click the Meng icon in the Chrome toolbar and choose Options. Or open the side panel, click ⋯ and choose Report a problem or share an idea.","s2.t":"Choose Help, then Report a problem or share an idea","s2.p":"A new page opens and asks what happened.","s3.t":"Tell it like a message, then click Send","s3.p":"To see what Meng sends along, open it up. You can drop some of it, or all of it.","tip.popup":"<b>An error in the popup?</b> Click Report next to Try again. The error you just saw is attached.","tip.flag":"<b>Meng explained a word wrong?</b> Find the word in the side panel and click the flag next to it.","data.over":"Straight talk","data.title":"What Meng sends when you report.","always.t":"Always sent","always.1":"What you wrote","always.2":"Whether it is a problem, a wrong explanation or an idea","always.3":"An email to reply to, if you leave one","on.t":"On, and you can turn it off","on.1":"Meng’s version, your browser and system","on.2":"Whether you are signed in, and whether you look up with Meng’s lookups or your own key","on.3":"The codes of recent errors, with when and where they happened","opt.t":"Only when you turn it on","opt.1":"The bit of page around what you just looked up, and how Meng read it","opt.2":"The site’s name, or the whole address","opt.3":"Screenshots you add yourself","opt.4":"The word and sentence, when you report a wrong explanation","never.t":"Never.","never.p":"Your AI key, your lookup history, your words. Text from the page goes only when you turn it on, and only the bit around what you looked up. The report goes straight to Meng’s server, is kept 90 days and then deleted, and you can delete it right after sending.","faq.over":"Fix it in a minute","faq.title":"Common problems.","q1.q":"You select text and no M button shows?","q1.a":"The page was open before you installed or updated Meng. Reload it. Chrome’s own pages (chrome://) and the Chrome Web Store let no extension run, Meng included.","q2.q":"A PDF on your computer won’t look up?","q2.a":"Go to chrome://extensions, click Details under Meng and turn on “Allow access to file URLs”.","q3.q":"Out of lookups?","q3.a":"Without signing in you get 30 lookups to try. Signed in, you get 1000 a day, back the next day. Or use your own AI key: a Gemini key is free from Google AI Studio.","q4.q":"Want all your data gone?","q4.a":"Open your word list, go to the account and choose delete account. If you never signed in, your words live only on your computer: removing Meng deletes them all.","mail.t":"Still stuck?","mail.p":"If Meng won’t install or won’t open, write an email. If you have a report code (like M-7K2Q9A), add it. One person makes Meng and usually answers within a few days.","mail.b":"Send an email","foot.p":"Look up English, explained in Vietnamese. Free.","nav.privacy2":"Privacy","nav.home2":"Home","title":"Support · Meng","nav.label":"Main","nav.logo":"Meng, home","lang.label":"Language","hero.bird":"Meng’s chim Lạc"};
+  var VI = { title: document.title };
+  var nodes = document.querySelectorAll('[data-i18n]');
+  nodes.forEach(function (n) { VI[n.getAttribute('data-i18n')] = n.innerHTML; });
+  var attrs = [['data-i18n-label', 'aria-label'], ['data-i18n-alt', 'alt']];
+  attrs.forEach(function (a) { document.querySelectorAll('[' + a[0] + ']').forEach(function (n) { VI[n.getAttribute(a[0])] = n.getAttribute(a[1]); }); });
+  function set(lang, save) {
+    var dict = lang === 'en' ? EN : VI;
+    document.documentElement.lang = lang;
+    document.title = dict.title;
+    nodes.forEach(function (n) { n.innerHTML = dict[n.getAttribute('data-i18n')]; });
+    attrs.forEach(function (a) { document.querySelectorAll('[' + a[0] + ']').forEach(function (n) { n.setAttribute(a[1], dict[n.getAttribute(a[0])]); }); });
+    document.querySelectorAll('.sp-lang button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === lang)); });
+    if (save) { try { localStorage.setItem('meng-landing-lang', lang); } catch (e) {} }
+  }
+  document.querySelectorAll('.sp-lang button').forEach(function (b) { b.addEventListener('click', function () { set(b.getAttribute('data-lang'), true); }); });
+  var saved = null;
+  try { saved = localStorage.getItem('meng-landing-lang'); } catch (e) {}
+  if (saved === 'en') set('en', false);
+})();
+</script>
+</body>
+</html>

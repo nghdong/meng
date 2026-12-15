@@ -1,6 +1,6 @@
 import type { ClientLookupEvent, Meng } from '@meng/client';
 import type { MengError } from '@meng/domain';
-import type { BackgroundNotice, ContentRequest, ExtensionPrefs, LookupPortRequest, OptionsSection, PageCall, PopupTab, Reply } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, OptionsSection, PageCall, PopupTab, ReportOpening, ReportSurface, Reply } from '../protocol.ts';
 
 export interface HubChrome {
   /** `chrome.tabs.query({})` returns ids without the `tabs` permission. */
@@ -16,6 +16,9 @@ export interface HubChrome {
   countMTip(): Promise<void>;
   /** Installs a newer version of Meng if Chrome has one, else opens its store page. */
   update(): void;
+  logError(entry: ErrorLogEntry): Promise<void>;
+  /** Opens the report page in a new tab, next to `tabId` when there is one, with what the entry point knows. */
+  openReport(opening: ReportOpening, tabId: number | null): Promise<void>;
 }
 export interface Sender { tabId: number | null; page: boolean }
 /** Content scripts carry the extension's id, so only a URL under the extension's root marks an extension page. */
@@ -47,6 +50,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
     run().then((value) => respond({ ok: true, value: value ?? null }), (error: unknown) => respond({ ok: false, error: mengErrorOf(error) }));
     return true;
   };
+  let logging: Promise<void> = Promise.resolve();
   const content = (request: ContentRequest, sender: Sender, respond: (reply: Reply<unknown>) => void): boolean => {
     switch (request.type) {
       case 'page_marks':
@@ -69,6 +73,11 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         chrome.update();
         respond({ ok: true, value: null });
         return false;
+      case 'log_error':
+        logging = logging.then(() => chrome.logError({ code: String(request.code).slice(0, 64), at: Date.now(), surface: SURFACES.has(request.surface) ? request.surface : 'popup' })).catch(() => {});
+        respond({ ok: true, value: null });
+        return false;
+      case 'open_report': return answer(() => chrome.openReport(request.opening, sender.tabId), respond);
     }
   };
   const call = ({ method, args }: PageCall, respond: (reply: Reply<unknown>) => void): boolean => {
@@ -112,7 +121,8 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   };
 }
 
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update'] satisfies Array<ContentRequest['type']>);
+const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options'] satisfies ReportSurface[]);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;

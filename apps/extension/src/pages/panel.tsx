@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CloudOff, Ellipsis, FileText, Languages, Lightbulb, Trash, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CloudOff, Ellipsis, FileText, Flag, Languages, Lightbulb, Trash, TriangleAlert } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { HistoryItem, MarkView, PageMarks, PendingSummary } from '@meng/client';
 import type { IgnoreRule, LookupId, Page, PageRef } from '@meng/domain';
@@ -15,9 +15,9 @@ import { Mascot } from '@meng/ui/components/mascot';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@meng/ui/components/tooltip';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut } from '@meng/ui/i18n';
-import type { PageState, PanelRequest, PdfTab, PdfTabRequest } from '../protocol.ts';
+import type { LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest } from '../protocol.ts';
 import { readDevicePrefs } from '../storage.ts';
-import { call, codeOf, usePrefs, useTranslate } from './call.ts';
+import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
 import { viewerUrl } from './reader-link.ts';
 import { extensionSettingsUrl, fileHint, fileSwitchLabel } from './file-access.ts';
 import { SignInCard, signingIn, useSignIn } from './sign-in.tsx';
@@ -28,6 +28,13 @@ async function askSurface(request: PanelRequest): Promise<PageState | null> {
   const viaTab = chrome.tabs.sendMessage(request.tabId, request, { frameId: 0 }).catch(() => undefined) as Promise<PageState | undefined>;
   const viaPages = chrome.runtime.sendMessage(request).catch(() => undefined) as Promise<PageState | undefined>;
   return (await Promise.all([viaTab, viaPages])).find((reply) => reply !== undefined) ?? null;
+}
+/** The last lookup made in the tab, from whichever frame made it, or from Meng's reader in that tab. Asked only when the user opens the report page. */
+async function askLastLookup(tabId: number): Promise<LookupSnapshot | null> {
+  const request: PanelRequest = { type: 'last_lookup', tabId };
+  const viaTab = chrome.tabs.sendMessage(tabId, request).catch(() => undefined) as Promise<LookupSnapshot | undefined>;
+  const viaPages = chrome.runtime.sendMessage(request).catch(() => undefined) as Promise<LookupSnapshot | undefined>;
+  return (await Promise.all([viaTab, viaPages])).find((reply) => reply !== undefined && reply !== null) ?? null;
 }
 /** A tab showing a PDF in Chrome's own viewer has no text for the panel, but its content script still names the file (`PdfTabRequest`), so the panel can offer to open it in Meng. */
 async function askPdfTab(tabId: number): Promise<PdfTab | null> {
@@ -97,6 +104,7 @@ function Panel() {
   }, []);
   const fail = useCallback((thrown: unknown) => {
     setError(codeOf(thrown));
+    logError(codeOf(thrown), 'panel');
     setLoaded(true);
   }, []);
   const reload = useCallback(() => load(tabId).catch(fail), [fail, load, tabId]);
@@ -267,6 +275,20 @@ function Panel() {
   const reloadTab = (): void => { if (tabId !== null) void chrome.tabs.reload(tabId).catch(fail); };
   const openLibrary = () => void readDevicePrefs().then(({ backendUrl }) => chrome.tabs.create({ url: `${backendUrl}/` }));
   const openOptions = (section: 'advanced' | 'account') => () => void chrome.tabs.create({ url: chrome.runtime.getURL(`options.html#${section}`) });
+  const pageUrl = (): string | null => {
+    const page = state?.page;
+    return page === undefined ? null : page.kind === 'web' ? page.url : page.url ?? `pdf:${page.fingerprint}`;
+  };
+  const report = (): void => {
+    setMenu(false);
+    const spot = tabId === null ? Promise.resolve(null) : askLastLookup(tabId);
+    void spot.then((last) => openReport({
+      from: 'panel', kind: 'bug', error: error === null ? null : { code: error, at: Date.now(), surface: 'panel' }, spot: last, url: pageUrl(), lookup: null,
+    }));
+  };
+  const wrongAnswer = (mark: MarkView): void => openReport({
+    from: 'panel', kind: 'answer', error: null, spot: null, url: pageUrl(), lookup: { text: mark.text, sentence: mark.sentence, meaning: mark.meaning },
+  });
   const retry = (): void => {
     setError(null);
     void reload();
@@ -276,7 +298,7 @@ function Panel() {
     <WordRow key={row.mark.lookupId} t={t} row={row} onPage={onPage} open={open === row.mark.lookupId} flash={flash.has(row.mark.lookupId)} unsynced={signedIn && row.mark.pending && !row.mark.waiting}
       step={step?.lookupId === row.mark.lookupId ? step : null} here={here?.lookupId === row.mark.lookupId ? here : null}
       refOf={(element) => { if (element === null) rows.current.delete(row.mark.lookupId); else rows.current.set(row.mark.lookupId, element); }}
-      onToggle={() => toggle(row, onPage)} onStop={() => setStep(null)} onVisit={(index) => visit(row.mark.lookupId, index)} onLookUpHere={lookUpHere} onErase={() => setErasing(row.mark)} />
+      onToggle={() => toggle(row, onPage)} onStop={() => setStep(null)} onVisit={(index) => visit(row.mark.lookupId, index)} onLookUpHere={lookUpHere} onErase={() => setErasing(row.mark)} onWrong={() => wrongAnswer(row.mark)} />
   );
   const sheet = (list: Row[], onPage: boolean, dashed = false) => (
     <div className={`overflow-hidden rounded-xl border ${dashed ? 'border-dashed border-[#d8c9b0] bg-transparent' : 'border-hair bg-surface'}`}>
@@ -312,7 +334,7 @@ function Panel() {
           <div className="flex items-center gap-1">
             {!pdf && !inReader && <ReaderButton t={t} file={pdfTab} onOpen={() => openViewer(pdfTab)} />}
             <PanelMenu t={t} open={menu} onOpenChange={setMenu} page={ignored ? null : state?.page ?? null} signedIn={signedIn}
-            onOff={(rule) => setRules([{ ...rule, subdomains: false, ignored: true }])} onLibrary={openLibrary} onOptions={() => void chrome.runtime.openOptionsPage()} />
+            onOff={(rule) => setRules([{ ...rule, subdomains: false, ignored: true }])} onLibrary={openLibrary} onOptions={() => void chrome.runtime.openOptionsPage()} onReport={report} />
           </div>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-5 *:flex-none" data-meng-panel-body>
@@ -398,9 +420,9 @@ function Panel() {
 }
 
 /** One lookup. Closed it is the word and its meaning; open it carries the rest, one row at a time. */
-function WordRow({ t, row, onPage, open, flash, unsynced, step, here, refOf, onToggle, onStop, onVisit, onLookUpHere, onErase }: {
+function WordRow({ t, row, onPage, open, flash, unsynced, step, here, refOf, onToggle, onStop, onVisit, onLookUpHere, onErase, onWrong }: {
   t: Translate; row: Row; onPage: boolean; open: boolean; flash: boolean; unsynced: boolean; step: Step | null; here: Step | null;
-  refOf: (element: HTMLElement | null) => void; onToggle: () => void; onStop: () => void; onVisit: (index: number) => void; onLookUpHere: (step: Step) => void; onErase: () => void;
+  refOf: (element: HTMLElement | null) => void; onToggle: () => void; onStop: () => void; onVisit: (index: number) => void; onLookUpHere: (step: Step) => void; onErase: () => void; onWrong: () => void;
 }) {
   const { mark, others, lookedUp } = row;
   const [dictionary, setDictionary] = useState(false);
@@ -507,8 +529,15 @@ function WordRow({ t, row, onPage, open, flash, unsynced, step, here, refOf, onT
               </>
             )}
             <Tooltip>
+              <TooltipTrigger aria-label={t('panel.wrongAnswer')} onClick={onWrong} data-meng-wrong={mark.lookupId}
+                className="ml-auto grid size-8 cursor-pointer place-items-center rounded-full text-ink-muted outline-none hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
+                <Flag />
+              </TooltipTrigger>
+              <TooltipContent side="left">{t('panel.wrongAnswer')}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
               <TooltipTrigger aria-label={t('panel.erase')} onClick={onErase} data-meng-erase={mark.lookupId}
-                className="ml-auto grid size-8 cursor-pointer place-items-center rounded-full text-ink-muted outline-none hover:bg-red-soft hover:text-red-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
+                className="grid size-8 cursor-pointer place-items-center rounded-full text-ink-muted outline-none hover:bg-red-soft hover:text-red-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
                 <Trash />
               </TooltipTrigger>
               <TooltipContent side="left">{t('panel.erase')}</TooltipContent>
@@ -587,9 +616,9 @@ function ReaderButton({ t, file, onOpen }: { t: Translate; file: PdfTab | null; 
 }
 
 /** The ⋯ button and its menu hang together as one shape: the open button turns into a tab of the menu, which spans the width of the list below. */
-function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, onOptions }: {
+function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, onOptions, onReport }: {
   t: Translate; open: boolean; onOpenChange: (open: boolean) => void; page: PageRef | null; signedIn: boolean;
-  onOff: (rule: Pick<IgnoreRule, 'scope' | 'value'>) => void; onLibrary: () => void; onOptions: () => void;
+  onOff: (rule: Pick<IgnoreRule, 'scope' | 'value'>) => void; onLibrary: () => void; onOptions: () => void; onReport: () => void;
 }) {
   const host = page === null ? null : hostOf(page);
   return (
@@ -626,6 +655,8 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
         )}
         {signedIn && <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onLibrary} data-meng-menu-library>{t('panel.openLibrary')}</DropdownMenuItem>}
         <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onOptions} data-meng-menu-options>{t('panel.options')}</DropdownMenuItem>
+        <DropdownMenuSeparator className="mx-[7px] bg-hair-soft" />
+        <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onReport} data-meng-menu-report>{t('panel.report')}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

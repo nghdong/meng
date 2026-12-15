@@ -8,7 +8,7 @@ import { PAGE_STYLE } from '@meng/ui/themes';
 import type { PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
 
-export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload';
+export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload' | 'report';
 export interface PopupModel {
   text: string;
   mode: 'word' | 'passage';
@@ -69,8 +69,8 @@ const NOTICES: Partial<Record<ErrorCode, { limit?: boolean; text: MessageKey; bu
   guest_grant_limited: { limit: LIMIT, text: 'popup.notice.guest_grant_limited', buttons: [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']] },
   server_too_old: { text: 'popup.notice.server_too_old', buttons: [['again', 'action.retry']] },
   provider_refused: { text: 'popup.notice.provider_refused', buttons: [] },
-  provider_unavailable: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry']] },
-  internal: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry']] },
+  provider_unavailable: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry'], ['report', 'popup.report']] },
+  internal: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry'], ['report', 'popup.report']] },
   shutting_down: { text: 'popup.notice.trouble', buttons: [['again', 'action.retry']] },
 };
 
@@ -93,7 +93,7 @@ export function noticeOf(error: MengError, fallbacks: PopupModel['fallbacks'], t
   if (error.code === EXTENSION_RELOADED) return { kind: 'error', text: 'popup.notice.reloaded', buttons: [['reload', 'popup.reloadPage']] };
   const known = Object.hasOwn(NOTICES, error.code) ? NOTICES[error.code as ErrorCode] : undefined;
   const keyFailed = (fallbacks ?? []).some((one) => one.to === null);
-  const found = known ?? (keyFailed ? NOTICES.key_rejected! : { text: 'popup.notice.unknown' as const, buttons: [['again', 'action.retry']] as Array<[PopupAction, MessageKey]> });
+  const found = known ?? (keyFailed ? NOTICES.key_rejected! : { text: 'popup.notice.unknown' as const, buttons: [['again', 'action.retry'], ['report', 'popup.report']] as Array<[PopupAction, MessageKey]> });
   return { kind: found.limit === true ? 'limit' : 'error', text: found.text, buttons: found.buttons };
 }
 
@@ -250,6 +250,8 @@ svg { display: block; flex: none; }
 .btn:hover { background: ${tokens.muted}; }
 .btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; }
 .btn.primary:hover { background: ${tokens.primaryHover}; }
+.btn.ghost { background: transparent; }
+.btn.ghost:hover { background: rgba(255, 255, 255, .55); }
 .cap { flex: none; margin-top: 8px; color: ${tokens.faintForeground}; font: 12px/16px ${tokens.font}; }
 .foot { flex: none; margin-top: 8px; font-size: 13px; line-height: 18px; color: ${tokens.mutedForeground}; }
 .link { color: ${tokens.primary}; font: 700 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
@@ -670,8 +672,9 @@ export function createPopup(handlers: PopupHandlers) {
       note.append(text);
       if (notice.buttons.length > 0) {
         const acts = make('div', 'note-acts');
+        const reportable = notice.buttons.some(([action]) => action === 'report');
         notice.buttons.forEach(([action, label], index) => {
-          const button = make('button', index === 0 ? 'btn primary' : 'btn', t(label));
+          const button = make('button', action === 'report' ? 'btn ghost' : index === 0 && !reportable ? 'btn primary' : 'btn', t(label));
           button.dataset.action = action;
           button.addEventListener('click', trusted(() => handlers.action(action)));
           acts.append(button);

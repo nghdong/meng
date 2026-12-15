@@ -4,6 +4,7 @@ import type {
 } from '@meng/domain';
 import type { Account, AccountsTx, Grant } from './accounts.ts';
 import type { LedgerTx } from './billing.ts';
+import type { ReportReads, ReportsTx } from './reports.ts';
 
 type NotPromise<T> = T extends PromiseLike<unknown> ? never : T;
 
@@ -12,7 +13,7 @@ export interface Store {
   readonly read: Reads;
   close(): void;
 }
-export interface Tx { vault(owner: UserId): VaultTx; ledger: LedgerTx; accounts: AccountsTx }
+export interface Tx { vault(owner: UserId): VaultTx; ledger: LedgerTx; accounts: AccountsTx; reports: ReportsTx }
 
 export interface VaultTx {
   head(): VaultHead;
@@ -34,7 +35,7 @@ export interface VaultTx {
 }
 export interface LookupIndex { keys: LookupKeys; raw: string | null }
 
-export interface Reads {
+export interface Reads extends ReportReads {
   account(user: UserId): Account | null;
   grantBySecret(secretHash: string): Grant | null;
   grants(user: UserId): Grant[];

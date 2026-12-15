@@ -199,7 +199,7 @@ test('AI turned off for words: the dictionary opens and nothing is reported, bec
   assert.equal(viewOf(fresh({ dictionary: null, state: 'settled' }), PINNED, t).footer, 'nothing');
 });
 
-test('every error is one sentence; limits are cream, errors are red; an unknown code gets the general sentence and the code is never shown', () => {
+test('every error is one sentence; limits are cream, errors are red; an unknown code gets the general sentence and the code is never shown; only a Meng-side error offers a report', () => {
   const of = (code: string) => noticeOf({ code, message: code }, [], t);
   assert.deepEqual(of('anonymous_limit_reached').buttons, [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']]);
   assert.equal(of('session_expired').kind, 'limit');
@@ -209,7 +209,11 @@ test('every error is one sentence; limits are cream, errors are red; an unknown 
   assert.deepEqual(of('capacity_exhausted').buttons, [['again', 'action.retry']]);
   assert.deepEqual(of('provider_refused').buttons, []);
   assert.deepEqual(of('guest_grant_limited'), { kind: 'limit', text: 'popup.notice.guest_grant_limited', buttons: [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']] });
-  assert.deepEqual(of('a_code_from_a_newer_server'), { kind: 'error', text: 'popup.notice.unknown', buttons: [['again', 'action.retry']] });
+  assert.deepEqual(of('a_code_from_a_newer_server'), { kind: 'error', text: 'popup.notice.unknown', buttons: [['again', 'action.retry'], ['report', 'popup.report']] });
+  for (const code of ['internal', 'provider_unavailable']) assert.ok(of(code).buttons.some(([action]) => action === 'report'), `${code} offers a report`);
+  for (const code of ['quota_exhausted', 'offline', 'anonymous_limit_reached', 'provider_refused', 'budget_paused', 'session_expired']) {
+    assert.ok(!of(code).buttons.some(([action]) => action === 'report'), `${code} is not a Meng fault, so no report button`);
+  }
   for (const code of ['quota_exhausted', 'offline', 'internal', 'a_code_from_a_newer_server']) assert.doesNotMatch(t(of(code).text), new RegExp(code));
 });
 

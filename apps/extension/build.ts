@@ -40,7 +40,7 @@ const settings = { out, define };
 await build(scriptBuild(settings, join(here, 'src/content/index.ts'), 'content.js', 'iife'));
 await build(scriptBuild(settings, join(here, 'src/background/index.ts'), 'background.js', 'es'));
 const optionsOnly = new Set<string>();
-await build(pagesBuild(settings, join(here, 'src/pages'), ['panel', 'options', 'viewer', ...(plan.probe ? ['probe'] : [])], optionsOnly));
+await build(pagesBuild(settings, join(here, 'src/pages'), ['panel', 'options', 'viewer', 'report', ...(plan.probe ? ['probe'] : [])], optionsOnly));
 copyFileSync(PDF_WORKER.source, join(out, PDF_WORKER.path));
 cpSync(join(here, '_locales'), join(out, '_locales'), { recursive: true });
 for (const icon of manifestIcons(manifest)) {

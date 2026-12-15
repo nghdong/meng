@@ -3,7 +3,7 @@ import type { RemoteConfig } from '@meng/domain';
 import { DICTIONARY_SOURCES } from '@meng/domain';
 import { anthropicAdapter, googleAdapter } from '@meng/providers';
 import { openIdbStore } from '@meng/store-idb';
-import { KEYS, countMTip, extensionPrefsOf, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
+import { KEYS, appendErrorLog, countMTip, extensionPrefsOf, putReportOpening, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
 import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
@@ -40,6 +40,14 @@ const hub = createHub(meng, {
       if (status === 'update_available') chrome.runtime.reload();
       else void chrome.tabs.create({ url: `https://chromewebstore.google.com/detail/${chrome.runtime.id}` });
     }, () => {});
+  },
+  logError: appendErrorLog,
+  openReport: async (opening, tabId) => {
+    const id = crypto.randomUUID();
+    await putReportOpening(id, opening);
+    const url = chrome.runtime.getURL(`report.html#${id}`);
+    const opener = tabId === null ? null : await chrome.tabs.get(tabId).catch(() => null);
+    await chrome.tabs.create({ url, ...(opener === null ? {} : { index: opener.index + 1, openerTabId: tabId! }) });
   },
 }, readExtensionPrefs);
 
