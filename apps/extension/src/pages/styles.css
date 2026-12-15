@@ -16,3 +16,15 @@
 @media (prefers-reduced-motion: no-preference) {
   .meng-bob { animation: meng-bob 2.4s ease-in-out infinite; }
 }
+
+/* The sign-in card moves at a reading pace: a step's tick pops, the last step's bar fills over the time the card stays on it
+   (`BRING_MS` in sign-in.tsx), and the greeting rises in. */
+@keyframes meng-pop { 0% { scale: 0.4; } 60% { scale: 1.2; } 100% { scale: 1; } }
+@keyframes meng-fill { from { scale: 0 1; } to { scale: 1 1; } }
+@keyframes meng-rise { from { opacity: 0; translate: 0 8px; } }
+.meng-fill { transform-origin: left; }
+@media (prefers-reduced-motion: no-preference) {
+  .meng-pop { animation: meng-pop 0.35s ease-out; }
+  .meng-fill { animation: meng-fill 1.4s cubic-bezier(0.3, 0.6, 0.4, 1) both; }
+  .meng-rise { animation: meng-rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+}

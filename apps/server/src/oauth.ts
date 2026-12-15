@@ -72,7 +72,9 @@ export function googleIdp(idp: ServerConfig['idp'], now: () => number = Date.now
   const refused = (message: string): MengError => ({ code: 'forbidden', message: `google: ${message}` });
   return {
     authorizeUrl({ state, redirectUri, loginHint }) {
-      const query = new URLSearchParams({ client_id: idp.clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email', state });
+      // `select_account`: Google always shows its account chooser. Without it, one remembered account that said yes before is passed
+      // through in half a second, so the user never sees which account signed in, and the sign-in window flashes by unread.
+      const query = new URLSearchParams({ client_id: idp.clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email', prompt: 'select_account', state });
       if (loginHint !== null) query.set('login_hint', loginHint);
       return `${GOOGLE_AUTHORIZE}?${query}`;
     },

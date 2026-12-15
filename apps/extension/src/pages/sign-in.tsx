@@ -6,15 +6,9 @@ import type { Translate } from '@meng/ui/i18n';
 import { errorText } from '@meng/ui/i18n';
 import { KEYS } from '../storage.ts';
 import { call, codeOf } from './call.ts';
+import { BRING_MS, type SignIn, pace, signingIn } from './sign-in-state.ts';
 
-/** Where one sign-in started on this page stands. `opening` until Chrome shows the window, `google` while the user picks an account,
- *  `connecting` from Google's yes to the end of the first sync. */
-export type SignIn =
-  | { kind: 'idle' }
-  | { kind: 'opening' | 'google' | 'connecting'; since: number; brought: number }
-  | { kind: 'done'; email: string | null; brought: number }
-  | { kind: 'refused'; email: string | null }
-  | { kind: 'failed'; code: string; extensionId: string | null };
+export { type SignIn, signingIn } from './sign-in-state.ts';
 
 /** After this long in the Google step, say where the window may be hiding. */
 export const SLOW_MS = 15_000;
@@ -26,6 +20,20 @@ const extensionIdOf = (error: unknown): string | null => {
   const id = typeof detail === 'object' && detail !== null && 'extensionId' in detail ? (detail as { extensionId?: unknown }).extensionId : null;
   return typeof id === 'string' && id !== '' ? id : null;
 };
+
+/** The sign-in as the card shows it: `real` walked through step by step at the pace of `pace`. */
+function usePaced(real: SignIn): SignIn {
+  const [shown, setShown] = useState<{ state: SignIn; since: number }>(() => ({ state: real, since: Date.now() }));
+  useEffect(() => {
+    if (shown.state === real) return;
+    const { next, wait } = pace(shown.state, shown.since, real, Date.now());
+    const move = () => setShown((now) => (now === shown ? { state: next, since: next.kind === shown.state.kind ? shown.since : Date.now() } : now));
+    if (wait === 0) return move();
+    const timer = setTimeout(move, wait);
+    return () => clearTimeout(timer);
+  }, [real, shown]);
+  return shown.state;
+}
 
 /** Runs one sign-in and follows its steps. The background writes the step to `chrome.storage.session` as the window moves on. */
 export function useSignIn(onSignedIn: () => void): { state: SignIn; start: () => void; dismiss: () => void } {
@@ -44,11 +52,12 @@ export function useSignIn(onSignedIn: () => void): { state: SignIn; start: () =>
     chrome.storage.onChanged.addListener(listener);
     return () => chrome.storage.onChanged.removeListener(listener);
   }, []);
+  const shown = usePaced(state);
   useEffect(() => {
-    if (state.kind !== 'done') return;
+    if (shown.kind !== 'done') return;
     const timer = setTimeout(() => setState({ kind: 'idle' }), DONE_MS);
     return () => clearTimeout(timer);
-  }, [state]);
+  }, [shown]);
 
   const start = useCallback(() => {
     started.current = Date.now();
@@ -67,10 +76,8 @@ export function useSignIn(onSignedIn: () => void): { state: SignIn; start: () =>
     }, (error: unknown) => setState({ kind: 'failed', code: codeOf(error), extensionId: extensionIdOf(error) }));
   }, []);
   const dismiss = useCallback(() => setState({ kind: 'idle' }), []);
-  return { state, start, dismiss };
+  return { state: shown, start, dismiss };
 }
-
-export const signingIn = (state: SignIn): state is Extract<SignIn, { since: number }> => state.kind === 'opening' || state.kind === 'google' || state.kind === 'connecting';
 
 /** The sign-in in words: what is happening, what the user does next, and how it ended. `hero`: the top card of the options page, which this
  *  card replaces while it speaks, so it has no frame of its own while it waits. `extra`: one more sentence when it is done. */
@@ -105,13 +112,15 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
           <ol className={`mt-3 flex text-[13px] leading-[18px] font-semibold ${hero ? 'flex-wrap gap-x-5 gap-y-1.5' : 'flex-col gap-1.5'}`}>
             {(['signIn.stepOpen', 'signIn.stepPick', 'signIn.stepBring'] as const).map((key, index) => (
               <li key={key} className={`flex items-center gap-2.5 ${index < at ? 'text-jade' : index > at ? 'text-ink-muted' : ''}`} data-meng-sign-in-step={index < at ? 'done' : index === at ? 'now' : 'later'}>
-                {index < at ? <span className="grid size-5 place-items-center rounded-full bg-jade-soft"><Check className="size-3" aria-hidden /></span>
+                {index < at ? <span className="meng-pop grid size-5 place-items-center rounded-full bg-jade-soft"><Check className="size-3" aria-hidden /></span>
                   : index === at ? <span className="grid size-5 place-items-center rounded-full bg-yellow"><span className="meng-dots scale-[.6]" aria-hidden><i /><i /><i /></span></span>
                   : <span className="size-5 rounded-full border border-line" />}
                 {t(key)}
+                {index === 2 && at === 2 && state.brought > 0 && <BringCount t={t} total={state.brought} />}
               </li>
             ))}
           </ol>
+          {at === 2 && <div className={`mt-2 h-1.5 overflow-hidden rounded-full bg-hair ${hero ? 'max-w-[360px]' : 'ml-[30px]'}`} aria-hidden><div className="meng-fill h-full rounded-full bg-jade" /></div>}
           {slow && <p className="mt-3 rounded-lg bg-cream px-3 py-2 text-[13px] leading-[18px] text-ink-soft" data-meng-sign-in-slow>{t('signIn.slow')}</p>}
         </div>
         {hero && <Button size="lg" variant="secondary" disabled className="self-center max-sm:self-start">{t('signIn.waiting')} <span className="meng-dots" aria-hidden><i /><i /><i /></span></Button>}
@@ -120,7 +129,7 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
   }
   if (state.kind === 'done') {
     return (
-      <section role="status" className={`${frame} flex-col items-center border border-cream-line bg-cream text-center ${hero ? 'sm:flex-row sm:text-left' : ''}`} data-meng-sign-in-state="done">
+      <section role="status" className={`${frame} meng-rise flex-col items-center border border-cream-line bg-cream text-center ${hero ? 'sm:flex-row sm:text-left' : ''}`} data-meng-sign-in-state="done">
         <Mascot pose="cheer" size={hero ? 96 : 88} />
         <div className="min-w-0 flex-1">
           <h2 className={`font-extrabold ${title}`}>{t('signIn.doneTitle')}</h2>
@@ -176,4 +185,22 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
       </div>
     </section>
   );
+}
+
+/** Counts the lookups that go up to the library from none to all over the time the card shows that step. */
+function BringCount({ t, total }: { t: Translate; total: number }) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return setCount(total);
+    const start = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const part = Math.min(1, (now - start) / (BRING_MS * 0.85));
+      setCount(Math.round(total * part));
+      if (part < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [total]);
+  return <span className="ml-auto pl-2 tabular-nums" data-meng-sign-in-count>{t('signIn.bringCount', { n: count, total })}</span>;
 }
