@@ -6,7 +6,7 @@ import type { LookupIndex, Reads, Store, Tx, VaultTx } from '@meng/core';
 import { userIdOf } from '@meng/core/accounts';
 import type { Account, AccountsTx, Grant } from '@meng/core/accounts';
 import type { LedgerTx } from '@meng/core/billing';
-import type { ActivityReads, ActivityRow, ActivityTx } from '@meng/core/activity';
+import type { ActivityReads, ActivityRow, ActivityTx, LedgerPeople } from '@meng/core/activity';
 import type { ReportReads, ReportSummary, ReportsTx, StoredReport } from '@meng/core/reports';
 import type {
   ChangeBody, ChangeId, ClientId, ContractId, Digest, DictionaryEntry, Entity, EntityFamily, ErasedLookup, GrantId, GuestId, IgnoreRule, ImportEntity,
@@ -166,7 +166,8 @@ CREATE TABLE report_images (
   PRIMARY KEY (report_id, position)
 ) STRICT;`,
 `CREATE TABLE activity (
-  period TEXT PRIMARY KEY, seen_users INTEGER NOT NULL, seen_guests INTEGER NOT NULL, lookup_users INTEGER NOT NULL, lookup_guests INTEGER NOT NULL
+  period TEXT PRIMARY KEY, seen_users INTEGER NOT NULL, seen_guests INTEGER NOT NULL, lookup_users INTEGER NOT NULL, lookup_guests INTEGER NOT NULL,
+  runs INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;`,
 ];
 
@@ -432,26 +433,30 @@ function reportsOn(sql: Sql): ReportsTx {
 function activityOn(sql: Sql): ActivityTx {
   return {
     add: (period, counts) => sql.run(
-      `INSERT INTO activity (period, seen_users, seen_guests, lookup_users, lookup_guests) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO activity (period, seen_users, seen_guests, lookup_users, lookup_guests, runs) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (period) DO UPDATE SET seen_users = seen_users + excluded.seen_users, seen_guests = seen_guests + excluded.seen_guests,
-         lookup_users = lookup_users + excluded.lookup_users, lookup_guests = lookup_guests + excluded.lookup_guests`,
-      period, counts.seenUsers, counts.seenGuests, counts.lookupUsers, counts.lookupGuests),
+         lookup_users = lookup_users + excluded.lookup_users, lookup_guests = lookup_guests + excluded.lookup_guests, runs = runs + excluded.runs`,
+      period, counts.seenUsers, counts.seenGuests, counts.lookupUsers, counts.lookupGuests, counts.runs),
   };
 }
 function activityReadsOn(sql: Sql): ActivityReads {
-  interface ActivityDbRow { period: string; seen_users: number; seen_guests: number; lookup_users: number; lookup_guests: number }
+  interface ActivityDbRow { period: string; seen_users: number; seen_guests: number; lookup_users: number; lookup_guests: number; runs: number }
   return {
     activity(periods) {
       const asked = periods.slice(0, BATCH_PAGE);
       if (asked.length === 0) return [];
-      const rows = sql.all<ActivityDbRow>(`SELECT period, seen_users, seen_guests, lookup_users, lookup_guests FROM activity
+      const rows = sql.all<ActivityDbRow>(`SELECT period, seen_users, seen_guests, lookup_users, lookup_guests, runs FROM activity
         WHERE period IN (${asked.map(() => '?').join(', ')})`, ...asked);
       const byPeriod = new Map(rows.map((row) => [row.period, row]));
       return asked.flatMap((period): ActivityRow[] => {
         const row = byPeriod.get(period);
-        return row === undefined ? [] : [{ period, seenUsers: row.seen_users, seenGuests: row.seen_guests, lookupUsers: row.lookup_users, lookupGuests: row.lookup_guests }];
+        return row === undefined ? [] : [{ period, seenUsers: row.seen_users, seenGuests: row.seen_guests, lookupUsers: row.lookup_users, lookupGuests: row.lookup_guests, runs: row.runs }];
       });
     },
+    ledgerPeople: (firstDay, lastDay) => sql.get<LedgerPeople>(
+      `SELECT COUNT(DISTINCT CASE WHEN principal_kind = 'user' THEN principal_id END) AS users,
+              COUNT(DISTINCT CASE WHEN principal_kind = 'guest' THEN principal_id END) AS guests
+       FROM ledger INDEXED BY ix_ledger_day WHERE day BETWEEN ? AND ?`, firstDay, lastDay) ?? { users: 0, guests: 0 },
   };
 }
 function reportReadsOn(sql: Sql): ReportReads {

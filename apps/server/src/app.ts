@@ -8,8 +8,8 @@ import { closeStale, recordGuestUsage } from '@meng/core/billing';
 import { quotaKeyOf } from '@meng/core/accounts';
 import { fileReport, keptSince, senderOf, withdrawReport } from '@meng/core/reports';
 import type { ReportSummary, StoredReport } from '@meng/core/reports';
-import type { ActivityRow } from '@meng/core/activity';
-import { ActivityCounter, dayPeriod, monthPeriod, weekPeriod } from '@meng/core/activity';
+import type { ActivityReads } from '@meng/core/activity';
+import { ActivityCounter, dayPeriod, daysOf, monthPeriod, weekPeriod } from '@meng/core/activity';
 import type { Grant } from '@meng/core/accounts';
 import type { GrantId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
@@ -391,13 +391,14 @@ export function createApp(deps: ServerDeps): App {
       if (spec.takes !== 'both' && spec.takes !== session.principal.kind) {
         throw session.principal.kind === 'guest' ? error('unauthenticated', 'sign in first') : error('forbidden', 'this route takes a guest token only');
       }
-      activity.see(principalKey(session), LOOKUP_ROUTES.has(name) ? 'lookup' : 'seen', clock.now());
+      activity.see(principalKey(session), 'seen', clock.now());
       if (name === 'POST /v1/reports') return takeReport(request, session, address(c), limit, spec);
       limit(spec.bucket(query, null), spec.access === 'session_by_address' ? address(c) : principalKey(session));
       const body = spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes);
       const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body });
       if (spec.serve === null) throw error('not_found', `${name} is not served yet`);
       const response = await spec.serve({ session, request, query, body: parsed });
+      if (response.ok && LOOKUP_ROUTES.has(name)) activity.see(principalKey(session), 'lookup', clock.now());
       const secret = session.client === 'web' ? cookieOf(request, SESSION_COOKIE) : null;
       return secret === null || response.headers.has('set-cookie') ? response : withCookies(response, [cookie(SESSION_COOKIE, secret, GRANT_IDLE_MS / 1000)]);
     }));
@@ -711,7 +712,7 @@ export async function run(argv: string[], env: Record<string, string | undefined
         if (!existsSync(dbFile)) throw new Error(`no data file at ${dbFile}`);
         const store = openSqliteStore(dbFile);
         try {
-          printStats(Date.now() as Timestamp, (periods) => store.read.activity(periods));
+          printStats(Date.now() as Timestamp, store.read);
         } finally {
           store.close();
         }
@@ -775,8 +776,9 @@ function printUsage(day: string, rows: ReturnType<Store['read']['usage']>): void
 const STATS_DAYS = 30;
 const STATS_WEEKS = 12;
 const STATS_MONTHS = 12;
-/** One table per kind of period, newest first. A period with no row prints zeros: nobody signed was seen, or the server was not counting yet. */
-export function printStats(now: Timestamp, activity: (periods: string[]) => ActivityRow[]): void {
+/** One table per kind of period, newest first. A period with no row prints zeros: nobody signed was seen, or the server was not counting yet.
+ *  The `ledger_` columns come from the ledger, so they stay exact across restarts, but they know only signed-in users and guests on Meng's quota. */
+export function printStats(now: Timestamp, reads: ActivityReads): void {
   const back = (count: number, period: (at: Timestamp) => string, step: (index: number) => Timestamp): string[] =>
     [...new Set(Array.from({ length: count }, (_, index) => period(step(index))))];
   const day = 86_400_000;
@@ -785,14 +787,17 @@ export function printStats(now: Timestamp, activity: (periods: string[]) => Acti
     ['week', back(STATS_WEEKS, weekPeriod, (index) => (now - index * 7 * day) as Timestamp)],
     ['month', back(STATS_MONTHS, monthPeriod, (index) => { const at = new Date(now); return Date.UTC(at.getUTCFullYear(), at.getUTCMonth() - index, 1) as Timestamp; })],
   ];
-  console.log('people seen by the server (UTC); seen = any signed call, lookup = looked something up');
+  console.log('people seen by the server, UTC periods. seen = any signed call, lookup = a lookup that went through. A guest is one install.');
+  console.log('runs = server runs in the period: above 1, the seen and lookup counts are upper bounds (a restart counts people again).');
+  console.log('ledger_users, ledger_guests = exact, from the ledger: signed-in users who looked up, guests who used Meng\'s quota.');
   for (const [name, periods] of tables) {
-    const rows = new Map(activity(periods).map((row) => [row.period, row]));
+    const rows = new Map(reads.activity(periods).map((row) => [row.period, row]));
     console.log('');
-    console.log([name, 'seen_users', 'seen_guests', 'lookup_users', 'lookup_guests'].join('\t'));
+    console.log([name, 'seen_users', 'seen_guests', 'lookup_users', 'lookup_guests', 'runs', 'ledger_users', 'ledger_guests'].join('\t'));
     for (const period of periods) {
       const row = rows.get(period);
-      console.log([period, row?.seenUsers ?? 0, row?.seenGuests ?? 0, row?.lookupUsers ?? 0, row?.lookupGuests ?? 0].join('\t'));
+      const ledger = reads.ledgerPeople(...daysOf(period));
+      console.log([period, row?.seenUsers ?? 0, row?.seenGuests ?? 0, row?.lookupUsers ?? 0, row?.lookupGuests ?? 0, row?.runs ?? 0, ledger.users, ledger.guests].join('\t'));
     }
   }
 }

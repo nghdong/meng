@@ -109,10 +109,14 @@ The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup
 ## Count active people
 
 ```sh
-sudo docker exec meng meng stats   # people seen per day (30), ISO week (12) and month (12), users and guests apart
+sudo docker exec meng meng stats   # people seen per UTC day (30), ISO week (12) and month (12), users and guests apart
 ```
 
-`seen` is anyone whose extension or webapp made a signed call, which a signed-in extension does every 30 minutes while Chrome is open. `lookup` is who looked something up. Only the numbers are kept. A deploy forgets who was already seen that day, so a person active before and after it counts twice.
+- `seen` is anyone whose extension or webapp made a signed call, which a signed-in extension does every 30 minutes while Chrome is open. `lookup` is who made a lookup that went through. Only the numbers are kept.
+- A guest is a guest token, that is one install of the extension: reinstalling makes a new guest. A guest on their own key is counted only when the extension reports usage ("Send anonymous usage numbers", on by default), and on the day the report arrives, which can be later than the lookup.
+- Each server run counts afresh, so a person active before and after a deploy counts twice. `runs` says how many runs a period spans: above 1, `seen` and `lookup` are upper bounds. `ledger_users` (signed-in users who looked up) and `ledger_guests` (guests on Meng's quota) come from the ledger and stay exact.
+- Someone who was a guest and then signed in within a period is in both columns, so do not add them up.
+- Days start at 00:00 UTC, which is 07:00 in Vietnam.
 
 ## Read the reports
 
