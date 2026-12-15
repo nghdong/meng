@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { MANIFEST, PARTS, PRIVACY_FILES, RELEASE_TS, highestTag, nextVersion, permissionSurface, privacyProblem, releaseNotes, versionOfImage, wireProblem, WIRE } from '../../tools/release.ts';
+import { MANIFEST, PARTS, PRIVACY_FILES, RELEASE_TS, highestTag, nextVersion, permissionSurface, privacyProblem, releaseNotes, routeNames, compatSource, compatProblems, versionOfImage, WIRE } from '../../tools/release.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
 const manifestText = readFileSync(join(ROOT, MANIFEST), 'utf8');
@@ -59,15 +59,29 @@ test('release notes list only the changes to their own part, and say so when the
 
 const LIVE = `docker.io/nghdong/meng-server:0.1.0@sha256:${'a'.repeat(64)}`;
 
-test('an extension release waits for a server that knows its contract', () => {
+test('the live server version comes from the image the VM runs', () => {
   assert.equal(versionOfImage(LIVE), '0.1.0');
   assert.equal(versionOfImage('docker.io/nghdong/meng-server:9f1a6f7'), null, 'an image pushed by hand has no release');
   assert.equal(versionOfImage(`docker.io/other/meng-server:0.1.0@sha256:${'a'.repeat(64)}`), null);
-  assert.equal(wireProblem(LIVE, []), null, 'same contract as the live server');
-  assert.match(wireProblem(LIVE, ['packages/wire/src/index.ts']) ?? '', /server-v0\.1\.0.*packages\/wire\/src\/index\.ts.*Release server/);
-  assert.match(wireProblem(null, []) ?? '', /no server deploy/);
-  assert.match(wireProblem('docker.io/nghdong/meng-server:9f1a6f7', []) ?? '', /not a released version/);
   assert.deepEqual([...WIRE], ['packages/wire/src', 'packages/domain/src']);
+});
+
+test('compat checks every route a client calls, both ways, and names what broke', () => {
+  const wire = readFileSync(join(ROOT, 'packages/wire/src/index.ts'), 'utf8');
+  const routes = routeNames(wire);
+  assert.ok(routes.includes('POST /v1/lookups') && routes.includes('POST /oauth/token'), 'the oauth routes are part of the contract');
+  assert.ok(routes.every((route) => /^[A-Z]+ \//.test(route)));
+  const source = compatSource('/s.ts', '/c.ts', ['POST /v1/a', 'GET /v1/b']);
+  assert.match(source, /export const takes\d+: Server\["POST \/v1\/a" & keyof Server\]\['request'\] = null as unknown as Client\["POST \/v1\/a"\]\['request'\];/);
+  assert.match(source, /export const answers\d+: Client\["GET \/v1\/b"\]\['response'\]/);
+  const line = (prefix: string, route: string) => source.split('\n').findIndex((text) => text.startsWith(prefix) && text.includes(route)) + 1;
+  const out = [
+    `/tmp/x/compat.ts(${line('export const has', 'POST /v1/a')},20): error TS2322`,
+    `/tmp/x/compat.ts(${line('export const takes', 'POST /v1/a')},20): error TS2322`,
+    `/tmp/x/compat.ts(${line('export const answers', 'GET /v1/b')},20): error TS2322`,
+  ].join('\n');
+  assert.deepEqual(compatProblems(source, out), ['POST /v1/a: the server has no such route', 'GET /v1/b: this client cannot read what the server answers'],
+    'a missing route is named once');
 });
 
 test('a server release names the contract files that changed, ahead of the changes', () => {
@@ -75,4 +89,7 @@ test('a server release names the contract files that changed, ahead of the chang
   assert.ok(notes.indexOf('wire contract changed since server-v0.1.0') < notes.indexOf('## Changes'));
   assert.match(notes, /never changed or removed/);
   assert.doesNotMatch(releaseNotes('server', 'server-v0.1.0', ['Fix'], null), /wire contract/, 'no section when the contract stayed');
+  const live = releaseNotes('server', 'server-v0.3.0', ['Add a route'], null, ['packages/wire/src/index.ts'], 'server-v0.1.0');
+  assert.match(live, /contract changed since server-v0\.1\.0/, 'the contract is compared with the server live on the VM');
+  assert.match(live, /## Changes since server-v0\.3\.0/, 'the changes still list what is new since the last release');
 });

@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 /** Helpers of the release workflows in `.github/workflows`.
@@ -10,8 +12,10 @@ import { parseArgs } from 'node:util';
  *    prints the release notes: the commits since `<tag>` that touch that part, newest first.
  *  `bun tools/release.ts privacy --base <commit>`
  *    fails when the extension's permissions changed since `<commit>` but `privacy.html` or `STORE.md` did not.
- *  `bun tools/release.ts wire --deployed <image>`
- *    fails when the wire contract changed since the server release that `<image>` (the image live on the VM) was built from. */
+ *  `bun tools/release.ts compat --server <ref> --client <ref>|recent` (a ref is a commit or tag; `.` is the working tree)
+ *    fails when a client built from one ref cannot talk to a server built from the other; `recent` checks the last extension releases.
+ *  `bun tools/release.ts compat --live <image> --client .`
+ *    the same, against the server release live on the VM. */
 
 export type Bump = 'patch' | 'minor' | 'major';
 export const BUMPS: readonly Bump[] = ['patch', 'minor', 'major'];
@@ -69,13 +73,15 @@ export type Part = keyof typeof PARTS;
  *  The server must keep working with the extension already in the store, and an extension must not reach users before the server it calls. */
 export const WIRE = ['packages/wire/src', 'packages/domain/src'] as const;
 
-/** `wire` lists the contract files changed since `since`, so a server release says so where Đông reads before he approves the deploy. */
-export function releaseNotes(part: Part, since: string | null, subjects: readonly string[], image: string | null, wire: readonly string[] = []): string {
+/** `wire` lists the contract files changed since `contractSince`, the server live on the VM, so a server release says so where Đông reads before he approves the deploy. */
+export function releaseNotes(
+  part: Part, since: string | null, subjects: readonly string[], image: string | null, wire: readonly string[] = [], contractSince: string | null = since,
+): string {
   const lines = subjects.length > 0 ? subjects.map((subject) => `- ${subject}`) : [`- No change to the ${part} since ${since ?? 'the start'}.`];
   const changes = since === null ? '## Changes' : `## Changes since ${since}`;
   const contract = wire.length === 0 ? [] : [
-    `## The wire contract changed since ${since ?? 'the start'}`, '',
-    'The extension in the store must keep working with this server: a route or field may be added, never changed or removed. Check before you approve the deploy.', '',
+    `## The wire contract changed since ${contractSince ?? 'the start'}`, '',
+    'The extension in the store must keep working with this server: a route or field may be added, never changed or removed. CI checked the routes against the last extension releases (`compat`); behaviour behind a route is for you to check before you approve the deploy.', '',
     ...wire.map((file) => `- \`${file}\``), '',
   ];
   return [...(image === null ? [] : [`Image: \`${image}\``, '']), ...contract, changes, '', ...lines, ''].join('\n');
@@ -87,16 +93,42 @@ export function versionOfImage(image: string): string | null {
   return match === null || parseVersion(match[1] ?? '') === null ? null : match[1] ?? null;
 }
 
-/** The extension release's problem, or null. `deployed` is the image of the last deploy the VM reported live; `changed` the contract files changed since its release. */
-export function wireProblem(deployed: string | null, changed: readonly string[]): string | null {
-  if (deployed === null) return 'no server deploy has been reported live, so nothing says the server answers what this extension calls: run "Release server" first';
-  const version = versionOfImage(deployed);
-  if (version === null) return `the live server image ${deployed} is not a released version, so its contract is unknown: run "Release server" first`;
-  if (changed.length === 0) return null;
-  return `the wire contract changed since server-v${version}, the server live on the VM (${changed.join(', ')}), `
-    + 'so this extension may call what that server does not answer: run "Release server" and let it deploy first';
+/** The route names of a `Routes` interface, read from the source of `@meng/wire`. */
+export function routeNames(wireSource: string): string[] {
+  const body = /export interface Routes \{([\s\S]*?)\n\}/.exec(wireSource)?.[1] ?? '';
+  return [...body.matchAll(/^\s+'([A-Z]+ [^']+)':/gm)].map((match) => match[1] ?? '');
 }
 
+/** A file that type-checks only if a client can talk to a server: the server has every route the client calls,
+ *  takes the client's request, and answers what the client reads. `Open` lists stay open, so a new value is not a break. */
+export function compatSource(server: string, client: string, routes: readonly string[]): string {
+  const lines = [`import type { Routes as Server } from '${server}';`, `import type { Routes as Client } from '${client}';`];
+  for (const route of routes) {
+    const name = JSON.stringify(route);
+    lines.push(
+      `export const has${lines.length}: keyof Server = ${name};`,
+      `export const takes${lines.length}: Server[${name} & keyof Server]['request'] = null as unknown as Client[${name}]['request'];`,
+      `export const answers${lines.length}: Client[${name}]['response'] = null as unknown as Server[${name} & keyof Server]['response'];`,
+    );
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** What each failing line of `compatSource` means, from tsc's `file(line,col): error` output. */
+export function compatProblems(source: string, tscOutput: string): string[] {
+  const lines = source.split('\n');
+  const problems = new Set<string>();
+  for (const match of tscOutput.matchAll(/compat\.ts\((\d+),\d+\): error/g)) {
+    const line = lines[Number(match[1]) - 1] ?? '';
+    const route = /"([^"]+)"/.exec(line)?.[1] ?? '?';
+    const kind = line.startsWith('export const has') ? 'the server has no such route'
+      : line.startsWith('export const takes') ? 'the server refuses the request this client sends'
+      : 'this client cannot read what the server answers';
+    problems.add(`${route}: ${kind}`);
+  }
+  const missing = [...problems].filter((problem) => problem.endsWith('no such route')).map((problem) => problem.split(': ')[0]);
+  return [...problems].filter((problem) => problem.endsWith('no such route') || !missing.includes(problem.split(': ')[0]));
+}
 export const MANIFEST = 'apps/extension/manifest.json';
 export const RELEASE_TS = 'apps/extension/release.ts';
 export const PRIVACY_FILES = ['apps/web/public/privacy.html', 'apps/extension/STORE.md'] as const;
@@ -120,6 +152,52 @@ export function privacyProblem(before: string, after: string, changed: readonly 
 
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' });
 const nonEmpty = (text: string): string[] => text.split('\n').filter((line) => line !== '');
+
+/** Copies `@meng/wire` and `@meng/domain` of `ref` (`.` is the working tree) into `dir`, and returns the path of its wire. */
+function snapshot(ref: string, dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  if (ref === '.') {
+    execFileSync('cp', ['-R', '--parents', 'packages/wire/src', 'packages/domain/src', dir]);
+  } else {
+    try {
+      git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+    } catch {
+      throw new Error(`${ref} is not a commit or tag here: fetch the tags (fetch-depth 0), or check that release exists`);
+    }
+    execFileSync('sh', ['-c', 'git archive "$1" packages/wire/src packages/domain/src | tar -x -C "$2"', 'sh', ref, dir]);
+  }
+  const wire = join(dir, 'packages/wire/src/index.ts');
+  writeFileSync(wire, readFileSync(wire, 'utf8').replaceAll("from '@meng/domain'", "from '../../domain/src/index.ts'"));
+  return wire;
+}
+
+/** The problems of a client of `clientRef` talking to a server of `serverRef`; empty when they agree. */
+function compat(serverRef: string, clientRef: string): string[] {
+  const dir = mkdtempSync(join(tmpdir(), 'meng-compat-'));
+  try {
+    const server = snapshot(serverRef, join(dir, 'server'));
+    const client = snapshot(clientRef, join(dir, 'client'));
+    const source = compatSource(server, client, routeNames(readFileSync(client, 'utf8')));
+    writeFileSync(join(dir, 'compat.ts'), source);
+    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ extends: join(process.cwd(), 'tsconfig.base.json'), files: ['compat.ts'] }));
+    try {
+      execFileSync(join(process.cwd(), 'node_modules/.bin/tsc'), ['-p', dir], { encoding: 'utf8' });
+      return [];
+    } catch (error) {
+      const out = String((error as { stdout?: unknown }).stdout ?? '');
+      const problems = compatProblems(source, out);
+      return problems.length > 0 ? problems : [`tsc failed: ${out.slice(0, 2000)}`];
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The extension builds users may still run: the last three `ext-v` tags, or the commit that set the version in the store before the tags began. */
+function recentClients(): string[] {
+  const tags = nonEmpty(git('tag', '--list', 'ext-v*', '--sort=-version:refname')).slice(0, 3);
+  return tags.length > 0 ? tags : [git('log', '-1', '--format=%H', '-G"version"', '--', MANIFEST).trim()];
+}
 const at = (commit: string, path: string): string | null => {
   try {
     return git('show', `${commit}:${path}`);
@@ -139,7 +217,7 @@ function main(argv: string[]): number {
     args: rest,
     options: {
       prefix: { type: 'string' }, bump: { type: 'string', default: 'patch' }, floor: { type: 'string' }, version: { type: 'string' }, base: { type: 'string' },
-      since: { type: 'string' }, part: { type: 'string' }, image: { type: 'string' }, deployed: { type: 'string' },
+      since: { type: 'string' }, part: { type: 'string' }, image: { type: 'string' }, live: { type: 'string' }, server: { type: 'string' }, client: { type: 'string' },
     },
   });
   if (command === 'next') {
@@ -160,8 +238,10 @@ function main(argv: string[]): number {
     const since = values.since === undefined || values.since === '' ? null : values.since;
     const subjects = git('log', '--no-merges', '--format=%s', ...(since === null ? ['HEAD'] : [`${since}..HEAD`]), '--', ...PARTS[part])
       .split('\n').filter((line) => line !== '');
-    const wire = part === 'server' && since !== null ? nonEmpty(git('diff', '--name-only', `${since}..HEAD`, '--', ...WIRE)) : [];
-    process.stdout.write(releaseNotes(part, since, subjects, values.image ?? null, wire));
+    const liveVersion = values.live === undefined || values.live === '' ? null : versionOfImage(values.live);
+    const contractSince = liveVersion === null ? since : `server-v${liveVersion}`;
+    const wire = part === 'server' && contractSince !== null ? nonEmpty(git('diff', '--name-only', `${contractSince}..HEAD`, '--', ...WIRE)) : [];
+    process.stdout.write(releaseNotes(part, since, subjects, values.image ?? null, wire, contractSince));
     return 0;
   }
   if (command === 'privacy') {
@@ -173,16 +253,36 @@ function main(argv: string[]): number {
     console.log(problem ?? (before === after ? 'privacy: the permissions did not change' : 'privacy: the permissions changed, and so did the privacy page and STORE.md'));
     return problem === null ? 0 : 1;
   }
-  if (command === 'wire') {
-    const deployed = values.deployed === undefined || values.deployed === '' ? null : values.deployed;
-    const version = deployed === null ? null : versionOfImage(deployed);
-    const changed = version === null ? [] : nonEmpty(git('diff', '--name-only', `server-v${version}..HEAD`, '--', ...WIRE));
-    const problem = wireProblem(deployed, changed);
-    console.log(problem ?? `wire: the contract is the same as in server-v${version}, the server live on the VM`);
-    return problem === null ? 0 : 1;
+  if (command === 'compat') {
+    let server = values.server ?? '.';
+    if (values.live !== undefined) {
+      const version = values.live === '' ? null : versionOfImage(values.live);
+      if (version === null) {
+        console.log(values.live === '' ? 'compat: no server deploy has been reported live: run "Release server" first'
+          : `compat: the live server image ${values.live} is not a released version: run "Release server" first`);
+        return 1;
+      }
+      server = `server-v${version}`;
+    }
+    const clients = values.client === 'recent' ? recentClients() : [values.client ?? '.'];
+    let failed = false;
+    for (const client of clients) {
+      const problems = compat(server, client);
+      const who = `client ${client === '.' ? 'this commit' : client} with server ${server === '.' ? 'this commit' : server}`;
+      console.log(problems.length === 0 ? `compat: ${who} agree` : `compat: ${who} do not agree:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`);
+      failed ||= problems.length > 0;
+    }
+    return failed ? 1 : 0;
   }
-  console.error('usage: bun tools/release.ts next|notes|privacy|wire …');
+  console.error('usage: bun tools/release.ts next|notes|privacy|compat …');
   return 2;
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)));
+if (import.meta.main) {
+  try {
+    process.exit(main(process.argv.slice(2)));
+  } catch (error) {
+    console.error(`release: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+}

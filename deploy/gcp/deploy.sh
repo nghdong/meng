@@ -30,7 +30,8 @@ fi
 id=$(printf '{"ref":"%s","environment":"meng-vm","auto_merge":false,"required_contexts":[],"production_environment":true,"description":"%s","payload":{"image":"%s","run_id":%s,"run_attempt":%s,"allow_downgrade":%s}}' \
   "${GITHUB_SHA:?}" "Deploy $image" "$image" "$run" "${GITHUB_RUN_ATTEMPT:?}" "$downgrade" | gh api "repos/$REPO/deployments" --input - --jq .id)
 echo "== deploy $image (GitHub deployment $id)"
-status() { gh api "repos/$REPO/deployments/$id/statuses" -f state="$1" -f description="$2" >/dev/null || true; }
+# A status that cannot be written does not stop the deploy, but it is shown: "Release extension" reads the last success.
+status() { gh api "repos/$REPO/deployments/$id/statuses" -f state="$1" -f description="$2" >/dev/null || echo "::warning::could not record '$1' on deployment $id" >&2; }
 status in_progress 'waiting for the VM'
 
 start=$(date +%s) last=
