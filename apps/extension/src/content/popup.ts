@@ -105,13 +105,15 @@ const glossOf = (entry: Omit<DictionaryEntry, 'rev'> | null): string | null => {
 const hasEntries = (entry: Omit<DictionaryEntry, 'rev'> | null): boolean => entry !== null && (entry.senses.length > 0 || entry.definitions.length > 0);
 
 /** A meaning line set all in bold is hard to read once it runs long (Đông, 15/12/2026), so only its first sense is bold: the text before the first comma, semicolon or bracket.
- *  A meaning with no such break is bold only while it is short. */
+ *  A meaning with no such break is bold only while it is short. An answer saved before the prompt asked for a gloss may open with a lead-in that quotes the word
+ *  ("X" ở đây có nghĩa là …); that lead-in is not a sense, so such a line has no bold part. */
 const LEAD_BREAK = /[,;(，；（]/u;
 const LEAD_MAX = 40;
+const LEAD_IN = /["“”'‘’]|nghĩa là|ở đây/iu;
 export function leadOf(meaning: string): string | null {
   const at = meaning.search(LEAD_BREAK);
   const lead = (at === -1 ? meaning : meaning.slice(0, at)).trimEnd();
-  return lead === '' || lead.length > LEAD_MAX ? null : lead;
+  return lead === '' || lead.length > LEAD_MAX || LEAD_IN.test(lead) ? null : lead;
 }
 
 export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView {

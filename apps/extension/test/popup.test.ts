@@ -285,4 +285,6 @@ test('only the first sense of the AI meaning is bold: the text before the first 
   assert.equal(leadOf('ngân hàng (nơi gửi tiền)'), 'ngân hàng');
   assert.equal(leadOf('có khả năng chịu đựng và nhanh chóng phục hồi sau mọi khó khăn lớn'), null, 'too long to stand out');
   assert.equal(leadOf(', lạ'), null, 'nothing before the break');
+  assert.equal(leadOf('"Resilient" ở đây có nghĩa là kiên cường, bền bỉ'), null, 'an old answer that opens with a lead-in');
+  assert.equal(leadOf('ở đây là kiên cường, bền bỉ'), null);
 });

@@ -264,16 +264,11 @@ function Panel() {
   };
   const signIn = useSignIn(() => void load(tabId).catch(fail));
   /** The reader is easy to miss behind one button, so the panel points at it the first few times it opens (Đông, 15/12/2026). */
-  const [pdfHint, setPdfHint] = useState(false);
-  useEffect(() => {
-    void readExtensionPrefs().then(({ pdfHintsLeft }) => {
-      if (pdfHintsLeft === 0) return;
-      setPdfHint(true);
-      void writeExtensionPrefs({ pdfHintsLeft: pdfHintsLeft - 1 });
-    });
-  }, []);
+  const [pdfHintsLeft, setPdfHintsLeft] = useState(0);
+  const hintCounted = useRef(false);
+  useEffect(() => { void readExtensionPrefs().then((prefs) => setPdfHintsLeft(prefs.pdfHintsLeft)); }, []);
   const endPdfHint = (): void => {
-    setPdfHint(false);
+    setPdfHintsLeft(0);
     void writeExtensionPrefs({ pdfHintsLeft: 0 });
   };
   /** With a file, the reader opens next to the tab that shows it and reads the file from that tab (`viewerUrl`).
@@ -326,6 +321,13 @@ function Panel() {
   );
 
   const pdf = state?.page.kind === 'pdf';
+  /** Only where the plain "Meng PDF" button stands, and a show counts only once it is on screen. */
+  const showPdfHint = loaded && pdfHintsLeft > 0 && !pdf && !inReader && pdfTab === null;
+  const countPdfHint = (): void => {
+    if (hintCounted.current) return;
+    hintCounted.current = true;
+    void writeExtensionPrefs({ pdfHintsLeft: pdfHintsLeft - 1 });
+  };
   const host = state === null ? (pdfTab === null ? null : hostOfUrl(pdfTab.url)) : hostOf(state.page);
   const title = state?.page.title ?? pdfTab?.title ?? null;
   const signInNow = signIn.state;
@@ -335,7 +337,7 @@ function Panel() {
       <main data-meng-panel className="isolate flex h-full flex-col overflow-hidden bg-paper text-ink">
         <header className="relative z-20 flex items-start gap-3 border-b border-hair px-4 pt-3.5 pb-3">
           <div className="min-w-0 flex-1">
-            <h1 className="flex items-center gap-2 text-[17px] leading-6 font-extrabold">
+            <h1 className="flex items-center gap-2 text-[17px] leading-6 font-extrabold whitespace-nowrap">
               {t(pdf || inReader || pdfTab !== null ? 'panel.thisFile' : 'panel.thisPage')}
               {state !== null && !ignored && placed.length > 0 && <Count n={placed.length} />}
             </h1>
@@ -350,9 +352,9 @@ function Panel() {
             <PanelMenu t={t} open={menu} onOpenChange={setMenu} page={ignored ? null : state?.page ?? null} signedIn={signedIn}
             onOff={(rule) => setRules([{ ...rule, subdomains: false, ignored: true }])} onLibrary={openLibrary} onOptions={() => void chrome.runtime.openOptionsPage()} onReport={report} />
           </div>
-          {pdfHint && !pdf && !inReader && pdfTab === null && <PdfHint t={t} onTry={() => openViewer()} onDismiss={endPdfHint} />}
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-5 *:flex-none" data-meng-panel-body>
+          {showPdfHint && <PdfHint t={t} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
           <SignInCard t={t} state={signIn.state} library={library} onRetry={signIn.start} onDismiss={signIn.dismiss} onChangeServer={openOptions('advanced')} onOpenOptions={openOptions('account')} />
           {error !== null && <Trouble t={t} code={error} onRetry={retry} />}
           {loaded && state === null && error === null && pdfTab !== null && (
@@ -610,21 +612,26 @@ function StepButton({ label, onClick, data, children }: { label: string; onClick
   );
 }
 
-/** The PDF reader sits beside ⋯ with its name on it, since an icon alone went unnoticed (Đông, 15/12/2026). On a tab that shows a PDF in Chrome's viewer it turns red and opens that file;
+/** Meng PDF sits beside ⋯ with its name on it, since an icon alone went unnoticed (Đông, 15/12/2026). On a tab that shows a PDF in Chrome's viewer it turns red and opens that file;
  *  in Meng's reader it is hidden; elsewhere it opens the empty reader. */
 function ReaderButton({ t, file, onOpen }: { t: Translate; file: PdfTab | null; onOpen: () => void }) {
   return (
-    <Button variant={file === null ? 'secondary' : 'default'} size="sm" onClick={onOpen} title={t(file === null ? 'panel.openViewer' : 'panel.openThisFile')} data-meng-open-reader={file === null ? 'empty' : 'file'}>
-      <FileText data-icon="inline-start" />{t(file === null ? 'panel.readPdf' : 'panel.openFile')}
-    </Button>
+    <Tooltip>
+      <TooltipTrigger render={<Button variant={file === null ? 'secondary' : 'default'} size="sm" onClick={onOpen} data-meng-open-reader={file === null ? 'empty' : 'file'} />}>
+        <FileText data-icon="inline-start" />{t(file === null ? 'panel.readPdf' : 'panel.openFile')}
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{t(file === null ? 'panel.openViewer' : 'panel.openThisFile')}</TooltipContent>
+    </Tooltip>
   );
 }
 
-/** Hangs under the "Đọc PDF" button the first `PDF_HINTS` times the panel opens. */
-function PdfHint({ t, onTry, onDismiss }: { t: Translate; onTry: () => void; onDismiss: () => void }) {
+/** Sits at the top of the body under the "Meng PDF" button the first `PDF_HINTS` times the panel shows that button. It pushes the list down rather than float over it,
+ *  so the word the popup's Chi tiết opened is never under it. */
+function PdfHint({ t, onShown, onTry, onDismiss }: { t: Translate; onShown: () => void; onTry: () => void; onDismiss: () => void }) {
+  useEffect(() => { onShown(); }, [onShown]);
   return (
-    <section aria-labelledby="meng-pdf-hint" className="absolute top-[calc(100%-6px)] right-3 w-[min(280px,calc(100%-24px))] rounded-xl bg-surface px-3.5 pt-3.5 pb-3 text-[13px] leading-[18px] shadow-float" data-meng-pdf-hint>
-      <span className="absolute -top-1.5 right-[86px] size-3 rotate-45 rounded-[2px] bg-surface" aria-hidden="true" />
+    <section aria-labelledby="meng-pdf-hint" className="relative ml-auto w-full max-w-[300px] rounded-xl border border-hair bg-surface px-3.5 pt-3.5 pb-3 text-[13px] leading-[18px]" data-meng-pdf-hint>
+      <span className="absolute -top-[7px] right-[84px] size-3 rotate-45 rounded-[2px] border-t border-l border-hair bg-surface" aria-hidden="true" />
       <div className="relative flex items-start gap-2">
         <h2 id="meng-pdf-hint" className="mb-1 flex-1 text-sm leading-5 font-extrabold">{t('panel.pdfNewTitle')}</h2>
         <Button variant="ghost" size="icon-xs" className="-mt-0.5 -mr-1 text-ink-muted" aria-label={t('panel.pdfNewClose')} onClick={onDismiss}><X /></Button>

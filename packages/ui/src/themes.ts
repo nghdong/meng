@@ -46,6 +46,7 @@ export const PAGE_GREYS = {
   lineSoft: '#ececef',
   quiet: '#f4f4f6',
   redSoft: '#fdecea',
+  redAlert: '#b42318',
   jadeSoft: '#e3f2ea',
 } as const;
 
@@ -110,7 +111,7 @@ export const PAGE_STYLE: PageStyle = {
   primaryForeground: MENG_COLORS.onRed,
   border: PAGE_GREYS.line,
   divider: PAGE_GREYS.lineSoft,
-  error: MENG_COLORS.redPress,
+  error: PAGE_GREYS.redAlert,
   limitBackground: PAGE_GREYS.quiet,
   errorBackground: PAGE_GREYS.redSoft,
   success: MENG_COLORS.jade,

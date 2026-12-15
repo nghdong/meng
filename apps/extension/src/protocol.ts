@@ -6,7 +6,7 @@ import type { Locale } from '@meng/ui/i18n';
 export type PopupTab = 'explanation' | 'translation' | 'dictionary';
 /** `pinned`: the tab that stands first and opens by itself on every lookup and hover card; null shows only the word and its meaning.
  *  `mTipsLeft`: how many more times the tooltip beside the bloomed M shows; at 0 the M blooms without it.
- *  `pdfHintsLeft`: how many more times the side panel opens with the hint under its "Đọc PDF" button; any answer to the hint, or opening the reader from the panel, sets it to 0. */
+ *  `pdfHintsLeft`: how many more times the side panel opens with the hint under its "Meng PDF" button; any answer to the hint, or opening the reader from the panel, sets it to 0. */
 export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number }
 
 /** A part of the options page that opens by itself when the page's URL ends with `#` and its name. */
