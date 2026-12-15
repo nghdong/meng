@@ -284,7 +284,9 @@ function Panel() {
     endPdfHint();
     const open = window.showOpenFilePicker;
     if (open === undefined) return openViewer();
-    void open({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }], excludeAcceptAllOption: true, id: 'meng-pdf' })
+    /** `startIn` is Chrome's (the first time only; `id` brings back the last folder after that), not yet in TypeScript's DOM types. */
+    const options: OpenFilePickerOptions & { startIn?: 'downloads' } = { types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }], excludeAcceptAllOption: true, id: 'meng-pdf', startIn: 'downloads' };
+    void open(options)
       .then(([handle]) => { if (handle !== undefined) openBeside(pickedViewerUrl(offerPicked(handle))); }, () => {});
   };
   const openBeside = (path: string): void => {
@@ -355,7 +357,7 @@ function Panel() {
               {state !== null && !ignored && placed.length > 0 && <Count n={placed.length} />}
             </h1>
             {title !== null && (
-              <p className="mt-0.5 truncate text-xs font-semibold text-ink-muted" data-meng-page-title>
+              <p className={`mt-0.5 text-xs font-semibold text-ink-muted ${hidden ? 'text-pretty' : 'truncate'}`} data-meng-page-title>
                 {title}{host !== null && title !== '' ? ' · ' : ''}{host}
               </p>
             )}
@@ -383,7 +385,7 @@ function Panel() {
               <p className="max-w-[270px] text-ink-soft">{t('panel.readerEmpty')}</p>
             </Empty>
           )}
-          {hidden && <NoTextChat t={t} fileOff={hint} bird={birdFree} onReload={reloadTab} onChoosePdf={choosePdf} />}
+          {hidden && <NoTextChat key={tabId ?? 'none'} t={t} fileOff={hint} bird={birdFree} onReload={reloadTab} onChoosePdf={choosePdf} />}
           {state !== null && ignored && marks !== null && (
             <>
               <div className="flex flex-col items-center gap-2 rounded-xl border border-cream-line bg-cream px-4 pt-4 pb-4.5 text-center" data-meng-ignored={marks.ignoredBy.map((rule) => rule.scope).join(' ')}>
@@ -472,7 +474,7 @@ function WordRow({ t, row, onPage, open, flash, unsynced, step, here, refOf, onT
               <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base leading-[22px] font-extrabold">
                 <span className={onPage ? `meng-head-mark ${markClass(mark)}` : ''}>{mark.text}</span>
                 {shown && mark.phonetic !== null && <span className={`meng-ease text-[13px] leading-5 font-normal text-ink-soft transition-opacity starting:opacity-0 ${open ? '' : 'opacity-0'}`}>{mark.phonetic}</span>}
-                {shown && lemma !== null && <span className={`meng-ease text-[13px] leading-5 font-normal text-ink-soft transition-opacity starting:opacity-0 ${open ? '' : 'opacity-0'}`}>{t('panel.lemma')} <b className="font-bold text-ink">{lemma}</b></span>}
+                {shown && lemma !== null && <span className={`meng-ease text-[13px] leading-5 font-normal text-ink-soft transition-opacity starting:opacity-0 ${open ? '' : 'opacity-0'}`}>{withParts(t('panel.lemmaOf'), { word: <b className="font-bold text-ink">{lemma}</b> })}</span>}
               </span>
             )}
           <Meaning t={t} mark={mark} gloss={gloss} open={open} clamp={!shown} />
@@ -759,10 +761,12 @@ const ANSWER: Record<Answer, MessageKey> = { pdf: 'panel.chatPdf', web: 'panel.c
 function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate; fileOff: boolean; bird: boolean; onReload: () => void; onChoosePdf: () => void }) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [later, setLater] = useState(false);
+  const [picking, setPicking] = useState(false);
   const switchName = <b className="font-bold">{t(fileSwitchLabel(chrome.i18n.getUILanguage()))}</b>;
   const settings = () => void chrome.tabs.create({ url: extensionSettingsUrl(chrome.runtime.id) });
   const choices: Answer[] = fileOff ? ['pdf', 'web', 'file'] : ['pdf', 'web'];
-  const other = <Button size="sm" variant="ghost" onClick={() => { setAnswer(null); setLater(false); }} data-meng-chat-other>{t('panel.chatOther')}</Button>;
+  const other = <Button size="sm" variant="ghost" onClick={() => { setAnswer(null); setLater(false); setPicking(false); }} data-meng-chat-other>{t('panel.chatOther')}</Button>;
+  const choose = () => { setPicking(true); onChoosePdf(); };
   return (
     <Chat data={answer ?? 'ask'}>
       <Said pose={bird && answer === null ? 'think' : null} indent={bird}>
@@ -784,8 +788,9 @@ function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate;
           <p className="ml-auto max-w-[220px] rounded-[16px_4px_16px_16px] bg-sunk px-3.5 py-2 text-sm leading-5 font-semibold" data-meng-chat-answer>{t(ANSWER[answer])}</p>
           <Said pose={bird ? 'happy' : null}>
             {answer === 'pdf' && (
-              <Bubble>{t('panel.chatPdfReply')}<Do><Button size="sm" onClick={onChoosePdf} data-meng-choose-pdf><FileText data-icon="inline-start" />{t('panel.choosePdf')}</Button>{other}</Do></Bubble>
+              <Bubble>{t(fileOff ? 'panel.chatPdfReply' : 'panel.chatPdfReplyOn')}<Do><Button size="sm" onClick={choose} data-meng-choose-pdf><FileText data-icon="inline-start" />{t('panel.choosePdf')}</Button>{other}</Do></Bubble>
             )}
+            {answer === 'pdf' && picking && <Bubble>{t('panel.chatPdfPicking')}</Bubble>}
             {answer === 'web' && <Bubble>{t('panel.chatWebReply')}<Do><Button size="sm" onClick={onReload} data-meng-reload>{t('panel.reloadTab')}</Button>{other}</Do></Bubble>}
             {answer === 'file' && <Bubble>{withParts(t('panel.chatFileReply'), { switch: switchName })}<Do><Button size="sm" onClick={settings} data-meng-file-settings>{t('panel.fixFileButton')}</Button>{other}</Do></Bubble>}
           </Said>

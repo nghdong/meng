@@ -209,7 +209,8 @@ type Scale = { value: string; percent: number };
 const AUTO: Scale = { value: 'auto', percent: 100 };
 
 function Viewer() {
-  const t = useTranslate(usePrefs());
+  const prefs = usePrefs();
+  const t = useTranslate(prefs);
   const container = useRef<HTMLDivElement>(null);
   const second = useRef<HTMLDivElement>(null);
   const panesBox = useRef<HTMLDivElement>(null);
@@ -529,16 +530,17 @@ function Viewer() {
   const asked = useRef(viewerFileOf(location.search));
   /** Picked in the side panel, where Chrome kept the tab's file out of Meng's reach. */
   const handedOver = useRef(pickedOf(location.search));
+  /** Waits for the language, so a failure reads in it. A handle that never arrives (the panel closed first) leaves the empty reader, whose bird asks for the file. */
   useEffect(() => {
     const id = handedOver.current;
-    if (id === null) return;
+    if (id === null || prefs === null) return;
     handedOver.current = null;
     history.replaceState(null, '', location.pathname);
-    show(async () => {
-      const handle = await takePicked(id);
-      if (handle === null) throw { code: 'viewer_pick_lost' };
-      return fromHandle(handle, true)();
-    }, (code) => (code === 'viewer_pick_lost' || code === 'viewer_file_gone' ? [{ label: t('viewer.pickAgain'), run: pickFile }] : []));
+    setProgress({ step: 'opening' });
+    void takePicked(id).then((handle) => {
+      if (handle === null) return setProgress(null);
+      show(fromHandle(handle, true), (code) => (code === 'viewer_file_gone' ? [{ label: t('viewer.pickAgain'), run: pickFile }] : []));
+    });
   });
   useEffect(() => {
     const url = asked.current;
