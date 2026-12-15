@@ -1,4 +1,5 @@
 import type { ReportDetail, ReportDraft, ReportKind } from '@meng/domain';
+import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { REPORT_LIMITS } from '@meng/domain';
 import type { ErrorLogEntry, LookupSnapshot, ReportOpening } from '../protocol.ts';
 
@@ -14,7 +15,8 @@ export const picksOf = (opening: ReportOpening): Picked => ({
 export interface Facts {
   version: string; channel: 'store' | 'unpacked'; browser: string; locale: string; screen: string;
   account: { kind: 'user'; email: string | null } | { kind: 'guest' } | null;
-  funds: string | null; keys: string[]; sync: string | null;
+  funds: { used: number; limit: number; daily: boolean } | null; keys: string[];
+  sync: { at: number | null; changes: number; lookups: number } | null;
   errors: ErrorLogEntry[];
 }
 
@@ -41,23 +43,38 @@ export function hostOf(url: string): string | null {
 const time = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ');
 const cut = (text: string, limit: number = REPORT_LIMITS.detailValue): string => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
 
-/** Exactly the lines `POST /v1/reports` carries in `details`, the ones "Xem đúng những gì sẽ gửi" shows. Keys and values are plain text for the people who read reports. */
-export function detailsOf(opening: ReportOpening, facts: Facts, picked: Picked, share: boolean): ReportDetail[] {
+/** Words of the interface language for the values, as in the mockup: the user reads them in the preview, and the person who reads reports reads both languages. */
+export type Say = (key: string, vars?: Record<string, string>) => string;
+/** A key the catalog lacks (a surface of a newer version) shows as its last part. */
+export const sayOf = (t: Translate): Say => (key, vars) => (t.maybe(key) === null ? key.slice(key.lastIndexOf('.') + 1) : t(key as MessageKey, vars));
+
+/** Exactly the lines `POST /v1/reports` carries in `details`, the ones "Xem đúng những gì sẽ gửi" shows. Keys stay fixed for the people who read reports;
+ *  values are in the interface language, apart from codes, versions and what the page holds. */
+export function detailsOf(opening: ReportOpening, facts: Facts, picked: Picked, share: boolean, say: Say): ReportDetail[] {
   if (!share) return [];
   const lines: ReportDetail[] = [];
   const add = (key: string, value: string) => { lines.push({ key, value: cut(value) }); };
   add('opened_from', opening.from);
   if (picked.app) {
-    add('meng', `${facts.version} (${facts.channel})`);
+    add('meng', `${facts.version} (${say(`report.value.${facts.channel}`)})`);
     add('browser', facts.browser);
-    add('interface', `${facts.locale} · screen ${facts.screen}`);
+    add('interface', say('report.value.interface', { lang: say(`report.value.lang.${facts.locale}`), screen: facts.screen }));
   }
   if (picked.account) {
-    add('account', facts.account === null ? 'unknown' : facts.account.kind === 'user' ? 'signed in' : 'guest');
-    add('lookup_with', facts.keys.length === 0 ? `Meng quota${facts.funds === null ? '' : ` · ${facts.funds}`}` : `own keys: ${facts.keys.join(', ')} (keys not sent)`);
-    if (facts.sync !== null) add('sync', facts.sync);
+    add('account', say(facts.account === null ? 'report.value.unknown' : facts.account.kind === 'user' ? 'report.value.user' : 'report.value.guest'));
+    const funds = facts.funds;
+    add('lookup_with', facts.keys.length > 0 ? say('report.value.ownKeys', { keys: facts.keys.join(', ') })
+      : funds === null ? say('report.value.quota')
+      : say(funds.daily ? 'report.value.quotaToday' : 'report.value.quotaUsed', { used: String(funds.used), limit: String(funds.limit) }));
+    const sync = facts.sync;
+    if (sync !== null) {
+      add('sync', say(sync.at === null ? 'report.value.notSynced' : 'report.value.sync', { at: sync.at === null ? '' : `${time(sync.at).slice(11)}Z`, changes: String(sync.changes), lookups: String(sync.lookups) }));
+    }
   }
-  if (picked.errors) add('errors', facts.errors.length === 0 ? 'none in 24 h' : facts.errors.map((one) => `${time(one.at)}Z ${one.surface} ${one.code}`).join('\n'));
+  if (picked.errors) {
+    add('errors', facts.errors.length === 0 ? say('report.value.noErrors')
+      : facts.errors.map((one) => `${time(one.at)}Z  ${say(`report.surface.${one.surface}`)}  ${one.code}`).join('\n'));
+  }
   const spot: LookupSnapshot | null = opening.spot;
   if (picked.spot && spot !== null) {
     add('selected', spot.selected);
@@ -68,7 +85,7 @@ export function detailsOf(opening: ReportOpening, facts: Facts, picked: Picked, 
     add('looked_up_at', `${time(spot.at)}Z`);
   }
   const page = pageOf(opening);
-  if (picked.host && page !== null) add('page', picked.url ? page : hostOf(page) ?? 'unknown');
+  if (picked.host && page !== null) add('page', picked.url ? page : hostOf(page) ?? say('report.value.unknown'));
   if (picked.lookup && opening.lookup !== null) {
     add('word', opening.lookup.text);
     add('word_sentence', opening.lookup.sentence);
@@ -82,6 +99,8 @@ export function draftOf(kind: ReportKind, message: string, replyTo: string | nul
   return { kind, message: message.trim(), replyTo, details, images: shots.map(({ name, type, data }) => ({ name: cut(name, REPORT_LIMITS.imageName), type, data })) };
 }
 
+/** The first key of each group of details, after which the preview leaves a blank line, as the mockup does. */
+const GROUPS = new Set(['account', 'errors', 'selected', 'page', 'word']);
 /** How the preview names a field: the label of the interface language, or `null` to show the key as it travels. */
 export interface PreviewWords { label(key: string): string | null; kind(kind: ReportKind): string; empty: string }
 
@@ -96,6 +115,7 @@ export function previewOf(draft: ReportDraft, shots: Shot[], words: PreviewWords
   const labelled = rows.map(([key, value]): [string, string] => [words.label(key) ?? key, value]);
   const width = Math.max(...labelled.map(([label]) => label.length)) + 2;
   const lines = labelled.map(([label, value]) => `${label.padEnd(width)}${value.replace(/\n/g, `\n${' '.repeat(width)}`)}`);
+  for (let at = lines.length - 1; at > first; at--) if (GROUPS.has(rows[at]![0])) lines.splice(at, 0, '');
   if (lines.length > first) lines.splice(first, 0, '');
   return lines.join('\n');
 }

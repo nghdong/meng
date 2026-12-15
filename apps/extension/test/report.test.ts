@@ -6,7 +6,7 @@ import { SNAPSHOT_CHARS, skeletonOf, snapshotOf } from '../src/content/snapshot.
 import type { ReportOpening } from '../src/protocol.ts';
 import type { Facts } from '../src/pages/report-state.ts';
 import { translator } from '@meng/ui/i18n';
-import { PLAIN_OPENING, detailsOf, draftOf, hostOf, itemsOf, picksOf, previewOf } from '../src/pages/report-state.ts';
+import { PLAIN_OPENING, sayOf, detailsOf, draftOf, hostOf, itemsOf, picksOf, previewOf } from '../src/pages/report-state.ts';
 
 /** Just enough of the DOM for `skeletonOf`: elements with a class, text nodes, parents and children. */
 interface Fake { nodeType: number; tagName: string; data: string; parentElement: Fake | null; childNodes: Fake[]; textContent: string; getAttribute(name: string): string | null }
@@ -57,9 +57,10 @@ test('a snapshot keeps what was selected and what Meng snapped it to', () => {
   assert.deepEqual([snap.selected, snap.snapped, snap.sentence, snap.url], ['length', 'lengthFile', 'Message lengthFile size limit', 'https://x.test/a']);
 });
 
+const SAY = sayOf(translator('en'));
 const FACTS: Facts = {
   version: '0.2.1', channel: 'store', browser: 'Google Chrome 143.0 · macOS 15.2 · arm', locale: 'vi', screen: '1512×982',
-  account: { kind: 'user', email: 'linh@example.test' }, funds: '37/1000 used today', keys: [], sync: 'last 13:02Z · 0 changes and 0 lookups waiting',
+  account: { kind: 'user', email: 'linh@example.test' }, funds: { used: 37, limit: 1000, daily: true }, keys: [], sync: { at: Date.UTC(2026, 11, 14, 13, 2), changes: 0, lookups: 0 },
   errors: [{ code: 'provider_unavailable', at: Date.UTC(2026, 11, 14, 13, 2), surface: 'popup' }],
 };
 const FROM_POPUP: ReportOpening = {
@@ -70,24 +71,24 @@ const FROM_POPUP: ReportOpening = {
 
 test('by default the report carries the version, how the user looks up and the error log, never the page or the spot', () => {
   const picked = picksOf(FROM_POPUP);
-  const keys = detailsOf(FROM_POPUP, FACTS, picked, true).map((line) => line.key);
+  const keys = detailsOf(FROM_POPUP, FACTS, picked, true, SAY).map((line) => line.key);
   assert.deepEqual(keys, ['opened_from', 'meng', 'browser', 'interface', 'account', 'lookup_with', 'sync', 'errors']);
   assert.deepEqual(itemsOf(FROM_POPUP, picked), ['app', 'account', 'errors', 'spot', 'host']);
 });
 
 test('the page goes as its host, or whole only when asked; the spot only when picked; nothing at all when sharing is off', () => {
   const picked = { ...picksOf(FROM_POPUP), spot: true, host: true };
-  const lines = Object.fromEntries(detailsOf(FROM_POPUP, FACTS, picked, true).map(({ key, value }) => [key, value]));
+  const lines = Object.fromEntries(detailsOf(FROM_POPUP, FACTS, picked, true, SAY).map(({ key, value }) => [key, value]));
   assert.equal(lines.page, 'vnexpress.net');
   assert.equal(lines.html, '<p>⟦length⟧</p>');
   assert.equal(lines.snapped, 'lengthFile');
-  assert.equal(Object.fromEntries(detailsOf(FROM_POPUP, FACTS, { ...picked, url: true }, true).map(({ key, value }) => [key, value])).page, FROM_POPUP.url);
-  assert.deepEqual(detailsOf(FROM_POPUP, FACTS, picked, false), []);
+  assert.equal(Object.fromEntries(detailsOf(FROM_POPUP, FACTS, { ...picked, url: true }, true, SAY).map(({ key, value }) => [key, value])).page, FROM_POPUP.url);
+  assert.deepEqual(detailsOf(FROM_POPUP, FACTS, picked, false, SAY), []);
   assert.deepEqual(itemsOf(FROM_POPUP, picked), ['app', 'account', 'errors', 'spot', 'host', 'url']);
 });
 
 test('a key is never sent: only the names of the providers', () => {
-  const lines = detailsOf(PLAIN_OPENING, { ...FACTS, keys: ['google', 'anthropic'] }, picksOf(PLAIN_OPENING), true);
+  const lines = detailsOf(PLAIN_OPENING, { ...FACTS, keys: ['google', 'anthropic'] }, picksOf(PLAIN_OPENING), true, SAY);
   assert.deepEqual(lines.find((line) => line.key === 'lookup_with')?.value, 'own keys: google, anthropic (keys not sent)');
 });
 
@@ -95,13 +96,13 @@ test('"Meng giải thích chưa đúng" attaches the word and sentence at once',
   const opening: ReportOpening = { ...PLAIN_OPENING, from: 'panel', kind: 'answer', lookup: { text: 'ledger', sentence: 'One ledger for every shop.', meaning: 'sổ cái' } };
   const picked = picksOf(opening);
   assert.equal(picked.lookup, true);
-  const lines = Object.fromEntries(detailsOf(opening, FACTS, picked, true).map(({ key, value }) => [key, value]));
+  const lines = Object.fromEntries(detailsOf(opening, FACTS, picked, true, SAY).map(({ key, value }) => [key, value]));
   assert.deepEqual([lines.word, lines.word_sentence, lines.meng_said], ['ledger', 'One ledger for every shop.', 'sổ cái']);
 });
 
 test('the preview shows every field the draft sends, and values stay within REPORT_LIMITS', () => {
   const long = { ...FROM_POPUP, spot: { ...FROM_POPUP.spot!, sentence: 'x'.repeat(REPORT_LIMITS.detailValue + 50) } };
-  const details = detailsOf(long, FACTS, { ...picksOf(long), spot: true }, true);
+  const details = detailsOf(long, FACTS, { ...picksOf(long), spot: true }, true, SAY);
   assert.ok(details.every(({ value }) => value.length <= REPORT_LIMITS.detailValue));
   const shots = [{ name: 'a.png', type: 'image/png' as const, data: 'iVBO', bytes: 2048 }];
   const draft = draftOf('bug', '  Popup không hiện  ', 'linh@example.test', details, shots);
@@ -115,13 +116,16 @@ test('the preview shows every field the draft sends, and values stay within REPO
 test('the preview labels every field in the interface language, with no technical key left, and keeps the values as they travel', () => {
   const t = translator('vi');
   const opening: ReportOpening = { ...FROM_POPUP, spot: { ...FROM_POPUP.spot!, anchor: { exact: 'lengthFile', prefix: 'Message\n   ', suffix: '\n size' } } };
-  const details = detailsOf(opening, FACTS, { ...picksOf(opening), spot: true, host: true }, true);
+  const details = detailsOf(opening, FACTS, { ...picksOf(opening), spot: true, host: true }, true, sayOf(t));
   const draft = draftOf('bug', '', null, details, []);
   const text = previewOf(draft, [], { label: (key) => t.maybe(`report.field.${key}`), kind: (one) => t(`report.kind.${one}`), empty: t('report.field.empty') });
   for (const { key } of details) assert.doesNotMatch(text, new RegExp(`^${key}\\b`, 'm'), `${key} has a label`);
   assert.match(text, /^Loại\s+Mình gặp lỗi$/m);
   assert.match(text, /^Lời nhắn\s+\(để trống\)$/m);
   assert.match(text, /^Trình duyệt\s+Google Chrome 143/m);
+  assert.match(text, /^Tài khoản\s+đã đăng nhập$/m);
+  assert.match(text, /^Tra bằng\s+lượt của Meng · đã dùng 37\/1000 hôm nay$/m);
+  assert.match(text, /^Lỗi gần đây\s+2026-12-14 13:02Z  popup tra từ  provider_unavailable$/m);
   assert.match(text, /^Vị trí\s+…Message ⟦lengthFile⟧ size…$/m, 'whitespace of the page is one space');
 });
 

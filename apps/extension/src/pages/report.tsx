@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Bug, ChevronDown, ChevronRight, Copy, Flag, ImagePlus, Lightbulb, Puzzle, RefreshCw, ShieldCheck, TriangleAlert, WifiOff, X } from 'lucide-react';
+import { Bug, ChevronDown, ChevronRight, Copy, Flag, Image as ImageIcon, Lightbulb, Puzzle, RefreshCw, ShieldCheck, TriangleAlert, WifiOff, X } from 'lucide-react';
 import type { ReportId, ReportKind } from '@meng/domain';
 import { REPORT_LIMITS, reportImageTypeOf } from '@meng/domain';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
@@ -16,7 +16,7 @@ import type { ReportOpening } from '../protocol.ts';
 import { readDevicePrefs, readErrorLog, takeReportOpening } from '../storage.ts';
 import { call, codeOf, usePrefs, useTranslate } from './call.ts';
 import type { Facts, ItemId, Picked, Shot } from './report-state.ts';
-import { EMAIL, IMAGE_TYPES, PLAIN_OPENING, SUPPORT_EMAIL, SUPPORT_URL, detailsOf, draftOf, hostOf, itemsOf, pageOf, picksOf, previewOf } from './report-state.ts';
+import { EMAIL, IMAGE_TYPES, PLAIN_OPENING, SUPPORT_EMAIL, SUPPORT_URL, detailsOf, draftOf, sayOf, hostOf, itemsOf, pageOf, picksOf, previewOf } from './report-state.ts';
 import './styles.css';
 
 type Phase = { kind: 'form' } | { kind: 'sending' } | { kind: 'failed'; code: string } | { kind: 'sent'; id: ReportId; replied: boolean } | { kind: 'deleted'; id: ReportId };
@@ -35,10 +35,9 @@ async function factsOf(locale: string): Promise<Facts> {
   return {
     version: manifest.version, channel: 'update_url' in manifest ? 'store' : 'unpacked', browser, locale, screen: `${screen.width}×${screen.height}`,
     account: me === null ? (pending === null ? null : pending.session === 'none' ? { kind: 'guest' } : { kind: 'user', email: null }) : me.principal,
-    funds: fund === undefined ? null : `${fund.used}/${fund.limit} used${fund.owner === 'personal' ? ' today' : ''}`,
+    funds: fund === undefined ? null : { used: fund.used, limit: fund.limit, daily: fund.owner === 'personal' },
     keys: device.byok.map((one) => one.provider),
-    sync: pending === null || pending.session === 'none' ? null
-      : `${syncedAt === null ? 'not synced yet' : `last ${new Date(syncedAt).toISOString().slice(11, 16)}Z`} · ${pending.changes.queued} changes and ${pending.drafts.ready + pending.drafts.open} lookups waiting`,
+    sync: pending === null || pending.session === 'none' ? null : { at: syncedAt, changes: pending.changes.queued, lookups: pending.drafts.ready + pending.drafts.open },
     errors,
   };
 }
@@ -103,7 +102,7 @@ function Report() {
   /** The email is typed when the device has no account, or has one whose email it could not read (offline, expired session). */
   const typed = !signedIn || accountEmail === null;
   const replyTo = !typed ? (reply ? accountEmail : null) : (EMAIL.test(email.trim()) ? email.trim() : null);
-  const details = useMemo(() => (opening === null || facts === null || picked === null ? [] : detailsOf(opening, facts, picked, share)), [opening, facts, picked, share]);
+  const details = useMemo(() => (opening === null || facts === null || picked === null ? [] : detailsOf(opening, facts, picked, share, sayOf(t))), [opening, facts, picked, share, t]);
   const draft = draftOf(kind, text, replyTo, details, shots);
   const fromError = opening?.error !== null && opening?.error !== undefined;
   const payload = previewOf(draft, shots, { label: (key) => t.maybe(`report.field.${key}`), kind: (one) => t(`report.kind.${one}`), empty: t('report.field.empty') });
@@ -214,7 +213,7 @@ function Report() {
             <div role="alert" data-meng-report-failed={phase.code} className="flex items-start gap-2.5 rounded-xl bg-red-soft p-3.5 text-sm leading-5">
               {phase.code === 'offline' ? <WifiOff className="mt-0.5 shrink-0 text-red-press" /> : <TriangleAlert className="mt-0.5 shrink-0 text-red-press" />}
               <div className="grid gap-2">
-                <p><b className="text-red-press">{failedTitle}</b> {STOPS.has(phase.code) ? '' : t('report.failed.body')}</p>
+                <p><b className="text-red-press">{failedTitle}</b> {STOPS.has(phase.code) ? '' : t(phase.code === 'offline' ? 'report.failed.offlineBody' : 'report.failed.body')}</p>
                 <div className="flex flex-wrap gap-2">
                   {!NO_RETRY.has(phase.code) && <Button size="sm" variant="secondary" className="bg-surface" onClick={send}><RefreshCw />{t('report.retry')}</Button>}
                   <Button size="sm" variant="secondary" className="bg-surface" onClick={() => setPreview(true)}><Copy />{t('report.copyForEmail')}</Button>
@@ -242,8 +241,7 @@ function Report() {
               <div className="flex flex-wrap gap-2.5 px-4 pt-1 pb-2">
                 {shots.map((shot, index) => (
                   <div key={`${shot.name}-${index}`} className="relative grid w-24 gap-1" data-meng-report-shot={shot.name}>
-                    <img src={`data:${shot.type};base64,${shot.data}`} alt="" className="h-15 w-24 rounded-lg border border-hair object-cover" />
-                    <span className="truncate text-xs font-semibold text-ink-soft">{shot.name}</span>
+                    <img src={`data:${shot.type};base64,${shot.data}`} alt={shot.name} title={shot.name} className="h-15 w-24 rounded-lg border border-hair object-cover" />
                     <button type="button" aria-label={t('report.removeShot', { name: shot.name })} onClick={() => setShots((held) => held.filter((_, at) => at !== index))}
                       className="absolute -top-2 -right-2 grid size-6 cursor-pointer place-items-center rounded-full bg-ink text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&_svg]:size-3"><X /></button>
                   </div>
@@ -252,7 +250,7 @@ function Report() {
             )}
             <div className="flex items-center gap-2 px-2 pt-1.5 pb-2">
               {shots.length < REPORT_LIMITS.images && (
-                <Button variant="ghost" size="sm" onClick={() => file.current?.click()} title={t('report.addShotHint')} data-meng-report-add-shot><ImagePlus />{t('report.addShot')}</Button>
+                <Button variant="ghost" size="sm" onClick={() => file.current?.click()} title={t('report.addShotHint')} data-meng-report-add-shot><ImageIcon />{t('report.addShot')}</Button>
               )}
               <input ref={file} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden onChange={(event) => { void addFiles([...(event.target.files ?? [])]); event.target.value = ''; }} />
               {fromError && kind === 'bug' && <span className="ml-auto pr-2 text-xs text-ink-muted">{t('report.optional')}</span>}
@@ -377,7 +375,7 @@ function Report() {
       </p>
 
       <AlertDialog open={preview} onOpenChange={setPreview}>
-        <AlertDialogContent className="max-h-[calc(100vh-48px)] grid-rows-[auto_minmax(0,1fr)_auto] p-0 sm:max-w-[560px]" data-meng-report-preview-dialog>
+        <AlertDialogContent className="max-h-[calc(100vh-48px)] grid-rows-[auto_minmax(0,1fr)_auto] p-0 data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-[560px]" data-meng-report-preview-dialog>
           <AlertDialogHeader className="flex flex-row items-start gap-3 px-4.5 pt-4.5 text-left">
             <div className="grid flex-1 gap-0.5">
               <AlertDialogTitle className="text-[17px] leading-6 font-extrabold">{t('report.preview.title')}</AlertDialogTitle>
