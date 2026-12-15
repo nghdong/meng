@@ -11,7 +11,8 @@ export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
-export const DEFAULT_EXTENSION_PREFS: ExtensionPrefs = { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: M_TIPS };
+export const PDF_HINTS = 3;
+export const DEFAULT_EXTENSION_PREFS: ExtensionPrefs = { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: M_TIPS, pdfHintsLeft: PDF_HINTS };
 const POPUP_TABS: readonly unknown[] = ['explanation', 'translation', 'dictionary'] satisfies PopupTab[];
 export const defaultDevicePrefs = (): DevicePrefs => ({ backendUrl: __MENG_BACKEND__, byok: [], aiForWords: true, reportUsage: true });
 export const NO_SECRETS: DeviceSecrets = { origin: '', grant: null, guestToken: null };
@@ -21,8 +22,8 @@ const read = async <T>(key: string): Promise<T | undefined> => (await chrome.sto
 export const extensionPrefsOf = (stored: Partial<ExtensionPrefs> | undefined): ExtensionPrefs => {
   const merged = { ...DEFAULT_EXTENSION_PREFS, ...stored };
   const pinned = merged.pinned === null || POPUP_TABS.includes(merged.pinned) ? merged.pinned : DEFAULT_EXTENSION_PREFS.pinned;
-  const mTipsLeft = Number.isInteger(merged.mTipsLeft) ? Math.min(Math.max(merged.mTipsLeft, 0), M_TIPS) : M_TIPS;
-  return { snapToWord: merged.snapToWord, locale: localeOf(merged.locale), pinned, mTipsLeft };
+  const countOf = (value: number, most: number): number => (Number.isInteger(value) ? Math.min(Math.max(value, 0), most) : most);
+  return { snapToWord: merged.snapToWord, locale: localeOf(merged.locale), pinned, mTipsLeft: countOf(merged.mTipsLeft, M_TIPS), pdfHintsLeft: countOf(merged.pdfHintsLeft, PDF_HINTS) };
 };
 export const readExtensionPrefs = async (): Promise<ExtensionPrefs> => extensionPrefsOf(await read<Partial<ExtensionPrefs>>(KEYS.extension));
 export const writeExtensionPrefs = async (patch: Partial<ExtensionPrefs>): Promise<void> => {

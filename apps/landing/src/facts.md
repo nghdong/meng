@@ -20,7 +20,7 @@ Use this sheet to judge whether a sentence on the landing page is true. Anything
 - Word statuses (learning/known/skipped) are HIDDEN in the UI now. Do not mention them.
 
 ## PDF
-- Meng has its own PDF viewer (pdf.js). Open a PDF that is open in another tab, a URL, a local file, or drop a file.
+- Meng has its own PDF viewer, named Meng PDF (pdf.js). Open a PDF that is open in another tab, a URL, a local file, or drop a file.
 - Lookups and underlines work in it on every page.
 - Viewer tools: page thumbnails, outline, zoom, rotate, find in file, highlight in 4 colours (yellow, green, blue, pink), notes on highlights, a notes list in the sidebar, split view (two panes on the same file, resizable).
 - Highlights and notes are saved on that computer only (not synced).

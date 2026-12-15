@@ -15,7 +15,7 @@ The viewer is an extension page built on pdf.js's `PDFViewer`. A person opens a 
 
 ## How to get to it (user POV)
 
-- Side panel, the file button beside ⋯ (`[data-meng-open-reader="empty"]`), or `chrome-extension://<id>/viewer.html`. On a tab where Chrome's viewer shows a PDF the button is `[data-meng-open-reader="file"]` (and the body's `[data-meng-open-viewer="file"]`): it opens `viewer.html?file=<url>`, which reads that file from the tab.
+- Side panel, the "Đọc PDF" button beside ⋯ (`[data-meng-open-reader="empty"]`; the first three times the panel opens a hint hangs under it, `[data-meng-pdf-hint]`), or `chrome-extension://<id>/viewer.html`. On a tab where Chrome's viewer shows a PDF the button turns red, "Mở file này", `[data-meng-open-reader="file"]`: it opens `viewer.html?file=<url>`, which reads that file from the tab.
 
 ## Driving it with agent-browser
 

@@ -47,7 +47,7 @@
     'fc.p': 'Come back to a page and the places you looked up are already underlined. Hover to see the meaning, even when you are offline.',
     'fc.offline': 'Offline',
     'fd.h': 'PDFs too',
-    'fd.p': 'Textbooks, papers, IELTS tests: open them in Meng\'s PDF reader and look things up just like on the web. Highlight, add notes, and split the screen to read and compare.',
+    'fd.p': 'Textbooks, papers, IELTS tests: open them in Meng PDF and look things up just like on the web. Highlight, add notes, and split the screen to read and compare.',
     'fd.pg4': 'Page 4', 'fd.pg9': 'Page 9',
     'fd.note': 'Main idea of passage 2. A likely True/False question.',
     'fd.local': 'Highlights and notes stay on your computer.',

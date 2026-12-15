@@ -33,7 +33,7 @@ import { recentId } from './pdf/recent.ts';
 import { Sidebar } from './pdf/sidebar.tsx';
 import { clampRatio } from './pdf/view.ts';
 import { extensionSettingsUrl, fileSwitchLabel } from './file-access.ts';
-import { viewerFileOf } from './reader-link.ts';
+import { pickedOf, takePicked, viewerFileOf } from './reader-link.ts';
 import './styles.css';
 import './viewer.css';
 
@@ -209,7 +209,8 @@ type Scale = { value: string; percent: number };
 const AUTO: Scale = { value: 'auto', percent: 100 };
 
 function Viewer() {
-  const t = useTranslate(usePrefs());
+  const prefs = usePrefs();
+  const t = useTranslate(prefs);
   const container = useRef<HTMLDivElement>(null);
   const second = useRef<HTMLDivElement>(null);
   const panesBox = useRef<HTMLDivElement>(null);
@@ -527,6 +528,20 @@ function Viewer() {
   };
   /** Opened from the side panel on a tab's PDF: the file opens at once, from that tab, or through a background tab if it was closed meanwhile. The address drops the file, so a reload shows the empty reader with the file under "Gần đây". */
   const asked = useRef(viewerFileOf(location.search));
+  /** Picked in the side panel, where Chrome kept the tab's file out of Meng's reach. */
+  const handedOver = useRef(pickedOf(location.search));
+  /** Waits for the language, so a failure reads in it. A handle that never arrives (the panel closed first) leaves the empty reader, whose bird asks for the file. */
+  useEffect(() => {
+    const id = handedOver.current;
+    if (id === null || prefs === null) return;
+    handedOver.current = null;
+    history.replaceState(null, '', location.pathname);
+    setProgress({ step: 'opening' });
+    void takePicked(id).then((handle) => {
+      if (handle === null) return setProgress(null);
+      show(fromHandle(handle, true), (code) => (code === 'viewer_file_gone' ? [{ label: t('viewer.pickAgain'), run: pickFile }] : []));
+    });
+  });
   useEffect(() => {
     const url = asked.current;
     if (url === null) return;
