@@ -283,6 +283,8 @@ test('only the first sense of the AI meaning is bold: the text before the first 
   assert.equal(leadOf('dồn dập'), 'dồn dập', 'a short meaning is all bold');
   assert.equal(leadOf('dự luật; luật đang bàn'), 'dự luật');
   assert.equal(leadOf('ngân hàng (nơi gửi tiền)'), 'ngân hàng');
+  assert.equal(leadOf('số (báo, tạp chí), ấn bản'), 'số (báo, tạp chí)', 'one bare word keeps its bracket');
+  assert.equal(leadOf('ô (trong bảng tính)'), 'ô (trong bảng tính)');
   assert.equal(leadOf('có khả năng chịu đựng và nhanh chóng phục hồi sau mọi khó khăn lớn'), null, 'too long to stand out');
   assert.equal(leadOf(', lạ'), null, 'nothing before the break');
   assert.equal(leadOf('"Resilient" ở đây có nghĩa là kiên cường, bền bỉ'), null, 'an old answer that opens with a lead-in');
