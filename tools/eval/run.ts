@@ -22,13 +22,12 @@ import { ANSWER_RULES, checkAnswer } from './rules.ts';
  * so the judge grades both prompts in the same call.
  */
 /** `price` is in micro USD per token, for a model the adapter has no price for. */
-interface ModelSpec { adapter: ProviderAdapter; key: string; thinkingLevel?: string; price?: TokenUsage }
+interface ModelSpec { adapter: ProviderAdapter; key: string; price?: TokenUsage }
 const MODELS: Record<string, ModelSpec> = {
   'claude-haiku-5-5': { adapter: anthropicAdapter, key: 'MENG_ANTHROPIC_API_KEY' },
-  // Gemini 3.8 and 4 models refuse thinkingLevel 'minimal', the level the adapter sends for Gemini 3.5. 'low' is the lowest they take.
   // Third-party listings of 2026-12-15, not Google's own page: $0.75 / $3.75 per million tokens, said to double on 2027-01-01.
-  'gemini-3.8-flash': { adapter: googleAdapter, key: 'MENG_GEMINI_API_KEY', thinkingLevel: 'low', price: { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 } },
-  'gemini-4-hydrogen': { adapter: googleAdapter, key: 'MENG_GEMINI_API_KEY', thinkingLevel: 'low' },
+  'gemini-3.8-flash': { adapter: googleAdapter, key: 'MENG_GEMINI_API_KEY', price: { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 } },
+  'gemini-4-hydrogen': { adapter: googleAdapter, key: 'MENG_GEMINI_API_KEY' },
   'gemini-3.5-flash-lite': { adapter: googleAdapter, key: 'MENG_GEMINI_API_KEY' },
 };
 const DEFAULT_MODELS = ['gemini-3.8-flash', 'claude-haiku-5-5'];
@@ -191,22 +190,15 @@ function captureOf(testCase: EvalCase): Capture {
 /**
  * The free tier of the Gemini API often answers 429 or 503. This retries such answers before the stream starts, waits as the vendor asks,
  * and restarts the clock of the lookup at each attempt, so latency counts only the attempt that answered.
- * It also swaps in the thinking level a model takes, since the adapter sends one level for every Gemini model.
  */
 function installRetryingFetch(): Map<string, { started: number; count: number }> {
   const state = new Map<string, { started: number; count: number }>();
   const plain = globalThis.fetch.bind(globalThis);
   const retrying = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
-    let body = typeof init?.body === 'string' ? init.body : undefined;
+    const body = typeof init?.body === 'string' ? init.body : undefined;
     const model = modelOf(url, body);
-    const spec = model === null ? undefined : MODELS[model];
-    if (spec?.thinkingLevel !== undefined && body !== undefined) {
-      const parsed = JSON.parse(body) as { generationConfig?: { thinkingConfig?: { thinkingLevel?: string } } };
-      if (parsed.generationConfig?.thinkingConfig !== undefined) parsed.generationConfig.thinkingConfig.thinkingLevel = spec.thinkingLevel;
-      body = JSON.stringify(parsed);
-    }
-    if (model === null || spec === undefined) return plain(input, init);
+    if (model === null || MODELS[model] === undefined) return plain(input, init);
     for (let attempt = 1; ; attempt++) {
       state.set(model, { started: performance.now(), count: attempt });
       // A stalled request counts as a failed attempt. The cap also covers the stream, which ends well within it.

@@ -275,6 +275,22 @@ describe('googleAt', () => {
     });
   });
 
+  test('a model outside Gemini 3.5 gets thinking level low, since Gemini 3.8 Flash and Gemini 4 Hydrogen refuse minimal', async () => {
+    const levels: unknown[] = [];
+    handler = (incoming, body, response) => {
+      levels.push([incoming.url, (JSON.parse(body) as { generationConfig: { thinkingConfig: { thinkingLevel: string } } }).generationConfig.thinkingConfig.thinkingLevel]);
+      sse(response, [{ candidates: [{ content: { parts: [{ text: 'a' }] }, finishReason: 'STOP' }] }]);
+    };
+    for (const model of ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash']) {
+      for await (const _ of adapter.stream({ ...request, model }, { apiKey: 'g-test' }, new AbortController().signal));
+    }
+    assert.deepEqual(levels, [
+      ['/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse', 'low'],
+      ['/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse', 'low'],
+      ['/v1beta/models/gemini-3.5-flash:streamGenerateContent?alt=sse', 'minimal'],
+    ]);
+  });
+
   test('MAX_TOKENS is a cut, a safety stop or a blocked prompt is a refusal', async () => {
     handler = (_incoming, _body, response) => sse(response, [{ candidates: [{ content: { parts: [{ text: 'a' }] }, finishReason: 'MAX_TOKENS' }] }]);
     assert.deepEqual((await events()).at(-1), { type: 'end', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, stop: 'max_tokens' });

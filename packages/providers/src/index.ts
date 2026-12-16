@@ -179,6 +179,13 @@ export function googleAt(baseUrl: string): ProviderAdapter {
   };
 }
 export const googleAdapter: ProviderAdapter = googleAt(GOOGLE_API_URL);
+/**
+ * Gemini 3.5 models take `minimal`. Gemini 3.8 Flash and Gemini 4 Hydrogen answer `minimal` with 400 INVALID_ARGUMENT and take `low`
+ * at the least (tried on 2026-12-15), so any other model gets `low`, which every Gemini 3 model takes.
+ */
+export function googleThinkingLevel(model: string): 'minimal' | 'low' {
+  return model.startsWith('gemini-3.5-') ? 'minimal' : 'low';
+}
 
 async function* googleStream(
   root: string, request: Parameters<ProviderAdapter['stream']>[0], { apiKey }: { apiKey: string }, signal: AbortSignal,
@@ -192,8 +199,8 @@ async function* googleStream(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: request.system }] },
         contents: [{ role: 'user', parts: [{ text: request.user }] }],
-        // Thinking tokens count against `maxOutputTokens`. `minimal` is the lowest level a Gemini 3.5 model takes, and `effort` 'low' maps to it.
-        generationConfig: { maxOutputTokens: request.maxTokens, thinkingConfig: { thinkingLevel: 'minimal' } },
+        // Thinking tokens count against `maxOutputTokens`, so `effort` 'low' maps to the lowest level the model takes.
+        generationConfig: { maxOutputTokens: request.maxTokens, thinkingConfig: { thinkingLevel: googleThinkingLevel(request.model) } },
       }),
     });
   } catch (error) {
