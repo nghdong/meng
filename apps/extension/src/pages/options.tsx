@@ -652,7 +652,7 @@ function LookupBody({ t, prefs, device, onDevice }: { t: Translate; prefs: Exten
         <span aria-hidden className="mt-1.5 inline-flex flex-wrap items-center gap-2.5 justify-self-start rounded-xl bg-sunk px-3 py-2 font-serif text-base text-[#222]">
           <span>re<span className="bg-[#c9ddf7]">lentl</span>ess</span>
           <span className="font-sans">→</span>
-          <span className="underline decoration-red decoration-wavy decoration-2 underline-offset-4">relentless</span>
+          <span className="underline decoration-[rgba(224,53,35,0.35)] decoration-1 underline-offset-4 hover:decoration-red hover:decoration-wavy hover:decoration-2">relentless</span>
         </span>
       </Setting>
       <hr className="border-hair" />

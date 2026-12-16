@@ -501,7 +501,7 @@ function WordRow({ t, row, onPage, open, flash, unsynced, step, here, refOf, onT
       </div>
       <Reveal open={open}>
         <div className="grid gap-2.5 px-3.5 pt-0.5 pb-3" data-meng-word-detail>
-          {!onPage && mark.sentence !== '' && <p className="text-ink-soft">“{withWord(mark.sentence, mark.text, markClass(mark))}”</p>}
+          {!onPage && mark.sentence !== '' && <p className="text-ink-soft">“{withWord(mark.sentence, mark.text, mark.pending ? 'meng-rest-dotted' : 'meng-rest')}”</p>}
           {mark.waiting && <p className="flex min-h-[26px] items-center gap-2 text-[13px] leading-[18px] text-ink-soft" data-meng-waiting><AiWait />{t('panel.explaining')}</p>}
           {parts.map((section) => (
             <div key={section.key}>
@@ -904,7 +904,7 @@ function withParts(text: string, parts: Record<string, ReactNode>): ReactNode {
   });
 }
 
-/** As on the page under the pointer: wavy red for a saved lookup, dotted bronze for one only on this device. */
+/** As on the page under the pointer: wavy red for a saved lookup, dotted bronze for one only on this device. An open row is the place being pointed at. */
 const markClass = (mark: MarkView): string => (mark.pending ? 'meng-dotted' : 'meng-wavy');
 
 /** The looked-up word inside its sentence, underlined as on the page. */

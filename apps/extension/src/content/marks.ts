@@ -25,6 +25,9 @@ export const highlightCss = (tokens: PageStyle): string =>
   + `::highlight(${NAMES.markHot}) { ${line(tokens.markHot)} } ::highlight(${NAMES.pendingHot}) { ${line(tokens.pendingHot)} } `
   + `::highlight(${NAMES.focus}) { background-color: ${tokens.focusBackground}; }`;
 
+/** The lookup to draw hot. An open card wins over a place the pointer only passes, so its word stays marked while the reader moves to the card. */
+export const litLookup = <T>(open: T | null, pointed: T | null): T | null => open ?? pointed;
+
 export function createMarker(regions: Regions) {
   const sheet = new CSSStyleSheet();
   let adopted = false;

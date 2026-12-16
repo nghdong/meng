@@ -7,7 +7,7 @@ import { EXTENSION_RELOADED } from '../protocol.ts';
 import type { Channel, Link } from './channel.ts';
 import { openChannel } from './channel.ts';
 import type { Regions } from './marks.ts';
-import { createMarker } from './marks.ts';
+import { createMarker, litLookup } from './marks.ts';
 import type { Anchor, PopupAction } from './popup.ts';
 import { createPopup, markModel } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
@@ -48,7 +48,13 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   let waitingHere: { lookupId: Parameters<typeof marker.focus>[0]; occurrence: number } | null = null;
   /** The looked-up place under the pointer. It draws hot, and so does the place whose card is open. */
   let pointed: Capture['id'] | null = null;
-  const lightUp = (): void => { marker.light(pointed ?? (popup.isOpen() ? (shown?.lookupId ?? null) as Capture['id'] | null : null)); };
+  const lightUp = (): void => { marker.light(litLookup(popup.isOpen() ? (shown?.lookupId ?? null) as Capture['id'] | null : null, pointed)); };
+  /** The pointer left the window, or the page scrolled under a still pointer: no place is pointed at until the pointer moves again. */
+  const unpoint = (): void => {
+    if (pointed === null) return;
+    pointed = null;
+    lightUp();
+  };
   const lookUpAt = (range: Range): void => {
     const capture = surface.captureSelection(range);
     if (capture !== null) lookUp(capture, range, false);
@@ -289,6 +295,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       }, HOVER_CLOSE_MS);
     }
   };
+  document.documentElement.addEventListener('mouseleave', unpoint);
+  document.addEventListener('scroll', unpoint, { capture: true, passive: true });
   document.addEventListener('mousemove', (event) => {
     if (!event.isTrusted) return;
     hoverAt = { x: event.clientX, y: event.clientY };

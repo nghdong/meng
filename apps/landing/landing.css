@@ -103,6 +103,8 @@ button { font: inherit; color: inherit; }
 /* As in the extension: a faint line at rest, Meng's wavy red where the pointer is or the card is open. */
 .m-mark { text-decoration: underline solid var(--mark-rest) 1px; text-underline-offset: .24em; text-decoration-skip-ink: none; }
 .m-mark.m-sel, .m-mark:hover { text-decoration: underline wavy var(--mark) 2px; text-decoration-skip-ink: none; }
+/* Emphasis in the hero, and the two cards of the context block, which stand open: wavy at rest. */
+.x-hero__lead .m-mark, .l-ctx .m-mark { text-decoration: underline wavy var(--mark) 2px; text-decoration-skip-ink: none; }
 .m-sel { background: var(--sky); }
 .m-pop { width: 320px; max-width: 100%; padding: 12px 14px 0; border: var(--stroke-sm) solid var(--ink); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); font: 400 14px/20px var(--font-page); text-align: left; }
 .m-pop__word { font: 700 16px/22px var(--font-page); }
