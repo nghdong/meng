@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LemmaKey, LookupQuery, UserId } from '@meng/domain';
-import { openSqliteStore } from '../src/index.ts';
+import { TRIM_SQL, openSqliteStore } from '../src/index.ts';
 import { LIBRARY_SQL } from '../src/library-sql.ts';
 import { openToRead, tempFile } from './fixtures.ts';
 
@@ -31,10 +31,10 @@ test('the word list counts on the covering ix_lookups_lemma, the meaning seeks i
   });
 });
 
-test('every lookups filter runs on its index in id order, by priority page, lemma, hidden only, passage, else the index of live lookups', () => {
+test('every lookups filter runs on its index in id order, by priority page, lemma, hidden only, passage, else the primary key', () => {
   const cases: Array<[Omit<LookupQuery, 'limit' | 'cursor'>, string]> = [
-    [{ hidden: 'include' }, 'ix_lookups_live'],
-    [{ hidden: 'exclude', mode: 'word' }, 'ix_lookups_live'],
+    [{ hidden: 'include' }, 'sqlite_autoindex_lookups_1'],
+    [{ hidden: 'exclude', mode: 'word' }, 'sqlite_autoindex_lookups_1'],
     [{ hidden: 'only' }, 'ix_lookups_hidden'],
     [{ hidden: 'include', mode: 'passage' }, 'ix_lookups_passage'],
     [{ hidden: 'only', mode: 'passage' }, 'ix_lookups_hidden'],
@@ -55,5 +55,12 @@ test('every lookups filter runs on its index in id order, by priority page, lemm
         }
       }
     }
+  });
+});
+
+test('the trim walks ix_lookups_live in the order the server stored the lookups, with no sort', () => {
+  planner((plan) => {
+    assert.deepEqual(plan(TRIM_SQL.cut, owner, 30), ['SEARCH lookups USING INDEX ix_lookups_live (user_id=?)']);
+    assert.deepEqual(plan(TRIM_SQL.beyond, owner, 0, 'x', 500), ['SEARCH lookups USING INDEX ix_lookups_live (user_id=?)']);
   });
 });

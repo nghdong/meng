@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { TRIM_PER_WRITE, createVault, pullPage } from '@meng/core';
-import type { Capture, Entity, LookupId } from '@meng/domain';
-import { toImportEntity } from '@meng/domain';
-import { QUOTA, call, capture, change, contentOf, draft, lookupIn, openServer, userOf, vaultFor } from './harness.ts';
+import type { Capture, Entity, LookupId, Timestamp } from '@meng/domain';
+import { newLookupId, toImportEntity } from '@meng/domain';
+import { DAY_MS, QUOTA, T0, call, capture, change, contentOf, draft, lookupIn, openServer, userOf, vaultFor } from './harness.ts';
 
 const live = (entities: Entity[]): LookupId[] => entities.flatMap((entity) => (entity.type === 'lookup' ? [entity.value.id] : [])).sort();
 const erased = (entities: Entity[]): LookupId[] => entities.flatMap((entity) => (entity.type === 'lookup.erased' ? [entity.value.id] : [])).sort();
@@ -33,19 +33,23 @@ describe('Test 36: an account keeps its newest lookups', () => {
     assert.ok(entities.some((entity) => entity.type === 'word' && entity.value.lemma === 'w0'), 'the word of an erased lookup stays');
   });
 
-  test('a late draft older than the newest lookups is saved and erased in the same write, and sending it again does not bring it back', () => {
+  test('the server clock orders the lookups: a late draft with an old id counts as new, and one with a future id cannot hold its place', () => {
     const server = openServer({ lookupsKept: 2 });
     const alice = server.signUp('alice');
     const vault = vaultFor(server, alice);
-    const [late, ...newer] = sentences(3);
-    assert.ok(late !== undefined);
-    vault.commitDrafts(newer.map((source) => draft(source, 'none')));
-    assert.deepEqual(vault.commitDrafts([draft(late, 'none')]).verdicts, [{ id: late.id, status: 'saved' }]);
-    assert.equal(lookupIn(contentOf(server, alice).entities, late.id)?.type, 'lookup.erased');
-    const again = vault.commitDrafts([draft(late, 'none')]);
-    assert.deepEqual(again.verdicts, [{ id: late.id, status: 'saved' }]);
-    assert.equal(again.entities[0]?.type, 'lookup.erased');
-    assert.deepEqual(live(contentOf(server, alice).entities), ids(newer));
+    const [late, first, second] = sentences(3);
+    assert.ok(late !== undefined && first !== undefined && second !== undefined);
+    const future: Capture = { ...capture('soon', 'Soon.'), id: newLookupId((T0 + 365 * DAY_MS) as Timestamp) };
+    vault.commitDrafts([draft(future, 'none')]);
+    for (const source of [first, second, late]) {
+      server.now = (server.now + 1_000) as Timestamp;
+      assert.deepEqual(vault.commitDrafts([draft(source, 'none')]).verdicts, [{ id: source.id, status: 'saved' }]);
+    }
+    assert.deepEqual(live(contentOf(server, alice).entities), ids([second, late]));
+    assert.deepEqual(erased(contentOf(server, alice).entities), ids([future, first]));
+    const again = vault.commitDrafts([draft(first, 'none')]);
+    assert.deepEqual(again.verdicts, [{ id: first.id, status: 'saved' }]);
+    assert.equal(again.entities[0]?.type, 'lookup.erased', 'sending an erased lookup again does not bring it back');
   });
 
   test('a quota lookup trims too', () => {

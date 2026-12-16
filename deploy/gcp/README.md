@@ -108,6 +108,16 @@ gcloud compute ssh meng-server --zone us-west1-a --command 'cd /tmp && sudo sh s
 
 The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
 
+## Turn on the lookup cap
+
+`MENG_LOOKUPS_KEPT` in [`compose.yaml`](compose.yaml) is 0, which keeps every lookup. Once it is set to N, each account's next lookup erases every lookup past its N newest (up to 500 a write), on the server and, at their next sync, on every device. That cannot be undone except by a restore, so:
+
+1. Announce the date to users, and tell them they can export their data from the Data page first. A guest who signs in after that date keeps only N of the lookups on the device.
+2. Take a backup: `sudo /opt/meng/backup.sh cap` (its own kind, so later deploys do not push it out).
+3. Set N in `compose.yaml`, copy it to `/opt/meng/compose.yaml`, and restart the `meng` service.
+
+Raising N later is a one-line change; it does not bring back what was erased.
+
 ## Count active people
 
 ```sh

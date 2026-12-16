@@ -169,7 +169,7 @@ CREATE TABLE report_images (
   period TEXT PRIMARY KEY, seen_users INTEGER NOT NULL, seen_guests INTEGER NOT NULL, lookup_users INTEGER NOT NULL, lookup_guests INTEGER NOT NULL,
   runs INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;`,
-'CREATE INDEX ix_lookups_live ON lookups (user_id, id) WHERE erased_at IS NULL;',
+"CREATE INDEX ix_lookups_live ON lookups (user_id, facts ->> '$.committedAt', id) WHERE erased_at IS NULL;",
 ];
 
 /** On macOS, Bun uses the system SQLite, which keeps the `-wal` and `-shm` files after the last close unless this is off. */
@@ -654,6 +654,13 @@ const DIGEST_COLUMN = { lookup: 'digest_lookup', word: 'digest_word', dictionary
   Record<EntityFamily, keyof UserRow>;
 const USER = 'SELECT rev, bytes, digest_lookup, digest_word, digest_dictionary, digest_ignore FROM users WHERE id = ?';
 const LOOKUP_COLUMNS = 'id, rev, erased_at, mode, lemma, hidden, captured_at, page_key, place_key, spot_key, facts, raw';
+/** The server clock when the lookup was stored orders the trim, so a device clock that is wrong cannot. */
+const STORED = "facts ->> '$.committedAt'";
+const LIVE = 'FROM lookups INDEXED BY ix_lookups_live WHERE user_id = ? AND erased_at IS NULL';
+export const TRIM_SQL = {
+  cut: `SELECT ${STORED} AS at, id ${LIVE} ORDER BY ${STORED} DESC, id DESC LIMIT 1 OFFSET ?`,
+  beyond: `SELECT id ${LIVE} AND (${STORED}, id) <= (?, ?) ORDER BY ${STORED}, id LIMIT ?`,
+} as const;
 
 function headOf(user: UserRow): VaultHead {
   const digests = Object.fromEntries(Object.entries(DIGEST_COLUMN).map(([family, column]) => [family, user[column] as Digest]));
@@ -719,9 +726,9 @@ function vaultOn(sql: Sql, owner: UserId): VaultTx {
     bytes: () => user().bytes,
     nextRev: (now) => Math.max(user().rev + 1, now) as Rev,
     lookupsBeyond(kept, limit) {
-      const live = 'FROM lookups INDEXED BY ix_lookups_live WHERE user_id = ? AND erased_at IS NULL';
-      return sql.all<{ id: string }>(`SELECT id ${live} AND id < (SELECT id ${live} ORDER BY id DESC LIMIT 1 OFFSET ?) ORDER BY id LIMIT ?`,
-        owner, owner, kept - 1, limit).map((row) => row.id as LookupId);
+      const cut = sql.get<{ at: number; id: string }>(TRIM_SQL.cut, owner, kept);
+      if (cut === undefined) return [];
+      return sql.all<{ id: string }>(TRIM_SQL.beyond, owner, cut.at, cut.id, limit).map((row) => row.id as LookupId);
     },
     lookup(id) {
       const row = lookupRow(id);
