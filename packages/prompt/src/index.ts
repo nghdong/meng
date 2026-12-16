@@ -62,10 +62,10 @@ export function parseAnswer(raw: string, contract: ContractId): Answer {
 
 const WORD_SECTIONS = [
   // The popup shows this line at a glance and bolds its first sense, so it is a gloss, not a sentence; the reason goes under the explanation.
-  { key: 'meaning', label: WORD_LABELS.meaning, ask: 'the Vietnamese equivalent of the word as used in this exact sentence, written like a dictionary gloss: one to three Vietnamese words or short phrases, the most precise first, separated by commas, at most 12 words. No full sentence, no explanation. Each phrase must be complete on its own and add something the others do not: no phrase repeated with a bracket, no phrase cut off mid-way. Do not repeat the English word and do not write phrases such as "ở đây có nghĩa là".' },
-  { key: 'lemma', label: WORD_LABELS.lemma, ask: 'the dictionary form of the English word, in lowercase, one word or one phrase and nothing else.' },
-  { key: 'explanation', label: WORD_LABELS.explanation, ask: 'why the word has that meaning here, in one or two sentences.' },
-  { key: 'translation', label: WORD_LABELS.translation, ask: 'a translation of the whole sentence that holds the word.' },
+  { key: 'meaning', label: WORD_LABELS.meaning, ask: 'the Vietnamese equivalent of the word as used in this exact sentence, written like a dictionary gloss: usually one or two Vietnamese words or short phrases, three only when the third adds a nuance the reader needs, the most precise first, separated by commas, at most 10 words. Every phrase must fit this sentence; leave out senses the word has elsewhere. For an idiom, give the matching Vietnamese idiom first if there is one, otherwise the plain meaning, never a word-for-word rendering. No full sentence, no explanation, no brackets. Do not repeat the English word and do not write phrases such as "ở đây có nghĩa là".' },
+  { key: 'lemma', label: WORD_LABELS.lemma, ask: 'the dictionary form of the English text to explain itself (not a synonym), in lowercase, one word or one phrase and nothing else.' },
+  { key: 'explanation', label: WORD_LABELS.explanation, ask: 'one or two short sentences, about 20 words and never more than 35, in plain Vietnamese a student follows easily: which words in the sentence show this meaning. Quote at most one short English phrase; do not copy the sentence back. Do not list other senses of the word. Use only the text given: do not guess who the people are or what happens elsewhere.' },
+  { key: 'translation', label: WORD_LABELS.translation, ask: 'a natural Vietnamese translation of the whole sentence that holds the word, as a Vietnamese writer would put it, keeping every detail: names, numbers and each clause.' },
 ] as const;
 const PASSAGE_SECTION = { key: 'translation', label: PASSAGE_LABEL } as const;
 

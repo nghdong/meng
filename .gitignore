@@ -7,3 +7,4 @@ meng-store.zip
 *.sqlite-wal
 *.sqlite-shm
 .dev
+tools/eval/out/
