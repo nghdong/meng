@@ -275,6 +275,25 @@ describe('googleAt', () => {
     });
   });
 
+  test('a model outside Gemini 3.5 gets thinking level low, since Gemini 3.8 Flash and Gemini 4 Hydrogen refuse minimal', async () => {
+    const levels: unknown[] = [];
+    handler = (incoming, body, response) => {
+      levels.push([incoming.url, (JSON.parse(body) as { generationConfig: { thinkingConfig: { thinkingLevel: string } } }).generationConfig.thinkingConfig.thinkingLevel]);
+      sse(response, [{ candidates: [{ content: { parts: [{ text: 'a' }] }, finishReason: 'STOP' }] }]);
+    };
+    for (const model of ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-35-flash']) {
+      for await (const _ of adapter.stream({ ...request, model }, { apiKey: 'g-test' }, new AbortController().signal));
+    }
+    assert.deepEqual(levels, [
+      ['/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse', 'low'],
+      ['/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse', 'low'],
+      ['/v1beta/models/gemini-3.5-flash:streamGenerateContent?alt=sse', 'minimal'],
+      ['/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse', 'minimal'],
+      ['/v1beta/models/gemini-flash-latest:streamGenerateContent?alt=sse', 'low'],
+      ['/v1beta/models/gemini-35-flash:streamGenerateContent?alt=sse', 'low'],
+    ]);
+  });
+
   test('MAX_TOKENS is a cut, a safety stop or a blocked prompt is a refusal', async () => {
     handler = (_incoming, _body, response) => sse(response, [{ candidates: [{ content: { parts: [{ text: 'a' }] }, finishReason: 'MAX_TOKENS' }] }]);
     assert.deepEqual((await events()).at(-1), { type: 'end', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, stop: 'max_tokens' });
@@ -303,10 +322,12 @@ describe('googleAt', () => {
     assert.deepEqual(await failure().then((error) => [error.code, error.sent]), ['provider_unavailable', true]);
   });
 
-  test('prices Gemini 3.5 Flash-Lite in micro USD, thinking tokens as output, and knows no other model', () => {
+  test('prices Gemini 3.5 Flash-Lite and 3.8 Flash in micro USD, thinking tokens as output, and knows no other model', () => {
     assert.equal(adapter.costMicroUsd('gemini-3.5-flash-lite', { input: 1000, output: 1000, cacheRead: 1000, cacheWrite: 0 }), 2830);
+    assert.equal(adapter.costMicroUsd('gemini-3.8-flash', { input: 1000, output: 1000, cacheRead: 1000, cacheWrite: 0 }), 4575);
+    assert.equal(adapter.costMicroUsd('gemini-4-hydrogen', USAGE), null);
     assert.equal(adapter.costMicroUsd('gemini-unknown', USAGE), null);
-    assert.deepEqual(adapter.models, ['gemini-3.5-flash-lite']);
+    assert.deepEqual(adapter.models, ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
     assert.deepEqual([googleAdapter.id, googleAdapter.defaultModel], ['google', 'gemini-3.5-flash-lite']);
   });
 });

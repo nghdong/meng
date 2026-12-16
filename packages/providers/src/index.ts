@@ -159,6 +159,8 @@ export const GOOGLE_API_URL = 'https://generativelanguage.googleapis.com';
 /** Paid-tier prices of the Gemini API in micro USD per token. Thinking tokens are billed as output. Implicit caching has no write price. */
 const GOOGLE_PRICES: Record<string, TokenUsage> = {
   'gemini-3.5-flash-lite': { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
+  // The introductory price, which aggregators say doubles on 2027-01-01. Gemini 4 Hydrogen has no published price yet.
+  'gemini-3.8-flash': { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 },
 };
 export function googleAt(baseUrl: string): ProviderAdapter {
   const root = baseUrl.replace(/\/+$/, '');
@@ -179,6 +181,13 @@ export function googleAt(baseUrl: string): ProviderAdapter {
   };
 }
 export const googleAdapter: ProviderAdapter = googleAt(GOOGLE_API_URL);
+/**
+ * Gemini 3.5 models take `minimal` (proven on Flash-Lite, the only one Meng sends). Gemini 3.8 Flash and Gemini 4 Hydrogen answer `minimal` with 400 INVALID_ARGUMENT and take `low`
+ * at the least (tried on 2026-12-15), so any other model gets `low`, which every Gemini 3 model takes.
+ */
+export function googleThinkingLevel(model: string): 'minimal' | 'low' {
+  return model.startsWith('gemini-3.5-') ? 'minimal' : 'low';
+}
 
 async function* googleStream(
   root: string, request: Parameters<ProviderAdapter['stream']>[0], { apiKey }: { apiKey: string }, signal: AbortSignal,
@@ -192,8 +201,8 @@ async function* googleStream(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: request.system }] },
         contents: [{ role: 'user', parts: [{ text: request.user }] }],
-        // Thinking tokens count against `maxOutputTokens`. `minimal` is the lowest level a Gemini 3.5 model takes, and `effort` 'low' maps to it.
-        generationConfig: { maxOutputTokens: request.maxTokens, thinkingConfig: { thinkingLevel: 'minimal' } },
+        // Thinking tokens count against `maxOutputTokens`, so `effort` 'low' maps to the lowest level the model takes.
+        generationConfig: { maxOutputTokens: request.maxTokens, thinkingConfig: { thinkingLevel: googleThinkingLevel(request.model) } },
       }),
     });
   } catch (error) {
