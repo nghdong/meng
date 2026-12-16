@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MarkView } from '@meng/client';
-import { findPlaces, otherPlaces } from '../src/content/marks.ts';
+import { PAGE_STYLE } from '@meng/ui/themes';
+import { findPlaces, highlightCss, otherPlaces } from '../src/content/marks.ts';
 
 const mark = (id: string, text: string, sentence: string, forms: string[] = []): MarkView => ({
   lookupId: id as never, pending: false, waiting: false, mode: 'word', text, anchor: null, pageIndex: null, sentence,
@@ -52,4 +53,15 @@ test('findPlaces finds a lookup in the region of its page, even with no DOM, and
   const found = findPlaces([looked], pages, (pageIndex) => pageIndex ?? 0);
   assert.deepEqual(found.map((one) => [one.region, one.start, one.occurrence]), [[1, 7, 0], [0, 6, 1], [1, 21, 2]], 'the looked-up place first, then page order');
   assert.deepEqual(findPlaces([looked], [pages[0]!], (pageIndex) => pageIndex ?? 0).map((one) => one.occurrence), [1], 'a page whose text is not read yet holds no place');
+});
+
+test('highlightCss: a faint line at rest, the wavy red only for the place the pointer is on, and the hot rules after the resting ones', () => {
+  const css = highlightCss(PAGE_STYLE);
+  const rule = (name: string): string => css.match(new RegExp(`::highlight\\(${name}\\) \\{([^}]*)\\}`))?.[1] ?? '';
+  assert.match(rule('meng-mark'), /underline solid rgba\(224, 53, 35, 0\.35\) 1px/);
+  assert.match(rule('meng-pending'), /underline dotted .* 1px/);
+  assert.match(rule('meng-mark-hot'), /underline wavy #e03523 2px; .*background-color: rgba\(224, 53, 35, 0\.07\)/);
+  assert.match(rule('meng-pending-hot'), /underline dotted #9a5b12 2px/);
+  assert.doesNotMatch(rule('meng-mark'), /wavy|background/);
+  assert.ok(css.indexOf('meng-mark-hot') > css.indexOf('::highlight(meng-pending)'));
 });

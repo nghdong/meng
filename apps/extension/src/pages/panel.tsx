@@ -904,7 +904,7 @@ function withParts(text: string, parts: Record<string, ReactNode>): ReactNode {
   });
 }
 
-/** As on the page: wavy red for a saved lookup, dotted bronze for one only on this device. */
+/** As on the page under the pointer: wavy red for a saved lookup, dotted bronze for one only on this device. */
 const markClass = (mark: MarkView): string => (mark.pending ? 'meng-dotted' : 'meng-wavy');
 
 /** The looked-up word inside its sentence, underlined as on the page. */
