@@ -16,33 +16,44 @@ export interface Regions { all(): Region[]; regionOf(pageIndex: number | null): 
  *  pane of a split PDF view), drawn too. */
 export interface Placed { range: Range | null; mirrors: Range[]; region: number; start: number; end: number; mark: MarkView; occurrence: number; lookedUp: boolean }
 
-const NAMES = { mark: 'meng-mark', pending: 'meng-pending', focus: 'meng-focus' } as const;
+const NAMES = { mark: 'meng-mark', pending: 'meng-pending', markHot: 'meng-mark-hot', pendingHot: 'meng-pending-hot', focus: 'meng-focus' } as const;
+const line = (spec: PageStyle['mark']): string =>
+  `text-decoration: underline ${spec.style} ${spec.color} ${spec.thickness}; text-underline-offset: 3px;${spec.background === undefined ? '' : ` background-color: ${spec.background};`}`;
+/** The one sheet Meng adds to the page. The hot rules come after the resting ones, so a place in both draws hot. */
+export const highlightCss = (tokens: PageStyle): string =>
+  `::highlight(${NAMES.mark}) { ${line(tokens.mark)} } ::highlight(${NAMES.pending}) { ${line(tokens.pending)} } `
+  + `::highlight(${NAMES.markHot}) { ${line(tokens.markHot)} } ::highlight(${NAMES.pendingHot}) { ${line(tokens.pendingHot)} } `
+  + `::highlight(${NAMES.focus}) { background-color: ${tokens.focusBackground}; }`;
+
+/** The lookup to draw hot. An open card wins over a place the pointer only passes, so its word stays marked while the reader moves to the card. */
+export const litLookup = <T>(open: T | null, pointed: T | null): T | null => open ?? pointed;
+
 export function createMarker(regions: Regions) {
   const sheet = new CSSStyleSheet();
   let adopted = false;
   let placed: Placed[] = [];
   let focused: PageState['focused'] = null;
   let revealing: PageState['focused'] = null;
+  /** The lookup whose place draws hot: the one under the pointer, or the one whose card is open. */
+  let lit: LookupId | null = null;
   const find = (lookupId: LookupId, occurrence: number): Placed | null => placed.find((one) => one.mark.lookupId === lookupId && one.occurrence === occurrence) ?? null;
   const show = (target: Placed): void => { target.range?.startContainer.parentElement?.scrollIntoView({ block: 'center' }); };
 
   const paint = (): void => {
-    const mark = new Highlight();
-    const pending = new Highlight();
+    const sets = { mark: new Highlight(), pending: new Highlight(), markHot: new Highlight(), pendingHot: new Highlight() };
     for (const { range, mirrors, mark: view, occurrence } of placed) {
       if (occurrence !== 0) continue;
-      for (const one of range === null ? mirrors : [range, ...mirrors]) (view.pending ? pending : mark).add(one);
+      const set = sets[view.lookupId === lit ? (view.pending ? 'pendingHot' : 'markHot') : (view.pending ? 'pending' : 'mark')];
+      for (const one of range === null ? mirrors : [range, ...mirrors]) set.add(one);
     }
-    CSS.highlights.set(NAMES.mark, mark);
-    CSS.highlights.set(NAMES.pending, pending);
+    for (const [name, set] of Object.entries(sets)) CSS.highlights.set(NAMES[name as keyof typeof sets], set);
     const target = focused === null ? null : find(focused.lookupId, focused.occurrence);
     CSS.highlights.set(NAMES.focus, target === null ? new Highlight() : new Highlight(...(target.range === null ? target.mirrors : [target.range, ...target.mirrors])));
   };
 
   return {
     setStyle(tokens: PageStyle): void {
-      const line = (spec: PageStyle['mark']) => `text-decoration: underline ${spec.style} ${spec.color} ${spec.thickness}; text-underline-offset: 3px;`;
-      sheet.replaceSync(`::highlight(${NAMES.mark}) { ${line(tokens.mark)} } ::highlight(${NAMES.pending}) { ${line(tokens.pending)} } ::highlight(${NAMES.focus}) { background-color: ${tokens.focusBackground}; }`);
+      sheet.replaceSync(highlightCss(tokens));
       if (!adopted) {
         document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
         adopted = true;
@@ -56,6 +67,12 @@ export function createMarker(regions: Regions) {
         revealing = null;
         show(target);
       }
+    },
+    /** Draws the place of `lookupId` hot, and every other place at rest. */
+    light(lookupId: LookupId | null): void {
+      if (lookupId === lit) return;
+      lit = lookupId;
+      paint();
     },
     placed: (): readonly Placed[] => placed,
     underlined: (): number => placed.filter((one) => one.occurrence === 0).length,

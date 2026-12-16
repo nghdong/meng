@@ -14,7 +14,7 @@ Use this sheet to judge whether a sentence on the landing page is true. Anything
 - Popup buttons: "Chi tiết" (opens the side panel), "Tra lại" (look up again), "Bỏ" (discard this lookup).
 - The AI answer is always Vietnamese. The interface (buttons, labels) can be Vietnamese or English.
 - Every lookup is saved automatically, with its sentence. No "save" button.
-- When the reader comes back to a page, the place they looked up is underlined (wavy). Hovering the underline shows the saved answer. Underlines and hover work offline. Only the looked-up place is underlined, not every occurrence of the word; the side panel lists the other occurrences and can jump to them.
+- When the reader comes back to a page, the place they looked up has a faint underline, which turns wavy red under the pointer. Hovering the underline shows the saved answer. Underlines and hover work offline. Only the looked-up place is underlined, not every occurrence of the word; the side panel lists the other occurrences and can jump to them.
 - On pages that changed, Meng finds the place again; when unsure it does not underline.
 - Side panel (Alt+M with no selection, or "Chi tiết"): lists the lookups on the open page, jump to each, discard a lookup, turn underlines off for this page or for every page of this host, open the PDF viewer, open Options.
 - Word statuses (learning/known/skipped) are HIDDEN in the UI now. Do not mention them.

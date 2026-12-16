@@ -32,7 +32,8 @@ export const MENG_SHADOWS = {
   bubble: '0 1px 2px rgba(31,11,5,.18), 0 4px 10px rgba(31,11,5,.18)',
 } as const;
 
-type Line = { color: string; style: 'wavy' | 'solid' | 'dotted'; thickness: string };
+/** `background` tints the text under the line, for the place the pointer is on. */
+type Line = { color: string; style: 'wavy' | 'solid' | 'dotted'; thickness: string; background?: string };
 
 /** The popup sits on someone else's page, mostly white: warm beige lines and fills read as an ivory film there, so its greys are neutral (Đông, 15/12/2026). Meng's red stays the one accent. */
 export const PAGE_GREYS = {
@@ -87,8 +88,12 @@ export interface PageStyle {
   warning: string;
   shadow: string;
   bubbleShadow: string;
+  /** A looked-up place at rest: a faint line that stays out of the way while reading. */
   mark: Line;
   pending: Line;
+  /** The same place while the pointer is on it or its card is open: Meng's wavy red, or the bronze dots of a lookup kept only on this device. */
+  markHot: Line;
+  pendingHot: Line;
   focusRing: string;
   /** The background of the place the side panel points at. */
   focusBackground: string;
@@ -121,8 +126,10 @@ export const PAGE_STYLE: PageStyle = {
   warning: MENG_COLORS.amber,
   shadow: '0 1px 2px rgba(16,16,20,.06), 0 12px 32px rgba(16,16,20,.14)',
   bubbleShadow: MENG_SHADOWS.bubble,
-  mark: { color: MENG_COLORS.red, style: 'wavy', thickness: '2px' },
-  pending: { color: MENG_COLORS.bronze, style: 'dotted', thickness: '2px' },
+  mark: { color: 'rgba(224, 53, 35, 0.35)', style: 'solid', thickness: '1px' },
+  pending: { color: 'rgba(154, 91, 18, 0.45)', style: 'dotted', thickness: '1px' },
+  markHot: { color: MENG_COLORS.red, style: 'wavy', thickness: '2px', background: 'rgba(224, 53, 35, 0.07)' },
+  pendingHot: { color: MENG_COLORS.bronze, style: 'dotted', thickness: '2px', background: 'rgba(154, 91, 18, 0.07)' },
   focusRing: PAGE_GREYS.ink,
   focusBackground: 'rgba(255, 210, 63, 0.45)',
 };

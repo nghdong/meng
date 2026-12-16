@@ -39,6 +39,12 @@ body { margin: 0; }
   text-underline-offset: 0.24em;
 }
 
+/* A looked-up word inside a quoted sentence rests faint, as on the page, and turns wavy while its row is open or under the pointer. */
+.meng-rest { text-decoration: underline solid rgba(224, 53, 35, 0.35) 1px; text-underline-offset: 0.24em; text-decoration-skip-ink: none; }
+.meng-rest-dotted { text-decoration: underline dotted rgba(154, 91, 18, 0.45) 1px; text-underline-offset: 0.24em; }
+.meng-word[data-open="true"] .meng-rest, .meng-word:hover .meng-rest { text-decoration: underline wavy var(--red) 2px; }
+.meng-word[data-open="true"] .meng-rest-dotted, .meng-word:hover .meng-rest-dotted { text-decoration: underline dotted #9a5b12 2px; }
+
 /* A row's detail (and the dictionary inside it) folds open and shut by height; @starting-style gives the first frame of a fold that just mounted. */
 .meng-reveal {
   display: grid;

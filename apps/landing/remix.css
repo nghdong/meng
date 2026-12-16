@@ -348,7 +348,7 @@ mark.x-found { background: var(--yellow); color: inherit; border-radius: 3px; pa
 .x-page__nav i { width: 42px; height: 7px; border-radius: 4px; background: #cbbba6; }
 .x-page__kick { font: 700 10px/1.2 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--red-deep); }
 .x-page__h { margin-top: 4px !important; font: 700 21px/1.2 var(--font-reading); color: #222; }
-.x-page u { text-decoration: underline wavy var(--red); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.x-page u { text-decoration: underline solid var(--mark-rest); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
 /* (3)(6) Tape on two windows, a second offset colour block behind two others. */
 .x-tape { position: absolute; z-index: 3; width: 104px; height: 28px; background: rgba(255, 210, 63, .82); box-shadow: 0 1px 0 rgba(31, 11, 5, .15);

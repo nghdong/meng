@@ -7,7 +7,7 @@ import { EXTENSION_RELOADED } from '../protocol.ts';
 import type { Channel, Link } from './channel.ts';
 import { openChannel } from './channel.ts';
 import type { Regions } from './marks.ts';
-import { createMarker } from './marks.ts';
+import { createMarker, litLookup } from './marks.ts';
 import type { Anchor, PopupAction } from './popup.ts';
 import { createPopup, markModel } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
@@ -46,6 +46,15 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   const marker = createMarker(deps.regions);
   /** A "look up here" on a place whose PDF page has no DOM yet waits for the page to render. */
   let waitingHere: { lookupId: Parameters<typeof marker.focus>[0]; occurrence: number } | null = null;
+  /** The looked-up place under the pointer. It draws hot, and so does the place whose card is open. */
+  let pointed: Capture['id'] | null = null;
+  const lightUp = (): void => { marker.light(litLookup(popup.isOpen() ? (shown?.lookupId ?? null) as Capture['id'] | null : null, pointed)); };
+  /** The pointer left the window, or the page scrolled under a still pointer: no place is pointed at until the pointer moves again. */
+  const unpoint = (): void => {
+    if (pointed === null) return;
+    pointed = null;
+    lightUp();
+  };
   const lookUpAt = (range: Range): void => {
     const capture = surface.captureSelection(range);
     if (capture !== null) lookUp(capture, range, false);
@@ -71,6 +80,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     last = snapshotOf(capture, anchor instanceof Range ? anchor : null, page.kind === 'web' ? page.url : page.url ?? `pdf:${page.fingerprint}`);
     shown = { capture, lookupId: capture.id, anchor };
     popup.open(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null });
+    lightUp();
     let port: PortLike;
     try {
       port = deps.connect();
@@ -120,6 +130,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
         if (id !== null && streaming.has(id)) discardOnSettle.add(id);
         else if (id !== null) send({ type: 'discard', id: id as Capture['id'] }).then(() => channel.refresh()).catch(() => {});
         popup.close();
+        lightUp();
         return;
       case 'again':
       case 'use_quota':
@@ -210,13 +221,17 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
         send({ type: 'open_panel' }).catch(() => {});
       }
     }
-    if (event.key === 'Escape') popup.close();
+    if (event.key === 'Escape') {
+      popup.close();
+      lightUp();
+    }
   });
   document.addEventListener('mousedown', (event) => {
     if (!event.isTrusted || popup.contains(event.target)) return;
     popup.hideBubble();
     if (popup.isOpen()) popup.close();
     shown = null;
+    lightUp();
   });
   // The hover card opens once the pointer has rested on an underlined place for HOVER_OPEN_MS, and closes HOVER_CLOSE_MS after the pointer has left both
   // the place and the card, long enough to cross the gap between them.
@@ -235,6 +250,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   };
   let checking = false;
   const check = (target: EventTarget | null): void => {
+    const hit = hoverAt === null || prefs === null || popup.contains(target) ? null : marker.at(hoverAt.x, hoverAt.y);
+    pointed = (hit?.mark.lookupId ?? null) as Capture['id'] | null;
+    lightUp();
     if (hoverAt === null || prefs === null || (shown !== null && shown.capture !== null)) {
       stopOpening();
       stopClosing();
@@ -245,7 +263,6 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       stopClosing();
       return;
     }
-    const hit = marker.at(hoverAt.x, hoverAt.y);
     if (hit !== null && shown?.lookupId === hit.mark.lookupId) {
       stopOpening();
       stopClosing();
@@ -263,6 +280,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
           stopClosing();
           shown = { capture: null, lookupId: still.mark.lookupId, anchor: still.range, range: still.range };
           popup.open(still.range, markModel(still.mark));
+          lightUp();
         }, HOVER_OPEN_MS),
       };
     }
@@ -272,10 +290,13 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
         if (shown !== null && shown.capture === null) {
           popup.close();
           shown = null;
+          lightUp();
         }
       }, HOVER_CLOSE_MS);
     }
   };
+  document.documentElement.addEventListener('mouseleave', unpoint);
+  document.addEventListener('scroll', unpoint, { capture: true, passive: true });
   document.addEventListener('mousemove', (event) => {
     if (!event.isTrusted) return;
     hoverAt = { x: event.clientX, y: event.clientY };

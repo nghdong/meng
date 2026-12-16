@@ -11,7 +11,7 @@
   --red: #e03523; --red-deep: #c62a1a; --red-press: #a3200f; --on-red: #ffffff; --red-soft: #fbe0d6;
   --yellow: #ffd23f; --amber: #f0a820; --salmon: #f59a83; --sky: #c9ddf7;
   --jade: #1d6b55; --jade-soft: #d9eedf; --night: #2e1309; --bronze: #9a5b12;
-  --mark: var(--red); --mark-pending: var(--bronze); --focus: var(--ink);
+  --mark: var(--red); --mark-rest: rgba(224, 53, 35, .35); --mark-pending: var(--bronze); --focus: var(--ink);
   --font-display: "Dela Gothic One", "Allo", system-ui, sans-serif;
   --font-sans: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-page: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -100,7 +100,11 @@ button { font: inherit; color: inherit; }
 .m-window__bar { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-bottom: var(--stroke-lg) solid var(--ink); background: var(--cream); }
 .m-window__bar i { flex: none; width: 11px; height: 11px; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); }
 
-.m-mark { text-decoration: underline wavy var(--mark) 2px; text-underline-offset: .24em; text-decoration-skip-ink: none; }
+/* As in the extension: a faint line at rest, Meng's wavy red where the pointer is or the card is open. */
+.m-mark { text-decoration: underline solid var(--mark-rest) 1px; text-underline-offset: .24em; text-decoration-skip-ink: none; }
+.m-mark.m-sel, .m-mark:hover { text-decoration: underline wavy var(--mark) 2px; text-decoration-skip-ink: none; }
+/* Emphasis in the hero, and the two cards of the context block, which stand open: wavy at rest. */
+.x-hero__lead .m-mark, .l-ctx .m-mark { text-decoration: underline wavy var(--mark) 2px; text-decoration-skip-ink: none; }
 .m-sel { background: var(--sky); }
 .m-pop { width: 320px; max-width: 100%; padding: 12px 14px 0; border: var(--stroke-sm) solid var(--ink); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); font: 400 14px/20px var(--font-page); text-align: left; }
 .m-pop__word { font: 700 16px/22px var(--font-page); }
@@ -164,7 +168,8 @@ button { font: inherit; color: inherit; }
 .l-w { all: unset; cursor: pointer; border-radius: 3px; text-decoration: underline dotted var(--ink-muted) 2px; text-underline-offset: .24em; }
 .l-w:hover { background: var(--cream); }
 .l-w:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.l-w.is-marked { text-decoration: underline wavy var(--mark) 2px; text-decoration-skip-ink: none; }
+.l-w.is-marked { text-decoration: underline solid var(--mark-rest) 1px; text-decoration-skip-ink: none; }
+.l-w.is-marked:hover, .l-w.is-marked.is-sel { text-decoration: underline wavy var(--mark) 2px; }
 .l-w.is-sel { background: var(--sky); }
 .l-demo__pop { position: absolute; z-index: 4; }
 .l-pop__tr { margin-top: 2px; font-weight: 700; }
