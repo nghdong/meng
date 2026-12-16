@@ -31,10 +31,10 @@ test('the word list counts on the covering ix_lookups_lemma, the meaning seeks i
   });
 });
 
-test('every lookups filter runs on its index in id order, by priority page, lemma, hidden only, passage, else the primary key', () => {
+test('every lookups filter runs on its index in id order, by priority page, lemma, hidden only, passage, else the index of live lookups', () => {
   const cases: Array<[Omit<LookupQuery, 'limit' | 'cursor'>, string]> = [
-    [{ hidden: 'include' }, 'sqlite_autoindex_lookups_1'],
-    [{ hidden: 'exclude', mode: 'word' }, 'sqlite_autoindex_lookups_1'],
+    [{ hidden: 'include' }, 'ix_lookups_live'],
+    [{ hidden: 'exclude', mode: 'word' }, 'ix_lookups_live'],
     [{ hidden: 'only' }, 'ix_lookups_hidden'],
     [{ hidden: 'include', mode: 'passage' }, 'ix_lookups_passage'],
     [{ hidden: 'only', mode: 'passage' }, 'ix_lookups_hidden'],

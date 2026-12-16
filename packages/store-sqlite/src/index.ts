@@ -169,6 +169,7 @@ CREATE TABLE report_images (
   period TEXT PRIMARY KEY, seen_users INTEGER NOT NULL, seen_guests INTEGER NOT NULL, lookup_users INTEGER NOT NULL, lookup_guests INTEGER NOT NULL,
   runs INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;`,
+'CREATE INDEX ix_lookups_live ON lookups (user_id, id) WHERE erased_at IS NULL;',
 ];
 
 /** On macOS, Bun uses the system SQLite, which keeps the `-wal` and `-shm` files after the last close unless this is off. */
@@ -717,6 +718,11 @@ function vaultOn(sql: Sql, owner: UserId): VaultTx {
     head: () => headOf(user()),
     bytes: () => user().bytes,
     nextRev: (now) => Math.max(user().rev + 1, now) as Rev,
+    lookupsBeyond(kept, limit) {
+      const live = 'FROM lookups INDEXED BY ix_lookups_live WHERE user_id = ? AND erased_at IS NULL';
+      return sql.all<{ id: string }>(`SELECT id ${live} AND id < (SELECT id ${live} ORDER BY id DESC LIMIT 1 OFFSET ?) ORDER BY id LIMIT ?`,
+        owner, owner, kept - 1, limit).map((row) => row.id as LookupId);
+    },
     lookup(id) {
       const row = lookupRow(id);
       return row === undefined ? null : lookupOf(row);

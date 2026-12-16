@@ -41,7 +41,7 @@ const open = new Set<{ server: Server; recorded: Recorded; check: () => void }>(
 let checked = 0;
 let failures = 0;
 
-export function openServer(options: { quota?: QuotaConfig | null; vaultBytes?: number; file?: string } = {}): Server {
+export function openServer(options: { quota?: QuotaConfig | null; vaultBytes?: number; lookupsKept?: number; file?: string } = {}): Server {
   const dir = options.file === undefined ? mkdtempSync(join(tmpdir(), 'meng-core-')) : null;
   const file = options.file ?? join(dir ?? '', 'meng.sqlite');
   const inner = openSqliteStore(file);
@@ -50,7 +50,7 @@ export function openServer(options: { quota?: QuotaConfig | null; vaultBytes?: n
   const server: Server = {
     store, file, now: T0, aiCalls: 0,
     deps: {
-      store, clock: { now: () => server.now }, quota: options.quota === undefined ? QUOTA : options.quota, vaultBytes: options.vaultBytes ?? 1 << 30,
+      store, clock: { now: () => server.now }, quota: options.quota === undefined ? QUOTA : options.quota, vaultBytes: options.vaultBytes ?? 1 << 30, lookupsKept: options.lookupsKept,
       explain: null, model: MODEL, price: priceOf, knownModels: KNOWN_MODELS,
     },
     signUp(subject) {

@@ -11,6 +11,8 @@ export interface Clock { now(): Timestamp }
 export interface VaultSession { owner: UserId; actor: Actor }
 export interface VaultRules {
   quota: QuotaConfig | null; vaultBytes: number;
+  /** How many lookups a vault keeps: past it, a write erases the oldest. Absent or 0 keeps every lookup. */
+  lookupsKept?: number;
   price(receipt: Pick<Receipt, 'provider' | 'model' | 'usage'>): number | null;
   knownModels: ReadonlySet<string>;
 }
@@ -61,6 +63,7 @@ export function createVault(store: Store, session: VaultSession, clock: Clock, r
           if (merged.status === 'added') imported.added++;
           imported.entities.push(...merged.entities);
         });
+        trimLookups(vault, rules, now);
         return imported;
       });
     },
@@ -203,7 +206,20 @@ export function commitDraft(tx: Tx, owner: UserId, draft: LookupDraft, rules: Va
     }, rules.knownModels);
   }
   for (const entity of written) write(vault, entity, (value) => vault.putLookup(value, { keys, raw }));
+  trimLookups(vault, rules, now);
   return { verdict: { id, status: 'saved' }, entities: written };
+}
+
+/** More than `BATCH.entities`, so one import request is trimmed in its own write. A vault far over the cap shrinks over several writes. */
+export const TRIM_PER_WRITE = 500;
+/** Erases leave tombstones, which reach every device by the pull. They are not returned with the write, whose answer names only what it was asked for. */
+function trimLookups(vault: VaultTx, rules: VaultRules, now: Timestamp): void {
+  const kept = rules.lookupsKept ?? 0;
+  if (kept < 1) return;
+  const ids = vault.lookupsBeyond(kept, TRIM_PER_WRITE);
+  if (ids.length === 0) return;
+  const first = vault.nextRev(now);
+  ids.forEach((id, i) => vault.eraseLookup({ id, rev: (first + i) as Rev, erasedAt: now }));
 }
 
 const fits = (vault: VaultTx, rules: VaultRules, growth: number): boolean => growth <= 0 || vault.bytes() + growth <= rules.vaultBytes;
