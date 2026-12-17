@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Spot } from '../src/content/surface.ts';
-import { caretAt, findQuote, indexText, likeness, looksLikeCode, movesSelection, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
+import { caretAt, findQuote, indexText, likeness, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
 
 interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -233,4 +233,15 @@ test('a double click counts only when the pointer rests on the text it selected'
   assert.equal(onSelection(brown, 97, 20), false, 'on the space before it');
   assert.equal(onSelection(brown, 120, 60), false, 'in the margin under the line');
   assert.equal(onSelection([...brown, { left: 0, right: 40, top: 34, bottom: 58 }], 20, 40), true, 'on the second line of a selection');
+});
+
+test('the first letter taken belongs to the node that holds it, not to the line the selection started on', () => {
+  const index = indexText(build(['div', ['div', 'oke anh êi'], ['div', 'Copy message link']]) as unknown as Node);
+  assert.equal(index.text, 'oke anh êi\nCopy message link');
+  const start = index.text.indexOf('\n');
+  const [from, to] = pick(index.text, start, index.text.indexOf(' message'), true)!;
+  assert.equal(index.text.slice(from, to), 'Copy');
+  const [node, offset] = nodeAt(index, from, false)!;
+  assert.deepEqual([(node as unknown as Fake).data, offset], ['Copy message link', 0], 'a drag from the end of "oke anh êi" reads its sentence from the line it took');
+  assert.equal((nodeAt(index, 10, true)![0] as unknown as Fake).data, 'oke anh êi', 'as the end of a range, the boundary belongs to the first node');
 });
