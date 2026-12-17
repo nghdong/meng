@@ -98,7 +98,7 @@ Extension hooks. The content script draws in closed shadow roots, so its state i
 | `[data-meng-export]`, `[data-meng-export-done="<file name>"]`, `[data-meng-export-incomplete]` | `options.html` | "Xuất file", the note naming the downloaded file, and the warning that the file may be missing rows (inside `advanced`) |
 | `[data-meng-sign-out-dialog="<n>"]`, `[data-meng-sign-out-keep]`, `[data-meng-sign-out-discard]` | `options.html` | the question sign-out asks when lookups are not sent yet |
 | `[data-meng-viewer][data-meng-pages="<n>"][data-meng-fingerprint]`, `[data-meng-pdf-file]`, `[data-meng-pdf-url]`, `[data-meng-pdf-open]`, `[data-meng-pdf-page="<i>"][data-meng-ready] .textLayer span`, `[data-meng-page-input]`, `[data-meng-zoom]`, `[data-meng-find]`, `[data-meng-sidebar]`, `[data-meng-pdf-tabs]` | `viewer.html` | the PDF viewer |
-| `[data-meng-probe][data-meng-probe-done]` with `data-meng-probe-p50`, `-p99`, `-max`, `-marks` | `probe.html?url=<page>&n=100` | the page_marks probe |
+| `[data-meng-probe][data-meng-probe-done]` with `data-meng-probe-first`, `-p50`, `-p99`, `-max`, `-marks` | `probe.html?url=<page>&n=100` | the page_marks probe |
 
 - Extension pages are `chrome-extension://$(cat .claude/skills/verify-meng-web/ext/id.txt)/<page>`. Open them with `ab.sh <session> open …` or `tab new …`; `tab list` and `tab t<n>` switch.
 - An element with no box (`meng-root`, the probe root) needs `wait '<selector>' --state attached`; a plain `wait` waits for it to be visible and times out.

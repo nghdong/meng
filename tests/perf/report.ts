@@ -5,7 +5,7 @@ export interface PerfResult { label: string; commit: string; date: string; chrom
  *  `page_marks` and `content.js` budgets of the design. */
 export const BUDGETS: Record<string, number> = {
   'bundle.content.gzip_bytes': 50 * 1024,
-  'sync.page_marks_500.p99_ms': 50,
+  'sync.page_marks_500.first_ms': 50,
   'load.article-500.meng_block_ms': 100,
   'load.long-500.meng_block_ms': 100,
   'load.long-0.meng_block_ms': 50,

@@ -286,18 +286,83 @@ const pointAt = (text: string, at: number): string => {
   const point = text.codePointAt(at);
   return point === undefined ? '' : String.fromCodePoint(point);
 };
+/** The letters whose lower case and whose case-insensitive match disagree (ſ matches s, µ matches μ, ϐ matches β, a final ς matches σ, İ grows when lowered),
+ *  and Σ, which lowers to ς or σ by its place in a word. Found by testing every code point against `toLowerCase` and the `iu` flags. */
+const FOLDS_APART = /[\u00b5\u0130\u017f\u0345\u03a3\u03c2\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u1c80-\u1c88\u1e9b\u1fbe]/u;
+const LETTERS = /[\p{L}\p{M}]+/gu;
+const LEAD = /^[\p{L}\p{M}]+/u;
+/** After this many quotes searched in one text, the text gets an index of its words: a page draws all its lookups in one text. */
+const INDEX_AFTER = 16;
+/** The text searched last: in lower case, or null when it holds a letter of `FOLDS_APART`; how many quotes were searched in it; and, after `INDEX_AFTER`,
+ *  where each run of letters (a word) starts, by its lower case. */
+let searched: { text: string; lower: string | null; count: number; words: Map<string, number[]> | null } | null = null;
+const searchIn = (text: string): NonNullable<typeof searched> => {
+  if (searched?.text !== text) {
+    const lower = text.toLowerCase();
+    searched = { text, lower: lower.length === text.length && !FOLDS_APART.test(text) ? lower : null, count: 0, words: null };
+  }
+  if (++searched.count > INDEX_AFTER && searched.words === null && searched.lower !== null) {
+    const words = new Map<string, number[]>();
+    for (const run of searched.lower.matchAll(LETTERS)) {
+      const starts = words.get(run[0]);
+      if (starts === undefined) words.set(run[0], [run.index]);
+      else starts.push(run.index);
+    }
+    searched.words = words;
+  }
+  return searched;
+};
+/** Where a match of a quote whose first word is `first` (lower case) can start, from `from` on, in order. A match that may not start inside a word starts
+ *  where a run of letters does, and that run is the letters `first` starts with: all of `first` when the quote goes on after it or may not end inside a word.
+ *  Otherwise every place `first` stands. */
+function* startsOf(seen: NonNullable<typeof searched>, lower: string, first: string, open: [boolean, boolean], more: boolean): Generator<number, void, number> {
+  const lead = LEAD.exec(first)?.[0] ?? '';
+  const whole = lead.length < first.length || more || !open[1];
+  if (seen.words !== null && !open[0] && lead !== '' && whole) {
+    const starts = seen.words.get(lead) ?? [];
+    let from = 0;
+    for (let at = 0; at < starts.length; at++) if (starts[at]! >= from) from = yield starts[at]!;
+    return;
+  }
+  let from = 0;
+  for (let at = lower.indexOf(first, from); at !== -1; at = lower.indexOf(first, from)) from = yield at;
+}
 /** Every match of `quote` in `text`, case and whitespace aside. `open[0]` lets a match start inside a word, `open[1]` lets it end inside one.
  *  The word edges are tested here, not by look-arounds in the pattern: V8 takes about 0.25 ms to compile each `[\p{L}\p{M}]` look-around, and a page with
- *  500 lookups compiled a thousand of them each time it drew. A start refused at an edge is tried again one code point later, as the look-behind did. */
+ *  500 lookups compiled a thousand of them each time it drew. A start refused at an edge is tried again one code point later, as the look-behind did.
+ *  The pattern runs only where the quote's first word stands in the lower-case text (`indexOf`): scanning a 70,000-word page with a case-insensitive Unicode
+ *  pattern for each of 500 lookups took about 100 ms in one task. A match always starts with the first word, so the matches are the same, in the same order.
+ *  A text or a quote with a letter of `FOLDS_APART` is scanned with the pattern alone. */
 function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): Generator<[number, number]> {
-  const parts = quote.trim().split(/\s+/).filter((part) => part !== '').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (parts.length === 0) return;
-  const pattern = new RegExp(parts.join('\\s+'), 'giu');
-  for (let found = pattern.exec(text); found !== null; found = pattern.exec(text)) {
-    const start = found.index;
-    const end = start + found[0].length;
-    if ((open[0] || !LETTER_AT_EDGE.test(pointBefore(text, start))) && (open[1] || !LETTER_AT_EDGE.test(pointAt(text, end)))) yield [start, end];
-    else pattern.lastIndex = start + pointAt(text, start).length;
+  const words = quote.trim().split(/\s+/).filter((part) => part !== '');
+  if (words.length === 0) return;
+  const source = words.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+  const edges = (start: number, end: number): boolean =>
+    (open[0] || !LETTER_AT_EDGE.test(pointBefore(text, start))) && (open[1] || !LETTER_AT_EDGE.test(pointAt(text, end)));
+  const seen = searchIn(text);
+  const { lower } = seen;
+  if (lower === null || FOLDS_APART.test(quote)) {
+    const pattern = new RegExp(source, 'giu');
+    for (let found = pattern.exec(text); found !== null; found = pattern.exec(text)) {
+      const start = found.index;
+      const end = start + found[0].length;
+      if (edges(start, end)) yield [start, end];
+      else pattern.lastIndex = start + pointAt(text, start).length;
+    }
+    return;
+  }
+  const starts = startsOf(seen, lower, words[0]!.toLowerCase(), open, words.length > 1);
+  let pattern: RegExp | null = null;
+  for (let next = starts.next(0); !next.done; ) {
+    const start = next.value;
+    pattern ??= new RegExp(source, 'yiu');
+    pattern.lastIndex = start;
+    const found = pattern.exec(text);
+    const end = found === null ? -1 : start + found[0].length;
+    if (found !== null && edges(start, end)) {
+      yield [start, end];
+      next = starts.next(end);
+    } else next = starts.next(start + (found === null ? 1 : pointAt(text, start).length));
   }
 }
 /** 1 for equal strings, 0 for strings with nothing in common, from the edit distance. */
@@ -312,26 +377,28 @@ export function likeness(a: string, b: string): number {
   }
   return 1 - row[b.length]! / Math.max(a.length, b.length);
 }
+/** At least `likeness(a, b)`, in time linear in their lengths: an edit changes the count of at most one character on each side, so the edit distance is at least
+ *  the larger of the two sums of what one string has more of than the other. */
+export function likenessAtMost(a: string, b: string): number {
+  if (a === b) return 1;
+  if (a.length === 0 || b.length === 0) return 0;
+  const counts = new Map<number, number>();
+  for (let i = 0; i < a.length; i++) counts.set(a.charCodeAt(i), (counts.get(a.charCodeAt(i)) ?? 0) + 1);
+  for (let i = 0; i < b.length; i++) counts.set(b.charCodeAt(i), (counts.get(b.charCodeAt(i)) ?? 0) - 1);
+  let more = 0;
+  let fewer = 0;
+  for (const count of counts.values()) {
+    if (count > 0) more += count;
+    else fewer -= count;
+  }
+  return 1 - Math.max(more, fewer) / Math.max(a.length, b.length);
+}
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{M}\p{N}'’]+/gu) ?? [];
 /** The share of the words of the sentence (`words`, of a sentence `length` long) found in the text around the candidate. */
 const sentenceScore = (text: string, start: number, end: number, length: number, words: readonly string[]): number => {
   if (words.length === 0) return 0;
   const near = new Set(wordsOf(text.slice(Math.max(0, start - length), end + length)));
   return words.filter((word) => near.has(word)).length / words.length;
-};
-/** The text searched last, in lower case. A page draws all its lookups in one text, and each frame draws all the lookups of its tab's page in its own text. */
-let lowered: { text: string; lower: string } | null = null;
-/** Past this many characters, scanning the text for each word costs more than the patterns it spares. Frames are mostly far shorter. */
-const SCAN_MAX = 20_000;
-/** Whether every word of `quote` is somewhere in `text`, case aside: a quote that fails this has no match. In a frame, which draws every lookup of its tab's
- *  page in its few words, most lookups fail it, and each failed one costs a scan instead of a pattern built and run. On a text over `SCAN_MAX` it answers true.
- *  Lower case and the pattern's case-insensitive match differ only on rare letters (ſ against s, ς against σ), and a quote saved from a page carries the
- *  page's own letter. */
-const holds = (text: string, quote: string): boolean => {
-  if (text.length > SCAN_MAX) return true;
-  if (lowered?.text !== text) lowered = { text, lower: text.toLowerCase() };
-  const { lower } = lowered;
-  return quote.trim().split(/\s+/).every((word) => lower.includes(word.toLowerCase()));
 };
 /** The lowest score at which `findQuote` still places a mark. Below it, the page has changed too much and no place is better than a wrong one. */
 export const QUOTE_THRESHOLD = 0.6;
@@ -368,9 +435,6 @@ const edgeMatch = (text: string, from: number, step: 1 | -1, folded: string): nu
  */
 export function findQuote(text: string, spot: Spot): [number, number] | null {
   const { anchor, sentence } = spot;
-  if (!holds(text, anchor.exact) && !spot.forms.some((form) => holds(text, form))) return null;
-  const prefix = fold(anchor.prefix).trimStart();
-  const suffix = fold(anchor.suffix).trimEnd();
   const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
     { quote: anchor.exact, open: [LETTER_AT_EDGE.test(anchor.prefix.slice(-1)), LETTER_AT_EDGE.test(anchor.suffix.slice(0, 1))], weight: 1 },
   ];
@@ -382,13 +446,19 @@ export function findQuote(text: string, spot: Spot): [number, number] | null {
     quotes.push({ quote: form, open: [false, false], weight: FORM_PENALTY });
   }
   const candidates: { start: number; end: number; weight: number; edge: number }[] = [];
+  // Folded at the first match: in a frame, most lookups of the page have none.
+  let sides: { prefix: string; suffix: string } | null = null;
   for (const { quote, open, weight } of quotes) {
     for (const [start, end] of quoteMatches(text, quote, open)) {
+      sides ??= { prefix: fold(anchor.prefix).trimStart(), suffix: fold(anchor.suffix).trimEnd() };
+      const { prefix, suffix } = sides;
       const edge = edgeMatch(text, start, -1, prefix) + edgeMatch(text, end, 1, suffix);
       if (weight === 1 && edge === prefix.length + suffix.length && (edge > 0 || sentence.trim() === '')) return [start, end];
       candidates.push({ start, end, weight, edge });
     }
   }
+  if (sides === null) return null;
+  const { prefix, suffix } = sides;
   candidates.sort((a, b) => b.edge * b.weight - a.edge * a.weight || a.start - b.start);
   let best: [number, number] | null = null;
   let bestScore = QUOTE_THRESHOLD;
@@ -397,10 +467,16 @@ export function findQuote(text: string, spot: Spot): [number, number] | null {
     const inSentence = sentenceWords === null ? null : sentenceScore(text, start, end, sentence.length, sentenceWords);
     const before = fold(text.slice(Math.max(0, start - anchor.prefix.length * 2 - 8), start)).slice(-prefix.length);
     const after = fold(text.slice(end, end + anchor.suffix.length * 2 + 8)).slice(0, suffix.length);
-    const sides = [prefix.trim() === '' ? null : likeness(prefix, before), suffix.trim() === '' ? null : likeness(suffix, after)].filter((one) => one !== null);
-    const around = sides.length === 0 ? null : sides.reduce((sum, one) => sum + one, 0) / sides.length;
-    const context = around === null ? inSentence ?? 1 : inSentence === null ? around : 0.6 * around + 0.4 * inSentence;
-    const score = context * weight;
+    const scoreBy = (measure: (a: string, b: string) => number): number => {
+      const sides = [prefix.trim() === '' ? null : measure(prefix, before), suffix.trim() === '' ? null : measure(suffix, after)].filter((one) => one !== null);
+      const around = sides.length === 0 ? null : sides.reduce((sum, one) => sum + one, 0) / sides.length;
+      const context = around === null ? inSentence ?? 1 : inSentence === null ? around : 0.6 * around + 0.4 * inSentence;
+      return context * weight;
+    };
+    // The edit distances only when the bound says the candidate could still win: in a frame, most candidates are the word used elsewhere.
+    const most = scoreBy(likenessAtMost);
+    if (most < bestScore || (most === bestScore && best !== null)) continue;
+    const score = scoreBy(likeness);
     if (score > bestScore || (best === null && score === bestScore)) {
       best = [start, end];
       bestScore = score;

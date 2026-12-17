@@ -14,7 +14,10 @@ for (let i = 0; i < n; i++) {
   if (!reply.ok) throw new Error(reply.error.code);
   marks = reply.value.marks.length;
 }
+const firstMs = times[0]!;
 times.sort((a, b) => a - b);
 const at = (q: number): string => times[Math.min(times.length - 1, Math.ceil(q * times.length) - 1)]!.toFixed(1);
-Object.assign(root.dataset, { mengProbeMarks: String(marks), mengProbeN: String(n), mengProbeP50: at(0.5), mengProbeP99: at(0.99), mengProbeMax: at(1), mengProbeDone: 'true' });
+// The background keeps a read of a page's marks for a few seconds (`sharedMarks`), so only the first call reads the store; the others show the shared path.
+const first = firstMs.toFixed(1);
+Object.assign(root.dataset, { mengProbeMarks: String(marks), mengProbeN: String(n), mengProbeFirst: first, mengProbeP50: at(0.5), mengProbeP99: at(0.99), mengProbeMax: at(1), mengProbeDone: 'true' });
 root.textContent = `${n} page_marks round trips, ${marks} marks: p50 ${at(0.5)} ms, p99 ${at(0.99)} ms, max ${at(1)} ms`;
