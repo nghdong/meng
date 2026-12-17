@@ -47,6 +47,8 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `createMeng`, `DeviceStore`, `DeviceSession`, `AuthDriver`, `PrefsDriver`, `DictionaryPort` | [`packages/client/src/extension.ts`](../packages/client/src/extension.ts) |
 | `createWebMeng` | [`packages/client/src/web.ts`](../packages/client/src/web.ts) |
 | `ServerDeps`, `createApp`, `authenticate`, `run`, `COMMANDS`, `RATE_LIMITS`, `FEATURES` | [`apps/server/src/app.ts`](../apps/server/src/app.ts) |
+| `agentRoutes`, `AGENT_PATHS`, `AgentLogin`, `AgentHost` | [`apps/server/src/agent.ts`](../apps/server/src/agent.ts) |
+| `TOOLS`, `readToolCall`, `readRegistration`, `readAgentTokenRequest`, `readRpc`, `MCP_VERSIONS` | [`packages/wire/src/agent.ts`](../packages/wire/src/agent.ts) |
 | `ServerConfig`, `ENV`, `parseConfig` | [`apps/server/src/config.ts`](../apps/server/src/config.ts) |
 | `Surface` | [`apps/extension/src/content/surface.ts`](../apps/extension/src/content/surface.ts) |
 | `ExtensionPrefs`, `ContentRequest`, `BackgroundNotice`, `PageCall`, `PanelRequest`, `PageState`, `ReportOpening`, `LookupSnapshot`, `ErrorLogEntry` | [`apps/extension/src/protocol.ts`](../apps/extension/src/protocol.ts) |
@@ -57,12 +59,13 @@ Three parts of the extension have no type of their own in the table above, so th
 
 ## 0. Scope of v1
 
-v1 does four things:
+v1 does five things:
 
 1. Look up a word or a passage on a web page or in a PDF, with streaming. The user makes two independent choices: who pays for the AI (the project's quota or their own key, BYOK), and whether to sign in.
 2. Save lookups, and underline them again when the page is reopened, even offline.
 3. Sync. For a signed-in user, a lookup made on device A shows up when the same page is opened on device B.
 4. Webapp. A signed-in user opens a web page to view and search their data on the server, erase lookups, and download the data as a file.
+5. AI connector. A signed-in user adds the server's `/mcp` address to their own AI, such as Claude or ChatGPT. The AI reads their words and lookups over MCP to quiz and explain, and changes a word's status when the user allowed it. The server calls no AI for it ([api.md](design/api.md), "AI clients").
 
 Two intentions guide the choices below:
 
@@ -77,7 +80,8 @@ Two intentions guide the choices below:
 **Not built.** v1 does not have these:
 
 - Review: schedules, grading, a due list, rescheduling. `tools/boundaries.ts` already forbids core and the server from importing a review scheduling package.
-- MCP, dynamic client registration, scopes, and a policy for what the AI may do. `Actor` has a `kind` field, though v1 has only one kind of actor.
+- An AI that saves lookups, erases anything or reads the full address of a page. The AI connector has two scopes, `AGENT_SCOPES`, and four tools, `TOOLS`. A change it makes is logged with the client 'mcp'; `Actor` keeps one `kind`.
+- Client ID Metadata Documents for AI clients. They register through dynamic client registration instead.
 - Undo.
 - Merging lemmas ("ran" into "run"). The `lookup.lemma` change sets the lemma of one lookup.
 - Full features for guests (lemmas, word status), which would need core to run in the extension. A user who needs full features without the project's server self-hosts.
@@ -161,7 +165,7 @@ docker run -d --name meng -p 8787:8787 --stop-timeout 40 \
 | `@meng/domain` | Types, branded IDs and keys, normalization functions, pure rules, query and response types, `ERRORS`, `LIMITS` | (nothing) |
 | `@meng/prompt` | Prompt templates, section headings, a parser for each `ContractId` | domain |
 | `@meng/providers` | The protocol of each AI vendor, token prices, the `explain` function that quota and BYOK share | domain, prompt |
-| `@meng/wire` | The `Routes` table, JSON shapes, stream event names, the export file format | domain |
+| `@meng/wire` | The `Routes` table, JSON shapes, stream event names, the export file format, and in `./agent` the JSON of MCP and of the OAuth for AI clients | domain |
 | `@meng/core` | Vault semantics, the server-side lookup flow, budget rules, the `Store` port | domain, prompt |
 | `@meng/store-sqlite` | SQL, migrations, the mapping between columns and entities, transactions. Implements `Store` | core, domain |
 | `@meng/client` | `createMeng` holds the device-side lookup flow, sync, sign-in, and the `DeviceStore` port. `createWebMeng` is HTTP only | domain, prompt, providers, wire |
@@ -188,7 +192,7 @@ Each piece of state and its only writer:
 | Guest usage counters | `recordGuestUsage`, which the `POST /v1/usage` route calls inside `Store.write` | the operator reads them with the `meng usage` command |
 | Reports ("Báo lỗi hoặc góp ý") | `fileReport` and `withdrawReport`, which the report routes call inside `Store.write`. `fileReport` also purges reports older than `REPORT_LIMITS.keepDays`, and so does `serve`, at start-up and every 6 hours. Deleting an account deletes its reports | the operator reads them with the `meng reports` command |
 | Active people counters | `serve`, every 5 minutes and on stop, through `App.flushActivity` and `Tx.activity`. The keys of the people seen stay in the memory of `ActivityCounter`; only the numbers are written. It is the one writer besides the routes that calls `Store.write` directly, and it touches no vault | the operator reads them with the `meng stats` command, next to the exact counts of `Reads.ledgerPeople` |
-| Accounts, identities, sessions | the sign-in, token exchange, revocation, and account deletion routes of `apps/server`, through `Tx.accounts` inside `Store.write` | read through `GET /v1/me` and `GET /v1/grants` |
+| Accounts, identities, sessions | the sign-in, token exchange, revocation, and account deletion routes of `apps/server`, the OAuth routes for AI clients among them, through `Tx.accounts` inside `Store.write` | read through `GET /v1/me` and `GET /v1/grants` |
 | The device session, the replica, drafts, the change queue | `DeviceStore`, one transaction per method | the content script and the extension pages read through `Meng` |
 | Tokens, BYOK keys, preferences | `apps/extension`, in `chrome.storage.local` | `@meng/client` reads them through `AuthDriver` and `PrefsDriver`. BYOK keys never leave the device, because the `Routes` table has no field that holds a key |
 

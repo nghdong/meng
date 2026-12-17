@@ -1,5 +1,5 @@
 import type {
-  Budget, ChangeId, DictionaryEntry, Entity, ErasedLookup, ExportPage, FundView, IgnoreRule, LedgerPrincipal, LemmaKey, LibraryReads, LoggedChange, Lookup,
+  Budget, ChangeId, GrantId, DictionaryEntry, Entity, ErasedLookup, ExportPage, FundView, IgnoreRule, LedgerPrincipal, LemmaKey, LibraryReads, LoggedChange, Lookup,
   LookupId, LookupKeys, PayerSource, QuotaConfig, RecallCandidate, Rev, Timestamp, TokenUsage, UserId, VaultHead, Word, WordKey,
 } from '@meng/domain';
 import type { Account, AccountsTx, Grant } from './accounts.ts';
@@ -41,6 +41,7 @@ export interface LookupIndex { keys: LookupKeys; raw: string | null }
 export interface Reads extends ReportReads, ActivityReads {
   account(user: UserId): Account | null;
   grantBySecret(secretHash: string): Grant | null;
+  grant(id: GrantId): Grant | null;
   grants(user: UserId): Grant[];
   changedSince(owner: UserId, after: Rev, limit: number): { entities: Entity[]; head: VaultHead };
   library(owner: UserId): LibraryReads;

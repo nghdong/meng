@@ -1,9 +1,11 @@
 import { createHmac } from 'node:crypto';
-import type { ClientId, GrantId, QuotaKey, Timestamp, UserId } from '@meng/domain';
+import type { AgentScope, ClientId, GrantId, QuotaKey, Timestamp, UserId } from '@meng/domain';
 
 export interface Identity { provider: 'google'; subject: string }
 export interface Account { user: UserId; quota: QuotaKey; email: string | null }
-export interface Grant { id: GrantId; user: UserId; client: ClientId; createdAt: Timestamp; lastUsedAt: Timestamp; revokedAt: Timestamp | null }
+export interface Grant { id: GrantId; user: UserId; client: ClientId; agent: AgentGrant | null; createdAt: Timestamp; lastUsedAt: Timestamp; revokedAt: Timestamp | null }
+/** Set on an 'mcp' grant only. `client` is the OAuth `client_id` the AI registered with; a refresh must come with the same one. */
+export interface AgentGrant { name: string; host: string; client: string; scopes: AgentScope[] }
 
 export function quotaKeyOf(quotaSalt: string, identity: Identity): QuotaKey {
   return hmac(quotaSalt, `${identity.provider}:${identity.subject}`).toString('base64url') as QuotaKey;
@@ -24,5 +26,7 @@ export interface AccountsTx {
   createGrant(grant: Grant, secretHash: string): void;
   grant(id: GrantId): Grant | null;
   touchGrant(id: GrantId, at: Timestamp): void;
+  /** An 'mcp' grant's refresh token works once: each refresh stores the hash of the next one. */
+  rotateGrant(id: GrantId, secretHash: string): void;
   revokeGrant(id: GrantId, at: Timestamp): void;
 }

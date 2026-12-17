@@ -4,7 +4,7 @@ import { renameSync, rmSync } from 'node:fs';
 import { constants, Database, type SQLQueryBindings, type Statement } from 'bun:sqlite';
 import type { LookupIndex, Reads, Store, Tx, VaultTx } from '@meng/core';
 import { userIdOf } from '@meng/core/accounts';
-import type { Account, AccountsTx, Grant } from '@meng/core/accounts';
+import type { Account, AccountsTx, AgentGrant, Grant } from '@meng/core/accounts';
 import type { LedgerTx } from '@meng/core/billing';
 import type { ActivityReads, ActivityRow, ActivityTx, LedgerPeople } from '@meng/core/activity';
 import type { ReportReads, ReportSummary, ReportsTx, StoredReport } from '@meng/core/reports';
@@ -169,6 +169,7 @@ CREATE TABLE report_images (
   period TEXT PRIMARY KEY, seen_users INTEGER NOT NULL, seen_guests INTEGER NOT NULL, lookup_users INTEGER NOT NULL, lookup_guests INTEGER NOT NULL,
   runs INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;`,
+`ALTER TABLE grants ADD COLUMN agent TEXT;`,
 "CREATE INDEX ix_lookups_live ON lookups (user_id, facts ->> '$.committedAt', id) WHERE erased_at IS NULL;",
 ];
 
@@ -363,11 +364,11 @@ function ledgerOn(sql: Sql): LedgerTx {
 }
 
 interface AccountRow { id: string; quota_key: string; email: string | null }
-interface GrantRow { id: string; user_id: string; client: string; created_at: number; last_used_at: number; revoked_at: number | null }
-const GRANT_COLUMNS = 'id, user_id, client, created_at, last_used_at, revoked_at';
+interface GrantRow { id: string; user_id: string; client: string; agent: string | null; created_at: number; last_used_at: number; revoked_at: number | null }
+const GRANT_COLUMNS = 'id, user_id, client, agent, created_at, last_used_at, revoked_at';
 const BATCH_PAGE = 500;
 const grantOf = (row: GrantRow): Grant => ({
-  id: row.id as GrantId, user: row.user_id as UserId, client: row.client as ClientId,
+  id: row.id as GrantId, user: row.user_id as UserId, client: row.client as ClientId, agent: row.agent === null ? null : JSON.parse(row.agent) as AgentGrant,
   createdAt: row.created_at as Timestamp, lastUsedAt: row.last_used_at as Timestamp, revokedAt: row.revoked_at as Timestamp | null,
 });
 function accountOf(sql: Sql, user: UserId): Account | null {
@@ -399,14 +400,15 @@ function accountsOn(sql: Sql): AccountsTx {
       sql.run('INSERT INTO closed_accounts (quota_key, count) VALUES (?, 1) ON CONFLICT (quota_key) DO UPDATE SET count = count + 1', found.quota);
     },
     createGrant(grant, secretHash) {
-      sql.run(`INSERT INTO grants (${GRANT_COLUMNS}, secret_hash) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        grant.id, grant.user, grant.client, grant.createdAt, grant.lastUsedAt, grant.revokedAt, secretHash);
+      sql.run(`INSERT INTO grants (${GRANT_COLUMNS}, secret_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        grant.id, grant.user, grant.client, grant.agent === null ? null : JSON.stringify(grant.agent), grant.createdAt, grant.lastUsedAt, grant.revokedAt, secretHash);
     },
     grant(id) {
       const row = sql.get<GrantRow>(`SELECT ${GRANT_COLUMNS} FROM grants WHERE id = ?`, id);
       return row === undefined ? null : grantOf(row);
     },
     touchGrant: (id, at) => sql.run('UPDATE grants SET last_used_at = ? WHERE id = ?', at, id),
+    rotateGrant: (id, secretHash) => sql.run('UPDATE grants SET secret_hash = ? WHERE id = ?', secretHash, id),
     revokeGrant: (id, at) => sql.run('UPDATE grants SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', at, id),
   };
 }
@@ -542,6 +544,10 @@ function readsOn(sql: Sql, snapshot: <T>(read: () => T) => T): Reads {
     ...reportReadsOn(sql),
     ...activityReadsOn(sql),
     account: (user) => accountOf(sql, user),
+    grant(id) {
+      const row = sql.get<GrantRow>(`SELECT ${GRANT_COLUMNS} FROM grants WHERE id = ?`, id);
+      return row === undefined ? null : grantOf(row);
+    },
     grantBySecret(secretHash) {
       const row = sql.get<GrantRow>(`SELECT ${GRANT_COLUMNS} FROM grants WHERE secret_hash = ?`, secretHash);
       return row === undefined ? null : grantOf(row);

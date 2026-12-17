@@ -23,6 +23,8 @@ import type { Context } from 'hono';
 import type { ServerConfig } from './config.ts';
 import { ENV, parseConfig } from './config.ts';
 import { listen } from './node.ts';
+import type { AgentLogin } from './agent.ts';
+import { agentRoutes } from './agent.ts';
 import type { IdentityProvider } from './oauth.ts';
 import { ACCESS_TOKEN_MS, GRANT_IDLE_MS, OneTimeCodes, googleIdp, hashSecret, isSecret, newSecret, randomCode, s256, signToken, verifyToken } from './oauth.ts';
 import { OAUTH_PAGE_CSP, bridgePage, farewellPage, pageLocaleOf } from './oauth-pages.ts';
@@ -44,6 +46,8 @@ export interface ServerDeps {
 export const RATE_LIMITS = {
   anonymous: { per: 'minute', max: 60 },
   guest_grant: { per: 'hour', max: 60 },
+  /** By address, for the calls an AI's own servers make before they hold a token: many users share a few of those addresses. */
+  agent: { per: 'minute', max: 600 },
   lookup: { per: 'minute', max: 20 },
   write: { per: 'minute', max: 60 },
   read: { per: 'minute', max: 120 },
@@ -102,7 +106,9 @@ export function createApp(deps: ServerDeps): App {
   const running = new Set<Promise<void>>();
   let draining = false;
   const activity = new ActivityCounter();
-  const logins = new OneTimeCodes<{ client: 'extension'; redirectUri: string; challenge: string; state: string | null; ui: PageLocale | null } | { client: 'web' }>(LOGIN_MS);
+  const logins = new OneTimeCodes<
+    { client: 'extension'; redirectUri: string; challenge: string; state: string | null; ui: PageLocale | null } | { client: 'web' } | { client: 'mcp'; agent: AgentLogin }
+  >(LOGIN_MS);
   const codes = new OneTimeCodes<{ user: UserId; challenge: string }>(60_000);
   const callbackUrl = `${config.publicUrl}/oauth/idp/google/callback`;
   const publicHost = new URL(config.publicUrl).host;
@@ -245,7 +251,9 @@ export function createApp(deps: ServerDeps): App {
       async serve({ session }) {
         const now = clock.now();
         const live = store.read.grants(userOf(session)).filter((grant) => isLive(grant, now));
-        return json('GET /v1/grants', live.map(({ id, client, createdAt, lastUsedAt }) => ({ id, client, createdAt, lastUsedAt, current: id === session.grant })));
+        return json('GET /v1/grants', live.map(({ id, client, agent, createdAt, lastUsedAt }) => ({
+          id, client, agent: agent === null ? null : { name: agent.name, host: agent.host }, createdAt, lastUsedAt, current: id === session.grant,
+        })));
       },
     },
     'DELETE /v1/grants/{id}': {
@@ -312,7 +320,7 @@ export function createApp(deps: ServerDeps): App {
             const id = randomUUID() as GrantId;
             store.write((tx) => {
               if (tx.accounts.account(code.user) === null) throw error('unauthenticated', 'this account no longer exists');
-              tx.accounts.createGrant({ id, user: code.user, client: 'extension', createdAt: now, lastUsedAt: now, revokedAt: null }, hashSecret(secret));
+              tx.accounts.createGrant({ id, user: code.user, client: 'extension', agent: null, createdAt: now, lastUsedAt: now, revokedAt: null }, hashSecret(secret));
             });
             return json('POST /oauth/token', { ...accessToken(code.user, id, now), refresh_token: secret });
           }
@@ -406,6 +414,18 @@ export function createApp(deps: ServerDeps): App {
       return secret === null || response.headers.has('set-cookie') ? response : withCookies(response, [cookie(SESSION_COOKIE, secret, GRANT_IDLE_MS / 1000)]);
     }));
   }
+  const agent = agentRoutes({
+    deps,
+    route: (method, path, handler) => { hono.on(method, path, metered(handler)); },
+    address,
+    signIn(login, loginHint) {
+      const nonce = randomCode();
+      logins.issue(nonce, { client: 'mcp', agent: login }, clock.now());
+      return { google: deps.idp.authorizeUrl({ state: nonce, redirectUri: callbackUrl, loginHint }), cookie: cookie(LOGIN_COOKIE, nonce, LOGIN_MS / 1000) };
+    },
+    vault: (user, client) => createVault(store, { owner: user, actor: { kind: 'user', client } }, clock, lookups),
+    seen: (user) => activity.see(`u:${user}`, 'seen', clock.now()),
+  });
   /** A cookie belongs only to the host that set it, and Google always returns to `publicUrl`, so a webapp opened at another host
    *  moves to `publicUrl` before the login cookie is set. It moves once (`moved`), because a proxy may rewrite `Host`. */
   hono.get('/oauth/authorize', metered(async (c, limit) => {
@@ -445,6 +465,14 @@ export function createApp(deps: ServerDeps): App {
     const login = logins.take(state, clock.now());
     if (login === null) throw error('invalid_request', 'this sign-in has expired: start again');
     const code = query.get('code');
+    if (login.client === 'mcp') {
+      if (cookieOf(c.req.raw, LOGIN_COOKIE) !== state) throw error('invalid_request', 'this sign-in did not start in this browser: start again from the AI');
+      const clearLogin = cookie(LOGIN_COOKIE, '', 0);
+      if (code === null) return withCookies(agent.refused(login.agent), [clearLogin]);
+      const { identity, email } = await deps.idp.identify({ code, redirectUri: callbackUrl });
+      const account = store.write((tx) => tx.accounts.findOrCreateUser(identity, quotaKeyOf(tx.accounts.quotaSalt(), identity), email));
+      return withCookies(agent.consent(login.agent, account), [clearLogin]);
+    }
     if (login.client === 'web') {
       if (cookieOf(c.req.raw, LOGIN_COOKIE) !== state) throw error('invalid_request', 'this sign-in did not start in this browser: start again');
       const home = `${config.publicUrl}/`;
@@ -455,7 +483,7 @@ export function createApp(deps: ServerDeps): App {
       const now = clock.now();
       store.write((tx) => {
         const account = tx.accounts.findOrCreateUser(identity, quotaKeyOf(tx.accounts.quotaSalt(), identity), email);
-        tx.accounts.createGrant({ id: randomUUID() as GrantId, user: account.user, client: 'web', createdAt: now, lastUsedAt: now, revokedAt: null }, hashSecret(secret));
+        tx.accounts.createGrant({ id: randomUUID() as GrantId, user: account.user, client: 'web', agent: null, createdAt: now, lastUsedAt: now, revokedAt: null }, hashSecret(secret));
       });
       return withCookies(c.redirect(home, 302), [cookie(SESSION_COOKIE, secret, GRANT_IDLE_MS / 1000), clearLogin]);
     }
@@ -508,7 +536,7 @@ export function createApp(deps: ServerDeps): App {
 const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/drafts', 'POST /v1/usage']);
 
 type Env = { Bindings: { peer: string } };
-type Ctx = Context<Env>;
+export type Ctx = Context<Env>;
 const SERVER_VERSION = '0.1.0';
 /** The names in `RemoteConfig.api.features`. */
 export const FEATURES = ['reports'];
@@ -642,6 +670,7 @@ export function authenticate(request: Request, deps: ServerDeps): Session {
   const bearer = /^Bearer (\S+)$/.exec(header ?? '');
   const claims = bearer === null ? null : verifyToken(bearer[1], deps.config.signingKey, deps.clock.now());
   if (claims === null) throw error('unauthenticated', 'a valid access token or guest token is required');
+  if (claims.typ === 'agent') throw error('unauthenticated', 'a token of an AI connector works only at /mcp');
   if (claims.typ === 'guest') return { principal: { kind: 'guest', guest: claims.sub }, client: 'extension', actor: { kind: 'user', client: 'extension' }, grant: null };
   const account = deps.store.read.account(claims.sub);
   if (account === null) throw error('unauthenticated', 'this account no longer exists');
