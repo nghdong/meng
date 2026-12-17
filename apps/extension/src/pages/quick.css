@@ -1,12 +1,3 @@
 /* The quick lookup window is a page of Meng, like the side panel, so it wears the Product look as it comes. Only what the window needs is here. */
 html, body, #root { height: 100%; }
 body { margin: 0; overflow: hidden; }
-
-/* The AI is still writing this part. */
-.meng-caret { display: inline-block; width: 6px; height: 14px; margin-left: 2px; border-radius: 1px; background: var(--ink); vertical-align: -2px; }
-@keyframes meng-blink { 50% { opacity: 0; } }
-@keyframes meng-skel { 50% { opacity: 0.45; } }
-@media (prefers-reduced-motion: no-preference) {
-  .meng-caret { animation: meng-blink 1s steps(1) infinite; }
-  .meng-skel { animation: meng-skel 1.2s ease-in-out infinite; }
-}
