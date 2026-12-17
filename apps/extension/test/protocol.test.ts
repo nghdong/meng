@@ -313,8 +313,7 @@ test('the popup\'s sign-in goes to Options when the account would erase some of 
     } as unknown as Meng;
     const hub = createHub(meng, {
       tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {},
-      update: () => {}, logError: async () => {}, openReport: async () => {}, relay: async () => undefined,
-      update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {},
+      update: () => {}, logError: async () => {}, openReport: async () => {}, relay: async () => undefined, openQuick: () => {},
     }, async () => FIRST);
     const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
     const reply = await new Promise<Reply<unknown>>((resolve) => { hub.message({ type: 'sign_in' }, content, resolve); });
