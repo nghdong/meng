@@ -42,3 +42,7 @@ How things move, press and load. The rules come from Emil Kowalski's UI skills (
 - What the keyboard asks for is simply there: the card opened by Alt+M has no entrance.
 - Nothing moves after the first draw. Read what the first draw needs before drawing (`startPage`), keep the place of what arrives late, and give a web font a stand-in of the same width (`Allo Fallback`).
 - Every motion has a `prefers-reduced-motion` answer that drops the movement and keeps the change.
+- On a touch screen (`pointer-coarse:`): a control is at least 44px tall, and a field's text is at least 16px, or iOS zooms the page when the field takes focus. A hover that moves something sits behind `@media (hover: hover) and (pointer: fine)`; Tailwind's `hover:` already does.
+- A count shown to the user goes through `numberText`, and an English noun follows its count with `{n|lookup|lookups}` in the catalog.
+- An AI answer is drawn with `Emphasis` (or `emphasisOf` in a shadow root), so a model's `**bold**` is bold and not asterisks. A box that scrolls a long answer fades its last lines while more waits below.
+- Check a list, a card or a row against `bun run dev --worst` before calling it done.

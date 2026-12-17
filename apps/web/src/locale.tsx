@@ -33,7 +33,7 @@ export function LocaleSwitch({ onChange }: { onChange: (locale: Locale) => void 
       {LOCALES.map((locale) => (
         <button key={locale} type="button" role="radio" aria-checked={t.locale === locale} aria-label={LOCALE_NAMES[locale]} title={LOCALE_NAMES[locale]}
           onClick={() => onChange(locale)} data-meng-locale-option={locale}
-          className="h-8 cursor-pointer rounded-md px-2.5 text-xs font-extrabold tracking-wide text-ink-soft uppercase transition-colors outline-none hover:text-ink aria-checked:bg-surface aria-checked:text-ink aria-checked:shadow-[0_1px_2px_rgba(31,11,5,0.08)]">
+          className="h-8 cursor-pointer rounded-md px-2.5 text-xs font-extrabold pointer-coarse:h-10 tracking-wide text-ink-soft uppercase transition-colors outline-none hover:text-ink aria-checked:bg-surface aria-checked:text-ink aria-checked:shadow-[0_1px_2px_rgba(31,11,5,0.08)]">
           {locale}
         </button>
       ))}

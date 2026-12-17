@@ -3,6 +3,7 @@ import type { Answer, DictionaryEntry, ErrorCode, MengError } from '@meng/domain
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { DEFAULT_LOCALE, altShortcut, providerText, translator } from '@meng/ui/i18n';
 import { AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
+import { emphasisOf } from '@meng/ui/lib/emphasis';
 import type { PageStyle } from '@meng/ui/themes';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { PopupTab } from '../protocol.ts';
@@ -264,6 +265,13 @@ svg { display: block; flex: none; }
 .pinned .ic-pin path { fill: ${tokens.accent}; }
 .panel { flex: 0 1 auto; min-height: 0; margin-top: 10px; overflow: auto; white-space: pre-line; text-wrap: pretty; overflow-wrap: anywhere; }
 .panel.hold { min-height: 60px; }
+.panel b { font-weight: 700; }
+/* A long answer scrolls inside the card. Its last lines fade while more waits below, so a cut line reads as "there is more" and not as the end. */
+.panel { mask-image: linear-gradient(#000 calc(100% - var(--more, 0px)), transparent); }
+@supports (animation-timeline: scroll()) {
+  .panel { animation: meng-more linear both; animation-timeline: scroll(self); }
+}
+@keyframes meng-more { from, 96% { --more: 28px; } to { --more: 0px; } }
 .caret { display: inline-block; width: 6px; height: 14px; margin-left: 2px; border-radius: 1px; background: ${tokens.foreground}; vertical-align: -2px; }
 @keyframes meng-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) { .caret { animation: meng-blink 1s steps(1) infinite; } }
@@ -401,6 +409,11 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string |
   const element = document.createElement(tag);
   if (className !== null) element.className = className;
   if (text !== undefined) element.textContent = text;
+  return element;
+};
+/** Writes an AI answer into `element`, bold where the model marked it with `**`. */
+const say = <E extends HTMLElement>(element: E, text: string): E => {
+  for (const run of emphasisOf(text)) element.append(run.bold ? make('b', null, run.text) : document.createTextNode(run.text));
   return element;
 };
 const icon = (name: keyof typeof PAGE_ICONS, size = 16, className?: string): SVGSVGElement => iconSvg(PAGE_ICONS[name], { size, ...(className === undefined ? {} : { className }) });
@@ -703,7 +716,7 @@ export function createPopup(handlers: PopupHandlers) {
       parts.push(wait);
     }
     if (view.body !== null) {
-      const body = make('div', 'panel body', view.body);
+      const body = say(make('div', 'panel body'), view.body ?? '');
       if (model.state === 'loading') body.append(make('span', 'caret'));
       body.dataset.panel = 'translation';
       parts.push(body);
@@ -714,7 +727,7 @@ export function createPopup(handlers: PopupHandlers) {
       else if (view.open !== null) {
         const busy = view.tabs.find((one) => one.tab === view.open)?.busy === true;
         // Three lines held for the AI's parts while they arrive and after, so the card does not shrink when the text ends.
-        const panel = make('div', 'panel hold', model.sections.find((section) => section.key === view.open)?.text.trim() ?? '');
+        const panel = say(make('div', 'panel hold'), model.sections.find((section) => section.key === view.open)?.text.trim() ?? '');
         if (busy) panel.append(make('span', 'caret'));
         panel.setAttribute('role', 'tabpanel');
         panel.dataset.panel = view.open;

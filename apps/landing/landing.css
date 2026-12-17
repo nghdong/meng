@@ -58,7 +58,8 @@ button { font: inherit; color: inherit; }
 .m-red { color: var(--red-deep); }
 
 .m-btn { --lift: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px; border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); box-shadow: var(--lift) var(--lift) 0 var(--ink); font: 800 14px/1 var(--font-sans); letter-spacing: .03em; text-transform: uppercase; text-decoration: none; white-space: nowrap; cursor: pointer; transition: translate .12s ease-out, box-shadow .12s ease-out; }
-.m-btn:hover { translate: calc(var(--lift) / 2) calc(var(--lift) / 2); box-shadow: calc(var(--lift) / 2) calc(var(--lift) / 2) 0 var(--ink); }
+/* Hover is for a pointer that can hover. On a touch screen a tap leaves :hover on until the next tap, and the button would stay half pressed. */
+@media (hover: hover) and (pointer: fine) { .m-btn:hover { translate: calc(var(--lift) / 2) calc(var(--lift) / 2); box-shadow: calc(var(--lift) / 2) calc(var(--lift) / 2) 0 var(--ink); } }
 .m-btn:active { translate: var(--lift) var(--lift); box-shadow: 0 0 0 var(--ink); }
 .m-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .m-btn--primary { background: var(--red-deep); color: var(--on-red); }
@@ -80,7 +81,7 @@ button { font: inherit; color: inherit; }
 
 .m-card { position: relative; background: var(--surface); border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-xl); box-shadow: var(--shadow-3); padding: var(--space-4); }
 .m-card--lift { transition: translate .16s, box-shadow .16s; }
-.m-card--lift:hover { translate: -2px -2px; box-shadow: var(--shadow-4); }
+@media (hover: hover) and (pointer: fine) { .m-card--lift:hover { translate: -2px -2px; box-shadow: var(--shadow-4); } }
 .m-card--cream { background: var(--cream); }
 .m-card--sky { background: var(--sky); }
 .m-card--salmon { background: var(--salmon); }

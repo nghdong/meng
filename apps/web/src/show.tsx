@@ -7,6 +7,7 @@ import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut, errorText } from '@meng/ui/i18n';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
 import { Button } from '@meng/ui/components/button';
+import { Emphasis } from '@meng/ui/components/emphasis';
 import type { MascotPose } from '@meng/ui/components/mascot';
 import { Mascot } from '@meng/ui/components/mascot';
 import { Spinner } from '@meng/ui/components/spinner';
@@ -262,7 +263,7 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
           {sections.map((section) => (
             <div key={section.key}>
               <SectionHead t={t} name={section.key} label={section.label} />
-              <p className="whitespace-pre-line">{section.text}</p>
+              <p className="whitespace-pre-line"><Emphasis text={section.text} /></p>
             </div>
           ))}
           {lemma !== null && (

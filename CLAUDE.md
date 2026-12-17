@@ -27,6 +27,7 @@ Meng serves Vietnamese readers, so the AI answer is always Vietnamese, whatever 
 - For curl, `.claude/skills/verify-meng-server/bin/sign-in.sh 8787 tester` prints an access token.
 - The extension is built into `.dev/ext` against this server. Load it unpacked; its pinned id is allowed to sign in.
 - AI answers come from the fake provider by default and cost nothing. Pass `--anthropic` with a real `ANTHROPIC_API_KEY` only when the change touches the prompt or how answers are read, and ask the user for the key.
+- `bun run dev --worst` is the same server with the worst case a screen must hold: a vault of 52,000 lookups, one word looked up 50,000 times, 500 lookups on `/fixtures/worst.html`, and a fake AI and fake dictionaries that answer long, with markdown and a word that cannot break. It keeps its own vault in `.dev/data-worst`. Check a change to a list, a card or a row against it.
 - The dev server refuses to start with `NODE_ENV=production` or a `MENG_PUBLIC_URL` that is not localhost. The fakes live in `tests/`, which the Docker image never copies.
 - For screenshots and recorded proof, the skills `verify-meng-web`, `verify-meng-server` and `verify-meng-device` drive the same server.
 - To drive the dev server with agent-browser, use the helpers of `verify-meng-web` (`bin/ab.sh`, `bin/shot.sh`). Its `bin/ext-open.sh 8787 <name>` loads the dev extension once `/tmp/meng-verify-web/8787/ext` links to `.dev/ext` and `/tmp/meng-verify-web/8787/sessions` exists. The cloud container has agent-browser and Chromium.

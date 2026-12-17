@@ -23,6 +23,18 @@ test('the translator fills placeholders and leaves a missing one visible', () =>
   assert.equal(en('export.done'), 'Downloaded {name}.');
 });
 
+test('an English noun follows its count', () => {
+  const en = translator('en');
+  assert.equal(en('options.hero.user', { n: 1 }), '1 lookup left today.');
+  assert.equal(en('options.hero.user', { n: '1' }), '1 lookup left today.');
+  assert.equal(en('options.hero.user', { n: 0 }), '0 lookups left today.');
+  assert.equal(en('options.hero.user', { n: '1,000' }), '1,000 lookups left today.');
+  assert.equal(en('options.signOut.title', { n: 1 }), '1 lookup is not sent yet.');
+  assert.equal(en('options.signOut.discard', { n: 3 }), 'Delete those 3 lookups');
+  assert.equal(en('panel.times'), '{count} times', 'a missing count reads as many');
+  assert.equal(translator('vi')('options.hero.user', { n: 1 }), 'Còn 1 lượt hôm nay.');
+});
+
 test('a value of an open list that the catalog does not know is shown as it is', () => {
   const en = translator('en');
   assert.equal(errorText(en, 'offline'), 'Cannot reach Meng.');

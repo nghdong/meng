@@ -9,6 +9,7 @@ import { pageKeyOf } from '@meng/domain';
 import { AiWait } from '@meng/ui/components/ai-wait';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
 import { Button } from '@meng/ui/components/button';
+import { Emphasis } from '@meng/ui/components/emphasis';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@meng/ui/components/dropdown-menu';
 import { IconProvider } from '@meng/ui/components/icon-provider';
 import { Mascot } from '@meng/ui/components/mascot';
@@ -353,8 +354,12 @@ function Panel() {
               {state !== null && !ignored && placed.length > 0 && <Count n={placed.length} />}
             </h1>
             {title !== null && (
-              <p className={`mt-0.5 text-xs font-semibold text-ink-muted ${hidden ? 'text-pretty' : 'truncate'}`} data-meng-page-title>
-                {title}{host !== null && title !== '' ? ' · ' : ''}{host}
+              // A long title gives way to the host: the host says where the reader is, so it is never the part cut off.
+              <p className={`mt-0.5 text-xs font-semibold text-ink-muted ${hidden ? 'text-pretty' : 'flex min-w-0'}`} data-meng-page-title>
+                {hidden ? <>{title}{host !== null && title !== '' ? ' · ' : ''}{host}</> : <>
+                  <span className="truncate">{title}</span>
+                  {host !== null && <span className="max-w-[60%] shrink-0 truncate whitespace-pre">{title !== '' ? ' · ' : ''}{host}</span>}
+                </>}
               </p>
             )}
           </div>
@@ -516,7 +521,7 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
               {partsOf(one).map((section) => (
                 <div key={section.key}>
                   <div className="mb-px flex items-center gap-1.5 text-xs font-bold text-ink-muted">{iconOf(section.key)}{sectionLabel(t, section.key) ?? section.label}</div>
-                  <p className="whitespace-pre-line">{section.text}</p>
+                  <p className="whitespace-pre-line"><Emphasis text={section.text} /></p>
                 </div>
               ))}
             </Fragment>
