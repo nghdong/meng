@@ -5,7 +5,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import type { Region, Regions } from '../../content/marks.ts';
 import type { Surface, TextIndex } from '../../content/surface.ts';
-import { bringsText, findQuote, offsetOf, rangeOf, textSurface } from '../../content/surface.ts';
+import { bringsText, findQuote, offsetOf, rangeOf, stray, textSurface } from '../../content/surface.ts';
 import { openErrorOf } from './open-error.ts';
 import { retireable } from './retire.ts';
 import { textOfContent } from './text.ts';
@@ -340,7 +340,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       if (from === null || to === null) return null;
       while (from < to && /\s/.test(index.text[from]!)) from++;
       while (to > from && /\s/.test(index.text[to - 1]!)) to--;
-      if (to <= from) return null;
+      if (to <= from || stray(index.text, from, to)) return null;
       return {
         pageIndex: at.pageIndex, start: from,
         anchor: { exact: index.text.slice(from, to), prefix: index.text.slice(Math.max(0, from - LIMITS.anchorContext), from), suffix: index.text.slice(to, to + LIMITS.anchorContext) },

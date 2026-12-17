@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Spot } from '../src/content/surface.ts';
-import { caretAt, findQuote, indexText, likeness, snap } from '../src/content/surface.ts';
+import { caretAt, findQuote, indexText, likeness, looksLikeCode, movesSelection, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
 
 interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -139,4 +139,87 @@ test('caretAt: a caret inside a form field is no boundary point, so nothing is u
   } finally {
     Object.assign(globalThis, saved);
   }
+});
+
+const picked = (text: string, selected: string, snapToWord = true, occurrence = 0): string | null => {
+  let at = -1;
+  for (let i = 0; i <= occurrence; i++) at = text.indexOf(selected, at + 1);
+  const range = pick(text, at, at + selected.length, snapToWord);
+  return range === null ? null : text.slice(range[0], range[1]);
+};
+
+test('a selection with no letter of its own takes nothing, and never grows into the word next to it', () => {
+  const text = 'The quick brown fox, jumps.\n\nOver the dog';
+  assert.equal(picked(text, ' ', true, 1), null, 'a double click on the space between "quick" and "brown"');
+  assert.equal(picked(text, ' ', false, 1), null, 'with snapping off too');
+  assert.equal(picked(text, ','), null, 'a comma does not grow back into "fox"');
+  assert.equal(picked(text, '.'), null);
+  assert.equal(picked(text, '\n\n'), null, 'a blank line does not grow into "Over"');
+  assert.equal(picked('Chapter 12 starts', '12'), null);
+  assert.equal(picked('a — b', '—'), null);
+});
+
+test('one letter dragged inside a longer word is a slip, a whole word or a one-letter word is not', () => {
+  const text = 'I read a book about the island';
+  assert.equal(picked(text, 'o', true, 0), null, 'one letter of "book"');
+  assert.equal(picked(text, 'o', false, 0), null);
+  assert.equal(picked(text, 'oo'), 'book', 'two letters are on purpose and grow to the word');
+  assert.equal(picked(text, 'a', true, 1), 'a', 'the word "a" itself');
+  assert.equal(picked(text, 'I'), 'I');
+  assert.equal(picked(text, 'book'), 'book');
+  assert.equal(picked(text, ' book '), 'book');
+  assert.equal(picked(text, 'read a b'), 'read a book');
+  assert.equal(stray(text, text.indexOf('o'), text.indexOf('o') + 1), true);
+  assert.equal(stray('page 7 of 9', 5, 6), false, 'a digit may be highlighted in a PDF');
+});
+
+test('links, e-mail addresses, paths and code are left to copy', () => {
+  for (const token of ['https://example.com/a', 'www.example.com', 'me@example.test', 'snake_case', 'a=b', 'src/content/page.ts', 'run()', '<div>', 'C:\\Users'])
+    assert.equal(looksLikeCode(token), true, token);
+  for (const token of ['well-being', "don't", 'and/or', 'e.g.', 'word(s)', 'COVID-19', 'U.S.', 'read the docs at home'])
+    assert.equal(looksLikeCode(token), false, token);
+  assert.equal(picked('see https://example.com/a now', 'example'), 'example', 'a word dragged inside a link is still a word');
+  assert.equal(picked('call snake_case here', 'snake_case'), null);
+});
+
+interface Fake2 { tag: string; attrs: Record<string, string>; parent: Fake2 | null; text: string; editable: boolean }
+const element = (tag: string, attrs: Record<string, string>, parent: Fake2 | null, text = '', editable = false): Fake2 => ({ tag, attrs, parent, text, editable });
+const asNode = (one: Fake2): Node => {
+  const matches = (el: Fake2, selector: string): boolean =>
+    selector.split(',').map((part) => part.trim()).some((part) => {
+      const role = /^\[role="(\w+)"\]$/.exec(part);
+      return role === null ? part === el.tag : el.attrs['role'] === role[1];
+    });
+  const wrap = (el: Fake2): unknown => ({
+    nodeType: 1, isContentEditable: el.editable, textContent: el.text, parentElement: el.parent === null ? null : wrap(el.parent),
+    closest(selector: string) {
+      for (let at: Fake2 | null = el; at !== null; at = at.parent) if (matches(at, selector)) return wrap(at);
+      return null;
+    },
+  });
+  return { nodeType: 3, parentElement: wrap(one) } as unknown as Node;
+};
+
+test('a selection in a short button label or in text being edited stays quiet, a long clickable card does not', () => {
+  const body = element('body', {}, null, 'page');
+  assert.equal(quietAt({ commonAncestorContainer: asNode(element('span', {}, element('button', {}, body, 'Subscribe'), 'Subscribe')) }), true);
+  assert.equal(quietAt({ commonAncestorContainer: asNode(element('span', {}, element('div', { role: 'tab' }, body, 'Overview'))) }), true);
+  assert.equal(quietAt({ commonAncestorContainer: asNode(element('p', {}, body, 'Hello', true)) }), true, 'a rich text editor');
+  const card = element('div', { role: 'button' }, body, 'A long post that a feed wraps in one clickable card, which people read word by word and look words up in.');
+  assert.equal(quietAt({ commonAncestorContainer: asNode(element('p', {}, card)) }), false);
+  assert.equal(quietAt({ commonAncestorContainer: asNode(element('p', {}, body, 'Plain text')) }), false);
+});
+
+test('only keys that move a selection offer the M dot again, not a capital typed with Shift', () => {
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) assert.equal(movesSelection(key), true, key);
+  for (const key of ['A', 'Shift', 'Tab', 'Enter', 'm']) assert.equal(movesSelection(key), false, key);
+});
+
+test('a double click counts only when the pointer rests on the text it selected', () => {
+  const brown = [{ left: 100, right: 150, top: 10, bottom: 34 }];
+  assert.equal(onSelection(brown, 120, 20), true);
+  assert.equal(onSelection(brown, 150.5, 20), true, 'on the last pixel of the word');
+  assert.equal(onSelection(brown, 97, 20), false, 'on the space before it');
+  assert.equal(onSelection(brown, 120, 60), false, 'in the margin under the line');
+  assert.equal(onSelection([...brown, { left: 0, right: 40, top: 34, bottom: 58 }], 20, 40), true, 'on the second line of a selection');
 });

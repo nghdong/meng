@@ -12,6 +12,7 @@ import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Channel } from '../content/channel.ts';
 import { runSurface } from '../content/page.ts';
 import { endRect } from '../content/popup.ts';
+import { movesSelection, onSelection } from '../content/surface.ts';
 import type { ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
 import type { RecentFiles, RecentSource } from '@meng/store-idb';
 import { openRecentFiles } from '@meng/store-idb';
@@ -703,7 +704,7 @@ function Viewer() {
     if (engine === null) return;
     const inside = (target: EventTarget | null, selector: string): boolean => target instanceof Element && target.closest(selector) !== null;
     const offer = (event: MouseEvent | KeyboardEvent) => setTimeout(() => {
-      if (inside(event.target, 'meng-root')) return;
+      if (inside(event.target, 'meng-root') || (event instanceof MouseEvent && (event.button !== 0 || event.ctrlKey))) return;
       const selection = document.getSelection();
       if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
         setToolbar(null);
@@ -714,7 +715,8 @@ function Viewer() {
         return;
       }
       const range = selection.getRangeAt(0);
-      const quote = engine.quote(range);
+      const beside = event instanceof MouseEvent && event.detail >= 2 && !onSelection(range.getClientRects(), event.clientX, event.clientY);
+      const quote = beside ? null : engine.quote(range);
       setToolbar(quote === null ? null : { spot: toolbarSpot(endRect(range)), quote });
     }, 0);
     const down = (event: MouseEvent) => {
@@ -730,7 +732,7 @@ function Viewer() {
         setPicked(null);
         return;
       }
-      if (event.shiftKey || event.key.startsWith('Arrow')) offer(event);
+      if (movesSelection(event.key)) offer(event);
     };
     const scrolled = () => {
       setToolbar(null);
