@@ -17,8 +17,8 @@ import type { MascotPose } from '@meng/ui/components/mascot';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@meng/ui/components/tooltip';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut } from '@meng/ui/i18n';
-import type { ContentRequest, LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest } from '../protocol.ts';
-import { QUICK_COMMAND } from '../protocol.ts';
+import type { ContentRequest, LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest, Reply, WordEraseProgress, WordLookups, WordLookupsRequest } from '../protocol.ts';
+import { QUICK_COMMAND, wordEraseKey } from '../protocol.ts';
 import { readDevicePrefs, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import { QuickLookup } from './quick-lookup.tsx';
@@ -61,6 +61,9 @@ const REVEAL_MS = 240;
 /** What the head grows by as it opens (the meaning goes from 14px to 16px, the padding changes): enough to leave the open row's foot in view. */
 const REVEAL_SLACK = 16;
 const FRESH_MS = 5000;
+/** How many lookups an open row off the page lists at first, and how many more each "Xem thêm" adds. */
+const OFF_PAGE_FIRST = 3;
+const OFF_PAGE_MORE = 10;
 const fold = (text: string): string => text.trim().toLowerCase();
 const smooth = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
@@ -84,7 +87,7 @@ function Panel() {
   const [open, setOpen] = useState<LookupId | null>(null);
   /** The lookup the open row shows, when its word was looked up in more than one place. */
   const [at, setAt] = useState<LookupId | null>(null);
-  const [erasing, setErasing] = useState<MarkView | null>(null);
+  const [erasing, setErasing] = useState<Erasing | null>(null);
   const [menu, setMenu] = useState(false);
   const [missingOpen, setMissingOpen] = useState(false);
   const [offListOpen, setOffListOpen] = useState(false);
@@ -253,12 +256,38 @@ function Panel() {
       })
       .catch(fail);
   };
-  const erase = (mark: MarkView): void => {
-    setErasing(null);
-    if (open === mark.lookupId) setOpen(null);
-    if (state === null) return;
-    void eraseWord(mark, state.page).then(() => load(tabId)).catch(fail);
+  /** "Bỏ" counts the word's lookups on the page first, so the confirmation can say how many go. */
+  const askErase = (row: Row): void => {
+    const page = state?.page;
+    if (page === undefined) return;
+    const mark = row.marks[0]!;
+    const asked: Erasing = { key: row.key, page, mark, count: null, progress: null };
+    setErasing(asked);
+    void wordLookups({ type: 'word_lookups', page, mode: mark.mode, text: mark.text, erase: false })
+      .then(({ count }) => setErasing((now) => (now?.key === asked.key && now.progress === null ? { ...now, count } : now)))
+      .catch((thrown: unknown) => { setErasing(null); fail(thrown); });
   };
+  // The erase runs in the background: the dialog follows it, and the panel closing halfway does not stop it.
+  const erase = (asked: Erasing): void => {
+    setErasing({ ...asked, progress: { done: 0, total: asked.count ?? 0 } });
+    void wordLookups({ type: 'word_lookups', page: asked.page, mode: asked.mark.mode, text: asked.mark.text, erase: true })
+      .then(() => {
+        if (open === asked.key) setOpen(null);
+        setErasing(null);
+        return load(tabId);
+      })
+      .catch((thrown: unknown) => { setErasing(null); fail(thrown); });
+  };
+  useEffect(() => {
+    if (erasing?.progress == null) return;
+    const key = wordEraseKey(pageKeyOf(erasing.page), erasing.mark.mode, erasing.mark.text);
+    const listener = (message: Partial<WordEraseProgress>) => {
+      if (message.type === 'erase_progress' && message.key === key) setErasing((now) => (now === null || now.progress === null ? now : { ...now, progress: { done: message.done ?? 0, total: message.total ?? 0 } }));
+      return false;
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    return () => chrome.runtime.onMessage.removeListener(listener);
+  }, [erasing?.key, erasing?.progress == null]);
   const signIn = useSignIn(() => void load(tabId).catch(fail));
   /** The reader is easy to miss behind one button, so the panel points at it the first few times it opens (Đông, 15/12/2026). */
   const [pdfHintsLeft, setPdfHintsLeft] = useState(0);
@@ -318,7 +347,7 @@ function Panel() {
     <WordRow key={row.key} t={t} row={row} onPage={onPage} images={images} open={open === row.key} flash={flash.has(row.key)} unsynced={signedIn && row.marks.some((mark) => mark.pending && !mark.waiting)}
       at={open === row.key ? at : null}
       refOf={(element) => { if (element === null) rows.current.delete(row.key); else rows.current.set(row.key, element); }}
-      onToggle={() => toggle(row, onPage)} onVisit={(lookupId) => visit(row, lookupId)} onErase={() => setErasing(row.marks[0]!)} onWrong={wrongAnswer} />
+      onToggle={() => toggle(row, onPage)} onVisit={(lookupId) => visit(row, lookupId)} onErase={() => askErase(row)} onWrong={wrongAnswer} />
   );
   const sheet = (list: Row[], onPage: boolean, dashed = false) => (
     <div className={`overflow-hidden rounded-xl border ${dashed ? 'border-dashed border-[#d8c9b0] bg-transparent' : 'border-hair bg-surface'}`}>
@@ -444,7 +473,7 @@ function Panel() {
               : <Button size="sm" variant="secondary" onClick={signIn.start} data-meng-sign-in>{t('panel.signIn')}</Button>}
           </footer>
         )}
-        <EraseDialog t={t} erasing={erasing} onCancel={() => setErasing(null)} onErase={erase} />
+        <EraseDialog t={t} erasing={erasing} onCancel={() => { if (erasing?.progress === null) setErasing(null); }} onErase={erase} />
       </main>
     </TooltipProvider>
   );
@@ -457,13 +486,21 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
   refOf: (element: HTMLElement | null) => void; onToggle: () => void; onVisit: (lookupId: LookupId) => void; onErase: () => void; onWrong: (mark: MarkView) => void;
 }) {
   const [dictionary, setDictionary] = useState(false);
-  useEffect(() => { if (!open) setDictionary(false); }, [open]);
+  /** Off the page an open row lists the word's lookups, the newest first, a few at a time: a word looked up hundreds of times keeps its actions in reach. */
+  const [listing, setListing] = useState(OFF_PAGE_FIRST);
+  useEffect(() => {
+    if (open) return;
+    setDictionary(false);
+    setListing(OFF_PAGE_FIRST);
+  }, [open]);
   // While the row folds shut it keeps the look it had open: the head eases back with the body, and the stepper stays as it was.
   const shown = useLinger(open);
   const lastAt = useRef<LookupId | null>(null);
   if (open) lastAt.current = at;
   const mark = shownOf(row, onPage && shown ? (open ? at : lastAt.current) : null);
-  const listed = onPage ? [mark] : row.marks;
+  const newest = onPage ? [mark] : [...row.marks].sort((a, b) => (a.lookupId < b.lookupId ? 1 : -1));
+  const listed = newest.slice(0, listing);
+  const unlisted = newest.length - listed.length;
   const times = row.marks.length;
   const index = row.marks.indexOf(mark);
   const go = (by: number): void => onVisit(row.marks[(index + by + times) % times]!.lookupId);
@@ -526,6 +563,12 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
               ))}
             </Fragment>
           ))}
+          {unlisted > 0 && (
+            <button type="button" onClick={() => setListing(listing + OFF_PAGE_MORE)} data-meng-word-more={unlisted}
+              className="-ml-1 inline-flex h-[30px] w-fit cursor-pointer items-center gap-1.5 rounded-full pr-2.5 pl-2 text-[13px] font-bold text-ink-soft hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
+              <ChevronDown size={14} />{t('panel.moreLookups', { count: Math.min(unlisted, OFF_PAGE_MORE), left: unlisted })}
+            </button>
+          )}
           {mark.mode === 'word' && mark.senses.length > 0 && (
             <div>
               <button type="button" aria-expanded={dictionary} onClick={() => setDictionary(!dictionary)} data-meng-dictionary
@@ -836,39 +879,52 @@ function Trouble({ t, code, onRetry }: { t: Translate; code: string; onRetry: ()
 }
 
 /** Opens with "Bỏ" in focus, so Enter discards. */
-function EraseDialog({ t, erasing, onCancel, onErase }: { t: Translate; erasing: MarkView | null; onCancel: () => void; onErase: (mark: MarkView) => void }) {
+/** A "Bỏ" on a row: the word's first lookup names it, `count` is how many lookups of it the page holds (null while counting), and `progress` is set once it runs. */
+interface Erasing { key: LookupId; page: PageRef; mark: MarkView; count: number | null; progress: { done: number; total: number } | null }
+
+function EraseDialog({ t, erasing, onCancel, onErase }: { t: Translate; erasing: Erasing | null; onCancel: () => void; onErase: (erasing: Erasing) => void }) {
   const confirm = useRef<HTMLButtonElement>(null);
-  // The title keeps the word while the dialog fades out.
-  const shown = useRef<MarkView | null>(null);
+  // The dialog keeps its words while it fades out.
+  const shown = useRef<Erasing | null>(null);
   if (erasing !== null) shown.current = erasing;
+  const now = shown.current;
+  const word = now?.mark.text ?? '';
+  const count = now?.count ?? null;
+  const progress = now?.progress ?? null;
   return (
     <AlertDialog open={erasing !== null} onOpenChange={(next) => { if (!next) onCancel(); }}>
-      <AlertDialogContent initialFocus={confirm} data-meng-erase-dialog={erasing?.lookupId}>
+      <AlertDialogContent initialFocus={confirm} data-meng-erase-dialog={now?.key} data-meng-erase-count={count ?? ''}>
         <AlertDialogHeader className="place-items-start text-left">
-          <AlertDialogTitle className="leading-6">{t('panel.eraseTitle', { word: shown.current?.text ?? '' })}</AlertDialogTitle>
-          <AlertDialogDescription className="text-pretty">{t('panel.eraseBody')}</AlertDialogDescription>
+          <AlertDialogTitle className="leading-6">{t('panel.eraseTitle', { word })}</AlertDialogTitle>
+          <AlertDialogDescription className="text-pretty">
+            {count === null ? t('panel.eraseCounting') : count > 1 ? t('panel.eraseBodyMany', { count, word }) : t('panel.eraseBody')}
+          </AlertDialogDescription>
         </AlertDialogHeader>
+        {progress !== null && (
+          <div className="grid gap-1.5" data-meng-erase-progress={`${progress.done}/${progress.total}`}>
+            <div className="h-1.5 overflow-hidden rounded-full bg-sunk">
+              <div className="h-full rounded-full bg-red-deep transition-[width] duration-200" style={{ width: `${progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100)}%` }} />
+            </div>
+            <p className="text-[13px] leading-[18px] text-ink-soft" aria-live="polite">{t('panel.erasing', { done: progress.done, total: progress.total })}</p>
+          </div>
+        )}
         <AlertDialogFooter className="flex-row justify-end">
-          <AlertDialogCancel variant="ghost">{t('erase.cancel')}</AlertDialogCancel>
-          <Button ref={confirm} data-meng-erase-confirm onClick={() => { if (erasing !== null) onErase(erasing); }}>{t('erase.action')}</Button>
+          <AlertDialogCancel variant="ghost" disabled={progress !== null}>{t('erase.cancel')}</AlertDialogCancel>
+          <Button ref={confirm} data-meng-erase-confirm disabled={count === null || progress !== null} onClick={() => { if (erasing !== null) onErase(erasing); }}>
+            {count !== null && count > 1 ? t('panel.eraseMany', { count }) : t('erase.action')}
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );
 }
 
-/** Erases every lookup of the row's word on this page, not only the one shown: the panel lists one lookup per place, and the others would take its place. */
-async function eraseWord(mark: MarkView, page: PageRef): Promise<void> {
-  const ids = new Set<LookupId>([mark.lookupId]);
-  let cursor: string | null = null;
-  do {
-    const found: Page<HistoryItem> = await call('history', { cursor, limit: 100, mode: mark.mode, hidden: 'include', search: mark.text, page: pageKeyOf(page) });
-    for (const item of found.items) if (fold(item.text) === fold(mark.text)) ids.add(item.id);
-    cursor = found.next;
-  } while (cursor !== null);
-  for (const id of ids) await call('discard', id);
-  // A saved lookup leaves the page once the server has the erase and the replica the tombstone: send it now rather than at the next sync.
-  await call('sync').catch(() => {});
+/** Every lookup of a word on a page, counted or erased by the background (`WordLookupsRequest`). */
+async function wordLookups(request: WordLookupsRequest): Promise<WordLookups> {
+  const reply = await chrome.runtime.sendMessage(request) as Reply<WordLookups> | undefined;
+  if (reply === undefined) throw { code: 'offline', message: 'the background did not answer' };
+  if (!reply.ok) throw reply.error;
+  return reply.value;
 }
 
 /** In a PDF the rows are grouped under the page they stand on, in order. */

@@ -81,7 +81,15 @@ export interface Relayed { type: 'relay'; from: number; message: unknown }
 
 export type BackgroundNotice =
   | { type: 'marks_changed'; pages: PageKey[] | 'all' }
-  | { type: 'prefs_changed'; prefs: ExtensionPrefs };
+  | { type: 'prefs_changed'; prefs: ExtensionPrefs }
+  | WordEraseProgress;
+/** The side panel's "Bỏ" on a word: every lookup of the word on the page. With `erase` false it only counts them, for the confirmation. The erase runs in the
+ *  background, so it finishes when the panel closes halfway; a second request for the same word joins the one running. Pages only. */
+export interface WordLookupsRequest { type: 'word_lookups'; page: PageRef; mode: 'word' | 'passage'; text: string; erase: boolean }
+export interface WordLookups { count: number }
+/** How far an erase of `WordLookupsRequest` has gone, sent to the extension's pages. `key` names the word: `wordEraseKey`. */
+export interface WordEraseProgress { type: 'erase_progress'; key: string; done: number; total: number }
+export const wordEraseKey = (pageKey: PageKey, mode: 'word' | 'passage', text: string): string => `${pageKey}\n${mode}\n${text.trim().toLowerCase()}`;
 
 /** The global command of the manifest that opens the quick lookup window, from any app while Chrome runs. */
 export const QUICK_COMMAND = 'quick-lookup';

@@ -8,6 +8,7 @@ import { MARKS_FRESH_MS, createHub, senderOf, sharedMarks } from '../src/backgro
 import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
 import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
+import { wordEraseKey } from '../src/protocol.ts';
 
 const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {} };
 
@@ -362,4 +363,42 @@ test('the frames of a tab share one read of its page marks, until the data chang
   await shared.read(page);
   assert.equal(reads, 6);
   await assert.rejects(shared.read({ kind: 'nope' } as unknown as PageRef));
+});
+
+test('a "Bỏ" on a word counts its lookups on the page, then erases them all in the background, and a second press joins the first', async () => {
+  const LOOKUPS = 23;
+  const ids = Array.from({ length: LOOKUPS }, (_, i) => `01900000-0000-7000-8000-${String(i).padStart(12, '0')}`);
+  const others = ['01900000-0000-7000-8000-a00000000001'];
+  const discarded: string[] = [];
+  let syncs = 0;
+  const meng = {
+    ...fakeMeng().meng,
+    history: async ({ cursor, limit, search }: { cursor: string | null; limit: number; search: string }) => {
+      assert.equal(search, 'Timeout');
+      const all = [...ids.map((id) => ({ id, text: 'timeout' })), ...others.map((id) => ({ id, text: 'timeouts' }))];
+      const from = cursor === null ? 0 : Number(cursor);
+      return { items: all.slice(from, from + Math.min(limit, 10)), next: from + 10 < all.length ? String(from + 10) : null };
+    },
+    discard: async (id: string) => { await new Promise((resolve) => setTimeout(resolve, 1)); discarded.push(id); },
+    sync: async () => { syncs++; return { pulled: 0, pushed: 0, reachable: true }; },
+  } as unknown as Meng;
+  const progress: unknown[] = [];
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: (notice) => { progress.push(notice); }, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused' } }));
+  const send = (message: unknown, sender: Sender) => new Promise<Reply<unknown> | undefined>((resolve) => {
+    if (!hub.message(message, sender, resolve)) setTimeout(() => resolve(undefined), 0);
+  });
+  const panel: Sender = { tabId: null, page: true };
+  const request = { type: 'word_lookups', page: STORY, mode: 'word', text: 'Timeout', erase: false };
+  assert.deepEqual(await send(request, panel), { ok: true, value: { count: LOOKUPS } }, 'only the same word, case aside');
+  assert.equal(discarded.length, 0, 'counting erases nothing');
+  assert.equal((await send(request, { tabId: 3, page: false }))?.ok, false, 'a content script cannot erase a word');
+
+  const [first, second] = await Promise.all([send({ ...request, erase: true }, panel), send({ ...request, erase: true }, panel)]);
+  assert.deepEqual([first, second], [{ ok: true, value: { count: LOOKUPS } }, { ok: true, value: { count: LOOKUPS } }]);
+  assert.deepEqual(discarded, ids, 'each lookup once, the other word untouched');
+  assert.equal(syncs, 1);
+  const key = wordEraseKey(pageKeyOf(STORY), 'word', 'timeout');
+  assert.deepEqual(progress.map((one) => (one as { done: number }).done), [0, 10, 20, 23]);
+  assert.ok(progress.every((one) => (one as { key: string; total: number }).key === key && (one as { total: number }).total === LOOKUPS));
 });
