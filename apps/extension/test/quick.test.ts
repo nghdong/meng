@@ -156,7 +156,7 @@ test('quick lookup: a global command opens it, and reading the clipboard is an o
   // Chrome gives a global command its suggested key only when the key is Ctrl+Shift (Command+Shift on a Mac) and a digit; any other is dropped without a word.
   assert.match(command.suggested_key.default!, /^Ctrl\+Shift\+[0-9]$/);
   assert.match(command.suggested_key.mac!, /^Command\+Shift\+[0-9]$/);
-  const page = readFileSync(join(import.meta.dirname, '../src/pages/quick.tsx'), 'utf8');
+  const page = readFileSync(join(import.meta.dirname, '../src/pages/quick-lookup.tsx'), 'utf8');
   assert.equal(/navigator\.clipboard|readText/.test(page), false, 'the page never asks Chrome for the clipboard: that would show a prompt');
 });
 

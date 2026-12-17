@@ -11,6 +11,15 @@
   .meng-dots i:nth-child(3) { animation-delay: 0.3s; }
 }
 
+/* The AI is still writing this part. */
+.meng-caret { display: inline-block; width: 6px; height: 14px; margin-left: 2px; border-radius: 1px; background: var(--ink); vertical-align: -2px; }
+@keyframes meng-blink { 50% { opacity: 0; } }
+@keyframes meng-skel { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: no-preference) {
+  .meng-caret { animation: meng-blink 1s steps(1) infinite; }
+  .meng-skel { animation: meng-skel 1.2s ease-in-out infinite; }
+}
+
 /* The bird that waits with the user bobs gently, and stays still for readers who ask for less motion. */
 @keyframes meng-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
 @media (prefers-reduced-motion: no-preference) {

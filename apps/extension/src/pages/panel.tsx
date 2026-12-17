@@ -20,6 +20,7 @@ import type { ContentRequest, LookupSnapshot, PageState, PanelRequest, PdfTab, P
 import { QUICK_COMMAND } from '../protocol.ts';
 import { readDevicePrefs, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
+import { QuickLookup } from './quick-lookup.tsx';
 import { offerPicked, pickedViewerUrl, viewerUrl } from './reader-link.ts';
 import { extensionSettingsUrl, fileHint, fileSwitchLabel } from './file-access.ts';
 import { SignInCard, signingIn, useSignIn } from './sign-in.tsx';
@@ -66,7 +67,10 @@ const fold = (text: string): string => text.trim().toLowerCase();
 const smooth = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
 function Panel() {
-  const t = useTranslate(usePrefs());
+  const prefs = usePrefs();
+  const t = useTranslate(prefs);
+  /** The box at the top of the panel holds a lookup or a note: the page's list steps aside until the box is empty again. */
+  const [asking, setAsking] = useState(false);
   const [tabId, setTabId] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [state, setState] = useState<PageState | null>(null);
@@ -371,8 +375,11 @@ function Panel() {
           </div>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-5 *:flex-none" data-meng-panel-body>
-          {showPdfHint && <PdfHint t={t} bird={birdFree} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
+          <QuickLookup t={t} prefs={prefs} surface="panel" onActive={setAsking} />
+          {!asking && showPdfHint && <PdfHint t={t} bird={birdFree} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
           <SignInCard t={t} state={signIn.state} library={library} onRetry={signIn.start} onProceed={signIn.proceed} onExport={openOptions('advanced')} onDismiss={signIn.dismiss} onChangeServer={openOptions('advanced')} onOpenOptions={openOptions('account')} />
+          {!asking && (
+            <>
           {error !== null && <Trouble t={t} code={error} onRetry={retry} />}
           {loaded && state === null && error === null && pdfTab !== null && (
             <Chat data="pdf-tab">
@@ -429,6 +436,8 @@ function Panel() {
                   )}
                 </div>
               )}
+            </>
+          )}
             </>
           )}
         </div>
