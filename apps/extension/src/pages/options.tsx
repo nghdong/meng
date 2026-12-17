@@ -713,7 +713,7 @@ function QuickSetting({ t }: { t: Translate }) {
         <div className="flex flex-wrap gap-2 pt-0.5">
           <Button variant="secondary" size="sm" onClick={() => void chrome.runtime.sendMessage({ type: 'open_quick' } satisfies ContentRequest).catch(() => {})} data-meng-quick-open>{t('options.quick.open')}</Button>
           <Button variant="ghost" size="sm" onClick={() => void chrome.tabs.create({ url: SHORTCUTS_URL })} data-meng-quick-keys>
-            {shortcut === '' ? t('options.quick.set') : t('options.quick.change')}<SquareArrowOutUpRight aria-hidden />
+            {t('options.quick.change')}<SquareArrowOutUpRight aria-hidden />
           </Button>
         </div>
       </div>

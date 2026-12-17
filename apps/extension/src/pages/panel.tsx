@@ -703,7 +703,7 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
           </>
         )}
         <DropdownMenuItem className="min-h-10 justify-between px-2.5 font-semibold" onClick={() => void chrome.runtime.sendMessage({ type: 'open_quick' } satisfies ContentRequest).catch(() => {})} data-meng-menu-quick>
-          {t('panel.quick')}{quickKey !== '' && <span className="text-xs font-bold text-ink-muted">{quickKey}</span>}
+          {t('quick.page')}{quickKey !== '' && <span className="text-xs font-bold text-ink-muted">{quickKey}</span>}
         </DropdownMenuItem>
         {signedIn && <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onLibrary} data-meng-menu-library>{t('panel.openLibrary')}</DropdownMenuItem>}
         <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onOptions} data-meng-menu-options>{t('panel.options')}</DropdownMenuItem>

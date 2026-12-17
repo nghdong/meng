@@ -95,7 +95,7 @@ function Quick() {
   live.current = { t, main };
   const paste = useMemo(() => pasteShortcut(), []);
 
-  useEffect(() => { document.title = t('quick.title'); }, [t]);
+  useEffect(() => { document.title = `${t('quick.page')} · Meng`; }, [t]);
   useLayoutEffect(() => {
     box.current?.focus();
     box.current?.select();
@@ -260,7 +260,7 @@ function Quick() {
           <Search className="size-[18px] flex-none text-ink-muted" aria-hidden />
           <input ref={box} value={text} autoFocus spellCheck={false} autoComplete="off" autoCapitalize="off" enterKeyHint="search"
             className="h-full min-w-0 flex-1 bg-transparent text-[17px] font-bold outline-none placeholder:font-normal placeholder:text-ink-muted"
-            placeholder={t('quick.placeholder')} aria-label={t('quick.inputLabel')} data-meng-quick-box
+            placeholder={t('quick.placeholder')} aria-label={t('quick.placeholder')} data-meng-quick-box
             onChange={(event) => {
               setText(event.target.value);
               setFromClipboard(false);
@@ -294,7 +294,7 @@ function Quick() {
       <main className="min-h-0 flex-1 overflow-y-auto px-3.5 pt-1.5 pb-4">
         {boxNote !== null && (
           <Chat hook={boxNote === 'long' ? 'too-long' : 'pasted'}>
-            <Said pose="think"><Bubble>{boxNote === 'long' ? t('quick.tooLong', { max: LIMITS.text }) : withParts(t('quick.pasted'), { enter })}</Bubble></Said>
+            <Said pose="think"><Bubble>{boxNote === 'long' ? t('quick.held.long', { max: LIMITS.text }) : withParts(t('quick.pasted'), { enter })}</Bubble></Said>
           </Chat>
         )}
         {held !== null && (
@@ -315,7 +315,7 @@ function Quick() {
         {main !== null && (
           <div className="rounded-xl border border-hair bg-surface px-3.5 pt-2 pb-3">
             {!main.bare && (
-              <p className="border-b border-hair-soft pt-1 pb-2.5 text-base leading-[26px] [overflow-wrap:anywhere]" aria-label={t('quick.sentence')} data-meng-quick-text>
+              <p className="border-b border-hair-soft pt-1 pb-2.5 text-base leading-[26px] [overflow-wrap:anywhere]" data-meng-quick-text>
                 {tokens.map((token) => (!token.word ? <Fragment key={token.start}>{token.text}</Fragment> : (
                   <button key={token.start} type="button" data-meng-quick-token={token.text} aria-pressed={word?.token?.start === token.start}
                     className={cn('cursor-pointer rounded-[4px] outline-none hover:bg-cream focus-visible:bg-cream focus-visible:outline-2 focus-visible:outline-ink',
