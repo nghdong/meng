@@ -28,6 +28,10 @@ export interface SurfaceDeps {
   /** False once the extension has been updated or reloaded under this page. */
   alive(): boolean;
   request(request: ContentRequest): Promise<unknown>;
+  /** True while the host shows a card of its own, such as the PDF reader's highlight strip or note editor: the hover card does not open over it. */
+  busy?(): boolean;
+  /** A lookup's card opens: the host closes its own cards, so one card shows at a time. */
+  onLookup?(): void;
 }
 
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
@@ -76,6 +80,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   };
   const lookUp = (capture: Capture, anchor: Anchor, force: boolean, quota = false): void => {
     popup.hideBubble();
+    deps.onLookup?.();
     const page = capture.page;
     last = snapshotOf(capture, anchor instanceof Range ? anchor : null, page.kind === 'web' ? page.url : page.url ?? `pdf:${page.fingerprint}`);
     shown = { capture, lookupId: capture.id, anchor };
@@ -234,7 +239,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     lightUp();
   });
   // The hover card opens once the pointer has rested on an underlined place for HOVER_OPEN_MS, and closes HOVER_CLOSE_MS after the pointer has left both
-  // the place and the card, long enough to cross the gap between them.
+  // the place and the card, long enough to cross the gap between them. It does not open while the M button waits on a selection,
+  // nor over a card of the host's own (`busy`): the reader acting on the text gets the screen to itself.
   const HOVER_OPEN_MS = 200;
   const HOVER_CLOSE_MS = 300;
   let opening: { lookupId: string; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -249,6 +255,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     closing = null;
   };
   let checking = false;
+  const quiet = (): boolean => offered !== null || (deps.busy?.() ?? false);
   const check = (target: EventTarget | null): void => {
     const hit = hoverAt === null || prefs === null || popup.contains(target) ? null : marker.at(hoverAt.x, hoverAt.y);
     pointed = (hit?.mark.lookupId ?? null) as Capture['id'] | null;
@@ -268,7 +275,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       stopClosing();
       return;
     }
-    if (hit === null) stopOpening();
+    if (hit === null || quiet()) stopOpening();
     else if (opening?.lookupId !== hit.mark.lookupId) {
       stopOpening();
       opening = {
@@ -276,7 +283,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
         timer: setTimeout(() => {
           opening = null;
           const still = hoverAt === null ? null : marker.at(hoverAt.x, hoverAt.y);
-          if (still === null || still.mark.lookupId !== hit.mark.lookupId || (shown !== null && shown.capture !== null)) return;
+          if (still === null || still.mark.lookupId !== hit.mark.lookupId || (shown !== null && shown.capture !== null) || quiet()) return;
           stopClosing();
           shown = { capture: null, lookupId: still.mark.lookupId, anchor: still.range, range: still.range };
           popup.open(still.range, markModel(still.mark));

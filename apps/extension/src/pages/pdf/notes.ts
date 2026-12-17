@@ -29,3 +29,11 @@ export function notesOf(stored: unknown): PdfNote[] {
   }).sort(inReadingOrder);
 }
 export const inReadingOrder = (a: PdfNote, b: PdfNote): number => a.pageIndex - b.pageIndex || a.start - b.start;
+
+/** A highlight made over others takes their place: one highlight over all their text (`made` already spans it), in the color just picked,
+ *  with each of their notes, in reading order, and the age of the oldest. */
+export function joinNotes(made: PdfNote, covered: readonly PdfNote[]): PdfNote {
+  if (covered.length === 0) return made;
+  const notes = [...covered].sort(inReadingOrder).map((one) => one.note.trim()).filter((text) => text !== '');
+  return { ...made, note: [made.note.trim(), ...notes].filter((text) => text !== '').join('\n\n'), createdAt: Math.min(made.createdAt, ...covered.map((one) => one.createdAt)) };
+}
