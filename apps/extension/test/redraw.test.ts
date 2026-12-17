@@ -35,6 +35,7 @@ async function opened(options: { marks?: MarkView[]; ignored?: boolean; top?: bo
     draw: (marks) => { world.draws.push(marks); },
     state: () => ({ page: world.page, places: world.shown, focused: null }),
     focus: () => {},
+    unfocus: () => {},
     lastLookup: () => null,
   };
   const channel = await openChannel(link, view, { top: options.top ?? true, tabId: null, pageKey: pageKeyOf });

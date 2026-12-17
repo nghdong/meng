@@ -40,6 +40,7 @@
   <tr><td>Máy chủ Meng tự cài đặt</td><td>Người bạn chọn</td><td>Như dòng meng-app ở trên</td><td>Chỉ khi bạn tự đổi địa chỉ máy chủ trong trang Tuỳ chọn (mục Nâng cao) và cấp quyền cho địa chỉ đó</td></tr>
 </table>
 <p>Google (Google Translate và Gemini API), Free Dictionary API và Anthropic xử lý dữ liệu theo chính sách của họ. Hai địa chỉ Google dùng để dịch là các địa chỉ công khai của Google Translate, không có hợp đồng riêng với Meng.</p>
+<p>Khi bạn tra chữ trong một khung nhúng của trang (iframe), tiêu đề và địa chỉ trang gửi đi là của trang đang mở trên tab, không phải của khung. Khi bạn tra chữ trong ô nhập liệu hoặc khung soạn thảo, câu và đoạn văn gửi đi lấy từ chữ trong ô đó, kể cả chữ bạn tự gõ; Meng chỉ đọc ô đó khi bạn tra, và không bao giờ đọc ô mật khẩu.</p>
 <p>Khi bạn tra trên một file mở từ máy (địa chỉ bắt đầu bằng file://), địa chỉ trang là đường dẫn của file trên máy, có thể chứa tên thư mục và tên người dùng của máy.</p>
 
 <h2>Nếu bạn không đăng nhập</h2>
@@ -110,6 +111,7 @@
       <li>accounts.google.com (Google): the Google sign-in page, when you choose to sign in.</li>
       <li>A self-hosted Meng server: only if you set its address in Options, under Advanced, and grant access to it.</li>
     </ul>
+    For text in a frame embedded in the page (an iframe), the title and URL sent are those of the page open in the tab, not of the frame. For text selected in a form field or an editor, the sentence and paragraph sent come from the text of that field, including what you typed; Meng reads the field only when you look something up there, and never reads a password field.
     For a file opened from your computer (an address that starts with file://), the page URL is the file's path, which may hold folder names and your computer's user name.
   </li>
   <li><strong>Without sign-in:</strong> saved lookups stay on your device. The server keeps a random guest id and a usage counter only. When you look up with your own API key, the extension sends the Meng server the provider, the model and the token counts of that lookup, to estimate usage; never the text or the page address. Turn it off with "Send anonymous usage numbers" in Options, under Advanced.</li>

@@ -7,7 +7,7 @@ import type { Sender } from '../src/background/hub.ts';
 import { createHub, senderOf } from '../src/background/hub.ts';
 import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
-import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
+import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
 
 const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {} };
 
@@ -55,6 +55,7 @@ function fakeView(page: PageRef) {
       return { page, places: [{ lookupId: LOOKUP }], focused: view.focused };
     },
     focus: (lookupId: LookupId) => { view.focused = { lookupId }; },
+    unfocus: () => { view.focused = null; },
     last: null as LookupSnapshot | null,
     lastLookup: () => view.last,
     altM: () => {},
@@ -91,18 +92,21 @@ async function extension() {
     update: () => {},
     logError: async (entry) => { logged.push(entry); },
     openReport: async (opening, tabId) => { reports.push({ opening, tabId }); },
+    relay: (tabId, frameId, message) => net.tab(tabId, message, frameId ?? undefined),
     openQuick: () => {},
   }, async () => prefs);
   net.pages.push({ name: 'background', listener: (message, sender, respond) => hub.message(message, sender, respond) });
 
-  const contentIn = (tabId: number, frameId: number, view: View): Promise<Channel> => {
+  const contentIn = (tabId: number, frameId: number, view: View, relayed = false): Promise<Channel> => {
+    const sender = { tabId, page: false, frameId, tab: { url: STORY.kind === 'web' ? STORY.url : '', title: STORY.title } };
+    const relay = async (to: number | 'top' | 'all', message: unknown) => valueOf<unknown>(await net.runtime(`tab${tabId}`, { type: 'relay', to, message }, sender));
     const link: Link = {
       marks: async (page) => valueOf<PageMarks>(await net.runtime(`tab${tabId}`, { type: 'page_marks', page }, { tabId, page: false })),
       prefs: async () => valueOf<ExtensionPrefs>(await net.runtime(`tab${tabId}`, { type: 'prefs' }, { tabId, page: false })),
       listen: (listener) => { net.frames.push({ tabId, frameId, listener: (message, _sender, respond) => listener(message, respond) }); },
       notify: (notice) => void net.runtime(`tab${tabId}`, notice, { tabId, page: false }),
     };
-    return openChannel(link, view, { top: frameId === 0, tabId: null, pageKey: pageKeyOf });
+    return openChannel(link, view, { top: frameId === 0, tabId: null, pageKey: pageKeyOf, ...(relayed ? { relay } : {}) });
   };
   const viewerIn = (tabId: number, view: View): Promise<Channel> => {
     const link: Link = {
@@ -129,7 +133,7 @@ async function extension() {
   const top = await contentIn(1, 0, story);
   const frame = await contentIn(1, 7, ad);
   const viewer = await viewerIn(2, pdf);
-  return { net, hub, fire, top, frame, viewer, story, ad, pdf, panelHeard, ask, logged, reports, setPrefs: (next: ExtensionPrefs) => { prefs = next; } };
+  return { net, hub, fire, top, frame, viewer, story, ad, pdf, panelHeard, ask, logged, reports, contentIn, setPrefs: (next: ExtensionPrefs) => { prefs = next; } };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -184,6 +188,40 @@ test('Test 31: on a page with an iframe only the top frame answers', async () =>
   assert.equal(x.pdf.states, 0, 'the viewer of tab 2 ignored requests for tab 1');
 });
 
+test('Test 31: a frame below the top starts with the page of its tab and its marks, and the panel lists its places with the top frame\'s', async () => {
+  const x = await extension();
+  const sender = { tabId: 3, page: false, frameId: 6, tab: { url: 'https://example.com/story', title: 'Story' } };
+  const started = valueOf<FrameStart>(await x.net.runtime('tab3', { type: 'frame_start' }, sender));
+  assert.equal(started.frameId, 6);
+  assert.deepEqual(started.page, STORY, 'the tab\'s page, which a frame from another origin cannot read');
+  assert.deepEqual(started.marks?.pageKey, pageKeyOf(STORY));
+  assert.deepEqual(started.prefs, FIRST);
+  const hidden = valueOf<FrameStart>(await x.net.runtime('tab3', { type: 'frame_start' }, { ...sender, tab: null }));
+  assert.equal(hidden.page, null, 'no tab URL, no page: the frame falls back on its own');
+
+  const story = fakeView(STORY);
+  const OTHER = '01900000-0000-7000-8000-000000000002' as LookupId;
+  const inner = fakeView(STORY);
+  const inFrame = { ...inner, state: (): PageState => ({ page: STORY, places: [{ lookupId: OTHER }], focused: inner.focused }) };
+  await x.contentIn(3, 0, story, true);
+  await x.contentIn(3, 6, inFrame, true);
+  await settle();
+  const merged = await x.ask({ type: 'page_state', tabId: 3 });
+  assert.deepEqual(merged?.places.map((place) => place.lookupId), [LOOKUP, OTHER], 'the frame told the top frame, and the top frame answers for both');
+  await x.ask({ type: 'focus', tabId: 3, lookupId: OTHER });
+  assert.deepEqual(inner.focused, { lookupId: OTHER }, '"go to" reached the frame that holds the place');
+});
+
+test('Test 31: a frame relays to another frame of its own tab, which hears which frame sent it', async () => {
+  const x = await extension();
+  const heard: unknown[] = [];
+  x.net.frames.push({ tabId: 1, frameId: 0, listener: (message) => { heard.push(message); return false; } });
+  await x.net.runtime('tab1', { type: 'relay', to: 'top', message: { kind: 'card_opened' } }, { tabId: 1, page: false, frameId: 7 });
+  assert.deepEqual(heard.at(-1), { type: 'relay', from: 7, message: { kind: 'card_opened' } });
+  const refused = await x.net.runtime('panel', { type: 'relay', to: 'top', message: {} }, { tabId: null, page: true }) as Reply<unknown>;
+  assert.equal(refused.ok, false, 'only a frame of a tab relays');
+});
+
 test('Test 31: only a page of the extension may send a PageCall; a content script is refused', async () => {
   const x = await extension();
   const call = { type: 'call', method: 'pageMarks', args: [STORY] };
@@ -197,7 +235,7 @@ test('Test 31: only a page of the extension may send a PageCall; a content scrip
 test('Test 31: the background reads a content script from its sender, whatever id it carries: no PageCall, no change', async () => {
   let changed = 0;
   const meng = { ...fakeMeng().meng, change: async () => { changed++; } } as unknown as Meng;
-  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {} },
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
     async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, ours);
@@ -217,7 +255,7 @@ test('Test 31: open_options passes its section to the background, so the popup\'
   const opened: Array<string | null> = [];
   const hub = createHub(fakeMeng().meng, {
     ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, update: () => {},
-    logError: async () => {}, openReport: async () => {}, openQuick: () => { opened.push('quick'); },
+    logError: async () => {}, openReport: async () => {}, openQuick: () => { opened.push('quick'); }, relay: async () => undefined,
   }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
   const replies: Array<Reply<unknown>> = [];
@@ -266,7 +304,7 @@ test('the popup\'s sign-in goes to Options when the account would erase some of 
     } as unknown as Meng;
     const hub = createHub(meng, {
       ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {},
-      update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {},
+      update: () => {}, logError: async () => {}, openReport: async () => {}, relay: async () => undefined, openQuick: () => {},
     }, async () => FIRST);
     const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
     const reply = await new Promise<Reply<unknown>>((resolve) => { hub.message({ type: 'sign_in' }, content, resolve); });

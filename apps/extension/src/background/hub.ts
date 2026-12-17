@@ -1,7 +1,7 @@
 import type { ClientLookupEvent, Meng } from '@meng/client';
 import type { LookupId, MengError, PageKey } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
-import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, ReportOpening, ReportSurface, Reply } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply } from '../protocol.ts';
 import type { OcrPort } from './ocr.ts';
 
 export interface HubChrome {
@@ -21,6 +21,8 @@ export interface HubChrome {
   logError(entry: ErrorLogEntry): Promise<void>;
   /** Opens the report page in a new tab, next to `tabId` when there is one, with what the entry point knows. */
   openReport(opening: ReportOpening, tabId: number | null): Promise<void>;
+  /** Hands `message` to one frame of the tab, or to every frame when `frameId` is null, and gives back the first answer. */
+  relay(tabId: number, frameId: number | null, message: Relayed): Promise<unknown>;
   /** Opens the quick lookup window, or brings the open one to the front, as its shortcut does. */
   openQuick(): void;
   /** Alt+M on images, and the text read in them (`ocr.ts`). */
@@ -30,10 +32,13 @@ export interface HubChrome {
   /** After sign-out: the text read in images of the pages of that account goes too. */
   forgetOcr(): Promise<void>;
 }
-export interface Sender { tabId: number | null; page: boolean; frameId?: number | null; windowId?: number | null }
+/** `frameId`, `windowId` and `tab` come from a content script. `tab` is the tab's URL and title, which Chrome shows Meng on the pages its content script matches. */
+export interface Sender { tabId: number | null; page: boolean; frameId?: number | null; windowId?: number | null; tab?: { url: string; title: string } | null }
 /** Content scripts carry the extension's id, so only a URL under the extension's root marks an extension page. */
-export const senderOf = (sender: { id?: string; url?: string; frameId?: number; tab?: { id?: number; windowId?: number } }, extension: { id: string; root: string }): Sender =>
-  ({ tabId: sender.tab?.id ?? null, page: sender.id === extension.id && sender.url?.startsWith(extension.root) === true, frameId: sender.frameId ?? null, windowId: sender.tab?.windowId ?? null });
+export const senderOf = (sender: { id?: string; url?: string; frameId?: number; tab?: { id?: number; windowId?: number; url?: string; title?: string } }, extension: { id: string; root: string }): Sender => ({
+  tabId: sender.tab?.id ?? null, page: sender.id === extension.id && sender.url?.startsWith(extension.root) === true, frameId: sender.frameId ?? null, windowId: sender.tab?.windowId ?? null,
+  tab: sender.tab?.url === undefined ? null : { url: sender.tab.url, title: sender.tab.title ?? '' },
+});
 export interface LookupPort {
   onMessage(listener: (message: unknown) => void): void;
   onDisconnect(listener: () => void): void;
@@ -69,6 +74,13 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
     run().then((value) => respond({ ok: true, value: value ?? null }), (error: unknown) => respond({ ok: false, error: mengErrorOf(error) }));
     return true;
   };
+  /** A frame below the top shows the page of its tab, so its lookups join the page the side panel lists. It reads no marks when its tab's page has none,
+   *  and starts no sync: the top frame does. */
+  const frameStart = async (sender: Sender): Promise<FrameStart> => {
+    const page = sender.tab === null || sender.tab === undefined || !/^(https?|file):/.test(sender.tab.url) ? null : { kind: 'web' as const, url: sender.tab.url, title: sender.tab.title };
+    const [marks, loaded] = await Promise.all([page === null ? null : meng.pageMarks(page).catch(() => null), prefs()]);
+    return { frameId: sender.frameId ?? 0, page, marks, prefs: loaded };
+  };
   let logging: Promise<void> = Promise.resolve();
   const content = (request: ContentRequest, sender: Sender, respond: (reply: Reply<unknown>) => void): boolean => {
     switch (request.type) {
@@ -97,6 +109,16 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         respond({ ok: true, value: null });
         return false;
       case 'open_report': return answer(() => chrome.openReport(request.opening, sender.tabId), respond);
+      case 'frame_start': return answer(() => frameStart(sender), respond);
+      case 'relay': {
+        const { tabId, frameId } = sender;
+        if (tabId === null || frameId === null || frameId === undefined) {
+          respond({ ok: false, error: { code: 'invalid_request', message: 'only a frame of a tab relays' } });
+          return false;
+        }
+        const to = request.to === 'top' ? 0 : request.to === 'all' ? null : request.to;
+        return answer(() => chrome.relay(tabId, to, { type: 'relay', from: frameId, message: request.message }), respond);
+      }
       case 'open_quick':
         chrome.openQuick();
         respond({ ok: true, value: null });
@@ -163,7 +185,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
 /** At most this many images are read for one Alt+M. */
 export const OCR_TARGETS = 8;
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers'] satisfies Array<ContentRequest['type']>);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;

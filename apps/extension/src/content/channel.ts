@@ -1,6 +1,8 @@
 import type { PageMarks } from '@meng/client';
-import type { PageKey, PageRef } from '@meng/domain';
-import type { BackgroundNotice, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, ShortcutNotice, SurfaceNotice } from '../protocol.ts';
+import type { LookupId, PageKey, PageRef } from '@meng/domain';
+import type { BackgroundNotice, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, Relayed, ShortcutNotice, SurfaceNotice } from '../protocol.ts';
+import type { FrameMessage, LocalView } from './frames.ts';
+import { topFrames } from './frames.ts';
 
 export interface Link {
   marks(page: PageRef): Promise<PageMarks>;
@@ -13,11 +15,15 @@ export interface View {
   draw(marks: PageMarks, prefs: ExtensionPrefs): void;
   state(): PageState;
   focus(lookupId: PageState['places'][number]['lookupId']): void;
+  /** Drops the highlight of the place the side panel went to, when it went to a place in another frame. */
+  unfocus(): void;
   lastLookup(): LookupSnapshot | null;
   /** Chrome's Alt+M shortcut fired while the user was in this frame. */
   altM(): void;
 }
-export interface Surroundings { top: boolean; tabId: number | null; pageKey: (page: PageRef) => PageKey }
+/** `relay` reaches the other frames of a web page's tab through the background; the PDF viewer has none. Through it the top frame gathers the places of
+ *  every frame for the side panel (`topFrames`), and a frame below the top tells the top frame about its places instead of telling the panel. */
+export interface Surroundings { top: boolean; tabId: number | null; pageKey: (page: PageRef) => PageKey; relay?: (to: number | 'top', message: FrameMessage) => Promise<unknown> }
 
 export interface Channel {
   refresh(): Promise<void>;
@@ -26,26 +32,39 @@ export interface Channel {
   prefs(): ExtensionPrefs;
   /** The last lookup of this surface, for a report opened from it. */
   lastLookup(): LookupSnapshot | null;
+  /** This surface highlighted the place of `lookupId` for its card's "Chi tiết": the highlight the side panel left in another frame goes. */
+  focused(lookupId: LookupId): void;
 }
 
 export async function openChannel(link: Link, view: View, around: Surroundings): Promise<Channel> {
   let prefs: ExtensionPrefs | null = null;
   let marks: PageMarks | null = null;
   let turn = 0;
+  const local: LocalView = { state: () => view.state(), focus: (lookupId) => view.focus(lookupId), unfocus: () => view.unfocus() };
+  const relay = around.relay;
+  const frames = around.top && relay !== undefined ? topFrames((to, message) => relay(to, message), () => link.notify({ type: 'page_state_changed' })) : null;
+  /** A frame below the top speaks to the top frame once it holds a place, and not before, so a frame with nothing on it sends nothing. */
+  let spoke = false;
+  const notify = (): void => {
+    if (around.top || relay === undefined) return link.notify({ type: 'page_state_changed' });
+    if (!spoke && view.state().places.length === 0) return;
+    spoke = true;
+    void relay('top', { kind: 'places' }).catch(() => {});
+  };
   const refresh = async (): Promise<void> => {
     const mine = ++turn;
     const read = await link.marks(view.page());
     if (mine !== turn) return;
     marks = read;
     if (prefs !== null) view.draw(read, prefs);
-    link.notify({ type: 'page_state_changed' });
+    notify();
   };
   const hasMarks = (): boolean => marks !== null && marks.marks.length > 0 && marks.ignoredBy.length === 0;
   const redraw = (): void => {
     if (marks === null || prefs === null || !hasMarks() || around.pageKey(view.page()) !== marks.pageKey) return;
     const before = JSON.stringify(view.state().places);
     view.draw(marks, prefs);
-    if (around.top && JSON.stringify(view.state().places) !== before) link.notify({ type: 'page_state_changed' });
+    if ((around.top || relay !== undefined) && JSON.stringify(view.state().places) !== before) notify();
   };
   link.listen((message, respond) => {
     const typed = message as BackgroundNotice | PanelRequest | ShortcutNotice | { type?: unknown };
@@ -63,6 +82,11 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
       case 'focus': {
         const request = typed as PanelRequest;
         if (!around.top || (around.tabId !== null && around.tabId !== request.tabId)) return false;
+        if (frames?.has() === true) {
+          const answer = request.type === 'focus' ? frames.focus(local, request.lookupId) : frames.state(local);
+          answer.then(respond, () => respond(view.state()));
+          return true;
+        }
         if (request.type === 'focus') view.focus(request.lookupId);
         respond(view.state());
         return false;
@@ -72,6 +96,22 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
         const last = view.lastLookup();
         if (last === null || (around.tabId !== null && around.tabId !== request.tabId)) return false;
         respond(last);
+        return false;
+      }
+      case 'relay': {
+        const { from, message } = typed as Relayed;
+        const asked = message as FrameMessage;
+        if (frames !== null) {
+          if (asked.kind === 'places' || asked.kind === 'focused') frames.heard(from, asked, local);
+          return false;
+        }
+        if (around.top || relay === undefined) return false;
+        if (asked.kind === 'state') respond(view.state());
+        else if (asked.kind === 'focus') {
+          if (asked.lookupId === null) view.unfocus();
+          else view.focus(asked.lookupId);
+          respond(view.state());
+        }
         return false;
       }
       case 'alt_m': {
@@ -86,5 +126,12 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
   const loaded = await link.prefs();
   prefs ??= loaded;
   await refresh();
-  return { refresh, redraw, hasMarks, prefs: () => prefs ?? loaded, lastLookup: () => view.lastLookup() };
+  const focused = (lookupId: LookupId): void => {
+    if (frames !== null) frames.focusedHere(local);
+    else if (!around.top && relay !== undefined) {
+      spoke = true;
+      void relay('top', { kind: 'focused', lookupId }).catch(() => {});
+    }
+  };
+  return { refresh, redraw, hasMarks, prefs: () => prefs ?? loaded, lastLookup: () => view.lastLookup(), focused };
 }
