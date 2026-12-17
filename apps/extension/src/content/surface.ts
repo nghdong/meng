@@ -1,7 +1,7 @@
 import type { Capture, PageRef, TextQuoteAnchor } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
 
-/** `captureSelection` clips every field to `LIMITS`. It returns null for a selection that is empty, longer than `LIMITS.text`, without Latin letters, or in a password field. */
+/** `captureSelection` clips every field to `LIMITS`. It returns null for a selection that is longer than `LIMITS.text`, in a password field, or that `pick` drops. */
 export interface Surface {
   pageRef(): PageRef;
   captureSelection(range: Range): Capture | null;
@@ -116,6 +116,51 @@ export function snap(text: string, start: number, end: number): [number, number]
   while (to < text.length && LETTER.test(text[to]!)) to++;
   return [from, to];
 }
+const lettersIn = (text: string): number => text.match(/\p{L}/gu)?.length ?? 0;
+/** One token that reads as a link, an e-mail address, a path or code, which people select to copy, not to learn. */
+export const looksLikeCode = (text: string): boolean =>
+  !/\s/.test(text) && (/^(https?:\/\/|www\.)/i.test(text) || /^[^@]+@[^@]+\.\p{L}{2,}$/u.test(text) || /[\\_{}<>=|`]|:\/\/|\(\)|\/[^/]*\//.test(text));
+/** Whether the selection from `from` to `to`, its spaces trimmed, was most likely made by mistake: it holds no letter or digit (a double click on the space between
+ *  two words, on a comma or on a blank line), or it is one letter dragged inside a longer word (a click whose mouse moved a little). */
+export function stray(text: string, from: number, to: number): boolean {
+  const own = text.slice(from, to);
+  if (!/[\p{L}\p{N}]/u.test(own)) return true;
+  if (lettersIn(own) !== 1 || /[^\p{L}\p{M}]/u.test(own)) return false;
+  const [wordFrom, wordTo] = snap(text, from, to);
+  return lettersIn(text.slice(wordFrom, wordTo)) > 1;
+}
+/** The part of `text` from `start` to `end` that a lookup takes, or null for a `stray` selection, one with no Latin letter, or a link, an e-mail address or code.
+ *  With `snapToWord`, a selection that cuts a word grows to the whole word, but only from letters it holds itself, so a space never grows into the next word. */
+export function pick(text: string, start: number, end: number, snapToWord: boolean): [number, number] | null {
+  let from = start;
+  let to = end;
+  while (from < to && /\s/.test(text[from]!)) from++;
+  while (to > from && /\s/.test(text[to - 1]!)) to--;
+  if (stray(text, from, to) || !LATIN.test(text.slice(from, to))) return null;
+  if (snapToWord) [from, to] = snap(text, from, to);
+  return looksLikeCode(text.slice(from, to)) ? null : [from, to];
+}
+const CONTROL = 'button, select, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"]';
+/** Longer than this, a "button" is a card that holds text to read, as some feeds wrap whole posts in one. */
+const CONTROL_LABEL = 80;
+/** Whether a selection sits in a short control label (a button clicked twice by habit) or in text being edited, where the M dot stands in the way.
+ *  Alt+M still looks such a selection up. */
+export function quietAt(range: Pick<Range, 'commonAncestorContainer'>): boolean {
+  const node = range.commonAncestorContainer;
+  const element = node.nodeType === 1 ? node as Element : node.parentElement;
+  if (element === null) return false;
+  if ((element as HTMLElement).isContentEditable === true) return true;
+  const control = element.closest(CONTROL);
+  return control !== null && (control.textContent ?? '').trim().length <= CONTROL_LABEL;
+}
+/** Whether a point lies on the text a double or triple click selected. Chrome answers a double click on a blank spot (the space between two words, the margin
+ *  between paragraphs) with the word nearest to it, and the pointer then rests beside the selection, not on it. */
+export function onSelection(rects: Iterable<{ left: number; right: number; top: number; bottom: number }>, x: number, y: number, slack = 1): boolean {
+  for (const rect of rects) if (x >= rect.left - slack && x <= rect.right + slack && y >= rect.top - slack && y <= rect.bottom + slack) return true;
+  return false;
+}
+/** Keys that move or grow a selection. Any other key, with Shift held to type a capital, leaves it where it was. */
+export const movesSelection = (key: string): boolean => /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/.test(key);
 const sentenceAround = (text: string, start: number, end: number): string => {
   const before = text.slice(0, start);
   const after = text.slice(end);
@@ -150,12 +195,11 @@ export function textSurface(root: () => Element, page: () => PageRef, options: {
       const start = offsetOf(all, range.startContainer, range.startOffset);
       const end = offsetOf(all, range.endContainer, range.endOffset);
       if (start === null || end === null || end <= start) return null;
-      let [from, to] = [start, end];
-      while (from < to && /\s/.test(all.text[from]!)) from++;
-      while (to > from && /\s/.test(all.text[to - 1]!)) to--;
-      if (options.snapToWord()) [from, to] = snap(all.text, from, to);
+      const picked = pick(all.text, start, end, options.snapToWord());
+      if (picked === null) return null;
+      const [from, to] = picked;
       const text = all.text.slice(from, to).trim();
-      if (text === '' || text.length > LIMITS.text || !LATIN.test(text)) return null;
+      if (text.length > LIMITS.text) return null;
       let block: Element | null = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer as Element : range.startContainer.parentElement;
       while (block !== null && !BLOCK.test(block.tagName.toUpperCase())) block = block.parentElement;
       const blockIndex = block === null ? null : indexText(block);
