@@ -33,23 +33,45 @@ describe('Test 36: an account keeps its newest lookups', () => {
     assert.ok(entities.some((entity) => entity.type === 'word' && entity.value.lemma === 'w0'), 'the word of an erased lookup stays');
   });
 
-  test('the server clock orders the lookups: a late draft with an old id counts as new, and one with a future id cannot hold its place', () => {
-    const server = openServer({ lookupsKept: 2 });
+  test('a pushed draft counts from when it was made, so old guest drafts do not push out newer lookups, and a clock ahead counts as now', () => {
+    const server = openServer({ lookupsKept: 2, quota: { ...QUOTA, personalPerDay: 10, projectPerMonth: 10 } });
     const alice = server.signUp('alice');
     const vault = vaultFor(server, alice);
-    const [late, first, second] = sentences(3);
-    assert.ok(late !== undefined && first !== undefined && second !== undefined);
-    const future: Capture = { ...capture('soon', 'Soon.'), id: newLookupId((T0 + 365 * DAY_MS) as Timestamp) };
-    vault.commitDrafts([draft(future, 'none')]);
-    for (const source of [first, second, late]) {
-      server.now = (server.now + 1_000) as Timestamp;
-      assert.deepEqual(vault.commitDrafts([draft(source, 'none')]).verdicts, [{ id: source.id, status: 'saved' }]);
-    }
-    assert.deepEqual(live(contentOf(server, alice).entities), ids([second, late]));
-    assert.deepEqual(erased(contentOf(server, alice).entities), ids([future, first]));
-    const again = vault.commitDrafts([draft(first, 'none')]);
-    assert.deepEqual(again.verdicts, [{ id: first.id, status: 'saved' }]);
+    const made = (text: string, at: number): Capture => ({ ...capture(text, `${text}.`), capturedAt: at as Timestamp, id: newLookupId(at as Timestamp) });
+    server.now = (T0 + 10 * DAY_MS) as Timestamp;
+    const own = [made('one', server.now - 2), made('two', server.now - 1)];
+    for (const source of own) assert.equal(call(server, alice, source).outcome?.kind, 'answered');
+    const guest = [made('old', T0), made('older', T0 - DAY_MS)];
+    assert.deepEqual(vault.commitDrafts(guest.map((source) => draft(source, 'none'))).verdicts.map((verdict) => verdict.status), ['saved', 'saved']);
+    assert.deepEqual(live(contentOf(server, alice).entities), ids(own), 'drafts made before the account\'s lookups go first');
+    assert.deepEqual(erased(contentOf(server, alice).entities), ids(guest));
+
+    const ahead = made('soon', T0 + 365 * DAY_MS);
+    vault.commitDrafts([draft(ahead, 'none')]);
+    assert.deepEqual(live(contentOf(server, alice).entities), ids([own[1] ?? assert.fail(), ahead]));
+    server.now = (server.now + 1_000) as Timestamp;
+    const next = made('next', server.now);
+    vault.commitDrafts([draft(next, 'none')]);
+    assert.deepEqual(live(contentOf(server, alice).entities), ids([ahead, next]), 'a clock a year ahead holds no place past the moment it arrived');
+    server.now = (server.now + 1_000) as Timestamp;
+    vault.commitDrafts([draft(made('last', server.now), 'none')]);
+    assert.equal(lookupIn(contentOf(server, alice).entities, ahead.id)?.type, 'lookup.erased');
+    const again = vault.commitDrafts([draft(guest[0] ?? assert.fail(), 'none')]);
     assert.equal(again.entities[0]?.type, 'lookup.erased', 'sending an erased lookup again does not bring it back');
+  });
+
+  test('a quota lookup counts from when the server ran it, so a device clock far behind does not lose it', () => {
+    const server = openServer({ lookupsKept: 2, quota: { ...QUOTA, personalPerDay: 10, projectPerMonth: 10 } });
+    const alice = server.signUp('alice');
+    server.now = (T0 + 400 * DAY_MS) as Timestamp;
+    const sources = sentences(3);
+    for (const source of sources.slice(0, 2)) {
+      assert.equal(call(server, alice, source).outcome?.kind, 'answered');
+      server.now = (server.now + 1_000) as Timestamp;
+    }
+    const behind: Capture = { ...(sources[2] ?? assert.fail()), capturedAt: (T0 - 300 * DAY_MS) as Timestamp };
+    assert.equal(call(server, alice, behind).outcome?.kind, 'answered');
+    assert.deepEqual(live(contentOf(server, alice).entities), ids(sources.slice(1)));
   });
 
   test('a quota lookup trims too', () => {

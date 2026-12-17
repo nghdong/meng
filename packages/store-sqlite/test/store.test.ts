@@ -74,13 +74,13 @@ test('a write path refuses a rev not above the head before it writes, so work th
   const saved = store.write((tx) => {
     const vault = tx.vault(alice.user);
     const { lookup, keys } = lookupFor(capture('ran', 'They ran home.'), vault.nextRev(T0));
-    vault.putLookup(lookup, { keys, raw: 'raw' });
+    vault.putLookup(lookup, { keys, raw: 'raw', keptAt: lookup.capturedAt });
     vault.putWord({ lemma: lemmaKey('run'), rev: vault.nextRev(T0), status: 'learning' });
     return lookup;
   });
   const fresh = lookupFor(capture('walk', 'We walk.'), 0 as Rev);
   const attempts: Record<string, (vault: VaultTx, rev: Rev) => void> = {
-    putLookup: (vault, rev) => vault.putLookup({ ...fresh.lookup, rev }, { keys: fresh.keys, raw: 'raw' }),
+    putLookup: (vault, rev) => vault.putLookup({ ...fresh.lookup, rev }, { keys: fresh.keys, raw: 'raw', keptAt: fresh.lookup.capturedAt }),
     assignLookup: (vault, rev) => vault.assignLookup(saved.id, { lemma: lemmaKey('walk'), hidden: true }, rev),
     eraseLookup: (vault, rev) => vault.eraseLookup({ id: saved.id, rev, erasedAt: T0 }),
     putWord: (vault, rev) => vault.putWord({ lemma: lemmaKey('walk'), rev, status: 'known' }),
@@ -117,7 +117,7 @@ test('related returns exactly the lookups of the same word or place, with _ and 
     store.write((tx) => {
       const vault = tx.vault(alice.user);
       const { lookup, keys } = lookupFor(capture(text, sentence), vault.nextRev(T0));
-      vault.putLookup(lookup, { keys, raw: null });
+      vault.putLookup(lookup, { keys, raw: null, keptAt: lookup.capturedAt });
       saved.set(text, lookup.id);
     });
   }
@@ -125,7 +125,7 @@ test('related returns exactly the lookups of the same word or place, with _ and 
   store.write((tx) => {
     const vault = tx.vault(alice.user);
     const { lookup, keys } = lookupFor(erased, vault.nextRev(T0));
-    vault.putLookup(lookup, { keys, raw: null });
+    vault.putLookup(lookup, { keys, raw: null, keptAt: lookup.capturedAt });
     vault.eraseLookup({ id: lookup.id, rev: vault.nextRev(T0), erasedAt: T0 });
   });
   for (const text of words) {
@@ -144,7 +144,7 @@ test('related returns exactly the lookups of the same word or place, with _ and 
   store.write((tx) => {
     const vault = tx.vault(alice.user);
     const { lookup, keys } = lookupFor(atPlace, vault.nextRev(T0));
-    vault.putLookup(lookup, { keys, raw: null });
+    vault.putLookup(lookup, { keys, raw: null, keptAt: lookup.capturedAt });
   });
   const otherWord = deriveKeys({ ...capture('home', 'They ran home fast.'), anchor: selection });
   assert.ok(otherWord.mode === 'word' && otherWord.wordKey !== wordKey('ran') && otherWord.placeKey === deriveKeys(atPlace).placeKey);
@@ -154,7 +154,7 @@ test('related returns exactly the lookups of the same word or place, with _ and 
   store.write((tx) => {
     const vault = tx.vault(alice.user);
     const { lookup, keys } = lookupFor(passage, vault.nextRev(T0));
-    vault.putLookup(lookup, { keys, raw: 'raw text' });
+    vault.putLookup(lookup, { keys, raw: 'raw text', keptAt: lookup.capturedAt });
   });
   const again = deriveKeys({ ...passage, page: { kind: 'web', url: 'https://example.com/other', title: 'B' } });
   const found = store.write((tx) => tx.vault(alice.user).related(again));
@@ -170,7 +170,7 @@ test('related returns at most BATCH.page live lookups, half of them per half, th
     const vault = tx.vault(alice.user);
     const save = (source: Capture) => {
       const { lookup, keys } = lookupFor(source, vault.nextRev(T0));
-      vault.putLookup(lookup, { keys, raw: null });
+      vault.putLookup(lookup, { keys, raw: null, keptAt: lookup.capturedAt });
       return { id: lookup.id, rev: lookup.rev };
     };
     const word = Array.from({ length: 600 }, (_, i) =>
@@ -197,7 +197,7 @@ test('a same-word, same-sentence lookup is reused only while it is among the new
   const save = (source: Capture) => store.write((tx) => {
     const vault = tx.vault(alice.user);
     const { lookup, keys } = lookupFor(source, vault.nextRev(T0));
-    vault.putLookup(lookup, { keys, raw: null });
+    vault.putLookup(lookup, { keys, raw: null, keptAt: lookup.capturedAt });
     return lookup.id;
   });
   const old = save(capture('run', 'They run fast.', page('first')));
@@ -221,7 +221,7 @@ test('assignLookup moves only lemma, hidden and rev, and putLookup never writes 
   const { lookup, keys } = store.write((tx) => {
     const vault = tx.vault(alice.user);
     const made = lookupFor(capture('ran', 'They ran home.'), vault.nextRev(T0));
-    vault.putLookup(made.lookup, { keys: made.keys, raw: 'the raw answer' });
+    vault.putLookup(made.lookup, { keys: made.keys, raw: 'the raw answer', keptAt: made.lookup.capturedAt });
     return made;
   });
   assert.ok(lookup.mode === 'word');
@@ -244,14 +244,14 @@ test('assignLookup moves only lemma, hidden and rev, and putLookup never writes 
   const unchanged = everything();
   assert.throws(() => store.write((tx) => {
     const vault = tx.vault(alice.user);
-    vault.putLookup({ ...lookup, rev: vault.nextRev(T0) }, { keys, raw: null });
+    vault.putLookup({ ...lookup, rev: vault.nextRev(T0) }, { keys, raw: null, keptAt: lookup.capturedAt });
   }), /already has a live row/);
   assert.deepEqual(everything(), unchanged);
 
   const passage = store.write((tx) => {
     const vault = tx.vault(alice.user);
     const made = lookupFor(capture('A whole passage, with a comma.', 'A whole passage, with a comma.'), vault.nextRev(T0));
-    vault.putLookup(made.lookup, { keys: made.keys, raw: null });
+    vault.putLookup(made.lookup, { keys: made.keys, raw: null, keptAt: made.lookup.capturedAt });
     return made.lookup;
   });
   const withPassage = everything();
@@ -270,7 +270,7 @@ test('assignLookup moves only lemma, hidden and rev, and putLookup never writes 
   });
   assert.deepEqual(rowsOf(file, 'SELECT * FROM lookups WHERE id = ?', lookup.id), [{
     user_id: alice.user, id: lookup.id, rev: tombstone.rev, erased_at: T0, mode: null, lemma: null, hidden: null, captured_at: null,
-    page_key: null, place_key: null, spot_key: null, facts: null, raw: null,
+    page_key: null, place_key: null, spot_key: null, facts: null, raw: null, kept_at: null,
   }], 'erasing a row that had raw, a lemma and hidden leaves no content column');
   assert.deepEqual(rowsOf(file, 'SELECT bytes FROM users'), [{ bytes: 128 + entityBytes({ type: 'lookup', value: passage }) }],
     'erasing gives back the row and its raw, and the tombstone keeps 128');
@@ -285,7 +285,7 @@ test('assignLookup moves only lemma, hidden and rev, and putLookup never writes 
   }), /is missing/);
   assert.throws(() => store.write((tx) => {
     const vault = tx.vault(alice.user);
-    vault.putLookup({ ...lookup, rev: vault.nextRev(T0) }, { keys, raw: null });
+    vault.putLookup({ ...lookup, rev: vault.nextRev(T0) }, { keys, raw: null, keptAt: lookup.capturedAt });
   }), /already has a tombstone/);
   assert.deepEqual(everything(), erased);
 }));
@@ -297,7 +297,7 @@ test('deleting an account empties every vault table for it, keeps ledger, funds 
     store.write((tx) => {
       const vault = tx.vault(account.user);
       const { lookup, keys } = lookupFor(capture('run', 'They run home.'), vault.nextRev(T0));
-      vault.putLookup(lookup, { keys, raw: 'raw' });
+      vault.putLookup(lookup, { keys, raw: 'raw', keptAt: lookup.capturedAt });
       vault.eraseLookup({ id: `${account.user}-erased` as LookupId, rev: vault.nextRev(T0), erasedAt: T0 });
       vault.putWord({ lemma: lemmaKey('run'), rev: vault.nextRev(T0), status: 'learning' });
       vault.putDictionary({
@@ -361,7 +361,7 @@ test('changedSince pages by rev with the head of the same snapshot, and exportPa
     vault.putWord({ lemma: lemmaKey('run'), rev: vault.nextRev(T0), status: 'learning' });
     for (const text of ['b', 'a', 'c']) {
       const { lookup, keys } = lookupFor(capture(text, `Say ${text}.`), vault.nextRev(T0));
-      vault.putLookup(lookup, { keys, raw: null });
+      vault.putLookup(lookup, { keys, raw: null, keptAt: lookup.capturedAt });
     }
     vault.eraseLookup({ id: 'erased' as LookupId, rev: vault.nextRev(T0), erasedAt: T0 });
     vault.putWord({ lemma: lemmaKey('go'), rev: vault.nextRev(T0), status: 'learning' });
