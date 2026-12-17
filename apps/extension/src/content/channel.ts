@@ -14,10 +14,9 @@ export interface View {
   page(): PageRef;
   draw(marks: PageMarks, prefs: ExtensionPrefs): void;
   state(): PageState;
-  focus(lookupId: PageState['places'][number]['lookupId'], occurrence: number): void;
+  focus(lookupId: PageState['places'][number]['lookupId']): void;
   /** Drops the highlight of the place the side panel went to, when it went to a place in another frame. */
   unfocus(): void;
-  lookUpHere(lookupId: PageState['places'][number]['lookupId'], occurrence: number): void;
   lastLookup(): LookupSnapshot | null;
   /** Chrome's Alt+M shortcut fired while the user was in this frame. */
   altM(): void;
@@ -41,8 +40,7 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
   let prefs: ExtensionPrefs | null = null;
   let marks: PageMarks | null = null;
   let turn = 0;
-  const done = new Set<string>();
-  const local: LocalView = { state: () => view.state(), focus: (lookupId, occurrence) => view.focus(lookupId, occurrence), unfocus: () => view.unfocus(), lookUpHere: (lookupId, occurrence) => view.lookUpHere(lookupId, occurrence) };
+  const local: LocalView = { state: () => view.state(), focus: (lookupId) => view.focus(lookupId), unfocus: () => view.unfocus() };
   const relay = around.relay;
   const frames = around.top && relay !== undefined ? topFrames((to, message) => relay(to, message), () => link.notify({ type: 'page_state_changed' })) : null;
   /** A frame below the top speaks to the top frame once it holds a place, and not before, so a frame with nothing on it sends nothing. */
@@ -81,23 +79,15 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
         if (marks !== null) view.draw(marks, prefs);
         return false;
       case 'page_state':
-      case 'focus':
-      case 'look_up_here': {
+      case 'focus': {
         const request = typed as PanelRequest;
         if (!around.top || (around.tabId !== null && around.tabId !== request.tabId)) return false;
         if (frames?.has() === true) {
-          const fresh = request.type === 'look_up_here' && !done.has(request.requestId);
-          if (fresh) done.add(request.requestId);
-          const answer = request.type === 'focus' ? frames.focus(local, request.lookupId, request.occurrence)
-            : fresh ? frames.lookUpHere(local, request.lookupId, request.occurrence, request.requestId) : frames.state(local);
+          const answer = request.type === 'focus' ? frames.focus(local, request.lookupId) : frames.state(local);
           answer.then(respond, () => respond(view.state()));
           return true;
         }
-        if (request.type === 'focus') view.focus(request.lookupId, request.occurrence);
-        if (request.type === 'look_up_here' && !done.has(request.requestId)) {
-          done.add(request.requestId);
-          view.lookUpHere(request.lookupId, request.occurrence);
-        }
+        if (request.type === 'focus') view.focus(request.lookupId);
         respond(view.state());
         return false;
       }
@@ -118,12 +108,9 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
         if (around.top || relay === undefined) return false;
         if (asked.kind === 'state') respond(view.state());
         else if (asked.kind === 'focus') {
-          if (asked.occurrence === null) view.unfocus();
-          else view.focus(asked.lookupId, asked.occurrence);
+          if (asked.lookupId === null) view.unfocus();
+          else view.focus(asked.lookupId);
           respond(view.state());
-        } else if (asked.kind === 'look_up_here' && !done.has(asked.requestId)) {
-          done.add(asked.requestId);
-          view.lookUpHere(asked.lookupId, asked.occurrence);
         }
         return false;
       }

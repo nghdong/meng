@@ -36,7 +36,6 @@ async function opened(options: { marks?: MarkView[]; ignored?: boolean; top?: bo
     state: () => ({ page: world.page, places: world.shown, focused: null }),
     focus: () => {},
     unfocus: () => {},
-    lookUpHere: () => {},
     lastLookup: () => null,
   };
   const channel = await openChannel(link, view, { top: options.top ?? true, tabId: null, pageKey: pageKeyOf });
@@ -59,7 +58,7 @@ test('a redraw tells the side panel only when the places on the page changed, an
     assert.equal(world.notices, before, 'nothing moved');
     view.draw = (marks) => {
       world.draws.push(marks);
-      world.shown = [{ lookupId: LOOKUP, here: true, others: 0, lookedUp: [] }];
+      world.shown = [{ lookupId: LOOKUP }];
     };
     channel.redraw();
     assert.equal(world.notices, before + (top ? 1 : 0), 'the late text matched; the panel never asks an iframe');
