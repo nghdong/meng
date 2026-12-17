@@ -26,6 +26,8 @@ export interface VaultTx {
   ignoreRule(scope: 'page' | 'host', value: string): IgnoreRule | null;
   hasChange(id: ChangeId): boolean;
   related(keys: LookupKeys): RecallCandidate[];
+  /** The live lookups past the `kept` newest by the time the server stored them (then by id), oldest first, at most `limit`. */
+  lookupsBeyond(kept: number, limit: number): LookupId[];
   putLookup(lookup: Lookup, index: LookupIndex): void;
   assignLookup(id: LookupId, assigned: { lemma: LemmaKey | null; hidden: boolean }, rev: Rev): void;
   eraseLookup(tombstone: ErasedLookup): void;

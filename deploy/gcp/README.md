@@ -35,7 +35,7 @@ gcloud secrets versions add meng-anthropic-api-key --data-file=- --project gen-l
 gcloud compute ssh meng-server --zone us-west1-a --command 'sudo systemctl restart meng'
 ```
 
-The settings that are not secret (`MENG_PUBLIC_URL`, `MENG_TRUSTED_PROXY_HOPS`, `MENG_EXTENSION_IDS` and the quotas `MENG_PROJECT_UNITS_PER_MONTH`, `MENG_PERSONAL_UNITS_PER_DAY`, `MENG_GUEST_UNITS_LIFETIME`) are in [`compose.yaml`](compose.yaml). A change there needs no new image: copy the file to `/opt/meng/compose.yaml` on the VM and restart `meng`. `MENG_TRUSTED_PROXY_HOPS` is 1 because Cloudflare appends the client address to `X-Forwarded-For` and cloudflared adds no hop of its own.
+The settings that are not secret (`MENG_PUBLIC_URL`, `MENG_TRUSTED_PROXY_HOPS`, `MENG_EXTENSION_IDS` and the quotas `MENG_PROJECT_UNITS_PER_MONTH`, `MENG_PERSONAL_UNITS_PER_DAY`, `MENG_GUEST_UNITS_LIFETIME`, and the number of lookups an account keeps, `MENG_LOOKUPS_KEPT`) are in [`compose.yaml`](compose.yaml). A change there needs no new image: copy the file to `/opt/meng/compose.yaml` on the VM and restart `meng`. `MENG_TRUSTED_PROXY_HOPS` is 1 because Cloudflare appends the client address to `X-Forwarded-For` and cloudflared adds no hop of its own.
 
 ## Release and deploy
 
@@ -107,6 +107,16 @@ gcloud compute ssh meng-server --zone us-west1-a --command 'cd /tmp && sudo sh s
 ## Backup and restore
 
 The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
+
+## Turn on the lookup cap
+
+`MENG_LOOKUPS_KEPT` in [`compose.yaml`](compose.yaml) is 0, which keeps every lookup. The planned value is 200 (Đông, 17/12/2026: about 100 users in the first months). Once it is set to N, each account's next lookup erases every lookup past its N newest (up to 500 a write), on the server and, at their next sync, on every device. That cannot be undone except by a restore, so:
+
+1. Announce the date to users, and tell them they can export their data from the Data page first. A guest whose device holds more than N lookups is asked before signing in, and offered an export, by any extension that reads `lookupsKept` from `/v1/config`; an older extension does not ask and keeps the N newest.
+2. Take a backup: `sudo /opt/meng/backup.sh cap` (its own kind, so later deploys do not push it out).
+3. Set N in `compose.yaml`, copy it to `/opt/meng/compose.yaml`, and restart the `meng` service.
+
+Raising N later is a one-line change; it does not bring back what was erased.
 
 ## Count active people
 

@@ -84,7 +84,7 @@
 | `GET /v1/budget` | public | → `Budget`, the project units spent this month and the cap | read-only |
 | `POST /v1/reports` | guest, user | `ReportDraft` → `ReportReceipt`. The body cap is `BATCH.reportBytes`, not 1 MiB. See "Reports" | each call keeps one more report |
 | `DELETE /v1/reports/{id}` | guest, user | → `204`. Deletes a report the caller sent. Another sender's code, or a code that does not exist → `404 not_found` | calling again → `404` |
-| `GET /v1/config` | public | → `RemoteConfig` | read-only |
+| `GET /v1/config` | public | → `RemoteConfig`; `lookupsKept` (since PR 13) is how many lookups an account keeps, 0 for all, and an older server leaves it out | read-only |
 | `GET /healthz` | public | → `200` when the server can open the store | read-only |
 
 Every read route of the webapp (`words`, `lookups`, `ignore-rules`) calls the `LibraryReads` of `Store.read`, the same interface that the extension calls on the replica. There is no separate endpoint for dictionary entries. Entries that the device fetched itself go up through `POST /v1/vault/import` and come down through sync.

@@ -6,7 +6,7 @@ import type { Translate } from '@meng/ui/i18n';
 import { errorText } from '@meng/ui/i18n';
 import { KEYS } from '../storage.ts';
 import { call, codeOf } from './call.ts';
-import { BRING_MS, type SignIn, pace, signingIn } from './sign-in-state.ts';
+import { BRING_MS, type SignIn, lostAtSignIn, pace, signingIn } from './sign-in-state.ts';
 
 export { type SignIn, signingIn } from './sign-in-state.ts';
 
@@ -36,9 +36,11 @@ function usePaced(real: SignIn): SignIn {
 }
 
 /** Runs one sign-in and follows its steps. The background writes the step to `chrome.storage.session` as the window moves on. */
-export function useSignIn(onSignedIn: () => void): { state: SignIn; start: () => void; dismiss: () => void } {
+export function useSignIn(onSignedIn: () => void): { state: SignIn; start: () => void; proceed: () => void; dismiss: () => void } {
   const [state, setState] = useState<SignIn>({ kind: 'idle' });
   const started = useRef(0);
+  /** What the account keeps, once the user agreed to sign in past it, so the card counts only the lookups that stay. */
+  const kept = useRef(0);
   const after = useRef(onSignedIn);
   after.current = onSignedIn;
 
@@ -59,11 +61,12 @@ export function useSignIn(onSignedIn: () => void): { state: SignIn; start: () =>
     return () => clearTimeout(timer);
   }, [shown]);
 
-  const start = useCallback(() => {
+  const proceed = useCallback(() => {
     started.current = Date.now();
     setState({ kind: 'opening', since: started.current, brought: 0 });
     // The guest's lookups are drafts until the first sync after sign-in sends them, so their count is what goes up to the library.
-    void call('pending').then(({ drafts }) => setState((now) => (signingIn(now) ? { ...now, brought: drafts.open + drafts.ready } : now)), () => {});
+    const stays = (count: number): number => (kept.current > 0 ? Math.min(count, kept.current) : count);
+    void call('pending').then(({ drafts }) => setState((now) => (signingIn(now) ? { ...now, brought: stays(drafts.open + drafts.ready) } : now)), () => {});
     const emailOf = async (): Promise<string | null> => {
       const me = await call('account.me').catch(() => null);
       return me?.principal.kind === 'user' ? me.principal.email : null;
@@ -75,15 +78,25 @@ export function useSignIn(onSignedIn: () => void): { state: SignIn; start: () =>
       after.current();
     }, (error: unknown) => setState({ kind: 'failed', code: codeOf(error), extensionId: extensionIdOf(error) }));
   }, []);
+  /** Asks first when the account keeps fewer lookups than this device holds; otherwise opens the Google window at once. */
+  const start = useCallback(() => {
+    void Promise.all([call('pending'), call('config').catch(() => null)]).then(([pending, config]) => {
+      const brought = pending.drafts.open + pending.drafts.ready;
+      const cap = config?.lookupsKept ?? 0;
+      kept.current = lostAtSignIn(pending.session, brought, cap) > 0 ? cap : 0;
+      if (kept.current > 0) return setState({ kind: 'confirm', brought, kept: cap });
+      proceed();
+    }, () => proceed());
+  }, [proceed]);
   const dismiss = useCallback(() => setState({ kind: 'idle' }), []);
-  return { state: shown, start, dismiss };
+  return { state: shown, start, proceed, dismiss };
 }
 
 /** The sign-in in words: what is happening, what the user does next, and how it ended. `hero`: the top card of the options page, which this
  *  card replaces while it speaks, so it has no frame of its own while it waits. `extra`: one more sentence when it is done. */
-export function SignInCard({ t, state, hero = false, extra = null, library, onRetry, onDismiss, onChangeServer, onOpenOptions }: {
+export function SignInCard({ t, state, hero = false, extra = null, library, onRetry, onProceed, onExport, onDismiss, onChangeServer, onOpenOptions }: {
   t: Translate; state: SignIn; hero?: boolean; extra?: string | null; library: string | null;
-  onRetry: () => void; onDismiss: () => void; onChangeServer: () => void; onOpenOptions: (() => void) | null;
+  onRetry: () => void; onProceed: () => void; onExport: () => void; onDismiss: () => void; onChangeServer: () => void; onOpenOptions: (() => void) | null;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const since = state.kind === 'google' ? state.since : null;
@@ -100,6 +113,22 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
   const beside = hero ? 'items-center' : 'items-start';
   const white = 'bg-surface hover:bg-[#fff7f4]';
 
+  if (state.kind === 'confirm') {
+    return (
+      <section role="alert" className={`${frame} ${beside} bg-cream`} data-meng-sign-in-state="confirm">
+        <Mascot pose="think" size={hero ? 80 : 56} />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] leading-5 font-extrabold">{t('signIn.capTitle', { kept: state.kept })}</h2>
+          <p className="mt-0.5 text-ink-soft">{t('signIn.capBody', { n: state.brought, kept: state.kept, lost: state.brought - state.kept })}</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" className={white} onClick={onExport} data-meng-sign-in-export>{t('signIn.capExport')}</Button>
+            <Button size="sm" variant="ghost" onClick={onProceed} data-meng-sign-in-proceed>{t('signIn.capProceed', { kept: state.kept })}</Button>
+            <Button size="sm" variant="ghost" onClick={onDismiss}>{t('action.cancel')}</Button>
+          </div>
+        </div>
+      </section>
+    );
+  }
   if (signingIn(state)) {
     const at = state.kind === 'opening' ? 0 : state.kind === 'google' ? 1 : 2;
     const slow = since !== null && now - since >= SLOW_MS;

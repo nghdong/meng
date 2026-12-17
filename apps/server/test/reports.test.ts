@@ -43,6 +43,7 @@ describe('POST /v1/reports', () => {
     const { body } = await json(await lane.send('GET', '/v1/config'));
     assert.ok((body.api as { features: string[] }).features.includes('reports'));
     assert.ok(FEATURES.includes('reports'));
+    assert.equal(body.lookupsKept, 0, 'how many lookups an account keeps, 0 for all');
   });
 
   test('no token: 401, and nothing is kept', { timeout: 10_000 }, async () => {

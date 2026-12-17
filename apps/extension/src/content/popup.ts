@@ -75,12 +75,14 @@ const NOTICES: Partial<Record<ErrorCode, { limit?: boolean; text: MessageKey; bu
 };
 
 /** One sentence and at most one red button. A code Meng does not know gets the general sentence; no code is ever shown. */
-/** `waiting`: the Google window is open. `done`: signed in, the word is being looked up again. `failed`: the code, or `refused` when the device holds another account. */
+/** `waiting`: the Google window is open. `done`: signed in, the word is being looked up again. `failed`: the code, `refused` when the device
+ *  holds another account, or `in_options` when Options asks first because the account keeps fewer lookups than the device holds. */
 export type PopupSignIn = null | 'waiting' | 'done' | { failed: string };
 /** The notice of a sign-in that failed, in the place of the notice that offered it. */
 export function signInNotice(signing: Exclude<PopupSignIn, null | 'done' | 'waiting'>, offered: Notice): Notice {
   const code = signing.failed;
   if (code === 'refused') return { kind: 'limit', text: 'signIn.refusedTitle', buttons: [] };
+  if (code === 'in_options') return { kind: 'limit', text: 'popup.signInOptions', buttons: [] };
   if (code === 'extension_not_allowed') return { kind: 'error', text: 'error.extension_not_allowed', buttons: offered.buttons.filter(([action]) => action !== 'sign_in') };
   if (code === 'sign_in_cancelled') return { kind: 'limit', text: 'error.sign_in_cancelled', buttons: [['sign_in', 'signIn.again'], ...offered.buttons.filter(([action]) => action !== 'sign_in')] };
   return { kind: 'error', text: code === 'offline' ? 'signIn.offlineTitle' : 'signIn.failedTitle', buttons: [['sign_in', 'action.retry']] };

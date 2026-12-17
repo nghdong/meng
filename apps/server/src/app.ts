@@ -297,6 +297,7 @@ export function createApp(deps: ServerDeps): App {
         const remote: RemoteConfig = {
           api: { version: 1, features: FEATURES }, server: { version: SERVER_VERSION }, minClient: { extension: config.minExtension },
           payers: { project: config.project !== null }, dictionary: config.dictionary, contracts: CURRENT, quota: config.project?.quota ?? null,
+          lookupsKept: config.lookupsKept,
         };
         return json('GET /v1/config', remote);
       },
@@ -546,7 +547,7 @@ function lookupDepsOf({ config, store, clock, providers }: ServerDeps): LookupDe
   if (project !== null && adapter === undefined) throw new Error(`no adapter for the project provider ${project.provider}`);
   const priced = (provider: Receipt['provider']): ProviderAdapter | undefined => (Object.hasOwn(providers, provider) ? providers[provider as ProviderId] : undefined);
   return {
-    store, clock, quota: project?.quota ?? null, vaultBytes: config.vaultBytes,
+    store, clock, quota: project?.quota ?? null, vaultBytes: config.vaultBytes, lookupsKept: config.lookupsKept,
     price: ({ provider, model, usage }) => priced(provider)?.costMicroUsd(model, usage) ?? null,
     knownModels: new Set(Object.values(providers).flatMap((one) => one?.models ?? [])),
     explain: project === null || adapter === undefined ? null

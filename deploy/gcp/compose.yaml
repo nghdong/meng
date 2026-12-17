@@ -17,6 +17,10 @@ services:
       # Raised for the public trial from the defaults of 30 a day and 10 for a guest.
       MENG_PERSONAL_UNITS_PER_DAY: "1000"
       MENG_GUEST_UNITS_LIFETIME: "30"
+      # How many lookups each account keeps; past it a new one erases the oldest, on the server and every device
+      # (design.md, "Storage"). 0 keeps all. Raising it later is easy; what was erased comes back only from a backup.
+      # Planned: 200. Turn it on only on a date announced to users, after a backup (deploy/gcp/README.md).
+      MENG_LOOKUPS_KEPT: "0"
       # Extensions below this version get client_too_old and ask their user to update. Raise it only for a break (README).
       MENG_MIN_EXTENSION: "0.0.0"
     volumes:

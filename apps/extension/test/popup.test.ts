@@ -275,6 +275,7 @@ test('a sign-in started from the trial notice that fails says why, in place of t
   assert.deepEqual([refused.text, refused.buttons.map(([action]) => action)], ['error.extension_not_allowed', ['open_keys']]);
   assert.equal(signInNotice({ failed: 'offline' }, offered).text, 'signIn.offlineTitle');
   assert.equal(signInNotice({ failed: 'refused' }, offered).text, 'signIn.refusedTitle');
+  assert.deepEqual(signInNotice({ failed: 'in_options' }, offered), { kind: 'limit', text: 'popup.signInOptions', buttons: [] });
   assert.equal(signInNotice({ failed: 'something_new' }, offered).text, 'signIn.failedTitle');
 });
 

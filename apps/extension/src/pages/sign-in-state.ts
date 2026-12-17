@@ -1,13 +1,20 @@
 /** Where one sign-in started on an extension page stands, and the pace at which its card moves on. No React here, so tests can read it. */
 
-/** Where one sign-in started on this page stands. `opening` until Chrome shows the window, `google` while the user picks an account,
+/** Where one sign-in started on this page stands. `confirm` before anything opens, when the account would keep fewer lookups than the
+ *  device holds. `opening` until Chrome shows the window, `google` while the user picks an account,
  *  `connecting` from Google's yes to the end of the first sync. */
 export type SignIn =
   | { kind: 'idle' }
+  | { kind: 'confirm'; brought: number; kept: number }
   | { kind: 'opening' | 'google' | 'connecting'; since: number; brought: number }
   | { kind: 'done'; email: string | null; brought: number }
   | { kind: 'refused'; email: string | null }
   | { kind: 'failed'; code: string; extensionId: string | null };
+
+/** How many of a guest's lookups on this device an account that keeps only `kept` would erase at sign-in. 0 when nothing is lost. */
+export function lostAtSignIn(session: 'none' | 'active' | 'expired', drafts: number, kept: number | undefined): number {
+  return session === 'none' && kept !== undefined && kept > 0 && drafts > kept ? drafts - kept : 0;
+}
 
 export const signingIn = (state: SignIn): state is Extract<SignIn, { since: number }> => state.kind === 'opening' || state.kind === 'google' || state.kind === 'connecting';
 

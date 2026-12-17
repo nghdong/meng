@@ -10,6 +10,7 @@ export interface ServerConfig {
   idp: { kind: 'google'; clientId: string; clientSecret: string };
   project: { provider: ProviderId; apiKey: string; model: string; baseUrl: string; quota: QuotaConfig } | null;
   vaultBytes: number;
+  lookupsKept: number;
   trustedProxyHops: number;
   extensionIds: string[];
   dictionary: Record<DictionarySourceId, { enabled: boolean; order: number }>;
@@ -39,6 +40,7 @@ export const ENV = {
   MENG_UNITS_PER_WORD: { required: false, default: '1' },
   MENG_UNITS_PER_PASSAGE: { required: false, default: '3' },
   MENG_VAULT_BYTES: { required: false, default: '268435456' },
+  MENG_LOOKUPS_KEPT: { required: false, default: '0' },
 } as const satisfies Record<string, { required: boolean | 'with_project'; default: string | null }>;
 export function parseConfig(env: Record<string, string | undefined>): ServerConfig {
   const value = (name: keyof typeof ENV): string | null => {
@@ -91,7 +93,7 @@ export function parseConfig(env: Record<string, string | undefined>): ServerConf
   return {
     publicUrl: origin, dbFile: required('MENG_DB'), port: whole('MENG_PORT', 1, 65_535), signingKey,
     idp: { kind: 'google', clientId: required('GOOGLE_CLIENT_ID'), clientSecret: required('GOOGLE_CLIENT_SECRET') },
-    project, vaultBytes: whole('MENG_VAULT_BYTES', 1), trustedProxyHops: whole('MENG_TRUSTED_PROXY_HOPS', 0, 16), extensionIds, dictionary,
+    project, vaultBytes: whole('MENG_VAULT_BYTES', 1), lookupsKept: whole('MENG_LOOKUPS_KEPT', 0), trustedProxyHops: whole('MENG_TRUSTED_PROXY_HOPS', 0, 16), extensionIds, dictionary,
     minExtension: version('MENG_MIN_EXTENSION', required('MENG_MIN_EXTENSION')),
   };
 }

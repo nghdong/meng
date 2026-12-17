@@ -96,6 +96,8 @@ export interface RemoteConfig {
   dictionary: Record<DictionarySourceId, { enabled: boolean; order: number }>;
   contracts: { word: ContractId; passage: ContractId };
   quota: QuotaConfig | null;
+  /** How many lookups an account keeps; a newer lookup erases the oldest. 0 keeps all. Absent from a server older than this field. */
+  lookupsKept?: number;
 }
 /** First line of an export file (NDJSON). Each later line is an `ImportEntity`. `complete` is false when the device exported a replica not fully pulled. */
 export interface ExportHeader { format: 1; exportedAt: Timestamp; complete: boolean }
