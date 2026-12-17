@@ -65,7 +65,7 @@ v1 does five things:
 2. Save lookups, and underline them again when the page is reopened, even offline.
 3. Sync. For a signed-in user, a lookup made on device A shows up when the same page is opened on device B.
 4. Webapp. A signed-in user opens a web page to view and search their data on the server, erase lookups, and download the data as a file.
-5. AI connector. A signed-in user adds the server's `/mcp` address to their own AI, such as Claude or ChatGPT. The AI reads their words and lookups over MCP to quiz and explain, and changes a word's status when the user allowed it. The server calls no AI for it ([api.md](design/api.md), "AI clients").
+5. AI connector. A signed-in user adds the server's `/mcp` address to their own AI, such as Claude or ChatGPT. The AI reads their words and lookups over MCP to quiz and explain. It changes nothing. The server calls no AI for it ([api.md](design/api.md), "AI clients").
 
 Two intentions guide the choices below:
 
@@ -80,7 +80,7 @@ Two intentions guide the choices below:
 **Not built.** v1 does not have these:
 
 - Review: schedules, grading, a due list, rescheduling. `tools/boundaries.ts` already forbids core and the server from importing a review scheduling package.
-- An AI that saves lookups, erases anything or reads the full address of a page. The AI connector has two scopes, `AGENT_SCOPES`, and four tools, `TOOLS`. A change it makes is logged with the client 'mcp'; `Actor` keeps one `kind`.
+- An AI that changes the vault in any way (word status included), or reads a word's status or the full address of a page. The AI connector has one scope in `AGENT_SCOPES` and three read-only tools in `TOOLS`.
 - Client ID Metadata Documents for AI clients. They register through dynamic client registration instead.
 - Undo.
 - Merging lemmas ("ran" into "run"). The `lookup.lemma` change sets the lemma of one lookup.

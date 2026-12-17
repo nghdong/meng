@@ -9,8 +9,8 @@ export type GuestId = Brand<string, 'GuestId'>;
 export type GrantId = Brand<string, 'GrantId'>;
 export type QuotaKey = Brand<string, 'QuotaKey'>;
 export type ClientId = 'extension' | 'web' | 'mcp';
-/** What an AI connected over MCP may do. 'vault.read' is always granted; 'vault.status' lets it change `Word.status`. */
-export const AGENT_SCOPES = ['vault.read', 'vault.status'] as const;
+/** What an AI connected over MCP may do: read the vault, nothing more. */
+export const AGENT_SCOPES = ['vault.read'] as const;
 export type AgentScope = (typeof AGENT_SCOPES)[number];
 export type Timestamp = Brand<number, 'EpochMs'>;
 export type Rev = Brand<number, 'Rev'>;

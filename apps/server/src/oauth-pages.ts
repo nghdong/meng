@@ -25,8 +25,6 @@ const TEXT = {
     consentTrust: 'Chỉ cho phép nếu bạn vừa tự thêm Meng vào AI của mình ở đó.',
     consentRead: 'Đọc từ và các lần tra',
     consentReadNote: 'Từ và đoạn văn đã tra, câu chứa nó, nghĩa và giải thích của Meng, tiêu đề trang và tên miền. Không có địa chỉ đầy đủ của trang.',
-    consentStatus: 'Đổi trạng thái từ',
-    consentStatusNote: 'Đang học, Đã thuộc, Bỏ qua. Bạn đổi lại được bất cứ lúc nào.',
     consentAccount: 'Sổ từ của {email}. Thu hồi bất cứ lúc nào ở mục Phiên đăng nhập của webapp.',
     consentDeny: 'Từ chối',
     consentAllow: 'Cho phép',
@@ -51,8 +49,6 @@ const TEXT = {
     consentTrust: 'Allow only if you just added Meng to your AI there yourself.',
     consentRead: 'Read your words and lookups',
     consentReadNote: 'The words and passages you looked up, their sentences, Meng\'s meanings and explanations, page titles and site names. Not the full address of a page.',
-    consentStatus: 'Change the status of a word',
-    consentStatusNote: 'Learning, Known, Skipped. You can change it back at any time.',
     consentAccount: 'The notebook of {email}. Revoke it at any time under Sessions in the webapp.',
     consentDeny: 'Deny',
     consentAllow: 'Allow',
@@ -97,7 +93,7 @@ export function farewellPage(locale: PageLocale, next: string): string {
 /** What an AI client asks for on `GET /oauth/agent/authorize`, shown after Google so the user sees which account and which AI.
  *  The heading names the host the answer goes to, which the client cannot fake; the name it registered with is anyone's pick, so it comes second.
  *  `host` is null for a loopback redirect, which any program on the computer can open. */
-export interface ConsentAsk { name: string; host: string | null; email: string; consent: string; status: boolean }
+export interface ConsentAsk { name: string; host: string | null; email: string; consent: string }
 export function consentPage(locale: PageLocale, ask: ConsentAsk): string {
   const t = TEXT[locale];
   const values = { name: ask.name, host: ask.host ?? t.consentLocal, email: ask.email };
@@ -109,7 +105,6 @@ export function consentPage(locale: PageLocale, ask: ConsentAsk): string {
     <form method="post" action="/oauth/agent/consent" class="card">
       <input type="hidden" name="consent" value="${escape(ask.consent)}">
       <label class="perm"><input type="checkbox" checked disabled><span><b>${escape(t.consentRead)}</b><small>${escape(t.consentReadNote)}</small></span></label>
-      ${ask.status ? `<label class="perm"><input type="checkbox" name="status" value="on" checked><span><b>${escape(t.consentStatus)}</b><small>${escape(t.consentStatusNote)}</small></span></label>` : ''}
       <small class="who">${escape(fill(t.consentAccount, values))}</small>
       <div class="row"><button name="decision" value="deny">${escape(t.consentDeny)}</button><button name="decision" value="allow" class="go">${escape(t.consentAllow)}</button></div>
     </form>`);
