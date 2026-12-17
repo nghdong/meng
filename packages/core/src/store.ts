@@ -6,6 +6,7 @@ import type { Account, AccountsTx, Grant } from './accounts.ts';
 import type { LedgerTx } from './billing.ts';
 import type { ActivityReads, ActivityTx } from './activity.ts';
 import type { ReportReads, ReportsTx } from './reports.ts';
+import type { AdminReads } from './admin.ts';
 
 type NotPromise<T> = T extends PromiseLike<unknown> ? never : T;
 
@@ -38,7 +39,7 @@ export interface VaultTx {
 }
 export interface LookupIndex { keys: LookupKeys; raw: string | null }
 
-export interface Reads extends ReportReads, ActivityReads {
+export interface Reads extends ReportReads, ActivityReads, AdminReads {
   account(user: UserId): Account | null;
   grantBySecret(secretHash: string): Grant | null;
   grant(id: GrantId): Grant | null;

@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import type { AdminOverview, AdminUser, Page, Timestamp } from '@meng/domain';
+import { adminWindow } from '@meng/core/admin';
+import { parseConfig } from '@meng/server';
+import type { Lane } from './kit.ts';
+import { T0, capture, env, events, guestToken, json, openLane, signIn, webSignIn } from './kit.ts';
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+const usage = { entries: [{ provider: 'anthropic', model: 'claude-haiku-5-5', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } }] };
+const look = async (lane: Lane, token: string, text: string) => {
+  const { last } = await events(await lane.send('POST', '/v1/lookups', { token, body: { capture: capture(text), force: false } }));
+  assert.equal((last.outcome as { kind: string }).kind, 'answered');
+};
+const overview = async (lane: Lane, cookie: string, range: string) => (await json(await lane.send('GET', `/v1/admin/overview?range=${range}`, { cookie }))).body as unknown as AdminOverview;
+const users = async (lane: Lane, cookie: string, query: string) => (await json(await lane.send('GET', `/v1/admin/users?${query}`, { cookie }))).body as unknown as Page<AdminUser>;
+
+async function seeded(): Promise<{ lane: Lane; admin: string; bob: string }> {
+  const lane = openLane({ MENG_ADMIN_EMAILS: ' Alice@Example.com ' });
+  const alice = await signIn(lane, 'alice');
+  await look(lane, alice.access, 'dog');
+  await look(lane, alice.access, 'home');
+  const guest = await guestToken(lane);
+  await look(lane, guest, 'ran');
+  assert.equal((await lane.send('POST', '/v1/usage', { token: await guestToken(lane), body: usage })).status, 204);
+  lane.now = T0 + HOUR_MS;
+  const bob = await webSignIn(lane, 'bob');
+  const admin = await webSignIn(lane, 'alice');
+  return { lane, admin, bob };
+}
+
+describe('Test 37: the admin page', () => {
+  test('only a webapp session of an account that MENG_ADMIN_EMAILS lists gets an answer; anyone else gets not_found', async () => {
+    const { lane, admin, bob } = await seeded();
+    const alice = await signIn(lane, 'alice');
+    for (const options of [{ cookie: bob }, { token: alice.access }, { token: await guestToken(lane) }, {}]) {
+      for (const path of ['/v1/admin/overview?range=day', '/v1/admin/users?range=day']) {
+        const { status, body } = await json(await lane.send('GET', path, options));
+        assert.ok(status === 404 || status === 401, `${path} answered ${status}`);
+        if ('cookie' in options || 'token' in options) assert.equal((body.error as { code: string }).code, status === 404 ? 'not_found' : 'unauthenticated');
+      }
+    }
+    assert.equal((await lane.send('GET', '/v1/admin/overview?range=day', { cookie: admin })).status, 200);
+    const off = openLane();
+    const offAdmin = await webSignIn(off, 'alice');
+    assert.equal((await off.send('GET', '/v1/admin/overview?range=day', { cookie: offAdmin })).status, 404, 'with no MENG_ADMIN_EMAILS nobody is an admin');
+    assert.equal((await lane.send('GET', '/v1/admin/overview?range=year', { cookie: admin })).status, 422);
+  });
+
+  test('the overview counts lookups, people and cost per hour of today and per day, from the ledger and the guest reports', async () => {
+    const { lane, admin } = await seeded();
+    const day = await overview(lane, admin, 'day');
+    assert.deepEqual([day.firstDay, day.lastDay, day.buckets.length, day.buckets[0].start], ['2026-11-22', '2026-11-22', 24, Date.UTC(2026, 10, 22)]);
+    assert.deepEqual(day.totals.lookups, { users: 2, guests: 1 });
+    assert.deepEqual(day.totals.people, { users: 1, guests: 1 });
+    assert.equal(day.totals.guestsOwnKey, 1);
+    assert.ok(day.totals.costMicroUsd > 0);
+    assert.equal(day.totals.units, 3);
+    assert.deepEqual(day.accounts, { total: 2, joined: 2 });
+    assert.deepEqual(day.buckets[10].lookups, { users: 2, guests: 1 });
+    assert.equal(day.buckets.filter((bucket) => bucket.lookups.users + bucket.lookups.guests > 0).length, 1);
+    assert.ok(day.buckets.every((bucket) => bucket.seen === null && bucket.guestsOwnKey === 0));
+    assert.deepEqual(day.seenToday, { users: 1, guests: 2, runs: 1 }, 'live, before any flush: alice (twice) and the two guests');
+    assert.deepEqual(day.budget, { period: '2026-11', used: 3, limit: 100000 });
+    assert.equal(day.personalPerDay, 1000);
+
+    lane.now = T0 + 3 * DAY_MS;
+    const week = await overview(lane, admin, 'week');
+    assert.deepEqual([week.firstDay, week.lastDay, week.buckets.length], ['2026-11-19', '2026-11-25', 7]);
+    assert.deepEqual(week.buckets[3].lookups, { users: 2, guests: 1 });
+    assert.equal(week.buckets[3].guestsOwnKey, 1);
+    assert.deepEqual(week.buckets[3].seen, { users: 1, guests: 2 });
+    assert.deepEqual(week.buckets[6].seen, { users: 1, guests: 0 }, 'today: the admin who asked');
+    assert.deepEqual(week.accounts, { total: 2, joined: 2 });
+    assert.equal((await overview(lane, admin, 'month')).buckets.length, 30);
+    assert.deepEqual((await overview(lane, admin, 'day')).totals.lookups, { users: 0, guests: 0 });
+  });
+
+  test('the users page sorts by lookups, holds counts and never what anyone looked up, and pages', async () => {
+    const { lane, admin } = await seeded();
+    const response = await lane.send('GET', '/v1/admin/users?range=day', { cookie: admin });
+    const text = await response.text();
+    assert.ok(!/dog|home|example\.com\/a/.test(text.replace(/alice@example\.com|bob@example\.com/g, '')), 'no looked-up text or page reaches the admin');
+    const { items, next } = JSON.parse(text) as Page<AdminUser>;
+    assert.equal(next, null);
+    assert.deepEqual(items.map((item) => item.email), ['alice@example.com', 'bob@example.com']);
+    const [alice, bob] = items;
+    assert.deepEqual({ ...alice, user: '', series: alice.series.length, costMicroUsd: alice.costMicroUsd > 0 }, {
+      user: '', email: 'alice@example.com', joinedAt: alice.joinedAt, lastActiveAt: T0 + HOUR_MS, devices: { extension: 1, web: 1 },
+      lookups: 2, ownKey: 0, units: 2, costMicroUsd: true, usedToday: 2, saved: 2, bytes: alice.bytes, series: 24,
+    });
+    assert.equal(alice.series[10], 2);
+    assert.deepEqual([bob.lookups, bob.saved, bob.devices, bob.series.every((count) => count === 0)], [0, 0, { extension: 0, web: 1 }, true]);
+
+    const first = await users(lane, admin, 'range=week&limit=1');
+    assert.deepEqual([first.items.map((item) => item.email), first.next], [['alice@example.com'], '1']);
+    assert.equal(first.items[0].series.length, 7);
+    const second = await users(lane, admin, `range=week&limit=1&cursor=${first.next}`);
+    assert.deepEqual([second.items.map((item) => item.email), second.next], [['bob@example.com'], '2']);
+    assert.deepEqual((await users(lane, admin, 'range=week&limit=1&cursor=2')).items, []);
+    assert.equal((await lane.send('GET', '/v1/admin/users?range=week&cursor=x', { cookie: admin })).status, 422);
+  });
+
+  test('MENG_ADMIN_EMAILS is a list of emails, lowercased, empty by default', () => {
+    assert.deepEqual(parseConfig(env()).admins, []);
+    assert.deepEqual(parseConfig(env({ MENG_ADMIN_EMAILS: 'A@B.org, c@d.vn,,a@b.org' })).admins, ['a@b.org', 'c@d.vn']);
+    assert.throws(() => parseConfig(env({ MENG_ADMIN_EMAILS: 'đông' })), /MENG_ADMIN_EMAILS must list email addresses/);
+  });
+
+  test('a window covers whole UTC days: today by the hour, or the last 7 or 30 days', () => {
+    const now = (Date.UTC(2026, 11, 17, 13, 27) as Timestamp);
+    assert.deepEqual(adminWindow('day', now), { range: 'day', from: Date.UTC(2026, 11, 17), to: Date.UTC(2026, 11, 18), bucketMs: HOUR_MS, buckets: 24, firstDay: '2026-12-17', lastDay: '2026-12-17' });
+    assert.deepEqual(adminWindow('week', now), { range: 'week', from: Date.UTC(2026, 11, 11), to: Date.UTC(2026, 11, 18), bucketMs: DAY_MS, buckets: 7, firstDay: '2026-12-11', lastDay: '2026-12-17' });
+    assert.equal(adminWindow('month', now).firstDay, '2026-11-18');
+  });
+});

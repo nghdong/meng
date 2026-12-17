@@ -47,7 +47,7 @@ export type BackgroundNotice =
   | { type: 'marks_changed'; pages: PageKey[] | 'all' }
   | { type: 'prefs_changed'; prefs: ExtensionPrefs };
 
-export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'account'>]: { type: 'call'; method: M; args: Parameters<Meng[M]> } }[Exclude<keyof Meng, 'lookup' | 'onChange' | 'account'>]
+export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'admin'>]: { type: 'call'; method: M; args: Parameters<Meng[M]> } }[Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'admin'>]
   | { [M in keyof Meng['account']]: { type: 'call'; method: `account.${M}`; args: Parameters<Meng['account'][M]> } }[keyof Meng['account']];
 
 /** Without the `tabs` permission the panel sees a tab's id but not its URL, so it cannot tell which kind of surface the tab holds.

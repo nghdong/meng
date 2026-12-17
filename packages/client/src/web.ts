@@ -75,5 +75,9 @@ export function createWebMeng(opts: { baseUrl: string; build?: string; fetch?: t
     importEntities: (entities) => call('POST /v1/vault/import', { entities }),
     budget: () => call('GET /v1/budget', null),
     config: () => call('GET /v1/config', null),
+    admin: {
+      overview: (range) => call('GET /v1/admin/overview', { range }),
+      users: (query) => call('GET /v1/admin/users', query),
+    },
   };
 }

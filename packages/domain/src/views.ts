@@ -1,6 +1,6 @@
 import type {
   ChangeResult, ClientId, ContractId, DictionaryEntry, DictionarySourceId, Digest, DraftResult, Entity, EntityFamily, ErrorCode, GrantId, IgnoreRule,
-  ImportEntity, LemmaKey, Lookup, LookupId, MengError, Open, ProviderId, QuotaConfig, Rev, Timestamp, TokenUsage, Word, WordKey, WordStatus,
+  ImportEntity, LemmaKey, Lookup, LookupId, MengError, Open, ProviderId, QuotaConfig, Rev, Timestamp, TokenUsage, UserId, Word, WordKey, WordStatus,
 } from './model.ts';
 
 type Brand<T, B extends string> = T & { readonly __brand: B };
@@ -86,6 +86,33 @@ export interface Me { principal: { kind: 'guest' } | { kind: 'user'; email: stri
 /** `agent`: for an 'mcp' grant, the name the AI gave when it registered and the host it returns to, else null. */
 export interface GrantView { id: GrantId; client: Open<ClientId>; agent: { name: string; host: string } | null; createdAt: Timestamp; lastUsedAt: Timestamp; current: boolean }
 export interface Budget { period: string; used: number; limit: number }
+
+/** The periods of the admin page, in UTC days like every quota: `day` is today, `week` the last 7 days and `month` the last 30, today included. */
+export type AdminRange = 'day' | 'week' | 'month';
+export interface AdminSplit { users: number; guests: number }
+/** One bar of the admin page: an hour of today for `day`, a day otherwise. `lookups` and `people` come from the ledger: signed-in users with either
+ *  payer, and guests on Meng's quota. `guestsOwnKey` counts the lookups that guests on their own key reported, known only per day (0 for an hour).
+ *  `seen` is the active people count of that day, and null for an hour. `costMicroUsd` is what Meng's key cost; a user's own key costs Meng nothing. */
+export interface AdminBucket { start: Timestamp; lookups: AdminSplit; guestsOwnKey: number; people: AdminSplit; seen: AdminSplit | null; units: number; costMicroUsd: number }
+/** `seenToday` counts today's people with any signed call, the counts not yet written included; `runs` above 1 means it is an upper bound.
+ *  `budget` and `personalPerDay` are null on an instance with no project key. */
+export interface AdminOverview {
+  range: AdminRange; now: Timestamp; firstDay: string; lastDay: string;
+  accounts: { total: number; joined: number };
+  totals: { lookups: AdminSplit; guestsOwnKey: number; people: AdminSplit; units: number; costMicroUsd: number };
+  buckets: AdminBucket[];
+  seenToday: AdminSplit & { runs: number };
+  budget: Budget | null;
+  personalPerDay: number | null;
+}
+export interface AdminUsersQuery { range: AdminRange; cursor: string | null; limit: number }
+/** One account on the admin page. It holds counts, never what the person looked up. `lastActiveAt` is the last use of any of its sessions,
+ *  `devices` its live sessions per client, `usedToday` the units of today's quota, `saved` the lookups its vault keeps, and `series` its lookups
+ *  in each bucket of the overview of the same range. */
+export interface AdminUser {
+  user: UserId; email: string | null; joinedAt: Timestamp; lastActiveAt: Timestamp | null; devices: { extension: number; web: number };
+  lookups: number; ownKey: number; units: number; costMicroUsd: number; usedToday: number; saved: number; bytes: number; series: number[];
+}
 /** `api.features`: names of parts added to /v1 after its first release. A client calls a new part only when the server lists it here.
  *  `payers.project`: the instance has a project key, so quota lookups exist. When it is false the client offers only BYOK, and `quota` is null. */
 export interface RemoteConfig {

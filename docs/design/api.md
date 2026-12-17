@@ -85,7 +85,11 @@
 | `POST /v1/reports` | guest, user | `ReportDraft` → `ReportReceipt`. The body cap is `BATCH.reportBytes`, not 1 MiB. See "Reports" | each call keeps one more report |
 | `DELETE /v1/reports/{id}` | guest, user | → `204`. Deletes a report the caller sent. Another sender's code, or a code that does not exist → `404 not_found` | calling again → `404` |
 | `GET /v1/config` | public | → `RemoteConfig`; `lookupsKept` (since PR 13) is how many lookups an account keeps, 0 for all, and an older server leaves it out | read-only |
+| `GET /v1/admin/overview?range` | admin | `range` is `day`, `week` or `month` → `AdminOverview`: the totals and the bars of the admin page. See "The admin page" | read-only |
+| `GET /v1/admin/users?range&cursor&limit` | admin | → a page of `AdminUser`, by lookups in the range, then by last use | read-only |
 | `GET /healthz` | public | → `200` when the server can open the store | read-only |
+
+An admin is a webapp session (the cookie, never a token) of an account whose verified Google email `MENG_ADMIN_EMAILS` lists. Every other caller, a signed-in user included, gets `404 not_found`, as if the route did not exist.
 
 Every read route of the webapp (`words`, `lookups`, `ignore-rules`) calls the `LibraryReads` of `Store.read`, the same interface that the extension calls on the replica. There is no separate endpoint for dictionary entries. Entries that the device fetched itself go up through `POST /v1/vault/import` and come down through sync.
 
@@ -254,3 +258,12 @@ A signed-in user connects their own AI (Claude, ChatGPT, or any MCP client) to t
 **The token.** An AI client's access token is a JWT with `typ` 'agent'. `authenticate` refuses it, so it opens no `/v1` route, and `/mcp` takes no other token. At every call `/mcp` also reads the grant, so revoking it in the webapp stops the AI at its next call, not at the token's expiry. The grant's `lastUsedAt` moves once a day, and 180 days without use end it, as for the other sessions. `GET /v1/grants` lists it with `agent`, the name the AI registered with and the host it returns to.
 
 **The tools.** `TOOLS` has three, all read-only. `list_words`, `get_word` and `list_lookups` read through the `LibraryReads` of `Store.read`, at most `TOOL_PAGE` rows a call. A word reaches the AI without its status, because the screens do not show status until review exists. A page reaches the AI as its title and its host only, never its full URL, because an address can name a private document. A fault in a tool's input, an unknown word or an unknown tool is a tool result with `isError`, which the AI reads; an unknown method is a JSON-RPC error. Every call spends the `read` bucket of its grant, not of the account, so a busy AI never slows the user's extension. The metadata, registration, token and unauthenticated `/mcp` calls come from the AI's own servers, which many users share, so they spend the `agent` bucket of the address, not `anonymous`; the authorize and consent steps run in the user's browser and spend `anonymous`.
+
+## The admin page (`#/admin` of the webapp)
+
+The owner of an instance sees who uses it and how, without a terminal. The page reads the two admin routes and nothing else.
+
+- **What it shows.** Six numbers: people who looked up, lookups, people using Meng today, what Meng's key cost, the month's budget and the accounts. A bar per hour of today, or per day of the last 7 or 30 days, splits lookups between accounts and guests, and its tooltip adds the people, the guests on their own key, the people seen that day and the cost. A row per account gives its email, when it joined and was last used, its live sessions per client, its lookups with a bar per hour or day, today's quota, the lookups its vault keeps and its cost.
+- **What it never shows.** What anyone looked up: no text, sentence, page or answer reaches the admin routes, only counts.
+- **Days.** UTC days, like the daily quota and `meng stats`, so the numbers agree with what limits people. The page names the local time at which a day starts.
+- **Sources.** Lookups, people and cost come from `ledger` (`AdminReads`), so they are exact across restarts, and cover signed-in users on either payer and guests on Meng's quota. Guests on their own key come from `usage_daily`, per day only. "Using Meng" comes from `activity` plus what `ActivityCounter` has not written yet (`ActivityCounter.pending`).

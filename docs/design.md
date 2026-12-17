@@ -30,14 +30,15 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `Capture`, `Lookup`, `LookupDraft`, `Entity`, `ChangeBody`, `ImportEntity`, `ERRORS`, `LIMITS`, `deriveKeys`, `pageKeyOf`, `entityStamp`, `entityBytes` | [`packages/domain/src/model.ts`](../packages/domain/src/model.ts) |
 | `decideRecall`, `assignLemma`, `reduceChange`, `mergeImported`, `replacesEntry`, `ignoreRulesFor`, `bestPerPlace` | [`packages/domain/src/rules.ts`](../packages/domain/src/rules.ts) |
 | `ReportDraft`, `ReportReceipt`, `ReportDetail`, `ReportImage`, `REPORT_LIMITS`, `reportImageTypeOf` | [`packages/domain/src/report.ts`](../packages/domain/src/report.ts) |
-| `LibraryReads`, `SyncPage`, `VaultHead`, `LookupEvent`, `DraftVerdict`, `ImportResult`, `ExportPage`, `UsageReport`, `RemoteConfig` | [`packages/domain/src/views.ts`](../packages/domain/src/views.ts) |
+| `LibraryReads`, `SyncPage`, `VaultHead`, `LookupEvent`, `DraftVerdict`, `ImportResult`, `ExportPage`, `UsageReport`, `RemoteConfig`, `AdminOverview`, `AdminUser` | [`packages/domain/src/views.ts`](../packages/domain/src/views.ts) |
 | `Store`, `Tx`, `VaultTx`, `Reads` | [`packages/core/src/store.ts`](../packages/core/src/store.ts) |
 | `Vault`, `VaultRules`, `createVault`, `commitDraft`, `pullPage` | [`packages/core/src/vault.ts`](../packages/core/src/vault.ts) |
 | `runLookup`, `openGate`, `closeGate` | [`packages/core/src/lookup.ts`](../packages/core/src/lookup.ts) |
 | `LedgerTx`, `gatesOf`, `reserve`, `settle`, `release`, `closeStale`, `recordByok`, `recordGuestUsage` | [`packages/core/src/billing.ts`](../packages/core/src/billing.ts) |
 | `AccountsTx`, `Grant`, `quotaKeyOf`, `userIdOf` | [`packages/core/src/accounts.ts`](../packages/core/src/accounts.ts) |
 | `ReportsTx`, `ReportReads`, `StoredReport`, `fileReport`, `withdrawReport`, `senderOf` | [`packages/core/src/reports.ts`](../packages/core/src/reports.ts) |
-| `ActivityTx`, `ActivityReads`, `ActivityCounts`, `ActivityCounter`, `periodsOf`, `daysOf` | [`packages/core/src/activity.ts`](../packages/core/src/activity.ts) |
+| `ActivityTx`, `ActivityReads`, `ActivityCounts`, `ActivityCounter`, `ActivityFlush`, `ActivityKeys`, `periodsOf`, `daysOf` | [`packages/core/src/activity.ts`](../packages/core/src/activity.ts) |
+| `AdminReads`, `AdminWindow`, `adminWindow`, `adminOverview` | [`packages/core/src/admin.ts`](../packages/core/src/admin.ts) |
 | `buildPrompt`, `parseAnswer`, `ExplainEvent` | [`packages/prompt/src/index.ts`](../packages/prompt/src/index.ts) |
 | `ProviderAdapter`, `explain` | [`packages/providers/src/index.ts`](../packages/providers/src/index.ts) |
 | `Routes`, `BATCH`, `chunk`, `parseRequest`, `readResponse` | [`packages/wire/src/index.ts`](../packages/wire/src/index.ts) |
@@ -90,7 +91,7 @@ Two intentions guide the choices below:
 - Mobile, and lookups in the webapp.
 - A history screen in the extension. `Meng.history` returns a time-ordered history with search and a page filter, and only the webapp shows one, to a signed-in user.
 - A control that fixes a lemma, a control that hides a lookup, and a list of ignore rules. `Meng.change` accepts `lookup.lemma` and `lookup.hidden`. The webapp sends `lookup.hidden` only to show again a lookup an older version hid. The screens send `ignore.rule` (the side panel) and `lookup.erase` (the webapp), and the extension erases through `Meng.discard`.
-- Five methods of the extension's `Meng`: `importEntities`, `budget`, `account.delete`, `account.grants` and `account.revokeGrant` throw `not implemented`. The webapp's `Meng` has all five. The extension's `account.me` asks `GET /v1/me` with the session's token, or with the guest token on a device with no session, so Options can show the lookups left.
+- Seven methods of the extension's `Meng`: `importEntities`, `budget`, `account.delete`, `account.grants`, `account.revokeGrant`, `admin.overview` and `admin.users` throw `not implemented`. The webapp's `Meng` has all seven; the two `admin` methods answer only the accounts that `MENG_ADMIN_EMAILS` names ([api.md](design/api.md), "The admin page"). The extension's `account.me` asks `GET /v1/me` with the session's token, or with the guest token on a device with no session, so Options can show the lookups left.
 - Top-ups, and paying for someone else. The v1 client reads `Receipt.payer` as an open list (`Open`), so a new payer does not break sync.
 - A budget in USD. v1 caps spending with a monthly unit cap (`QuotaConfig.projectPerMonth`) and publishes the amount used at `GET /v1/budget`.
 - Running on Cloudflare.
@@ -191,7 +192,7 @@ Each piece of state and its only writer:
 | The ledger, budget counters | `reserve`, `settle`, `release`, `closeStale`, and `recordByok`. `openGate`, `closeGate`, and `commitDraft` call them inside `Store.write`. The `serve` command of `run` also calls `closeStale` once at start-up | read through `GET /v1/me` and `GET /v1/budget` |
 | Guest usage counters | `recordGuestUsage`, which the `POST /v1/usage` route calls inside `Store.write` | the operator reads them with the `meng usage` command |
 | Reports ("Báo lỗi hoặc góp ý") | `fileReport` and `withdrawReport`, which the report routes call inside `Store.write`. `fileReport` also purges reports older than `REPORT_LIMITS.keepDays`, and so does `serve`, at start-up and every 6 hours. Deleting an account deletes its reports | the operator reads them with the `meng reports` command |
-| Active people counters | `serve`, every 5 minutes and on stop, through `App.flushActivity` and `Tx.activity`. The keys of the people seen stay in the memory of `ActivityCounter`; only the numbers are written. It is the one writer besides the routes that calls `Store.write` directly, and it touches no vault | the operator reads them with the `meng stats` command, next to the exact counts of `Reads.ledgerPeople` |
+| Active people counters | `serve`, every 5 minutes and on stop, through `App.flushActivity` and `Tx.activity`. `ActivityCounter` holds the people seen as fingerprints, never keys; the numbers go to `activity`, and the fingerprints of the current periods to `activity_keys` in the same transaction, so the next run takes them back. It is the one writer besides the routes that calls `Store.write` directly, and it touches no vault | the operator reads them with the `meng stats` command, next to the exact counts of `Reads.ledgerPeople`, and on the admin page of the webapp |
 | Accounts, identities, sessions | the sign-in, token exchange, revocation, and account deletion routes of `apps/server`, the OAuth routes for AI clients among them, through `Tx.accounts` inside `Store.write` | read through `GET /v1/me` and `GET /v1/grants` |
 | The device session, the replica, drafts, the change queue | `DeviceStore`, one transaction per method | the content script and the extension pages read through `Meng` |
 | Tokens, BYOK keys, preferences | `apps/extension`, in `chrome.storage.local` | `@meng/client` reads them through `AuthDriver` and `PrefsDriver`. BYOK keys never leave the device, because the `Routes` table has no field that holds a key |
@@ -280,6 +281,7 @@ The DDL is the first element of `MIGRATIONS` in [`store-sqlite`](../packages/sto
 | `usage_daily` | `(day, provider, model)` | the count and the four token counts of the BYOK lookups that guests report |
 | `closed_accounts` | `quota_key` | the number of accounts that an identity has deleted |
 | `activity` | `period` | for one UTC day (`2026-12-15`), ISO week (`2026-W51`) or month (`2026-12`): how many different users and guest tokens made a signed call, how many made a lookup that went through, and how many server runs counted them (`runs`) |
+| `activity_keys` | `(period, kind, key)` | the fingerprint of each person seen (`seen`) or who looked up (`lookup`) in a current period: `u:` or `g:` and an HMAC of the period and the principal key under the signing key. Deleted once the period is over |
 
 Notes on invariants:
 
@@ -288,7 +290,7 @@ Notes on invariants:
 - `lookups.facts` has no `UPDATE` statement except the erase. Only `lemma`, `hidden`, and `rev` are updated. `raw` is the raw text of the answer. It stays on the server and is not synced. `answer` in `facts` is its parsed form, and it can be rebuilt when the parser is wrong.
 - The fingerprint of an entity family is the sum of `entityStamp` over every row of that family. Each write function of `VaultTx` moves it in the same transaction. The last sync page carries it to the device (section 3.3).
 - No row of the four entity tables is deleted while the account exists. An erased lookup leaves a tombstone. A removed ignore rule is a row with `ignored` equal to 0.
-- Deleting an account deletes its `users` row, and every table that points at it follows. `ledger`, `funds`, and `closed_accounts` do not point at `users`, because they are owned by a `QuotaKey`. `usage_daily` and `activity` belong to no one.
+- Deleting an account deletes its `users` row, and every table that points at it follows. `ledger`, `funds`, and `closed_accounts` do not point at `users`, because they are owned by a `QuotaKey`. `usage_daily`, `activity` and `activity_keys` belong to no one: the fingerprint of a deleted account stays until its period ends, and nothing in the file links it to the account.
 - `ledger` has one row for each AI call the project pays for, and one row for each BYOK lookup of a signed-in user. A guest BYOK lookup has no row there. It only adds to `usage_daily`.
 - `ledger.day` and `ledger.at` come from the server clock. The server does not compare a lookup `id` with its clock, so a device with a wrong clock can still look things up.
 
@@ -441,6 +443,7 @@ Each `store-idb` transaction does `await` only on its own IndexedDB requests. An
 | Sync, pull | `pullPage` → `Reads.changedSince`, the union of four ranges by `rev`, with `VaultHead` in the same snapshot | 1 row read when nothing is new |
 | Export | The webapp uses `GET /v1/vault/export`, page by page in key order. The extension uses `reads.exportPage`, page by page in key order over the union of the replica, the drafts, and `local`. Each key gives exactly one row, even if the store changes during the export | everything, in pages |
 | Active people | the `meng stats` command calls `Reads.activity` with the last 30 days, 12 weeks and 12 months, each by key, and `Reads.ledgerPeople` for each of those periods, a range of `ix_ledger_day` | 54 rows, and the ledger rows of 12 months |
+| Admin page | `GET /v1/admin/overview` reads `ledger` in the window by `ix_ledger_day` twice (by bucket and in total), `usage_daily` and `activity` for at most 30 days, and `funds` for the month. `GET /v1/admin/users` reads `ledger` in the window by `ix_ledger_day`, and for each account of the page its grants, the count of its lookups and its `funds` row of today | the ledger rows of 30 days, and per account its grants and lookups |
 | Cost report | the `meng usage` command calls `Reads.usage`, which reads `ledger` by `ix_ledger_day` plus the `usage_daily` rows of that day | the number of AI calls that day |
 
 The word list groups at read time, over the data of one user. `lookups` is an ordinary table with a rowid, because its rows are a few KB long, and a rough measurement showed a table without rowid about nine times slower at 50,000 lookups. All write transactions run one after another in one process, and each transaction has only a few statements by key.

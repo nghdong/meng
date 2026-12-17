@@ -1,5 +1,5 @@
 import type {
-  Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
+  AdminBucket, AdminOverview, AdminRange, AdminSplit, AdminUser, AdminUsersQuery, Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
   Digest, DraftResult, DraftVerdict, Entity, ErasedLookup, ErrorCode, ExportHeader, ExportPage, FundView, GrantId, GrantView, IgnoreRule, ImportEntity,
   ImportResult, Json, LemmaKey, Lookup, LookupDraft, LookupEvent, LookupId, LookupOutcome, LookupQuery, Me, MengError, Page, PageRef, ProviderId, PushDraftsResult,
   QuotaConfig, Receipt, RemoteConfig, ReportDetail, ReportDraft, ReportId, ReportImage, ReportReceipt, Rev, SyncCursor, SyncPage, TextQuoteAnchor, Timestamp, TokenUsage, UsageReport, UserId, VaultHead, Word, WordDetail,
@@ -27,6 +27,8 @@ export interface Routes {
   'POST /v1/reports': { request: ReportDraft; response: ReportReceipt };
   'DELETE /v1/reports/{id}': { request: { id: ReportId }; response: null };
   'GET /v1/config': { request: null; response: RemoteConfig };
+  'GET /v1/admin/overview': { request: { range: AdminRange }; response: AdminOverview };
+  'GET /v1/admin/users': { request: AdminUsersQuery; response: Page<AdminUser> };
   'POST /oauth/token': { request: TokenRequest; response: TokenResponse };
   'POST /oauth/revoke': { request: null; response: null };
 }
@@ -498,6 +500,24 @@ const reportDraft = object<ReportDraft>({
   details: array(object<ReportDetail>({ key: str(REPORT_LIMITS.detailKey), value: str(REPORT_LIMITS.detailValue) }), REPORT_LIMITS.details),
   images: array(reportImage, REPORT_LIMITS.images),
 });
+const adminRange = oneOf<AdminRange>({ day: true, week: true, month: true });
+const adminSplit = object<AdminSplit>({ users: num, guests: num });
+const budget = object<Budget>({ period: openString, used: num, limit: num });
+const adminOverview = object<AdminOverview>({
+  range: adminRange, now: timestamp, firstDay: openString, lastDay: openString,
+  accounts: object<AdminOverview['accounts']>({ total: num, joined: num }),
+  totals: object<AdminOverview['totals']>({ lookups: adminSplit, guestsOwnKey: num, people: adminSplit, units: num, costMicroUsd: num }),
+  buckets: array(object<AdminBucket>({
+    start: timestamp, lookups: adminSplit, guestsOwnKey: num, people: adminSplit, seen: nullable(adminSplit), units: num, costMicroUsd: num,
+  })),
+  seenToday: object<AdminOverview['seenToday']>({ users: num, guests: num, runs: num }),
+  budget: nullable(budget), personalPerDay: nullable(num),
+});
+const adminUser = object<AdminUser>({
+  user: str<UserId>(), email: nullable(openString), joinedAt: timestamp, lastActiveAt: nullable(timestamp),
+  devices: object<AdminUser['devices']>({ extension: num, web: num }), lookups: num, ownKey: num, units: num, costMicroUsd: num, usedToday: num,
+  saved: num, bytes: num, series: array(num),
+});
 const tokenRequest = tagged<TokenRequest, 'grant_type'>('grant_type', {
   authorization_code: object({ grant_type: literal('authorization_code'), code: openString, code_verifier: openString }),
   refresh_token: object({ grant_type: literal('refresh_token'), refresh_token: openString }),
@@ -607,10 +627,15 @@ const ROUTES: { [R in RouteName]: RouteCodec<R> } = {
   'POST /v1/me/delete': { request: { in: 'body', decode: object({ confirm: literal('delete') }) }, response: { in: 'none' } },
   'GET /v1/grants': { request: { in: 'none' }, response: { in: 'body', decode: array(grantView) } },
   'DELETE /v1/grants/{id}': { request: { in: 'path', shape: { id: refine(str<GrantId>(), (id) => id !== '', 'empty grant id') } }, response: { in: 'none' } },
-  'GET /v1/budget': { request: { in: 'none' }, response: { in: 'body', decode: object<Budget>({ period: openString, used: num, limit: num }) } },
+  'GET /v1/budget': { request: { in: 'none' }, response: { in: 'body', decode: budget } },
   'POST /v1/reports': { request: { in: 'body', decode: reportDraft }, response: { in: 'body', decode: object<ReportReceipt>({ id: str<ReportId>(), keptUntil: timestamp }) } },
   'DELETE /v1/reports/{id}': { request: { in: 'path', shape: { id: refine(str<ReportId>(), (id) => /^M-[0-9A-Z]{6}$/.test(id), 'expected a report code') } }, response: { in: 'none' } },
   'GET /v1/config': { request: { in: 'none' }, response: { in: 'body', decode: remoteConfig } },
+  'GET /v1/admin/overview': { request: { in: 'query', shape: { range: param(adminRange) } }, response: { in: 'body', decode: adminOverview } },
+  'GET /v1/admin/users': {
+    request: { in: 'query', shape: { range: param(adminRange), cursor: cursorParam(), limit: limitParam } },
+    response: { in: 'body', decode: page(adminUser) },
+  },
   'POST /oauth/token': { request: { in: 'body', decode: tokenRequest }, response: { in: 'body', decode: tokenResponse } },
   'POST /oauth/revoke': { request: { in: 'none' }, response: { in: 'none' } },
 };

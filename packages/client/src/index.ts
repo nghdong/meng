@@ -1,5 +1,5 @@
 import type {
-  Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView,
+  AdminOverview, AdminRange, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView,
   IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig,
   ReportDraft, ReportId, ReportReceipt, TextQuoteAnchor, Timestamp, WordKey, WordStatus,
 } from '@meng/domain';
@@ -24,6 +24,11 @@ export interface MengLibrary extends LibraryReads {
   importEntities(entities: ImportEntity[]): Promise<ImportResult>;
   budget(): Promise<Budget>;
   config(): Promise<RemoteConfig>;
+  /** Webapp only, and only for an account that the server lists in `MENG_ADMIN_EMAILS`: anyone else gets 'not_found'. */
+  admin: {
+    overview(range: AdminRange): Promise<AdminOverview>;
+    users(query: AdminUsersQuery): Promise<Page<AdminUser>>;
+  };
 }
 export type ChangeOutcome = ChangeResult | { id: ChangeId; status: 'queued' };
 

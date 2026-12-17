@@ -5,6 +5,7 @@ import { Spinner } from '@meng/ui/components/spinner';
 import type { Locale, MessageKey } from '@meng/ui/i18n';
 import type { Route } from './route.ts';
 import { hrefOf, routeOf } from './route.ts';
+import { AdminScreen } from './screens/admin.tsx';
 import { DataScreen } from './screens/data.tsx';
 import { HistoryScreen } from './screens/history.tsx';
 import { AiScreen } from './screens/ai.tsx';
@@ -31,6 +32,8 @@ const NAV: Array<{ route: Route; label: MessageKey; screens: Route['screen'][] }
   { route: { screen: 'sessions' }, label: 'nav.sessions', screens: ['sessions'] },
   { route: { screen: 'data' }, label: 'nav.data', screens: ['data'] },
 ];
+/** Shown only to an account the server answers on the admin routes. */
+const ADMIN_NAV: (typeof NAV)[number] = { route: { screen: 'admin' }, label: 'nav.admin', screens: ['admin'] };
 
 export function App({ meng }: { meng: MengLibrary }) {
   const [session, setSession] = useState<Session>({ kind: 'loading' });
@@ -38,6 +41,7 @@ export function App({ meng }: { meng: MengLibrary }) {
   const [t, setLocale] = useLocale();
   const signedOut = useCallback((code: string | null) => setSession({ kind: 'signed_out', code }), []);
   const web = useMemo<Web>(() => ({ meng, signedOut }), [meng, signedOut]);
+  const [admin, setAdmin] = useState(false);
 
   useEffect(() => {
     meng.account.me().then(
@@ -45,17 +49,24 @@ export function App({ meng }: { meng: MengLibrary }) {
       (error: unknown) => setSession({ kind: 'signed_out', code: codeOf(error) }),
     );
   }, [meng]);
+  useEffect(() => {
+    if (session.kind !== 'signed_in') return;
+    let current = true;
+    meng.admin.overview('day').then(() => { if (current) setAdmin(true); }, () => { if (current) setAdmin(false); });
+    return () => { current = false; };
+  }, [meng, session.kind]);
+  const nav = admin || route.screen === 'admin' ? [...NAV, ADMIN_NAV] : NAV;
 
   return (
     <LocaleContext value={t}>
-      <div data-meng-web className="isolate mx-auto flex min-h-svh max-w-3xl flex-col gap-6 p-4 sm:p-8">
+      <div data-meng-web className={`isolate mx-auto flex min-h-svh flex-col gap-6 p-4 sm:p-8 ${route.screen === 'admin' && session.kind === 'signed_in' ? 'max-w-6xl' : 'max-w-3xl'}`}>
         {session.kind === 'loading' && <div className="flex justify-center p-8"><Spinner /></div>}
         {session.kind === 'signed_out' && <SignIn meng={meng} code={session.code} onLocale={setLocale} />}
         {session.kind === 'signed_in' && (
           <WebContext value={web}>
             <header className="flex flex-wrap items-center justify-between gap-3">
               <nav className="flex flex-wrap gap-1">
-                {NAV.map(({ route: target, label, screens }) => (
+                {nav.map(({ route: target, label, screens }) => (
                   <a key={label} className={buttonVariants({ variant: screens.includes(route.screen) ? 'secondary' : 'ghost' })} href={hrefOf(target)} data-meng-nav={target.screen}>
                     {t(label)}
                   </a>
@@ -73,6 +84,7 @@ export function App({ meng }: { meng: MengLibrary }) {
               {route.screen === 'ai' && <AiScreen />}
               {route.screen === 'sessions' && <SessionsScreen />}
               {route.screen === 'data' && <DataScreen />}
+              {route.screen === 'admin' && <AdminScreen />}
             </main>
           </WebContext>
         )}

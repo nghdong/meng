@@ -7,6 +7,7 @@ import { userIdOf } from '@meng/core/accounts';
 import type { Account, AccountsTx, AgentGrant, Grant } from '@meng/core/accounts';
 import type { LedgerTx } from '@meng/core/billing';
 import type { ActivityReads, ActivityRow, ActivityTx, LedgerPeople } from '@meng/core/activity';
+import type { AdminReads, AdminWindow, LedgerTotals } from '@meng/core/admin';
 import type { ReportReads, ReportSummary, ReportsTx, StoredReport } from '@meng/core/reports';
 import type {
   ChangeBody, ChangeId, ClientId, ContractId, Digest, DictionaryEntry, Entity, EntityFamily, ErasedLookup, GrantId, GuestId, IgnoreRule, ImportEntity,
@@ -171,6 +172,7 @@ CREATE TABLE report_images (
 ) STRICT, WITHOUT ROWID;`,
 `ALTER TABLE grants ADD COLUMN agent TEXT;`,
 "CREATE INDEX ix_lookups_live ON lookups (user_id, facts ->> '$.committedAt', id) WHERE erased_at IS NULL;",
+`CREATE TABLE activity_keys (period TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (period, kind, key)) STRICT, WITHOUT ROWID;`,
 ];
 
 /** On macOS, Bun uses the system SQLite, which keeps the `-wal` and `-shm` files after the last close unless this is off. */
@@ -440,6 +442,10 @@ function activityOn(sql: Sql): ActivityTx {
        ON CONFLICT (period) DO UPDATE SET seen_users = seen_users + excluded.seen_users, seen_guests = seen_guests + excluded.seen_guests,
          lookup_users = lookup_users + excluded.lookup_users, lookup_guests = lookup_guests + excluded.lookup_guests, runs = runs + excluded.runs`,
       period, counts.seenUsers, counts.seenGuests, counts.lookupUsers, counts.lookupGuests, counts.runs),
+    remember({ period, kind, keys }) {
+      for (const key of keys) sql.run('INSERT INTO activity_keys (period, kind, key) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', period, kind, key);
+    },
+    forget: (current) => sql.run(`DELETE FROM activity_keys WHERE period NOT IN (${current.map(() => '?').join(', ')})`, ...current),
   };
 }
 function activityReadsOn(sql: Sql): ActivityReads {
@@ -460,7 +466,83 @@ function activityReadsOn(sql: Sql): ActivityReads {
       `SELECT COUNT(DISTINCT CASE WHEN principal_kind = 'user' THEN principal_id END) AS users,
               COUNT(DISTINCT CASE WHEN principal_kind = 'guest' THEN principal_id END) AS guests
        FROM ledger INDEXED BY ix_ledger_day WHERE day BETWEEN ? AND ?`, firstDay, lastDay) ?? { users: 0, guests: 0 },
+    activityKeys: (period, kind, after) => sql.all<{ key: string }>(
+      'SELECT key FROM activity_keys WHERE period = ? AND kind = ? AND key > ? ORDER BY key LIMIT ?', period, kind, after ?? '', BATCH_PAGE).map((row) => row.key),
   };
+}
+
+/** The ledger rows of a window: the day range keeps the read on `ix_ledger_day`, the times cut it exactly. */
+const IN_WINDOW = 'day BETWEEN ? AND ? AND at >= ? AND at < ?';
+const windowParams = (window: AdminWindow): SQLQueryBindings[] => [window.firstDay, window.lastDay, window.from, window.to];
+const LEDGER_SUMS = `SUM(principal_kind = 'user') AS lookup_users, SUM(principal_kind = 'guest') AS lookup_guests,
+  COUNT(DISTINCT CASE WHEN principal_kind = 'user' THEN principal_id END) AS people_users,
+  COUNT(DISTINCT CASE WHEN principal_kind = 'guest' THEN principal_id END) AS people_guests,
+  SUM(units) AS units, SUM(CASE WHEN payer <> 'byok' THEN cost_micro_usd END) AS cost`;
+interface LedgerSumRow { lookup_users: number | null; lookup_guests: number | null; people_users: number; people_guests: number; units: number | null; cost: number | null }
+const totalsOf = (row: LedgerSumRow | undefined): LedgerTotals => ({
+  lookups: { users: row?.lookup_users ?? 0, guests: row?.lookup_guests ?? 0 }, people: { users: row?.people_users ?? 0, guests: row?.people_guests ?? 0 },
+  units: row?.units ?? 0, costMicroUsd: row?.cost ?? 0,
+});
+function adminReadsOn(sql: Sql, snapshot: <T>(read: () => T) => T): AdminReads {
+  return {
+    ledgerBuckets: (window) => sql.all<LedgerSumRow & { bucket: number }>(
+      `SELECT (at - ?) / ? AS bucket, ${LEDGER_SUMS} FROM ledger INDEXED BY ix_ledger_day WHERE ${IN_WINDOW} GROUP BY bucket ORDER BY bucket`,
+      window.from, window.bucketMs, ...windowParams(window)).map((row) => ({ bucket: row.bucket, ...totalsOf(row) })),
+    ledgerTotals: (window) => totalsOf(sql.get<LedgerSumRow>(`SELECT ${LEDGER_SUMS} FROM ledger INDEXED BY ix_ledger_day WHERE ${IN_WINDOW}`, ...windowParams(window))),
+    guestsOwnKey: (firstDay, lastDay) => sql.all<{ day: string; lookups: number }>(
+      'SELECT day, SUM(lookups) AS lookups FROM usage_daily WHERE day BETWEEN ? AND ? GROUP BY day ORDER BY day', firstDay, lastDay),
+    accounts(joinedSince) {
+      const row = sql.get<{ total: number; joined: number | null }>('SELECT COUNT(*) AS total, SUM(created_at >= ?) AS joined FROM users', joinedSince);
+      return { total: row?.total ?? 0, joined: row?.joined ?? 0 };
+    },
+    adminUsers: (window, { cursor, limit, liveSince, now }) => snapshot(() => {
+      const take = pageLimit(limit, BATCH_PAGE);
+      const offset = cursor === null ? 0 : /^[0-9]{1,9}$/.test(cursor) ? Number(cursor) : invalidCursor(cursor);
+      interface UserDbRow {
+        id: string; quota_key: string; email: string | null; created_at: number; bytes: number; lookups: number; own_key: number; units: number; cost: number;
+        last_active: number | null; extension: number; web: number; saved: number; used_today: number | null;
+      }
+      const rows = sql.all<UserDbRow>(
+        `WITH counts AS (
+           SELECT principal_id, COUNT(*) AS lookups, SUM(payer = 'byok') AS own_key, SUM(units) AS units, SUM(CASE WHEN payer <> 'byok' THEN cost_micro_usd END) AS cost
+           FROM ledger INDEXED BY ix_ledger_day WHERE ${IN_WINDOW} AND principal_kind = 'user' GROUP BY principal_id
+         ), people AS (
+           SELECT users.id, users.quota_key, users.email, users.created_at, users.bytes,
+             COALESCE(counts.lookups, 0) AS lookups, COALESCE(counts.own_key, 0) AS own_key, COALESCE(counts.units, 0) AS units, COALESCE(counts.cost, 0) AS cost,
+             (SELECT MAX(last_used_at) FROM grants WHERE user_id = users.id) AS last_active
+           FROM users LEFT JOIN counts ON counts.principal_id = users.quota_key
+         )
+         SELECT people.*,
+           (SELECT COUNT(*) FROM grants WHERE user_id = people.id AND client = 'extension' AND revoked_at IS NULL AND last_used_at >= ?) AS extension,
+           (SELECT COUNT(*) FROM grants WHERE user_id = people.id AND client = 'web' AND revoked_at IS NULL AND last_used_at >= ?) AS web,
+           (SELECT COUNT(*) FROM lookups WHERE user_id = people.id AND erased_at IS NULL) AS saved,
+           (SELECT used FROM funds WHERE owner = 'q_' || people.quota_key AND period = ?) AS used_today
+         FROM people ORDER BY lookups DESC, COALESCE(last_active, 0) DESC, created_at DESC, id LIMIT ? OFFSET ?`,
+        ...windowParams(window), liveSince, liveSince, dayOf(now), take, offset);
+      const series = new Map<string, number[]>(rows.map((row) => [row.quota_key, Array<number>(window.buckets).fill(0)]));
+      if (rows.length > 0) {
+        const keys = [...series.keys()];
+        const counted = sql.all<{ principal_id: string; bucket: number; lookups: number }>(
+          `SELECT principal_id, (at - ?) / ? AS bucket, COUNT(*) AS lookups FROM ledger INDEXED BY ix_ledger_day
+           WHERE ${IN_WINDOW} AND principal_kind = 'user' AND principal_id IN (${keys.map(() => '?').join(', ')}) GROUP BY principal_id, bucket`,
+          window.from, window.bucketMs, ...windowParams(window), ...keys);
+        for (const row of counted) {
+          const line = series.get(row.principal_id);
+          if (line !== undefined && row.bucket >= 0 && row.bucket < line.length) line[row.bucket] = row.lookups;
+        }
+      }
+      const items = rows.map((row) => ({
+        user: row.id as UserId, email: row.email, joinedAt: row.created_at as Timestamp, lastActiveAt: row.last_active as Timestamp | null,
+        devices: { extension: row.extension, web: row.web }, lookups: row.lookups, ownKey: row.own_key, units: row.units, costMicroUsd: row.cost,
+        usedToday: row.used_today ?? 0, saved: row.saved, bytes: row.bytes, series: [...(series.get(row.quota_key) ?? [])],
+      }));
+      return { items, next: items.length === take ? String(offset + take) : null };
+    }),
+  };
+}
+function invalidCursor(cursor: string): never {
+  const invalid: MengError = { code: 'invalid_request', message: `invalid page cursor ${cursor}` };
+  throw invalid;
 }
 function reportReadsOn(sql: Sql): ReportReads {
   return {
@@ -543,6 +625,7 @@ function readsOn(sql: Sql, snapshot: <T>(read: () => T) => T): Reads {
   return {
     ...reportReadsOn(sql),
     ...activityReadsOn(sql),
+    ...adminReadsOn(sql, snapshot),
     account: (user) => accountOf(sql, user),
     grant(id) {
       const row = sql.get<GrantRow>(`SELECT ${GRANT_COLUMNS} FROM grants WHERE id = ?`, id);
