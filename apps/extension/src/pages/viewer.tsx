@@ -17,7 +17,7 @@ import type { ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply 
 import type { RecentFiles, RecentSource } from '@meng/store-idb';
 import { openRecentFiles } from '@meng/store-idb';
 import { readExtensionPrefs, readPdfFile, readPdfNotes, readPdfView, readPdfViews, writePdfFile, writePdfNotes, writePdfView } from '../storage.ts';
-import { codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
+import { codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import type { Menu, Notice, OpenWays, SaveState } from './pdf/chrome.tsx';
 import { Dock, EmptyScreen, LoadScreen, PasswordForm, StatusPill } from './pdf/chrome.tsx';
 import { DOCK, onGreyArea, scrollRun, scrollStep } from './pdf/dock.ts';
@@ -1154,4 +1154,4 @@ function Viewer() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<IconProvider><Viewer /></IconProvider>);
+void startPage(() => createRoot(document.getElementById('root')!).render(<IconProvider><Viewer /></IconProvider>));

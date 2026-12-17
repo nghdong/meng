@@ -19,7 +19,7 @@ import { cn } from '@meng/ui/lib/utils';
 import type { ContentRequest, ExtensionPrefs, OptionsSection } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
 import { readByokKeys, readDevicePrefs, writeByokKeys, writeDevicePrefs, writeExtensionPrefs } from '../storage.ts';
-import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
+import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import { pasteShortcut } from './quick-state.ts';
 import { SUPPORT_URL } from './report-state.ts';
 import { SignInCard, useSignIn } from './sign-in.tsx';
@@ -245,7 +245,8 @@ function Header({ t, prefs }: { t: Translate; prefs: ExtensionPrefs }) {
         <h1><Logo height={34} label="Meng" /></h1>
         <span className="rounded-full border border-hair bg-surface px-2.5 py-0.5 text-xs font-bold text-ink-soft">{t('options.badge')}</span>
       </div>
-      <div className="grid justify-items-end gap-1">
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+        {prefs.locale !== 'vi' && <span className="text-xs font-semibold text-ink-muted">{t('options.aiStaysVi')}</span>}
         <div role="radiogroup" aria-label={t('options.localeLabel')} className="flex rounded-lg bg-sunk p-0.5">
           {LOCALES.map((locale) => (
             <button key={locale} type="button" role="radio" aria-checked={prefs.locale === locale} data-meng-locale={locale}
@@ -255,7 +256,6 @@ function Header({ t, prefs }: { t: Translate; prefs: ExtensionPrefs }) {
             </button>
           ))}
         </div>
-        {prefs.locale !== 'vi' && <span className="text-xs font-semibold text-ink-muted">{t('options.aiStaysVi')}</span>}
       </div>
     </header>
   );
@@ -337,6 +337,8 @@ function Tiles({ t, hero, loading, limited, keys, saved, faults, open, onOpenKey
           <b className="text-xs font-extrabold tracking-[0.06em] text-ink-soft uppercase">{t('options.tile.free')}</b>
           <TileBadge tone={own || expired || fund === null ? 'plain' : left === 0 ? 'red' : 'ink'}>{badge}</TileBadge>
         </div>
+        {/* The number and the meter keep their place while the count is on its way, so the sections below do not jump when it lands. */}
+        {loading && <div aria-hidden className="grid gap-2.5"><div className="h-11" /><div className="h-2.5 rounded-full bg-sunk" /></div>}
         {fund !== null && !loading && (
           <>
             <div className="flex flex-wrap items-baseline gap-2" data-meng-left={left}>
@@ -812,4 +814,4 @@ function SignOutDialog({ t, count, onKeep, onDiscard, onCancel }: { t: Translate
   );
 }
 
-createRoot(document.getElementById('root')!).render(<IconProvider><Options /></IconProvider>);
+void startPage(() => createRoot(document.getElementById('root')!).render(<IconProvider><Options /></IconProvider>));

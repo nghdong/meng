@@ -19,7 +19,7 @@ import { altShortcut } from '@meng/ui/i18n';
 import type { ContentRequest, LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
 import { readDevicePrefs, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
-import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
+import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import { QuickLookup } from './quick-lookup.tsx';
 import { offerPicked, pickedViewerUrl, viewerUrl } from './reader-link.ts';
 import type { Row } from './panel-rows.ts';
@@ -924,4 +924,4 @@ function hostOfUrl(href: string): string | null {
   }
 }
 
-createRoot(document.getElementById('root')!).render(<IconProvider><Panel /></IconProvider>);
+void startPage(() => createRoot(document.getElementById('root')!).render(<IconProvider><Panel /></IconProvider>));

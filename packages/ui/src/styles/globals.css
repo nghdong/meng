@@ -17,6 +17,25 @@
   font-style: normal;
   font-display: swap;
 }
+/* Stand in while Allo loads: Arial scaled to Allo's width and line box at body sizes (Allo narrows as it grows), in a regular and a bold cut, so the text keeps its lines when Allo arrives and nothing below it moves. */
+@font-face {
+  font-family: "Allo Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Arimo");
+  font-weight: 100 549;
+  size-adjust: 103.0%;
+  ascent-override: 94.1%;
+  descent-override: 23.4%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Allo Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
+  font-weight: 550 900;
+  size-adjust: 98.8%;
+  ascent-override: 98.1%;
+  descent-override: 24.4%;
+  line-gap-override: 0%;
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -73,7 +92,7 @@
   --color-jade-soft: var(--jade-soft);
   --color-night: var(--night);
   --color-primary-active: var(--red-press);
-  --font-sans: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Allo", "Allo Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-heading: var(--font-sans);
   --font-page: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
