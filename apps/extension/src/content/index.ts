@@ -195,9 +195,12 @@ function startTop(): void {
   }, () => {});
 }
 
+/** The longest a frame with marks waits for the page to be idle before it draws them. */
+const FRAME_DRAW_WAIT_MS = 2000;
 /**
  * A frame below the top asks the background once for the page of its tab, that page's marks and the prefs (`frame_start`). With no mark to draw it does
  * nothing more: no text index, no watching the page, no other message, until the user selects text or presses Alt+M in it, or a lookup marks its page.
+ * With marks, it draws them once the page is idle (`FRAME_DRAW_WAIT_MS`).
  * Pages carry many frames (ads, players, widgets) and most are never read.
  */
 async function startFrame(): Promise<void> {
@@ -225,10 +228,6 @@ async function startFrame(): Promise<void> {
     }
     return false;
   });
-  if ((told.marks?.marks.length ?? 0) > 0) {
-    void run();
-    return;
-  }
   const selected = (): boolean => {
     const field = document.activeElement;
     if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.selectionStart !== null && field.selectionStart !== field.selectionEnd) return true;
@@ -266,6 +265,9 @@ async function startFrame(): Promise<void> {
   window.addEventListener('mouseup', mouseup, true);
   window.addEventListener('keyup', keyup, true);
   window.addEventListener('keydown', keydown, true);
+  // A frame with marks to draw draws them once the page is idle: two dozen frames that drew at load held the page for over 100 ms in a row, before and
+  // around the top frame's own underlines. A selection made before then starts it at once.
+  if ((told.marks?.marks.length ?? 0) > 0) requestIdleCallback(() => wake(() => {}), { timeout: FRAME_DRAW_WAIT_MS });
 }
 
 if (document.body !== null && document.contentType.startsWith('text/html')) {

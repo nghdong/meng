@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Spot } from '../src/content/surface.ts';
-import { EDIT_QUIET_MS, caretAt, editableAt, editingQuiet, findQuote, indexText, likeness, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
+import { EDIT_QUIET_MS, caretAt, editableAt, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
 
 interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -95,6 +95,36 @@ test('likeness is 1 for equal strings and falls with each edit', () => {
   assert.equal(likeness('abcd', 'abcd'), 1);
   assert.equal(likeness('abcd', 'abed'), 0.75);
   assert.equal(likeness('', 'abcd'), 0);
+});
+
+test('likenessAtMost is never below likeness', () => {
+  let seed = 3;
+  const next = (): number => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
+  const text = (): string => Array.from({ length: Math.floor(next() * 12) }, () => 'ab cdé'[Math.floor(next() * 6)]).join('');
+  for (let i = 0; i < 5000; i++) {
+    const [a, b] = [text(), text()];
+    assert.ok(likenessAtMost(a, b) >= likeness(a, b), `${a} / ${b}`);
+  }
+  assert.equal(likenessAtMost('abcd', 'dcba'), 1);
+  assert.equal(likenessAtMost('abcd', 'wxyz'), 0);
+});
+
+test('on a page where many lookups are drawn, each finds its place as it would alone, also after a word, a case change, a cut word or a letter that folds apart', () => {
+  const words = ['vote', 'votes', 'Vote', 'revote', 'vote-day', "vote's", 'the', 'until'];
+  const page = Array.from({ length: 400 }, (_, i) => words[(i * 7) % words.length]).join(' ');
+  const spots: Spot[] = [];
+  for (let at = 0; at < page.length - 20; at += 37) {
+    const start = page.lastIndexOf(' ', at) + 1;
+    const end = page.indexOf(' ', start);
+    const cut = at % 3 === 0 ? end - 1 : end;
+    spots.push({ anchor: { exact: page.slice(start, cut), prefix: page.slice(Math.max(0, start - 32), start), suffix: page.slice(cut, cut + 32) }, sentence: '', forms: ['votes'] });
+  }
+  // Two texts in turn: each search starts afresh, as for a page that draws one lookup.
+  const alone = spots.map((spot, i) => findQuote(i % 2 === 0 ? page : `${page} `, spot));
+  assert.ok(alone.filter((at) => at !== null).length > spots.length / 2);
+  assert.deepEqual(spots.map((spot) => findQuote(page, spot)), alone);
+  const folded = `ſ ${page}`;
+  assert.deepEqual(spots.map((spot) => findQuote(folded, spot)), alone.map((at) => (at === null ? null : [at[0] + 2, at[1] + 2])));
 });
 
 test('a quote saved from inside a word may still match inside a word', () => {

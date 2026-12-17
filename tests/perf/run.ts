@@ -431,6 +431,7 @@ try {
       const probe = await openTab(extUrl(`probe.html?url=${encodeURIComponent(urlOf('article-500'))}&n=100`));
       await until(() => probe.run(() => document.querySelector('[data-meng-probe-done]') !== null), 60_000, 'the page_marks probe');
       const read = await probe.run(() => ({ ...(document.querySelector<HTMLElement>('[data-meng-probe]')!.dataset) }));
+      put('sync.page_marks_500.first_ms', Number(read.mengProbeFirst));
       put('sync.page_marks_500.p50_ms', Number(read.mengProbeP50));
       put('sync.page_marks_500.p99_ms', Number(read.mengProbeP99));
       await closeTab(probe);
@@ -497,6 +498,13 @@ try {
         add('service_worker.meng_cpu_ms', sw.ms);
         add('service_worker.meng_block_ms', sw.blockMs);
         add('long_task_max_ms', longOf(probe).max);
+        if (name === 'frames-500') {
+          // The embedded posts draw the lookups of the page that stand in their own text, once the page is idle.
+          add('embeds_underlined_count', await tab.run(() => [...document.querySelectorAll('iframe')].filter((one) => one.src.includes('/embed.html')).reduce((sum, one) => {
+            const events = (one.contentWindow as unknown as { __mengPerf?: { events: [number, string, string, string | null][] } }).__mengPerf?.events ?? [];
+            return sum + Number(events.filter(([, root, attr]) => root === 'popup' && attr === 'data-meng-underlined').at(-1)?.[3] ?? 0);
+          }, 0)));
+        }
         if (name === 'frames-500' && run === runs - 1) {
           // The first selection in an embedded post: the frame has been idle, so it builds its surface now.
           const word = await tab.run(() => {
