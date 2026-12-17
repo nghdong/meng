@@ -9,7 +9,7 @@ import { MESSAGES, translator } from '@meng/ui/i18n';
 import { QUICK_SIZE, quickPlace } from '../src/background/quick.ts';
 import type { PopupUi } from '../src/content/popup.ts';
 import { QUICK_COMMAND } from '../src/protocol.ts';
-import { QUICK_URL, applyEvent, askOf, clipOf, failModel, pasteShortcut, quickView, startModel, tokensOf, wholeCapture, wordCapture } from '../src/pages/quick-state.ts';
+import { QUICK_URL, answers, applyEvent, askOf, clipOf, failModel, pasteShortcut, quickView, startModel, tokensOf, wholeCapture, wordCapture } from '../src/pages/quick-state.ts';
 
 const t = translator('vi');
 const UI: PopupUi = { selected: null, openPin: 'explanation', confirming: false };
@@ -118,6 +118,14 @@ test('quick lookup: the card follows the stream like the popup, without changing
   const failed = failModel(start, { code: 'interrupted', message: 'cut' });
   assert.deepEqual([failed.state, failed.error?.code, failed.dictionary], ['error', 'interrupted', null]);
   assert.equal(startModel(wholeCapture(SENTENCE, 'Tra nhanh', 1)).mode, 'passage');
+});
+
+test('quick lookup: what is on show or on its way is not asked a second time, and a lookup that failed is', () => {
+  const start = startModel(wholeCapture('idempotent', 'Tra nhanh', 1));
+  assert.equal(answers(null), false);
+  assert.equal(answers(start), true, 'a second Enter while the first answer is on its way');
+  assert.equal(answers({ ...start, state: 'settled' }), true);
+  assert.equal(answers(failModel(start, { code: 'offline', message: 'no network' })), false, 'Enter is how a failed lookup is tried again');
 });
 
 test('quick lookup: a part is always open, and a bare word shows no translation of a sentence it does not have', () => {

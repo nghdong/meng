@@ -18,7 +18,7 @@ import { dictionaryRows, signInNotice } from '../content/popup.ts';
 import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, PopupTab, QuickWake, Reply } from '../protocol.ts';
 import { call, codeOf, logError, openReport } from './call.ts';
 import type { Token } from './quick-state.ts';
-import { applyEvent, askOf, clipOf, failModel, pasteShortcut, quickView, squash, startModel, tokensOf, wholeCapture, wordCapture } from './quick-state.ts';
+import { answers, applyEvent, askOf, clipOf, failModel, pasteShortcut, quickView, squash, startModel, tokensOf, wholeCapture, wordCapture } from './quick-state.ts';
 
 /** One lookup on show: the whole box (`main`), or a word picked in its text (`word`). */
 interface Run { capture: Capture; bare: boolean; token: Token | null; model: PopupModel; selected: PopupTab | null; signing: PopupSignIn }
@@ -159,8 +159,10 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
     if (asked.kind === 'long') drop();
     if (asked.kind !== 'ok') return;
     setText(asked.text);
-    setFromClipboard(clipboard);
     setHeld(null);
+    const shown = live.current.main;
+    if (shown !== null && shown.capture.text === asked.text && answers(shown.model)) return setSelectTick((tick) => tick + 1);
+    setFromClipboard(clipboard);
     setWord(null);
     look('main', wholeCapture(asked.text, live.current.t('quick.page'), Date.now()), { bare: asked.bare, token: null });
     setSelectTick((tick) => tick + 1);
@@ -256,7 +258,7 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
   };
   const select = (slot: Slot, tab: PopupTab): void => (slot === 'main' ? setMain : setWord)((run) => (run === null ? run : { ...run, selected: tab }));
   const pick = (token: Token): void => {
-    if (main === null) return;
+    if (main === null || (word !== null && word.token?.start === token.start && answers(word.model))) return;
     look('word', wordCapture(main.capture.text, token, t('quick.page'), Date.now()), { bare: false, token });
   };
   const pasteHeld = (): void => {
