@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { Clock, LookupDeps, Store } from '@meng/core';
 import { createVault, pullPage, runLookup } from '@meng/core';
 import { closeStale, recordGuestUsage } from '@meng/core/billing';
@@ -9,7 +9,8 @@ import { quotaKeyOf } from '@meng/core/accounts';
 import { fileReport, keptSince, senderOf, withdrawReport } from '@meng/core/reports';
 import type { ReportSummary, StoredReport } from '@meng/core/reports';
 import type { ActivityReads } from '@meng/core/activity';
-import { ActivityCounter, dayPeriod, daysOf, monthPeriod, weekPeriod } from '@meng/core/activity';
+import { ActivityCounter, dayPeriod, daysOf, monthPeriod, periodsOf, weekPeriod } from '@meng/core/activity';
+import { adminOverview, adminWindow } from '@meng/core/admin';
 import type { Grant } from '@meng/core/accounts';
 import type { GrantId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
@@ -105,7 +106,9 @@ export function createApp(deps: ServerDeps): App {
   const web: WebFiles = deps.web ?? new Map();
   const running = new Set<Promise<void>>();
   let draining = false;
-  const activity = new ActivityCounter();
+  let counter: ActivityCounter | null = null;
+  let forgotOn = '';
+  const activity = (): ActivityCounter => (counter ??= countingFrom(store, config.signingKey, clock.now()));
   const logins = new OneTimeCodes<
     { client: 'extension'; redirectUri: string; challenge: string; state: string | null; ui: PageLocale | null } | { client: 'web' } | { client: 'mcp'; agent: AgentLogin }
   >(LOGIN_MS);
@@ -143,7 +146,7 @@ export function createApp(deps: ServerDeps): App {
           try {
             for (let next = await first; !next.done; next = await events.next()) {
               send(encodeEvent(next.value));
-              if (next.value.type === 'done' && next.value.outcome.kind !== 'unanswered') activity.see(principalKey(session), 'lookup', clock.now());
+              if (next.value.type === 'done' && next.value.outcome.kind !== 'unanswered') activity().see(principalKey(session), 'lookup', clock.now());
             }
           } catch (thrown) {
             console.error(`lookup stream failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
@@ -161,6 +164,12 @@ export function createApp(deps: ServerDeps): App {
       status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' },
     });
   }
+
+  /** The admin routes answer only a webapp session of an account whose verified email `MENG_ADMIN_EMAILS` lists; anyone else gets `not_found`. */
+  const asAdmin = (session: Session): void => {
+    const email = session.principal.kind === 'user' && session.client === 'web' ? store.read.account(session.principal.user)?.email?.toLowerCase() ?? null : null;
+    if (email === null || !config.admins.includes(email)) throw error('not_found', 'no such route');
+  };
 
   const ROUTES: Record<RouteName, RouteSpec> = {
     'POST /v1/lookups': { method: 'POST', path: '/v1/lookups', access: 'session', takes: 'both', bucket: () => 'lookup', serve: streamLookup },
@@ -302,6 +311,24 @@ export function createApp(deps: ServerDeps): App {
         return json('GET /v1/config', remote);
       },
     },
+    'GET /v1/admin/overview': {
+      method: 'GET', path: '/v1/admin/overview', access: 'session', takes: 'user', bucket: read,
+      async serve({ session, body }) {
+        asAdmin(session);
+        const { range } = body as Routes['GET /v1/admin/overview']['request'];
+        const now = clock.now();
+        return json('GET /v1/admin/overview', adminOverview(store.read, adminWindow(range, now), { now, quota: config.project?.quota ?? null, pending: (period) => activity().pending(period) }));
+      },
+    },
+    'GET /v1/admin/users': {
+      method: 'GET', path: '/v1/admin/users', access: 'session', takes: 'user', bucket: read,
+      async serve({ session, body }) {
+        asAdmin(session);
+        const { range, cursor, limit } = body as Routes['GET /v1/admin/users']['request'];
+        const now = clock.now();
+        return json('GET /v1/admin/users', store.read.adminUsers(adminWindow(range, now), { cursor, limit, liveSince: (now - GRANT_IDLE_MS) as Timestamp, now }));
+      },
+    },
     'POST /oauth/token': {
       method: 'POST', path: '/oauth/token', access: 'public',
       bucket: (_query, body) => ((body as Routes['POST /oauth/token']['request'] | null)?.grant_type === 'urn:meng:grant:guest' ? 'guest_grant' : 'anonymous'),
@@ -403,14 +430,14 @@ export function createApp(deps: ServerDeps): App {
       if (spec.takes !== 'both' && spec.takes !== session.principal.kind) {
         throw session.principal.kind === 'guest' ? error('unauthenticated', 'sign in first') : error('forbidden', 'this route takes a guest token only');
       }
-      activity.see(principalKey(session), 'seen', clock.now());
+      activity().see(principalKey(session), 'seen', clock.now());
       if (name === 'POST /v1/reports') return takeReport(request, session, address(c), limit, spec);
       limit(spec.bucket(query, null), spec.access === 'session_by_address' ? address(c) : principalKey(session));
       const body = spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes);
       const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body });
       if (spec.serve === null) throw error('not_found', `${name} is not served yet`);
       const response = await spec.serve({ session, request, query, body: parsed });
-      if (response.ok && LOOKUP_ROUTES.has(name)) activity.see(principalKey(session), 'lookup', clock.now());
+      if (response.ok && LOOKUP_ROUTES.has(name)) activity().see(principalKey(session), 'lookup', clock.now());
       const secret = session.client === 'web' ? cookieOf(request, SESSION_COOKIE) : null;
       return secret === null || response.headers.has('set-cookie') ? response : withCookies(response, [cookie(SESSION_COOKIE, secret, GRANT_IDLE_MS / 1000)]);
     }));
@@ -424,7 +451,7 @@ export function createApp(deps: ServerDeps): App {
       logins.issue(nonce, { client: 'mcp', agent: login }, clock.now());
       return { google: deps.idp.authorizeUrl({ state: nonce, redirectUri: callbackUrl, loginHint }), cookie: cookie(LOGIN_COOKIE, nonce, LOGIN_MS / 1000) };
     },
-    seen: (user) => activity.see(`u:${user}`, 'seen', clock.now()),
+    seen: (user) => activity().see(`u:${user}`, 'seen', clock.now()),
   });
   /** A cookie belongs only to the host that set it, and Google always returns to `publicUrl`, so a webapp opened at another host
    *  moves to `publicUrl` before the login cookie is set. It moves once (`moved`), because a proxy may rewrite `Host`. */
@@ -521,16 +548,40 @@ export function createApp(deps: ServerDeps): App {
       clearTimeout(timer);
     },
     flushActivity() {
-      const rows = activity.flush(clock.now());
-      if (rows.length === 0) return;
+      const now = clock.now();
+      const flushed = activity().flush(now);
+      const today = dayPeriod(now);
+      if (flushed.rows.length === 0 && flushed.keys.length === 0 && forgotOn === today) return;
       try {
-        store.write((tx) => { for (const { period, ...counts } of rows) tx.activity.add(period, counts); });
+        store.write((tx) => {
+          for (const { period, ...counts } of flushed.rows) tx.activity.add(period, counts);
+          for (const keys of flushed.keys) tx.activity.remember(keys);
+          tx.activity.forget(periodsOf(now));
+        });
+        forgotOn = today;
       } catch (thrown) {
-        activity.unflush(rows);
+        activity().unflush(flushed);
         throw thrown;
       }
     },
   };
+}
+/** A run takes back the fingerprints that earlier runs kept for the current periods, so it does not count those people again. A fingerprint is
+ *  keyed with the signing key, which the data file does not hold, and differs from one period to the next, so a copy of the file alone tells
+ *  nobody who was seen. */
+function countingFrom(store: Store, signingKey: string, now: Timestamp): ActivityCounter {
+  const counter = new ActivityCounter((period, key) => `${key.slice(0, 2)}${createHmac('sha256', signingKey).update(`activity:${period}:${key}`).digest('base64url').slice(0, 22)}`);
+  for (const period of periodsOf(now)) {
+    for (const kind of ['seen', 'lookup'] as const) {
+      for (let after: string | null = null; ;) {
+        const keys = store.read.activityKeys(period, kind, after);
+        counter.restore(period, kind, keys);
+        if (keys.length < BATCH.page) break;
+        after = keys[keys.length - 1];
+      }
+    }
+  }
+  return counter;
 }
 /** `POST /v1/lookups` answers 200 before it knows, so `streamLookup` counts it once the AI or the vault answered. */
 const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/drafts', 'POST /v1/usage']);

@@ -91,6 +91,8 @@ const requests = {
   },
   'DELETE /v1/reports/{id}': { id: 'M-7K2Q9X' as ReportId },
   'GET /v1/config': null,
+  'GET /v1/admin/overview': { range: 'week' },
+  'GET /v1/admin/users': { range: 'month', cursor: '500', limit: 50 },
   'POST /oauth/token': { grant_type: 'authorization_code', code: 'c', code_verifier: 'v' },
   'POST /oauth/revoke': null,
 } satisfies { [R in RouteName]: Routes[R]['request'] };

@@ -23,6 +23,7 @@ Meng serves Vietnamese readers, so the AI answer is always Vietnamese, whatever 
 
 - It builds the webapp and the extension, seeds the vault of `tester@example.test` once into `.dev/data` (`--fresh` seeds again), and runs `tests/server/serve.ts` with the fake Google and the fake AI provider.
 - Sign in by clicking "Sign in with Google" (the fake Google asks nothing), or open `/oauth/authorize?client=web&login_hint=tester` directly. Any other `login_hint=<name>` signs in as `<name>@example.test` with an empty vault.
+- `tester@example.test` is the admin of the dev server (`MENG_ADMIN_EMAILS`), so `http://localhost:8787/#/admin` shows the admin page. Any other account gets `not_found` there.
 - For curl, `.claude/skills/verify-meng-server/bin/sign-in.sh 8787 tester` prints an access token.
 - The extension is built into `.dev/ext` against this server. Load it unpacked; its pinned id is allowed to sign in.
 - AI answers come from the fake provider by default and cost nothing. Pass `--anthropic` with a real `ANTHROPIC_API_KEY` only when the change touches the prompt or how answers are read, and ask the user for the key.

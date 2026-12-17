@@ -50,24 +50,24 @@ describe('Test 35: counting active people', () => {
     counter.see('g:a', 'seen', now);
     counter.see('g:b', 'lookup', now);
     counter.see('u:x', 'lookup', now);
-    assert.deepEqual(counter.flush(now), [row('2026-11-22', 1, 2, 1, 1), row('2026-W47', 1, 2, 1, 1), row('2026-11', 1, 2, 1, 1)]);
-    assert.deepEqual(counter.flush(now), []);
+    assert.deepEqual(counter.flush(now).rows, [row('2026-11-22', 1, 2, 1, 1), row('2026-W47', 1, 2, 1, 1), row('2026-11', 1, 2, 1, 1)]);
+    assert.deepEqual(counter.flush(now).rows, []);
     counter.see('g:a', 'lookup', now);
-    assert.deepEqual(counter.flush(now), [row('2026-11-22', 0, 0, 0, 1, 0), row('2026-W47', 0, 0, 0, 1, 0), row('2026-11', 0, 0, 0, 1, 0)]);
+    assert.deepEqual(counter.flush(now).rows, [row('2026-11-22', 0, 0, 0, 1, 0), row('2026-W47', 0, 0, 0, 1, 0), row('2026-11', 0, 0, 0, 1, 0)]);
     const tomorrow = (now + DAY_MS) as Timestamp;
     counter.see('g:a', 'seen', tomorrow);
-    assert.deepEqual(counter.flush(tomorrow), [row('2026-11-23', 0, 1, 0, 0), row('2026-W48', 0, 1, 0, 0)]);
+    assert.deepEqual(counter.flush(tomorrow).rows, [row('2026-11-23', 0, 1, 0, 0), row('2026-W48', 0, 1, 0, 0)]);
     counter.see('g:a', 'seen', tomorrow);
-    assert.deepEqual(counter.flush(tomorrow), [], 'the same person tomorrow adds nothing to the month');
+    assert.deepEqual(counter.flush(tomorrow).rows, [], 'the same person tomorrow adds nothing to the month');
   });
 
   test('a failed write is handed out again on the next flush, also for a period that ended in between', () => {
     const counter = new ActivityCounter();
     const now = T0 as Timestamp;
     counter.see('u:x', 'seen', now);
-    const rows = counter.flush(now);
-    counter.unflush(rows);
-    assert.deepEqual(counter.flush(now), rows);
+    const flushed = counter.flush(now);
+    counter.unflush(flushed);
+    assert.deepEqual(counter.flush(now), flushed);
 
     const late = new ActivityCounter();
     late.see('u:x', 'lookup', now);
@@ -76,14 +76,14 @@ describe('Test 35: counting active people', () => {
     late.unflush(before);
     const after = late.flush(tomorrow);
     assert.deepEqual(after, before, 'the day and the week are over, and still handed out whole');
-    assert.deepEqual(late.flush(tomorrow), []);
+    assert.deepEqual(late.flush(tomorrow), { rows: [], keys: [] });
   });
 
   test(`past ${ACTIVITY_CAP} people a count stops growing`, () => {
     const counter = new ActivityCounter();
     const now = T0 as Timestamp;
     for (let i = 0; i <= ACTIVITY_CAP; i++) counter.see(`g:${i}`, 'seen', now);
-    assert.equal(counter.flush(now)[0]?.seenGuests, ACTIVITY_CAP);
+    assert.equal(counter.flush(now).rows[0]?.seenGuests, ACTIVITY_CAP);
   });
 
   test('the server counts signed calls, counts a lookup only once it went through, and writes only numbers', { timeout: 10_000 }, async () => {
@@ -116,29 +116,73 @@ describe('Test 35: counting active people', () => {
       'the next day and week start at zero, and the month already knows this guest');
   });
 
-  test('a restart counts people again and says so in runs, while the ledger columns stay exact', { timeout: 10_000 }, async () => {
+  test('a restart takes back the fingerprints of the current periods and counts nobody twice, while the ledger columns stay exact', { timeout: 10_000 }, async () => {
     const lane = openLane();
-    const { access } = await signIn(lane, 'alice');
+    const { access, user } = await signIn(lane, 'alice');
     const { names } = await events(await lane.send('POST', '/v1/lookups', { token: access, body: { capture: capture(), force: false } }));
     assert.equal(names.at(-1), 'done');
+    const guest = await guestToken(lane);
+    await lane.send('GET', '/v1/me', { token: guest });
     lane.app.flushActivity();
     const periods = periodsOf(T0 as Timestamp);
-    assert.deepEqual(lane.store.read.activity(periods), periods.map((period) => row(period, 1, 0, 1, 0)));
+    assert.deepEqual(lane.store.read.activity(periods), periods.map((period) => row(period, 1, 1, 1, 0)));
+    const kept = lane.store.read.activityKeys('2026-11-22', 'seen', null);
+    assert.equal(kept.length, 2);
+    assert.ok(kept.every((key) => /^[ug]:[A-Za-z0-9_-]{22}$/.test(key)), 'only a prefix and a digest are kept');
+    assert.ok(!kept.some((key) => key.includes(user)), 'no user id is kept');
+    assert.notDeepEqual(lane.store.read.activityKeys('2026-W47', 'seen', null), kept, 'a fingerprint differs from one period to the next');
 
     const later = openLane({ MENG_DB: lane.file });
     later.now = T0 + 60_000;
     await later.send('GET', '/v1/me', { token: access });
+    await later.send('GET', '/v1/me', { token: guest });
+    const second = await guestToken(later);
+    await later.send('GET', '/v1/me', { token: second });
     later.app.flushActivity();
-    assert.deepEqual(later.store.read.activity(periods), periods.map((period) => row(period, 2, 0, 1, 0, 2)));
+    assert.deepEqual(later.store.read.activity(periods), periods.map((period) => row(period, 1, 2, 1, 0)), 'alice and the first guest are not counted again, and runs stays 1');
     for (const period of periods) assert.deepEqual(later.store.read.ledgerPeople(...daysOf(period)), { users: 1, guests: 0 });
     assert.deepEqual(later.store.read.ledgerPeople('2026-11-23', '2026-11-30'), { users: 0, guests: 0 });
 
     const lines = printed(() => printStats(later.now as Timestamp, later.store.read));
-    assert.ok(lines.includes('2026-11-22\t2\t0\t1\t0\t2\t1\t0'));
-    assert.ok(lines.includes('2026-W47\t2\t0\t1\t0\t2\t1\t0'));
-    assert.ok(lines.includes('2026-11\t2\t0\t1\t0\t2\t1\t0'));
+    assert.ok(lines.includes('2026-11-22\t1\t2\t1\t0\t1\t1\t0'));
+    assert.ok(lines.includes('2026-W47\t1\t2\t1\t0\t1\t1\t0'));
+    assert.ok(lines.includes('2026-11\t1\t2\t1\t0\t1\t1\t0'));
+
+    later.now = T0 + DAY_MS;
+    later.app.flushActivity();
+    assert.deepEqual(later.store.read.activityKeys('2026-11-22', 'seen', null), [], 'a flush on a new day deletes what ended, even with nobody new');
+    await later.send('GET', '/v1/me', { token: guest });
+    later.app.flushActivity();
+    assert.deepEqual(later.store.read.activityKeys('2026-11-22', 'seen', null), [], 'the fingerprints of a period that ended are deleted');
+    assert.equal(later.store.read.activityKeys('2026-11-23', 'seen', null).length, 1);
+    assert.equal(later.store.read.activityKeys('2026-11', 'seen', null).length, 3);
   });
 
+  test('a period that an older run counted, with no fingerprint kept, says in runs that its counts are upper bounds', { timeout: 10_000 }, async () => {
+    const lane = openLane();
+    const { access } = await signIn(lane, 'alice');
+    lane.store.write((tx) => tx.activity.add('2026-11', { seenUsers: 1, seenGuests: 0, lookupUsers: 0, lookupGuests: 0, runs: 1 }));
+    await lane.send('GET', '/v1/me', { token: access });
+    lane.app.flushActivity();
+    assert.deepEqual(lane.store.read.activity(['2026-11']), [row('2026-11', 2, 0, 0, 0, 2)]);
+  });
+
+  test('the counter restores fingerprints as written, hands out the new ones, and gives them back on a failed write', () => {
+    const counter = new ActivityCounter();
+    const now = T0 as Timestamp;
+    counter.restore('2026-11-22', 'seen', ['u:a', 'g:b']);
+    counter.restore('2026-11-22', 'lookup', ['u:a']);
+    counter.see('u:a', 'lookup', now);
+    assert.deepEqual(counter.pending('2026-11-22'), { seenUsers: 0, seenGuests: 0, lookupUsers: 0, lookupGuests: 0, runs: 0 }, 'a restored person adds nothing');
+    counter.see('g:c', 'seen', now);
+    assert.deepEqual(counter.pending('2026-11-22'), { seenUsers: 0, seenGuests: 1, lookupUsers: 0, lookupGuests: 0, runs: 0 });
+    const flushed = counter.flush(now);
+    assert.deepEqual(flushed.rows, [row('2026-11-22', 0, 1, 0, 0, 0), row('2026-W47', 1, 1, 1, 0), row('2026-11', 1, 1, 1, 0)]);
+    assert.deepEqual(flushed.keys.filter((keys) => keys.period === '2026-11-22'), [{ period: '2026-11-22', kind: 'seen', keys: ['g:c'] }]);
+    counter.unflush(flushed);
+    assert.deepEqual(counter.flush(now), flushed);
+    assert.deepEqual(counter.flush(now), { rows: [], keys: [] });
+  });
   test('meng stats prints a table per kind of period, with zeros where nothing was counted', async () => {
     const file = join(mkdtempSync(join(tmpdir(), 'meng-stats-')), 'meng.sqlite');
     openSqliteStore(file).close();

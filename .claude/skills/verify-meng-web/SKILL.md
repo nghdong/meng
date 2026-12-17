@@ -56,7 +56,8 @@ Pick the screen by `data-meng-screen` and controls by their `data-meng-*` hooks:
 | Hook | Where | What |
 |---|---|---|
 | `[data-meng-web]` | root | the webapp root, always present |
-| `[data-meng-screen="sign-in\|words\|word\|history\|sessions\|data"]` | each screen | the screen shown |
+| `[data-meng-screen="sign-in\|words\|word\|history\|sessions\|data\|admin"]` | each screen | the screen shown. `admin` (`#/admin`) answers only `tester`, the admin of the dev server |
+| `[data-meng-range-option="day\|week\|month"]`, `[data-meng-bucket="<n>"]`, `[data-meng-person]` | admin | the period, a bar of the chart (hover for its tooltip `[data-meng-tip]`), a row of the people table |
 | `[data-meng-sign-in]` | sign-in | "Đăng nhập bằng Google" |
 | `[data-meng-nav="words\|history\|sessions\|data"]` | header | the four nav links |
 | `[data-meng-search]`, `[data-meng-sort]` | words | search box (sent 400 ms after typing stops), sort select (`most_looked`, `recent`, `alpha`) |

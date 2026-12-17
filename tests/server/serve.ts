@@ -29,7 +29,7 @@ const defaults: Record<string, string> = {
   MENG_PUBLIC_URL: `http://localhost:${values.port}`, MENG_PORT: values.port, MENG_DB: join(dir, 'meng.sqlite'),
   MENG_SIGNING_KEY: 'lane-signing-key-not-a-secret-0123456789', GOOGLE_CLIENT_ID: 'fake', GOOGLE_CLIENT_SECRET: 'fake',
   MENG_TRUSTED_PROXY_HOPS: '0', MENG_EXTENSION_IDS: 'abcdefghijklmnopabcdefghijklmnop',
-  ANTHROPIC_API_KEY: 'fake-key', MENG_PROJECT_UNITS_PER_MONTH: '100000',
+  ANTHROPIC_API_KEY: 'fake-key', MENG_PROJECT_UNITS_PER_MONTH: '100000', MENG_ADMIN_EMAILS: 'tester@example.test',
 };
 let config;
 try {

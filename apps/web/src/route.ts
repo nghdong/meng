@@ -1,7 +1,7 @@
 import type { LemmaKey } from '@meng/domain';
 import { isLemmaKey } from '@meng/domain';
 
-export type Route = { screen: 'words' } | { screen: 'word'; lemma: LemmaKey | null } | { screen: 'history' } | { screen: 'sessions' } | { screen: 'ai' } | { screen: 'data' };
+export type Route = { screen: 'words' } | { screen: 'word'; lemma: LemmaKey | null } | { screen: 'history' } | { screen: 'sessions' } | { screen: 'ai' } | { screen: 'data' } | { screen: 'admin' };
 
 export function routeOf(hash: string): Route {
   const path = hash.replace(/^#/, '');
@@ -9,6 +9,7 @@ export function routeOf(hash: string): Route {
   if (path === '/sessions') return { screen: 'sessions' };
   if (path === '/ai') return { screen: 'ai' };
   if (path === '/data') return { screen: 'data' };
+  if (path === '/admin') return { screen: 'admin' };
   if (path.startsWith('/words/')) {
     let lemma: string;
     try {
@@ -29,5 +30,6 @@ export function hrefOf(route: Route): string {
     case 'sessions': return '#/sessions';
     case 'ai': return '#/ai';
     case 'data': return '#/data';
+    case 'admin': return '#/admin';
   }
 }

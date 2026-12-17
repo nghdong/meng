@@ -23,6 +23,8 @@ services:
       MENG_LOOKUPS_KEPT: "0"
       # Extensions below this version get client_too_old and ask their user to update. Raise it only for a break (README).
       MENG_MIN_EXTENSION: "0.0.0"
+      # The only account that may open the admin page of the webapp (#/admin). The same address is public on the privacy page.
+      MENG_ADMIN_EMAILS: nguyenhuydong1998@gmail.com
     volumes:
       - meng-data:/data
       - meng-backup:/backup

@@ -121,6 +121,7 @@ export function createMeng(opts: {
       return { results, entities: [] };
     },
     exportPage: async (cursor) => (await store()).reads.exportPage(cursor, BATCH.page), importEntities: notImplemented, budget: notImplemented, config: configOf(opts, guest),
+    admin: { overview: notImplemented, users: notImplemented },
     account: {
       me: async () => me(await store(), guest, account), signIn: () => signIn(opts, store, guest, account, sync),
       signOut: (options) => {

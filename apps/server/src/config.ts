@@ -15,6 +15,8 @@ export interface ServerConfig {
   extensionIds: string[];
   dictionary: Record<DictionarySourceId, { enabled: boolean; order: number }>;
   minExtension: string;
+  /** The verified Google emails, lowercased, whose webapp sessions may open the admin page. Empty: nobody may. */
+  admins: string[];
 }
 
 export const DEFAULT_EXTENSION_IDS: readonly string[] = [];
@@ -41,6 +43,7 @@ export const ENV = {
   MENG_UNITS_PER_PASSAGE: { required: false, default: '3' },
   MENG_VAULT_BYTES: { required: false, default: '268435456' },
   MENG_LOOKUPS_KEPT: { required: false, default: '0' },
+  MENG_ADMIN_EMAILS: { required: false, default: '' },
 } as const satisfies Record<string, { required: boolean | 'with_project'; default: string | null }>;
 export function parseConfig(env: Record<string, string | undefined>): ServerConfig {
   const value = (name: keyof typeof ENV): string | null => {
@@ -77,6 +80,9 @@ export function parseConfig(env: Record<string, string | undefined>): ServerConf
   for (const id of off) if (!(DICTIONARY_SOURCES as readonly string[]).includes(id)) throw new Error(`MENG_DICTIONARY_OFF names an unknown source ${id}`);
   const dictionary = Object.fromEntries(DICTIONARY_SOURCES.map((id, order) => [id, { enabled: !off.has(id), order }])) as ServerConfig['dictionary'];
 
+  const admins = [...new Set((value('MENG_ADMIN_EMAILS') ?? '').split(',').map((email) => email.trim().toLowerCase()).filter((email) => email !== ''))];
+  for (const email of admins) if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new Error(`MENG_ADMIN_EMAILS must list email addresses, got ${email}`);
+
   const apiKey = value('ANTHROPIC_API_KEY');
   let project: ServerConfig['project'] = null;
   if (apiKey !== null) {
@@ -94,7 +100,7 @@ export function parseConfig(env: Record<string, string | undefined>): ServerConf
     publicUrl: origin, dbFile: required('MENG_DB'), port: whole('MENG_PORT', 1, 65_535), signingKey,
     idp: { kind: 'google', clientId: required('GOOGLE_CLIENT_ID'), clientSecret: required('GOOGLE_CLIENT_SECRET') },
     project, vaultBytes: whole('MENG_VAULT_BYTES', 1), lookupsKept: whole('MENG_LOOKUPS_KEPT', 0), trustedProxyHops: whole('MENG_TRUSTED_PROXY_HOPS', 0, 16), extensionIds, dictionary,
-    minExtension: version('MENG_MIN_EXTENSION', required('MENG_MIN_EXTENSION')),
+    minExtension: version('MENG_MIN_EXTENSION', required('MENG_MIN_EXTENSION')), admins,
   };
 }
 function version(name: string, read: string): string {
