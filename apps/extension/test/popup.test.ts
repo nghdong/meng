@@ -129,6 +129,14 @@ test('the open popup follows its text on scroll and flips above it near the bott
   assert.equal(cardSpot(scrolled(word, 300), 320, VIEW), null, 'off the screen, it hides until the text comes back');
 });
 
+test('the popup of a word in a box to keep clear opens over the box, and under it only when there is no room over', () => {
+  const word = rectAt(300, 400);
+  const subtitle = { top: 380, left: 200, bottom: 460, right: 800 };
+  assert.deepEqual(cardSpot(word, 320, VIEW, subtitle), { left: 284, top: null, bottom: VIEW.height - 380 + 8, maxHeight: 364 }, 'room under the word, yet the second line stays readable');
+  const high = cardSpot(scrolled(word, 300), 320, VIEW, { ...subtitle, top: 80, bottom: 160 });
+  assert.deepEqual(high, { left: 284, top: 168, bottom: null, maxHeight: 420 }, 'under the whole box, not under the word');
+});
+
 const t = translator('vi');
 const ENTRY = {
   wordKey: 'relentless' as never, sources: [], translation: 'không ngừng', phonetic: '/rɪˈlent.ləs/', fetchedAt: 0 as never,

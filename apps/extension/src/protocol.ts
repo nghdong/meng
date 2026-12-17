@@ -7,7 +7,11 @@ export type PopupTab = 'explanation' | 'translation' | 'dictionary';
 /** `pinned`: the tab that stands first and opens by itself on every lookup and hover card; null shows only the word and its meaning.
  *  `mTipsLeft`: how many more times the tooltip beside the bloomed M shows; at 0 the M blooms without it.
  *  `pdfHintsLeft`: how many more times the side panel opens with the hint under its "Meng PDF" button; any answer to the hint, or opening the reader from the panel, sets it to 0. */
-export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number }
+export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; video: VideoPrefs }
+/** When the Vietnamese of a sentence shows under Meng's subtitles on a video: only while the video is paused, always, or never. */
+export type VietnameseMode = 'paused' | 'always' | 'off';
+/** Meng's subtitles on YouTube. `on` is set by the M button of the player and kept for every later video. */
+export interface VideoPrefs { on: boolean; vietnamese: VietnameseMode }
 
 /** A part of the options page that opens by itself when the page's URL ends with `#` and its name. */
 export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help';
@@ -39,6 +43,7 @@ export type ContentRequest =
   | { type: 'discard'; id: LookupId }
   | { type: 'pin'; tab: PopupTab | null }
   | { type: 'm_tip_shown' }
+  | { type: 'video_prefs'; patch: Partial<VideoPrefs> }
   | { type: 'update' }
   | { type: 'log_error'; code: string; surface: ReportSurface }
   | { type: 'open_report'; opening: ReportOpening }

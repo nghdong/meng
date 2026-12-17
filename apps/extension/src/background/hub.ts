@@ -1,7 +1,8 @@
 import type { ClientLookupEvent, Meng } from '@meng/client';
 import type { LookupId, MengError, PageKey } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
-import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs } from '../protocol.ts';
+import { pageAddress } from '../content/address.ts';
 import type { OcrPort } from './ocr.ts';
 
 export interface HubChrome {
@@ -16,6 +17,8 @@ export interface HubChrome {
   savePin(tab: PopupTab | null): Promise<void>;
   /** The tooltip beside the bloomed M has shown once more. */
   countMTip(): Promise<void>;
+  /** The reader turned Meng's subtitles on or off, or chose when their Vietnamese shows. The store checks the values, since a page's content script sent them. */
+  saveVideo(patch: Partial<VideoPrefs>): Promise<void>;
   /** Installs a newer version of Meng if Chrome has one, else opens its store page. */
   update(): void;
   logError(entry: ErrorLogEntry): Promise<void>;
@@ -86,7 +89,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   /** A frame below the top shows the page of its tab, so its lookups join the page the side panel lists. It reads no marks when its tab's page has none,
    *  and starts no sync: the top frame does. */
   const frameStart = async (sender: Sender): Promise<FrameStart> => {
-    const page = sender.tab === null || sender.tab === undefined || !/^(https?|file):/.test(sender.tab.url) ? null : { kind: 'web' as const, url: sender.tab.url, title: sender.tab.title };
+    const page = sender.tab === null || sender.tab === undefined || !/^(https?|file):/.test(sender.tab.url) ? null : { kind: 'web' as const, url: pageAddress(sender.tab.url), title: sender.tab.title };
     const [marks, loaded] = await Promise.all([page === null ? null : meng.pageMarks(page).catch(() => null), prefs()]);
     return { frameId: sender.frameId ?? 0, page, marks, prefs: loaded };
   };
@@ -109,6 +112,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
       case 'discard': return answer(() => meng.discard(request.id), respond);
       case 'pin': return answer(() => chrome.savePin(request.tab), respond);
       case 'm_tip_shown': return answer(() => chrome.countMTip(), respond);
+      case 'video_prefs': return answer(() => chrome.saveVideo(typeof request.patch === 'object' && request.patch !== null ? request.patch : {}), respond);
       case 'update':
         chrome.update();
         respond({ ok: true, value: null });
@@ -198,7 +202,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
 /** One image is read for each Alt+M or image menu click: the one under the pointer, or the one clicked. */
 export const OCR_TARGETS = 1;
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'video_prefs', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;

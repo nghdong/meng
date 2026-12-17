@@ -8,15 +8,22 @@ import { inReadingOrder, notesKey, notesOf } from './pages/pdf/notes.ts';
 import type { PdfView } from './pages/pdf/view.ts';
 import { viewKey, viewOf } from './pages/pdf/view.ts';
 import type { LookupId, PageKey } from '@meng/domain';
-import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening } from './protocol.ts';
+import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening, VideoPrefs, VietnameseMode } from './protocol.ts';
 
 export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
 export const PDF_HINTS = 3;
-export const DEFAULT_EXTENSION_PREFS: ExtensionPrefs = { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: M_TIPS, pdfHintsLeft: PDF_HINTS };
+/** Meng's subtitles wait for the reader to ask for them once, on the player's M button. The Vietnamese shows only while the video is paused, so the ear and the eye stay on the English. */
+export const DEFAULT_VIDEO_PREFS: VideoPrefs = { on: false, vietnamese: 'paused' };
+export const DEFAULT_EXTENSION_PREFS: ExtensionPrefs = { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: M_TIPS, pdfHintsLeft: PDF_HINTS, video: DEFAULT_VIDEO_PREFS };
 const POPUP_TABS: readonly unknown[] = ['explanation', 'translation', 'dictionary'] satisfies PopupTab[];
+const VIETNAMESE_MODES: readonly unknown[] = ['paused', 'always', 'off'] satisfies VietnameseMode[];
+export const videoPrefsOf = (stored: unknown): VideoPrefs => {
+  const { on, vietnamese } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
+  return { on: on === true, vietnamese: VIETNAMESE_MODES.includes(vietnamese) ? vietnamese as VietnameseMode : DEFAULT_VIDEO_PREFS.vietnamese };
+};
 export const defaultDevicePrefs = (): DevicePrefs => ({ backendUrl: __MENG_BACKEND__, byok: [], aiForWords: true, reportUsage: true });
 export const NO_SECRETS: DeviceSecrets = { origin: '', grant: null, guestToken: null };
 
@@ -26,11 +33,14 @@ export const extensionPrefsOf = (stored: Partial<ExtensionPrefs> | undefined): E
   const merged = { ...DEFAULT_EXTENSION_PREFS, ...stored };
   const pinned = merged.pinned === null || POPUP_TABS.includes(merged.pinned) ? merged.pinned : DEFAULT_EXTENSION_PREFS.pinned;
   const countOf = (value: number, most: number): number => (Number.isInteger(value) ? Math.min(Math.max(value, 0), most) : most);
-  return { snapToWord: merged.snapToWord, locale: localeOf(merged.locale), pinned, mTipsLeft: countOf(merged.mTipsLeft, M_TIPS), pdfHintsLeft: countOf(merged.pdfHintsLeft, PDF_HINTS) };
+  return { snapToWord: merged.snapToWord, locale: localeOf(merged.locale), pinned, mTipsLeft: countOf(merged.mTipsLeft, M_TIPS), pdfHintsLeft: countOf(merged.pdfHintsLeft, PDF_HINTS), video: videoPrefsOf(merged.video) };
 };
 export const readExtensionPrefs = async (): Promise<ExtensionPrefs> => extensionPrefsOf(await read<Partial<ExtensionPrefs>>(KEYS.extension));
 export const writeExtensionPrefs = async (patch: Partial<ExtensionPrefs>): Promise<void> => {
   await chrome.storage.local.set({ [KEYS.extension]: { ...(await readExtensionPrefs()), ...patch } });
+};
+export const writeVideoPrefs = async (patch: Partial<VideoPrefs>): Promise<void> => {
+  await writeExtensionPrefs({ video: videoPrefsOf({ ...(await readExtensionPrefs()).video, ...patch }) });
 };
 export const countMTip = async (): Promise<void> => {
   const { mTipsLeft } = await readExtensionPrefs();
