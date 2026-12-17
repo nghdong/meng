@@ -32,7 +32,9 @@ const define = {
   __MENG_VERSION__: JSON.stringify(manifest.version),
   'process.env.NODE_ENV': JSON.stringify('production'),
 };
-const CONTENT_BUDGET = 50 * 1024;
+/** 54 KiB since the frames and the fields (0.4.0) added 4 KiB. Most of the script is the whole `MESSAGES` catalog, though the popup reads about 80 of its keys:
+ *  that is where to cut first. */
+const CONTENT_BUDGET = 54 * 1024;
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });

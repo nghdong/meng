@@ -1,9 +1,13 @@
 import type { ClientLookupEvent, PageMarks } from '@meng/client';
-import type { ContentRequest, ExtensionPrefs, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
+import type { PageRef } from '@meng/domain';
+import { pageKeyOf } from '@meng/domain';
+import type { BackgroundNotice, ContentRequest, ExtensionPrefs, FrameStart, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Relayed, Reply } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
+import type { FrameMessage } from './frames.ts';
+import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
 import { createPacer } from './redraw.ts';
-import { bringsText, textSurface } from './surface.ts';
+import { bringsText, movesSelection, textSurface } from './surface.ts';
 
 /** Chrome cuts an old content script off when the extension is updated or reloaded: `chrome.runtime.id` goes away and every call throws "Extension context
  *  invalidated". The script stays on the page until it reloads, so its calls fail with `EXTENSION_RELOADED`, which the card turns into "reload the page". */
@@ -18,12 +22,21 @@ const ask = async <T>(request: ContentRequest): Promise<T> => {
   if (!reply.ok) throw reply.error;
   return reply.value;
 };
-let snapToWord = true;
-let changed = (_records: MutationRecord[]): void => {};
-const surface = textSurface(() => document.body, () => ({ kind: 'web', url: location.href, title: document.title }), { snapToWord: () => snapToWord, changed: (records) => changed(records) });
+let lastEdit: number | null = null;
+window.addEventListener('input', (event) => { if (event.isTrusted) lastEdit = Date.now(); }, true);
+const relay = (to: number | 'top' | 'all', message: FrameMessage): Promise<unknown> => ask({ type: 'relay', to, message });
+/** The page of a frame Chrome does not show Meng the tab of: its own URL, or its parent's for an `about:blank` or `srcdoc` frame, whose base URL is its parent's. */
+const ownPage = (): PageRef => ({ kind: 'web', url: /^(https?|file):/.test(location.href) ? location.href : document.baseURI, title: document.title });
 
-if (document.body !== null && document.contentType.startsWith('text/html')) {
-  void runSurface({
+/** `first`: what a frame below the top already got from `frame_start`, so its first draw asks the background nothing more. */
+function start(self: number, page: () => PageRef, first: { marks: PageMarks | null; prefs: ExtensionPrefs } | null): Promise<Surfaced> {
+  let snapToWord = first?.prefs.snapToWord ?? true;
+  let changed = (_records: MutationRecord[]): void => {};
+  let marks = first?.marks ?? null;
+  let prefs = first?.prefs ?? null;
+  const surface = textSurface(() => document.body, page, { snapToWord: () => snapToWord, changed: (records) => changed(records) });
+  const top = window.top === window;
+  return runSurface({
     surface,
     regions: {
       all: () => {
@@ -34,15 +47,23 @@ if (document.body !== null && document.contentType.startsWith('text/html')) {
       reveal: () => {},
     },
     owns: (range) => document.body.contains(range.commonAncestorContainer),
-    top: window.top === window,
+    top,
     tabId: null,
     where: 'popup',
+    frames: { self, relay },
+    lastEdit: () => lastEdit,
     link: {
-      marks: (page) => ask<PageMarks>({ type: 'page_marks', page }),
+      marks: (asked) => {
+        const held = marks;
+        marks = null;
+        return held !== null && held.pageKey === pageKeyOf(asked) ? Promise.resolve(held) : ask<PageMarks>({ type: 'page_marks', page: asked });
+      },
       prefs: async () => {
-        const prefs = await ask<ExtensionPrefs>({ type: 'prefs' });
-        snapToWord = prefs.snapToWord;
-        return prefs;
+        const held = prefs;
+        prefs = null;
+        const loaded = held ?? await ask<ExtensionPrefs>({ type: 'prefs' });
+        snapToWord = loaded.snapToWord;
+        return loaded;
       },
       listen: (listener) => chrome.runtime.onMessage.addListener((message, _sender, respond) => {
         const typed = message as { type?: string; prefs?: ExtensionPrefs };
@@ -69,21 +90,95 @@ if (document.body !== null && document.contentType.startsWith('text/html')) {
     alive,
     request: (request) => ask(request),
   }).then((channel) => {
-    let href = location.href;
-    const moved = (): void => {
-      if (location.href === href) return;
-      href = location.href;
-      void channel.refresh().catch(() => {});
-    };
-    window.addEventListener('popstate', moved);
-    setInterval(moved, 1000);
     const pacer = createPacer(() => channel.redraw(), () => document.hidden);
     changed = (records) => {
       if (!channel.hasMarks()) return;
       if (document.hidden || records.some((record) => !document.head?.contains(record.target) && bringsText(record))) pacer.changed();
     };
     document.addEventListener('visibilitychange', () => pacer.shown());
+    return channel;
+  });
+}
+
+/** The top frame starts at once, and tells the frames below it when its URL changes, since their lookups belong to its page. */
+function startTop(): void {
+  void start(0, ownPage, null).then((channel) => {
+    let href = location.href;
+    const moved = (): void => {
+      if (location.href === href) return;
+      href = location.href;
+      void channel.refresh().catch(() => {});
+      if (document.querySelector('iframe, frame') !== null) void relay('all', { kind: 'page', page: ownPage() }).catch(() => {});
+    };
+    window.addEventListener('popstate', moved);
+    setInterval(moved, 1000);
   }, () => {});
+}
+
+/**
+ * A frame below the top asks the background once for the page of its tab, that page's marks and the prefs (`frame_start`). With no mark to draw it does
+ * nothing more: no text index, no watching the page, no other message, until the user selects text or presses Alt+M in it, or a lookup marks its page.
+ * Pages carry many frames (ads, players, widgets) and most are never read.
+ */
+async function startFrame(): Promise<void> {
+  const told = await ask<FrameStart>({ type: 'frame_start' }).catch(() => null);
+  if (told === null) return;
+  let page = told.page;
+  const pageOf = (): PageRef => page ?? ownPage();
+  let running: Promise<Surfaced> | null = null;
+  const run = (): Promise<Surfaced> => (running ??= start(told.frameId, pageOf, { marks: told.marks, prefs: told.prefs }));
+  chrome.runtime.onMessage.addListener((message) => {
+    const typed = message as { type?: unknown };
+    if (typed.type === 'relay' && ((message as Relayed).message as FrameMessage | undefined)?.kind === 'page') {
+      page = ((message as Relayed).message as Extract<FrameMessage, { kind: 'page' }>).page;
+      if (running !== null) void running.then((channel) => channel.refresh()).catch(() => {});
+    } else if (typed.type === 'marks_changed' && running === null) {
+      const { pages } = message as Extract<BackgroundNotice, { type: 'marks_changed' }>;
+      if (pages === 'all' || pages.includes(pageKeyOf(pageOf()))) void run();
+    }
+    return false;
+  });
+  if ((told.marks?.marks.length ?? 0) > 0) {
+    void run();
+    return;
+  }
+  const selected = (): boolean => {
+    const field = document.activeElement;
+    if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.selectionStart !== null && field.selectionStart !== field.selectionEnd) return true;
+    const selection = document.getSelection();
+    return selection !== null && !selection.isCollapsed;
+  };
+  const stop = (): void => {
+    window.removeEventListener('mouseup', mouseup, true);
+    window.removeEventListener('keyup', keyup, true);
+    window.removeEventListener('keydown', keydown, true);
+  };
+  const wake = (then: (channel: Surfaced) => void): void => {
+    stop();
+    void run().then(then, () => {});
+  };
+  const mouseup = (event: MouseEvent): void => {
+    if (!event.isTrusted || event.button !== 0 || event.ctrlKey) return;
+    const pointer = { x: event.clientX, y: event.clientY };
+    const clicks = event.detail;
+    setTimeout(() => { if (selected()) wake((channel) => channel.offer(pointer, clicks)); }, 0);
+  };
+  const keyup = (event: KeyboardEvent): void => {
+    if (event.isTrusted && movesSelection(event.key)) setTimeout(() => { if (selected()) wake((channel) => channel.offer()); }, 0);
+  };
+  const keydown = (event: KeyboardEvent): void => {
+    if (!event.isTrusted || !event.altKey || event.ctrlKey || event.metaKey || event.code !== 'KeyM' || event.repeat || !selected()) return;
+    event.preventDefault();
+    wake((channel) => { channel.lookUpNow(); });
+  };
+  window.addEventListener('mouseup', mouseup, true);
+  window.addEventListener('keyup', keyup, true);
+  window.addEventListener('keydown', keydown, true);
+}
+
+if (document.body !== null && document.contentType.startsWith('text/html')) {
+  if (window.top === window) startTop();
+  else void startFrame();
 }
 
 const base64Of = (bytes: Uint8Array): string => {

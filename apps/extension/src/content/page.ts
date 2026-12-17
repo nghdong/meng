@@ -2,17 +2,21 @@ import type { ClientLookupEvent } from '@meng/client';
 import type { Capture } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
-import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot } from '../protocol.ts';
+import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot, Relayed } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
 import type { Channel, Link } from './channel.ts';
 import { openChannel } from './channel.ts';
+import { fieldAnchor, fieldCapture, fieldOf, fieldSpan } from './fields.ts';
+import type { FrameMessage } from './frames.ts';
+import type { Card, GuestHost } from './guest.ts';
+import { frameTokens, guestCard, guestHost, tooSmall } from './guest.ts';
 import type { Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
 import type { Anchor, PopupAction } from './popup.ts';
 import { createPopup, markModel } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
 import type { Surface, TextIndex } from './surface.ts';
-import { movesSelection, onSelection, quietAt } from './surface.ts';
+import { editableAt, editingQuiet, movesSelection, onSelection, quietAt } from './surface.ts';
 
 /** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
 export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }
@@ -33,7 +37,13 @@ export interface SurfaceDeps {
   busy?(): boolean;
   /** A lookup's card opens: the host closes its own cards, so one card shows at a time. */
   onLookup?(): void;
+  /** A web page: this frame's id in its tab (0 for the top frame), and the way to the tab's other frames through the background. The PDF viewer has none. */
+  frames?: { self: number; relay(to: number | 'top' | 'all', message: FrameMessage): Promise<unknown> };
+  /** When the user last typed in a field or an editor of this frame. */
+  lastEdit?(): number | null;
 }
+/** What a frame below the top that started on the user's first selection replays: the M dot for that selection, or the lookup Alt+M asked for. */
+export interface Surfaced extends Channel { offer(pointer?: { x: number; y: number }, clicks?: number): void; lookUpNow(): boolean }
 
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
 const typing = (target: EventTarget | null): boolean =>
@@ -42,7 +52,7 @@ const typing = (target: EventTarget | null): boolean =>
 const RELOADED = { code: EXTENSION_RELOADED, message: 'the extension was reloaded; reload the page' };
 const INTERRUPTED = { code: 'interrupted', message: 'the background closed the lookup' };
 
-export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
+export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const { surface } = deps;
   let prefs: ExtensionPrefs | null = null;
   let offered: { capture: Capture; anchor: Anchor } | null = null;
@@ -53,7 +63,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   let waitingHere: { lookupId: Parameters<typeof marker.focus>[0]; occurrence: number } | null = null;
   /** The looked-up place under the pointer. It draws hot, and so does the place whose card is open. */
   let pointed: Capture['id'] | null = null;
-  const lightUp = (): void => { marker.light(litLookup(popup.isOpen() ? (shown?.lookupId ?? null) as Capture['id'] | null : null, pointed)); };
+  const lightUp = (): void => { marker.light(litLookup(card.isOpen() ? (shown?.lookupId ?? null) as Capture['id'] | null : null, pointed)); };
   /** The pointer left the window, or the page scrolled under a still pointer: no place is pointed at until the pointer moves again. */
   const unpoint = (): void => {
     if (pointed === null) return;
@@ -77,7 +87,25 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   };
   const fail = (error: { code: string; message: string }): void => {
     logError(error.code);
-    popup.fail(error);
+    card.fail(error);
+  };
+  const frames = deps.frames;
+  /** One card at a time in the tab: the frame that opens one tells the others, which close theirs, and remember where it is to close it on their own clicks. */
+  let cardIn: number | null = null;
+  const announce = (): void => {
+    if (frames === undefined || (deps.top && document.querySelector('iframe, frame') === null)) return;
+    cardIn = null;
+    void frames.relay('all', { kind: 'card_opened' }).catch(() => {});
+  };
+  /** Which card a lookup opens: its own, or, in a frame too small for it whose parent is the top frame, one the top frame shows (`guestCard`). */
+  const guest = frames !== undefined && !deps.top && window.parent === window.top ? guestCard((message) => frames.relay('top', message), { open: (...args) => popup.open(...args), apply: (event) => popup.apply(event), fail: (error) => popup.fail(error), signIn: (state) => popup.signIn(state), close: () => popup.close(), isOpen: () => popup.isOpen() }) : null;
+  let card: Card = { open: () => {}, apply: () => {}, fail: () => {}, signIn: () => {}, close: () => {}, isOpen: () => false };
+  const openCard = (anchor: Anchor, model: Parameters<Card['open']>[1]): void => {
+    const next: Card = guest !== null && tooSmall({ width: window.innerWidth, height: window.innerHeight }) ? guest : popup;
+    if (next !== card) card.close();
+    card = next;
+    card.open(anchor, model);
+    announce();
   };
   const lookUp = (capture: Capture, anchor: Anchor, force: boolean, quota = false): void => {
     popup.hideBubble();
@@ -85,7 +113,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     const page = capture.page;
     last = snapshotOf(capture, anchor instanceof Range ? anchor : null, page.kind === 'web' ? page.url : page.url ?? `pdf:${page.fingerprint}`);
     shown = { capture, lookupId: capture.id, anchor };
-    popup.open(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null });
+    openCard(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null });
     lightUp();
     let port: PortLike;
     try {
@@ -96,7 +124,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     }
     streaming.add(capture.id);
     port.onEvent((event) => {
-      if (shown?.lookupId === capture.id) popup.apply(event);
+      if (shown?.lookupId === capture.id) card.apply(event);
       if (event.type === 'settled') {
         if (event.error !== null) logError(String(event.error.code));
         port.close();
@@ -128,14 +156,17 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     switch (action) {
       case 'details': {
         const place = marker.placed().find((one) => one.mark.lookupId === id);
-        if (place !== undefined) marker.focus(place.mark.lookupId, place.occurrence);
+        if (place !== undefined) {
+          marker.focus(place.mark.lookupId, place.occurrence);
+          channel.focused(place.mark.lookupId);
+        }
         send({ type: 'open_panel' }).catch(() => {});
         return;
       }
       case 'discard':
         if (id !== null && streaming.has(id)) discardOnSettle.add(id);
         else if (id !== null) send({ type: 'discard', id: id as Capture['id'] }).then(() => channel.refresh()).catch(() => {});
-        popup.close();
+        card.close();
         lightUp();
         return;
       case 'again':
@@ -147,13 +178,13 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
         send({ type: 'open_options', section: 'keys' }).catch(() => {});
         return;
       case 'sign_in':
-        popup.signIn('waiting');
+        card.signIn('waiting');
         send({ type: 'sign_in' }).then((result) => {
           const status = (result as { status?: unknown } | null)?.status;
-          if (status === 'refused' || status === 'in_options') return popup.signIn({ failed: status });
-          popup.signIn('done');
+          if (status === 'refused' || status === 'in_options') return card.signIn({ failed: status });
+          card.signIn('done');
           act('again');
-        }, (error: unknown) => popup.signIn({ failed: typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : 'sign_in_failed' }));
+        }, (error: unknown) => card.signIn({ failed: typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : 'sign_in_failed' }));
         return;
       case 'update':
         send({ type: action }).catch(() => {});
@@ -171,12 +202,73 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
     mTipShown: () => { send({ type: 'm_tip_shown' }).catch(() => {}); },
   });
+  card = popup;
+  /** The top frame's second card, for the lookups of small frames (`guestHost`), made when the first one asks. */
+  let host: GuestHost | null = null;
+  const tokens = deps.top && frames !== undefined ? frameTokens() : null;
+  const hostFor = (): GuestHost => {
+    if (host !== null) return host;
+    const shell = createPopup({
+      action: (action) => {
+        // The side panel opens only within the click, so the top frame opens it here and the frame then goes to its place.
+        if (action === 'details') send({ type: 'open_panel' }).catch(() => {});
+        made.action(action);
+      },
+      bubble: () => {},
+      pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
+      mTipShown: () => {},
+    });
+    if (prefs !== null) shell.setPrefs(prefs.locale, prefs.pinned, 0);
+    const made = guestHost(shell, tokens ?? (async () => null), (frame, event) => { void frames?.relay(frame, { kind: 'card_event', event }).catch(() => {}); });
+    host = made;
+    return made;
+  };
+  const shutCard = (): void => {
+    if (!card.isOpen()) return;
+    card.close();
+    shown = null;
+    lightUp();
+  };
+  deps.link.listen((message, respond) => {
+    const typed = message as Partial<Relayed>;
+    if (typed.type !== 'relay' || frames === undefined || typeof typed.from !== 'number') return false;
+    const from = typed.from;
+    const heard = typed.message as FrameMessage;
+    switch (heard.kind) {
+      case 'card_opened':
+        if (from === frames.self) return false;
+        cardIn = from;
+        shutCard();
+        popup.hideBubble();
+        if (host !== null && host.frame() !== from) host.close();
+        return false;
+      case 'close_card':
+        shutCard();
+        return false;
+      case 'card':
+        if (!deps.top) return false;
+        void hostFor().heard(from, heard.call).then(respond, () => respond(false));
+        return true;
+      case 'card_event':
+        if (heard.event.op === 'closed') {
+          guest?.closed();
+          if (card === guest) {
+            shown = null;
+            lightUp();
+          }
+        } else act(heard.event.action as PopupAction);
+        return false;
+      default:
+        return false;
+    }
+  });
 
   const view = {
     page: () => surface.pageRef(),
     draw: (marks: Parameters<typeof marker.draw>[0], next: ExtensionPrefs) => {
       if (prefs === null) marker.setStyle(PAGE_STYLE);
       popup.setPrefs(next.locale, next.pinned, next.mTipsLeft);
+      host?.setPrefs(next.locale, next.pinned);
       prefs = next;
       marker.draw(marks);
       const waited = waitingHere === null ? undefined : marker.placed().find((one) => one.mark.lookupId === waitingHere!.lookupId && one.occurrence === waitingHere!.occurrence);
@@ -189,6 +281,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     state: () => marker.state(surface.pageRef()),
     lastLookup: () => last,
     focus: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => { marker.focus(lookupId, occurrence); },
+    unfocus: () => { marker.unfocus(); },
     lookUpHere: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => {
       const place = marker.focus(lookupId, occurrence);
       waitingHere = null;
@@ -196,22 +289,30 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       else if (place !== null) waitingHere = { lookupId, occurrence };
     },
   };
-  const channel = await openChannel(deps.link, view, { top: deps.top, tabId: deps.tabId, pageKey: pageKeyOf });
+  const channel = await openChannel(deps.link, view, { top: deps.top, tabId: deps.tabId, pageKey: pageKeyOf, ...(frames === undefined ? {} : { relay: (to, message) => frames.relay(to, message) }) });
 
-  const read = (): { capture: Capture; anchor: Anchor; quiet: boolean } | null => {
+  /** `editing`: the selection is in a field or an editor, where the M dot waits for a mouse selection made a while after the last keystroke (`editingQuiet`). */
+  const read = (): { capture: Capture; anchor: Anchor; quiet: boolean; editing: boolean } | null => {
+    // The text of an input or a textarea is not in the page's selection: Chrome keeps it in the field.
+    const field = deps.where === 'popup' ? fieldOf(document.activeElement) : null;
+    if (field !== null) {
+      const span = fieldSpan(field);
+      const capture = span === null ? null : fieldCapture(field, span, surface.pageRef(), prefs?.snapToWord ?? true);
+      return capture === null || span === null ? null : { capture, anchor: fieldAnchor(field, span), quiet: false, editing: true };
+    }
     const selection = document.getSelection();
     if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
     const range = selection.getRangeAt(0);
     const capture = deps.owns(range) ? surface.captureSelection(range) : null;
     // A copy, because the selection's own range changes with the next selection.
-    return capture === null ? null : { capture, anchor: range.cloneRange(), quiet: quietAt(range) };
+    return capture === null ? null : { capture, anchor: range.cloneRange(), quiet: quietAt(range), editing: deps.where === 'popup' && editableAt(range) };
   };
   /** `clicks` is the click count of the mouseup: after a double or triple click away from the text it selected, the selection stays without the M dot. */
   const offer = (pointer?: { x: number; y: number }, clicks = 0): void => {
     const now = read();
     offered = now === null ? null : { capture: now.capture, anchor: now.anchor };
     const beside = pointer !== undefined && clicks >= 2 && now !== null && !onSelection(now.anchor.getClientRects(), pointer.x, pointer.y);
-    if (now === null || now.quiet || beside) popup.hideBubble();
+    if (now === null || now.quiet || beside || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null))) popup.hideBubble();
     else popup.showBubble(now.anchor, pointer);
   };
   // On the window and in the capture phase, so a page that stops these events on their way up (an editor, a drag library) does not keep the M dot away.
@@ -224,7 +325,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   window.addEventListener('keydown', (event) => {
     if (!event.isTrusted) return;
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat) {
-      if (popup.isOpen() && shown !== null) {
+      if (card.isOpen() && shown !== null) {
         event.preventDefault();
         act('details');
         return;
@@ -240,17 +341,23 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       }
     }
     if (event.key === 'Escape') {
-      popup.close();
+      card.close();
+      host?.close();
       lightUp();
     }
   }, true);
   window.addEventListener('mousedown', (event) => {
-    if (!event.isTrusted || popup.contains(event.target)) return;
+    if (!event.isTrusted || popup.contains(event.target) || host?.contains(event.target) === true) return;
     popup.hideBubble();
-    if (popup.isOpen()) popup.close();
+    if (card.isOpen()) card.close();
+    host?.close();
+    if (cardIn !== null) void frames?.relay(cardIn, { kind: 'close_card' }).catch(() => {});
+    cardIn = null;
     shown = null;
     lightUp();
   }, true);
+  // A click in another frame of the tab takes the focus from this one: its M dot goes, as it would on a click elsewhere in this frame.
+  window.addEventListener('blur', () => popup.hideBubble());
   // The hover card opens once the pointer has rested on an underlined place for HOVER_OPEN_MS, and closes HOVER_CLOSE_MS after the pointer has left both
   // the place and the card, long enough to cross the gap between them. It does not open while the M button waits on a selection,
   // nor over a card of the host's own (`busy`): the reader acting on the text gets the screen to itself.
@@ -299,7 +406,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
           if (still === null || still.mark.lookupId !== hit.mark.lookupId || (shown !== null && shown.capture !== null) || quiet()) return;
           stopClosing();
           shown = { capture: null, lookupId: still.mark.lookupId, anchor: still.range, range: still.range };
-          popup.open(still.range, markModel(still.mark));
+          openCard(still.range, markModel(still.mark));
           lightUp();
         }, HOVER_OPEN_MS),
       };
@@ -308,7 +415,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       closing = setTimeout(() => {
         closing = null;
         if (shown !== null && shown.capture === null) {
-          popup.close();
+          card.close();
           shown = null;
           lightUp();
         }
@@ -328,5 +435,13 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       check(target);
     });
   });
-  return channel;
+  return Object.assign(channel, {
+    offer,
+    lookUpNow: (): boolean => {
+      const now = read();
+      if (now === null) return false;
+      lookUp(now.capture, now.anchor, false);
+      return true;
+    },
+  });
 }

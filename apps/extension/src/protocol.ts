@@ -1,5 +1,5 @@
 import type { Capture, LookupId, MengError, PageKey, PageRef, ReportKind, TextQuoteAnchor } from '@meng/domain';
-import type { Meng } from '@meng/client';
+import type { Meng, PageMarks } from '@meng/client';
 import type { Locale } from '@meng/ui/i18n';
 
 /** The parts of a word lookup the popup opens one at a time. */
@@ -41,7 +41,16 @@ export type ContentRequest =
   | { type: 'm_tip_shown' }
   | { type: 'update' }
   | { type: 'log_error'; code: string; surface: ReportSurface }
-  | { type: 'open_report'; opening: ReportOpening };
+  | { type: 'open_report'; opening: ReportOpening }
+  | { type: 'frame_start' }
+  | { type: 'relay'; to: 'top' | 'all' | number; message: unknown };
+
+/** What a frame below the top learns from the background when it loads: its own frame id, the page of its tab (the top frame's URL and title, which a frame
+ *  from another origin cannot read), that page's marks, and the prefs. `page` and `marks` are null when Chrome does not show Meng the tab's URL. */
+export interface FrameStart { frameId: number; page: PageRef | null; marks: PageMarks | null; prefs: ExtensionPrefs }
+/** A message from one frame of a tab to another, which the background carries without reading it (`relay`): to the top frame, to one frame, or to every frame.
+ *  `from` is the frame that sent it. */
+export interface Relayed { type: 'relay'; from: number; message: unknown }
 
 export type BackgroundNotice =
   | { type: 'marks_changed'; pages: PageKey[] | 'all' }
