@@ -17,7 +17,7 @@ import { ErrorNote } from './show.tsx';
 import type { Web } from './use.ts';
 import { WebContext, codeOf } from './use.ts';
 
-type Session = { kind: 'loading' } | { kind: 'signed_out'; code: string | null } | { kind: 'signed_in'; email: string | null };
+type Session = { kind: 'loading' } | { kind: 'signed_out'; code: string | null } | { kind: 'signed_in'; email: string | null; admin: boolean };
 
 const subscribe = (onChange: () => void) => {
   window.addEventListener('hashchange', onChange);
@@ -41,21 +41,14 @@ export function App({ meng }: { meng: MengLibrary }) {
   const [t, setLocale] = useLocale();
   const signedOut = useCallback((code: string | null) => setSession({ kind: 'signed_out', code }), []);
   const web = useMemo<Web>(() => ({ meng, signedOut }), [meng, signedOut]);
-  const [admin, setAdmin] = useState(false);
 
   useEffect(() => {
     meng.account.me().then(
-      ({ principal }) => setSession(principal.kind === 'user' ? { kind: 'signed_in', email: principal.email } : { kind: 'signed_out', code: null }),
+      ({ principal }) => setSession(principal.kind === 'user' ? { kind: 'signed_in', email: principal.email, admin: principal.admin === true } : { kind: 'signed_out', code: null }),
       (error: unknown) => setSession({ kind: 'signed_out', code: codeOf(error) }),
     );
   }, [meng]);
-  useEffect(() => {
-    if (session.kind !== 'signed_in') return;
-    let current = true;
-    meng.admin.overview('day').then(() => { if (current) setAdmin(true); }, () => { if (current) setAdmin(false); });
-    return () => { current = false; };
-  }, [meng, session.kind]);
-  const nav = admin || route.screen === 'admin' ? [...NAV, ADMIN_NAV] : NAV;
+  const nav = (session.kind === 'signed_in' && session.admin) || route.screen === 'admin' ? [...NAV, ADMIN_NAV] : NAV;
 
   return (
     <LocaleContext value={t}>

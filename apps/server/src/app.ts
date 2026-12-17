@@ -93,7 +93,7 @@ export interface App {
 
 type RouteSpec = { method: 'GET' | 'POST' | 'DELETE'; path: string; bucket: (query: URLSearchParams, body: unknown) => RateBucket } & (
   | { access: 'public'; serve: (call: PublicCall) => Promise<Response> }
-  | { access: 'session' | 'session_by_address'; takes: 'user' | 'guest' | 'both'; serve: ((call: Call) => Promise<Response>) | null }
+  | { access: 'session' | 'session_by_address'; takes: 'user' | 'guest' | 'both'; admin?: true; serve: ((call: Call) => Promise<Response>) | null }
 );
 interface PublicCall { request: Request; query: URLSearchParams; body: unknown }
 interface Call extends PublicCall { session: Session }
@@ -165,10 +165,14 @@ export function createApp(deps: ServerDeps): App {
     });
   }
 
-  /** The admin routes answer only a webapp session of an account whose verified email `MENG_ADMIN_EMAILS` lists; anyone else gets `not_found`. */
-  const asAdmin = (session: Session): void => {
+  /** The admin routes answer only a webapp session of an account whose verified email `MENG_ADMIN_EMAILS` lists; any other session gets `not_found`
+   *  before its input is read, so a malformed query tells it nothing more. */
+  const isAdmin = (session: Session): boolean => {
     const email = session.principal.kind === 'user' && session.client === 'web' ? store.read.account(session.principal.user)?.email?.toLowerCase() ?? null : null;
-    if (email === null || !config.admins.includes(email)) throw error('not_found', 'no such route');
+    return email !== null && config.admins.includes(email);
+  };
+  const asAdmin = (session: Session): void => {
+    if (!isAdmin(session)) throw error('not_found', 'no such route');
   };
 
   const ROUTES: Record<RouteName, RouteSpec> = {
@@ -244,7 +248,7 @@ export function createApp(deps: ServerDeps): App {
         const quota = config.project?.quota ?? null;
         const funds = quota === null ? [] : store.read.funds(principal.kind === 'guest' ? principal : { kind: 'user', quota: principal.quota }, quota, clock.now());
         const email = principal.kind === 'user' ? store.read.account(principal.user)?.email ?? null : null;
-        return json('GET /v1/me', { principal: principal.kind === 'guest' ? { kind: 'guest' } : { kind: 'user', email }, funds });
+        return json('GET /v1/me', { principal: principal.kind === 'guest' ? { kind: 'guest' } : { kind: 'user', email, ...(isAdmin(session) ? { admin: true } : {}) }, funds });
       },
     },
     'POST /v1/me/delete': {
@@ -312,18 +316,16 @@ export function createApp(deps: ServerDeps): App {
       },
     },
     'GET /v1/admin/overview': {
-      method: 'GET', path: '/v1/admin/overview', access: 'session', takes: 'user', bucket: read,
-      async serve({ session, body }) {
-        asAdmin(session);
+      method: 'GET', path: '/v1/admin/overview', access: 'session', takes: 'user', admin: true, bucket: read,
+      async serve({ body }) {
         const { range } = body as Routes['GET /v1/admin/overview']['request'];
         const now = clock.now();
         return json('GET /v1/admin/overview', adminOverview(store.read, adminWindow(range, now), { now, quota: config.project?.quota ?? null, pending: (period) => activity().pending(period) }));
       },
     },
     'GET /v1/admin/users': {
-      method: 'GET', path: '/v1/admin/users', access: 'session', takes: 'user', bucket: read,
-      async serve({ session, body }) {
-        asAdmin(session);
+      method: 'GET', path: '/v1/admin/users', access: 'session', takes: 'user', admin: true, bucket: read,
+      async serve({ body }) {
         const { range, cursor, limit } = body as Routes['GET /v1/admin/users']['request'];
         const now = clock.now();
         return json('GET /v1/admin/users', store.read.adminUsers(adminWindow(range, now), { cursor, limit, liveSince: (now - GRANT_IDLE_MS) as Timestamp, now }));
@@ -427,6 +429,7 @@ export function createApp(deps: ServerDeps): App {
         return spec.serve({ request, query, body: parsed });
       }
       const session = authenticate(request, deps);
+      if (spec.admin === true) asAdmin(session);
       if (spec.takes !== 'both' && spec.takes !== session.principal.kind) {
         throw session.principal.kind === 'guest' ? error('unauthenticated', 'sign in first') : error('forbidden', 'this route takes a guest token only');
       }
@@ -437,6 +440,7 @@ export function createApp(deps: ServerDeps): App {
       const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body });
       if (spec.serve === null) throw error('not_found', `${name} is not served yet`);
       const response = await spec.serve({ session, request, query, body: parsed });
+      if (spec.admin === true) response.headers.set('cache-control', 'no-store');
       if (response.ok && LOOKUP_ROUTES.has(name)) activity().see(principalKey(session), 'lookup', clock.now());
       const secret = session.client === 'web' ? cookieOf(request, SESSION_COOKIE) : null;
       return secret === null || response.headers.has('set-cookie') ? response : withCookies(response, [cookie(SESSION_COOKIE, secret, GRANT_IDLE_MS / 1000)]);
