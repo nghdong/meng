@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Spot } from '../src/content/surface.ts';
-import { caretAt, findQuote, indexText, likeness, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
+import { EDIT_QUIET_MS, caretAt, editableAt, editingQuiet, findQuote, indexText, likeness, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
 
 interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -211,14 +211,25 @@ const asNode = (one: Fake2): Node => {
   return { nodeType: 3, parentElement: wrap(one) } as unknown as Node;
 };
 
-test('a selection in a short button label or in text being edited stays quiet, a long clickable card does not', () => {
+test('a selection in a short button label stays quiet, a long clickable card and an editor do not', () => {
   const body = element('body', {}, null, 'page');
   assert.equal(quietAt({ commonAncestorContainer: asNode(element('span', {}, element('button', {}, body, 'Subscribe'), 'Subscribe')) }), true);
   assert.equal(quietAt({ commonAncestorContainer: asNode(element('span', {}, element('div', { role: 'tab' }, body, 'Overview'))) }), true);
-  assert.equal(quietAt({ commonAncestorContainer: asNode(element('p', {}, body, 'Hello', true)) }), true, 'a rich text editor');
+  const editor = { commonAncestorContainer: asNode(element('p', {}, body, 'Hello', true)) };
+  assert.equal(quietAt(editor), false, 'a rich text editor follows the editing rule instead');
+  assert.equal(editableAt(editor), true);
+  assert.equal(editableAt({ commonAncestorContainer: asNode(element('p', {}, body, 'Plain text')) }), false);
   const card = element('div', { role: 'button' }, body, 'A long post that a feed wraps in one clickable card, which people read word by word and look words up in.');
   assert.equal(quietAt({ commonAncestorContainer: asNode(element('p', {}, card)) }), false);
   assert.equal(quietAt({ commonAncestorContainer: asNode(element('p', {}, body, 'Plain text')) }), false);
+});
+
+test('in a field or an editor the M dot waits for a mouse selection made a while after the last keystroke', () => {
+  const now = 100_000;
+  assert.equal(editingQuiet(true, now, null), false, 'nothing typed in this frame: a selection to read');
+  assert.equal(editingQuiet(true, now, now - EDIT_QUIET_MS - 1), false, 'typed a while ago');
+  assert.equal(editingQuiet(true, now, now - 500), true, 'a word selected right after typing is being edited');
+  assert.equal(editingQuiet(false, now, null), true, 'Shift and the arrows select to edit');
 });
 
 test('only keys that move a selection offer the M dot again, not a capital typed with Shift', () => {

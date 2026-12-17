@@ -108,8 +108,8 @@ export function rangeOf(index: TextIndex, start: number, end: number): Range | n
 
 const LETTER = /[\p{L}\p{M}'’-]/u;
 const LATIN = /\p{Script=Latin}/u;
-const clip = (text: string, limit: number): string => (text.length <= limit ? text : text.slice(0, limit));
-const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+export const clip = (text: string, limit: number): string => (text.length <= limit ? text : text.slice(0, limit));
+export const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 export function snap(text: string, start: number, end: number): [number, number] {
   let from = start;
@@ -148,16 +148,26 @@ const CONTROL = 'button, select, [role="button"], [role="tab"], [role="menuitem"
 export const MENU = '[role="menu"], [role="menubar"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="listbox"], [role="option"], [role="tooltip"]';
 /** Longer than this, a "button" is a card that holds text to read, as some feeds wrap whole posts in one. */
 const CONTROL_LABEL = 80;
-/** Whether a selection sits in a short control label (a button clicked twice by habit) or in text being edited, where the M dot stands in the way.
- *  Alt+M still looks such a selection up. */
-export function quietAt(range: Pick<Range, 'commonAncestorContainer'>): boolean {
+const elementOf = (range: Pick<Range, 'commonAncestorContainer'>): Element | null => {
   const node = range.commonAncestorContainer;
-  const element = node.nodeType === 1 ? node as Element : node.parentElement;
+  return node.nodeType === 1 ? node as Element : node.parentElement;
+};
+/** Whether a selection sits in a short control label, a button clicked twice by habit, where the M dot stands in the way. Alt+M still looks it up. */
+export function quietAt(range: Pick<Range, 'commonAncestorContainer'>): boolean {
+  const element = elementOf(range);
   if (element === null) return false;
-  if ((element as HTMLElement).isContentEditable === true) return true;
   const control = element.closest(CONTROL);
   return control !== null && (control.textContent ?? '').trim().length <= CONTROL_LABEL;
 }
+/** Whether a selection sits in text the user can edit (`contenteditable`, as in Notion or a mail editor): the M dot shows there only after a mouse selection
+ *  made a while after the last keystroke (`editingQuiet`). */
+export const editableAt = (range: Pick<Range, 'commonAncestorContainer'>): boolean => (elementOf(range) as HTMLElement | null)?.isContentEditable === true;
+/** How long after the last edit in a frame a selection in an editor or a field still counts as part of the writing: one selected to be retyped or deleted. */
+export const EDIT_QUIET_MS = 4000;
+/** Whether the M dot stays away from a selection in an editor or a field: one made with the keyboard is part of editing, and so is one made within
+ *  `EDIT_QUIET_MS` of the last edit. A selection made with the mouse after a pause, to read, gets the dot. */
+export const editingQuiet = (byPointer: boolean, now: number, lastEdit: number | null): boolean =>
+  !byPointer || (lastEdit !== null && now - lastEdit < EDIT_QUIET_MS);
 /** Whether a point lies on the text a double or triple click selected. Chrome answers a double click on a blank spot (the space between two words, the margin
  *  between paragraphs) with the word nearest to it, and the pointer then rests beside the selection, not on it. */
 export function onSelection(rects: Iterable<{ left: number; right: number; top: number; bottom: number }>, x: number, y: number, slack = 1): boolean {

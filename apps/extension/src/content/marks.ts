@@ -100,6 +100,12 @@ export function createMarker(regions: Regions) {
       }
       return target;
     },
+    unfocus(): void {
+      if (focused === null && revealing === null) return;
+      focused = null;
+      revealing = null;
+      paint();
+    },
     at(x: number, y: number): (Placed & { range: Range }) | null {
       const caret = caretAt(x, y);
       if (caret === null) return null;

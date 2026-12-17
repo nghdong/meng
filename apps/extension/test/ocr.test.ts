@@ -65,13 +65,13 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   const meng = { onChange: () => () => {}, account: { signOut: async () => ({ status }) } } as never;
   const hub = createHub(meng, {
     tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {},
-    logError: async () => {}, openReport: async () => {}, openQuick: () => {},
+    logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
     ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async () => {}, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
     keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; },
   }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const frame = senderOf({ id: 'meng', frameId: 7, tab: { id: 3, windowId: 9 }, url: 'https://story.example/a.html' }, ours);
-  assert.deepEqual(frame, { tabId: 3, page: false, frameId: 7, windowId: 9 });
+  assert.deepEqual(frame, { tabId: 3, page: false, frameId: 7, windowId: 9, tab: null });
   const send = (message: unknown, sender: Sender) => new Promise<Reply<unknown> | undefined>((resolve) => {
     if (!hub.message(message, sender, resolve)) setTimeout(() => resolve(undefined), 0);
   });

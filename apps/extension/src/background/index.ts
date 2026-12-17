@@ -59,6 +59,7 @@ const hub = createHub(meng, {
     const opener = tabId === null ? null : await chrome.tabs.get(tabId).catch(() => null);
     await chrome.tabs.create({ url, ...(opener === null ? {} : { index: opener.index + 1, openerTabId: tabId! }) });
   },
+  relay: (tabId, frameId, message) => chrome.tabs.sendMessage(tabId, message, frameId === null ? {} : { frameId }).catch(() => undefined),
   openQuick: () => { void openQuick().catch(() => {}); },
 }, readExtensionPrefs);
 
