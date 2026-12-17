@@ -80,7 +80,12 @@ export const OCR_FILES = [
   { source: resolveIn('tesseract.js-core', 'tesseract-core-simd-lstm.wasm'), path: 'ocr/tesseract-core-simd-lstm.wasm' },
   { source: resolveIn('@tesseract.js-data/eng', '4.0.0_best_int/eng.traineddata.gz'), path: 'ocr/eng.traineddata.gz' },
 ];
-export const localOcr = (text: string): string => text.replaceAll('https://cdn.jsdelivr.net/npm/', '/ocr/');
+/** The reader's files fetch nothing from a CDN, and build no code from a string: the worker's two fallbacks that would (for an old engine with no `globalThis`)
+ *  read `globalThis` instead, so no store scanner sees `Function` built from text next to the CSP's `'wasm-unsafe-eval'`. */
+export const localOcr = (text: string): string => text
+  .replaceAll('https://cdn.jsdelivr.net/npm/', '/ocr/')
+  .replaceAll('Function("r","regeneratorRuntime = r")(i)', 'void (globalThis.regeneratorRuntime = i)')
+  .replaceAll('new Function("return this")()', 'globalThis');
 
 export const PDF_WORKER = { source: fileURLToPath(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), path: 'pdf.worker.min.mjs' };
 

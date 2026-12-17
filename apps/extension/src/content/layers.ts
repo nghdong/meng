@@ -6,23 +6,31 @@ import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, OcrBox, OcrLayers, OcrTarget, OcrText } from '../protocol.ts';
 import type { TextIndex } from './surface.ts';
 import { indexText, offsetOf } from './surface.ts';
-import { ROOT, keyOf, onScreen, ours } from './images.ts';
+import { highlightCss } from './marks.ts';
+import { ROOT, foreignAt, keyOf, ours, textIn } from './images.ts';
 
 /** The text Meng read in images, laid over each image as invisible text the reader selects like any other: a double click or a drag, the M dot, the card.
- *  Built as its own file (`layers.js`), which `content.js` loads only on the first Alt+M on images, or on a page that has a lookup made in an image.
- *  The layers sit in one `meng-ocr` element at the end of `<body>`. The surface indexes their text like the page's own, so marks, the hover card and
- *  "look up here" work on them unchanged: each paragraph is a div, a block, and each word a span that holds the word and the space after it. */
+ *  Built as its own file (`layers.js`), which `content.js` loads only on the first Alt+M on an image, or on a page that has a lookup made in an image.
+ *  The layers sit in a closed shadow root of one `meng-ocr` element at the end of `<body>`, out of the page's reach: an image can show pixels the page itself may
+ *  not read. The surface indexes their text through `adopt` like the page's own, so marks, the hover card and "look up here" work on them unchanged: each
+ *  paragraph is a div, a block, and each word a span that holds the word and the space after it. */
 export interface LayerHost {
   ask<T>(request: ContentRequest): Promise<T>;
   locale(): Locale;
   page(): PageKey;
   index(): TextIndex;
+  /** The shadow root that holds the layers, for the surface to index. */
+  adopt(root: ShadowRoot): void;
+  /** The text of the layers changed: the page's observer cannot see it. */
+  changed(): void;
 }
 export interface Layers {
   /** Whether Alt+M would read this image: it has no live layer, or it shows another picture since. */
   fresh(element: Element): boolean;
-  /** Reads every image on screen that was not read yet, or only `src` (the image menu), and lays its text over it. */
-  scan(src?: string): Promise<void>;
+  /** Reads one image, given as the element under the pointer (Alt+M) or as its address (the image menu), and lays its text over it. */
+  scan(source: Element | string): Promise<void>;
+  /** The selection, when it lies in a layer: the page's own selection only sees the shadow root's host. */
+  selected(): Range | null;
   /** Lays text kept from an earlier visit over the images still on the page. Those layers let the pointer through: hover works, selection does not. */
   restore(layers: OcrLayers): void;
   /** The capture of a selection in a layer, with the page's text around the image as its `before` and `after`, since the layer itself sits at the end of the page. */
@@ -42,57 +50,66 @@ const FONT = 'Arial, Helvetica, sans-serif';
 
 interface Layer { source: Element; key: string | null; text: OcrText; element: HTMLDivElement; words: Array<{ span: HTMLSpanElement; box: OcrBox; text: string }>; size: string }
 
-/** Whether the page's own text is drawn at a point: a text node with letters whose box holds it, in the elements under the point down to the image. */
+/** Whether the page's own text is drawn at a point, in the elements under the point down to the image. */
 function textAt(source: Element, x: number, y: number): boolean {
   for (const element of document.elementsFromPoint(x, y)) {
     if (ours(element)) continue;
-    for (const node of element.childNodes) {
-      if (node.nodeType !== 3 || !/\p{L}/u.test(node.textContent ?? '')) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      if ([...range.getClientRects()].some((box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)) return true;
-    }
+    if (textIn(element, x, y)) return true;
     if (element === source || element.contains(source)) return false;
   }
   return false;
 }
-/** Words of the image that the page's own text covers, such as a headline set over a banner, are left out: the page's text is already there to select. */
+/** Words of the image that the page's own text covers, such as a headline set over a banner, are left out: the page's text is already there to select.
+ *  So are words under a frame: what a frame draws is not the image's. */
 function uncovered(source: Element, text: OcrText): OcrText {
   const rect = source.getBoundingClientRect();
   const covered = (box: OcrBox): boolean => {
     const x = rect.left + (box[0] + box[2] / 2) * rect.width;
     const y = rect.top + (box[1] + box[3] / 2) * rect.height;
-    return x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && textAt(source, x, y);
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
+    const left = rect.left + box[0] * rect.width;
+    const top = rect.top + box[1] * rect.height;
+    const right = left + box[2] * rect.width;
+    const bottom = top + box[3] * rect.height;
+    return textAt(source, x, y) || [[left, top], [right, top], [left, bottom], [right, bottom], [x, y]].some(([px, py]) => foreignAt(px!, py!));
   };
   return text.map((lines) => lines.map((line) => ({ ...line, words: line.words.filter((word) => !covered(word.box)) })).filter((line) => line.words.length > 0)).filter((lines) => lines.length > 0);
 }
 
 const measure = document.createElement('canvas').getContext('2d');
-const SELECTION = `${ROOT} span::selection { background: rgba(45, 120, 230, 0.32); color: transparent; }`;
+const SELECTION = 'span::selection { background: rgba(45, 120, 230, 0.32); color: transparent; }';
 
 export function createLayers(host: LayerHost): Layers {
   const layers: Layer[] = [];
   const known = new Map<LookupId, string>();
   const read = new WeakMap<Element, string | null>();
-  let root: HTMLElement | null = null;
+  let holder: HTMLElement | null = null;
+  let root: ShadowRoot | null = null;
   let scanning = false;
   let active = false;
 
-  const rootOf = (): HTMLElement => {
-    if (root !== null && root.isConnected) return root;
-    root = document.createElement(ROOT);
-    root.setAttribute('aria-hidden', 'true');
-    root.style.cssText = 'all: initial; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483000; pointer-events: none;';
-    const style = document.createElement('style');
-    style.textContent = SELECTION;
-    root.append(style);
-    document.body.append(root);
+  const rootOf = (): ShadowRoot => {
+    if (holder !== null && root !== null) {
+      if (!holder.isConnected) document.body.append(holder);
+      return root;
+    }
+    holder = document.createElement(ROOT);
+    holder.setAttribute('aria-hidden', 'true');
+    holder.style.cssText = 'all: initial; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483000; pointer-events: none;';
+    root = holder.attachShadow({ mode: 'closed' });
+    // The page's sheets do not reach into a shadow root: the marks' highlights are styled here again.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`${SELECTION} ${highlightCss(PAGE_STYLE)}`);
+    root.adoptedStyleSheets = [sheet];
+    host.adopt(root);
+    document.body.append(holder);
     return root;
   };
   /** Positions every layer on its image, all reads before all writes. A word's font fills its box's height, and is stretched to its box's width. */
   const place = (): void => {
     if (layers.length === 0) return;
-    const origin = rootOf().getBoundingClientRect();
+    rootOf();
+    const origin = holder!.getBoundingClientRect();
     const rects = layers.map((layer) => (layer.source.isConnected ? layer.source.getBoundingClientRect() : null));
     layers.forEach((layer, at) => {
       const rect = rects[at];
@@ -135,6 +152,7 @@ export function createLayers(host: LayerHost): Layers {
   const drop = (layer: Layer): void => {
     layer.element.remove();
     layers.splice(layers.indexOf(layer), 1);
+    host.changed();
   };
   const lay = (source: Element, key: string | null, text: OcrText, live: boolean): void => {
     const old = layers.find((one) => one.source === source);
@@ -159,6 +177,7 @@ export function createLayers(host: LayerHost): Layers {
     }
     rootOf().append(element);
     layers.push({ source, key, text, element, words, size: '' });
+    host.changed();
   };
   const activate = (live: boolean): void => {
     active = live;
@@ -212,15 +231,16 @@ export function createLayers(host: LayerHost): Layers {
     if (layer !== undefined && layer.element.dataset.active === '' && layer.key === keyOf(element)) return false;
     return !read.has(element) || read.get(element) !== keyOf(element);
   };
+  const layerOf = (range: Range): Layer | undefined => layers.find((one) => one.element.contains(range.startContainer));
   return {
     fresh: (element) => !scanning && fresh(element),
-    async scan(src) {
+    async scan(given) {
       if (scanning) return;
-      const sources = src === undefined
-        ? onScreen().filter(fresh)
-        : [...document.querySelectorAll('img')].filter((image) => (image.currentSrc || image.src) === src).slice(0, 1);
+      const sources = typeof given !== 'string'
+        ? (fresh(given) ? [given] : [])
+        : [...document.querySelectorAll('img')].filter((image) => (image.currentSrc || image.src) === given).slice(0, 1);
       if (sources.length === 0) {
-        say(src === undefined ? 'ocr.none' : 'ocr.frame');
+        if (typeof given === 'string') say('ocr.frame');
         return;
       }
       scanning = true;
@@ -268,9 +288,16 @@ export function createLayers(host: LayerHost): Layers {
       }
       activate(active);
     },
+    selected() {
+      if (root === null) return null;
+      // Chrome's own `getSelection` on a shadow root: the document's selection is moved out to the host.
+      const selection = (root as ShadowRoot & { getSelection?: () => Selection | null }).getSelection?.() ?? null;
+      if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
+      const range = selection.getRangeAt(0);
+      return range.startContainer.getRootNode() === root && range.endContainer.getRootNode() === root ? range : null;
+    },
     patch(capture, range) {
-      const element = range.startContainer.parentElement?.closest(`${ROOT} > div`);
-      const layer = layers.find((one) => one.element === element);
+      const layer = layerOf(range);
       if (layer === undefined) return capture;
       const own = indexText(layer.element);
       const start = offsetOf(own, range.startContainer, range.startOffset) ?? 0;
@@ -294,8 +321,7 @@ export function createLayers(host: LayerHost): Layers {
       };
     },
     kept(lookupId, range) {
-      const element = range.startContainer.parentElement?.closest(`${ROOT} > div`);
-      const layer = layers.find((one) => one.element === element);
+      const layer = layerOf(range);
       if (layer === undefined) return;
       known.set(lookupId, layer.key ?? '');
       if (layer.key !== null) host.ask({ type: 'ocr_keep', page: host.page(), layer: layer.key, lookupId, text: layer.text }).catch(() => {});

@@ -5,7 +5,7 @@ import { DEFAULT_LOCALE } from '@meng/ui/i18n';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, FrameStart, OcrLayers, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Relayed, Reply, ShortcutNotice } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
 import type { FrameMessage } from './frames.ts';
-import { ROOT, onScreen } from './images.ts';
+import { ROOT, imageAt } from './images.ts';
 import type { Layers } from './layers.ts';
 import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
@@ -31,15 +31,28 @@ const relay = (to: number | 'top' | 'all', message: FrameMessage): Promise<unkno
 /** The page of a frame Chrome does not show Meng the tab of: its own URL, or its parent's for an `about:blank` or `srcdoc` frame, whose base URL is its parent's. */
 const ownPage = (): PageRef => ({ kind: 'web', url: /^(https?|file):/.test(location.href) ? location.href : document.baseURI, title: document.title });
 
-/** `layers.js` loads on the first Alt+M on images, or on a page with a lookup made in an image: never on page load otherwise. Images are read in the top frame only. */
+/** `layers.js` loads on the first Alt+M on an image, or on a page with a lookup made in an image: never on page load otherwise. Images are read in the top frame only. */
 let layers: Layers | null = null;
 let loading: Promise<Layers> | null = null;
 let locale = DEFAULT_LOCALE;
+/** The closed shadow root that holds the text read in images, once `layers.js` made it. */
+let layerRoot: ShadowRoot | null = null;
+let layersChanged = (): void => {};
 const loadLayers = (surface: ReturnType<typeof textSurface>): Promise<Layers> => (loading ??= (import(/* @vite-ignore */ chrome.runtime.getURL('layers.js')) as Promise<typeof import('./layers.ts')>).then((module) => {
-  layers = module.createLayers({ ask, locale: () => locale, page: () => pageKeyOf(surface.pageRef()), index: () => surface.index() });
+  layers = module.createLayers({
+    ask,
+    locale: () => locale,
+    page: () => pageKeyOf(surface.pageRef()),
+    index: () => surface.index(),
+    adopt: (root) => { layerRoot = root; },
+    changed: () => {
+      surface.dirty();
+      layersChanged();
+    },
+  });
   return layers;
 }));
-const inLayer = (range: Range): boolean => range.startContainer.parentElement?.closest(ROOT) !== null && range.startContainer.parentElement?.closest(ROOT) !== undefined;
+const inLayer = (range: Range): boolean => layerRoot !== null && range.startContainer.getRootNode() === layerRoot;
 
 /** `first`: what a frame below the top already got from `frame_start`, so its first draw asks the background nothing more. */
 function start(self: number, page: () => PageRef, first: { marks: PageMarks | null; prefs: ExtensionPrefs } | null): Promise<Surfaced> {
@@ -47,7 +60,11 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
   let changed = (_records: MutationRecord[]): void => {};
   let marks = first?.marks ?? null;
   let prefs = first?.prefs ?? null;
-  const surface = textSurface(() => document.body, page, { snapToWord: () => snapToWord, changed: (records) => changed(records) });
+  const surface = textSurface(() => document.body, page, {
+    snapToWord: () => snapToWord,
+    changed: (records) => changed(records),
+    shadow: (element) => (layerRoot !== null && element.localName === ROOT ? layerRoot : null),
+  });
   const top = window.top === window;
   return runSurface({
     surface: {
@@ -58,8 +75,12 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       },
     },
     images: top ? {
-      wants: () => onScreen().some((element) => layers?.fresh(element) ?? true),
-      scan: () => { void loadLayers(surface).then((loaded) => loaded.scan(), () => {}); },
+      at: (x, y) => {
+        const image = imageAt(x, y);
+        return image !== null && (layers?.fresh(image) ?? true) ? image : null;
+      },
+      scan: (image) => { void loadLayers(surface).then((loaded) => loaded.scan(image), () => {}); },
+      selected: () => layers?.selected() ?? null,
       kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
       off: () => layers?.off(),
       lookups: () => layers?.lookups() ?? [],
@@ -72,7 +93,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       regionOf: () => 0,
       reveal: () => {},
     },
-    owns: (range) => document.body.contains(range.commonAncestorContainer),
+    owns: (range) => document.body.contains(range.commonAncestorContainer) || inLayer(range),
     top,
     tabId: null,
     where: 'popup',
@@ -126,6 +147,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
     request: (request) => ask(request),
   }).then((channel) => {
     const pacer = createPacer(() => channel.redraw(), () => document.hidden);
+    layersChanged = () => { if (channel.hasMarks()) pacer.changed(); };
     changed = (records) => {
       if (!channel.hasMarks()) return;
       if (document.hidden || records.some((record) => !document.head?.contains(record.target) && bringsText(record))) pacer.changed();

@@ -98,10 +98,10 @@ export function createMarker(regions: Regions) {
     },
     at(x: number, y: number): (Placed & { range: Range }) | null {
       const caret = caretAt(x, y);
-      if (caret === null) return null;
       for (const one of placed) {
         for (const range of one.range === null ? one.mirrors : [one.range, ...one.mirrors]) {
-          if (!range.isPointInRange(caret.node, caret.offset)) continue;
+          // The caret does not reach into Meng's own shadow root (the text read in images): there the boxes alone decide.
+          if (range.startContainer.getRootNode() === document && (caret === null || !range.isPointInRange(caret.node, caret.offset))) continue;
           for (const rect of range.getClientRects()) if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return { ...one, range };
         }
       }

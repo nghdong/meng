@@ -21,8 +21,8 @@ export function bringsText(record: MutationRecord): boolean {
   return record.type === 'characterData' ? hasLetters(record.target) : [...record.addedNodes, ...record.removedNodes].some(hasLetters);
 }
 /** Linear in the size of the page: the pieces are joined once at the end. Reading the end of a string that grows by `+=` flattens it each time, which made long pages
- *  quadratic. */
-export function indexText(root: Node): TextIndex {
+ *  quadratic. `shadow` names the closed shadow roots of Meng's own that hold text to index, such as the text read in images: the page cannot reach them. */
+export function indexText(root: Node, shadow?: (element: Element) => ShadowRoot | null): TextIndex {
   const nodes: Text[] = [];
   const starts: number[] = [];
   const parts: string[] = [];
@@ -53,7 +53,8 @@ export function indexText(root: Node): TextIndex {
           brk();
           continue;
         }
-        visit(child, BREAKS.test(tag) ? child : block);
+        const own = shadow?.(child as Element) ?? null;
+        visit(own ?? child, BREAKS.test(tag) ? child : block);
       }
     }
   };
@@ -77,9 +78,11 @@ export function offsetOf(index: TextIndex, node: Node, offset: number): number |
   }
   const probe = document.createRange();
   probe.setStart(node, offset);
+  const tree = node.getRootNode();
   for (let i = 0; i < index.nodes.length; i++) {
     const text = index.nodes[i]!;
-    if (probe.comparePoint(text, 0) >= 0) return index.starts[i]!;
+    // A text node in another tree (Meng's own shadow root) cannot be compared with the probe.
+    if (text.getRootNode() === tree && probe.comparePoint(text, 0) >= 0) return index.starts[i]!;
   }
   return index.text.length;
 }
@@ -199,7 +202,12 @@ export function hiddenAt(text: Text): boolean {
 }
 
 /** With `version`, the caller says when the text under `root` changed, and the surface watches nothing itself. */
-export function textSurface(root: () => Element, page: () => PageRef, options: { snapToWord: () => boolean; changed?: (records: MutationRecord[]) => void; version?: () => number }): Surface & { index(): TextIndex } {
+/** `dirty` says that text the observer cannot see changed: the text of a closed shadow root that `shadow` names. */
+export function textSurface(
+  root: () => Element,
+  page: () => PageRef,
+  options: { snapToWord: () => boolean; changed?: (records: MutationRecord[]) => void; version?: () => number; shadow?: (element: Element) => ShadowRoot | null },
+): Surface & { index(): TextIndex; dirty(): void } {
   let cached: { root: Element; index: TextIndex; version: number } | null = null;
   let version = 0;
   const current = options.version ?? (() => version);
@@ -211,12 +219,13 @@ export function textSurface(root: () => Element, page: () => PageRef, options: {
   }
   const index = (): TextIndex => {
     const at = root();
-    if (cached === null || cached.root !== at || cached.version !== current()) cached = { root: at, index: indexText(at), version: current() };
+    if (cached === null || cached.root !== at || cached.version !== current()) cached = { root: at, index: indexText(at, options.shadow), version: current() };
     return cached.index;
   };
   return {
     pageRef: page,
     index,
+    dirty: () => { version++; },
     captureSelection(range) {
       const field = document.activeElement;
       if (field instanceof HTMLInputElement && field.type === 'password') return null;

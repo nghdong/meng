@@ -10,7 +10,7 @@ import { viewKey, viewOf } from './pages/pdf/view.ts';
 import type { LookupId, PageKey } from '@meng/domain';
 import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening } from './protocol.ts';
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -114,25 +114,82 @@ export const putReportOpening = async (id: string, opening: ReportOpening): Prom
 };
 
 /** The text Meng read in images stays on this device, under one key per page, for the images where the user looked something up: after a reload, the
- *  looked-up place is underlined again without reading the image again. At most `OCR_PAGES` pages, the least recently used dropped first. Sign-out drops all. */
+ *  looked-up place is underlined again without reading the image again. It goes with the last of its lookups (`pruneOcrLayers`), with sign-out, after
+ *  `OCR_DAYS` unused, and past `OCR_PAGES` pages, the least recently used first. A page keeps at most `OCR_LAYERS` images of `OCR_WORDS` words. */
 export const OCR_PAGES = 200;
+export const OCR_LAYERS = 16;
+export const OCR_WORDS = 2_000;
+export const OCR_DAYS = 90;
+/** A lookup is kept with its image before it is saved: for this long it stays even though the page's marks do not hold it yet. */
+export const OCR_GRACE_MS = 5 * 60_000;
+const DAY_MS = 86_400_000;
 export const ocrKey = (page: PageKey): string => `ocr:${page}`;
 export const ocrLayersOf = (stored: unknown): OcrLayers => (typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? stored as OcrLayers : {});
-export const keepOcrLayer = (layers: OcrLayers, layer: string, lookupId: LookupId, text: OcrText): OcrLayers =>
-  ({ ...layers, [layer]: { lookups: [...new Set([...(layers[layer]?.lookups ?? []), lookupId])], text } });
-/** The pages to drop once `page` was used at `at`: the oldest beyond `OCR_PAGES`. */
-export const ocrPagesAfter = (index: Record<string, number>, page: PageKey, at: number): { index: Record<string, number>; dropped: string[] } => {
-  const sorted = Object.entries({ ...index, [page]: at }).sort((a, b) => b[1] - a[1]);
-  return { index: Object.fromEntries(sorted.slice(0, OCR_PAGES)), dropped: sorted.slice(OCR_PAGES).map(([key]) => key) };
+/** The first `OCR_WORDS` words of a text, its shape kept. */
+export const cappedText = (text: OcrText): OcrText => {
+  let left = OCR_WORDS;
+  return text.map((lines) => lines.map((line) => {
+    const words = line.words.slice(0, Math.max(0, left));
+    left -= words.length;
+    return { ...line, words };
+  }).filter((line) => line.words.length > 0)).filter((lines) => lines.length > 0);
+};
+export const keepOcrLayer = (layers: OcrLayers, layer: string, lookupId: LookupId, text: OcrText, at: number): OcrLayers => {
+  const next = { ...layers, [layer]: { lookups: [...new Set([...(layers[layer]?.lookups ?? []), lookupId])], text: cappedText(text), at } };
+  const kept = Object.entries(next).sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0)).slice(0, OCR_LAYERS);
+  return Object.fromEntries(kept);
+};
+/** The layers of a page with only the lookups that still exist (`alive`), save those kept a moment ago, and without the images left with none. */
+export const pruneOcrLayers = (layers: OcrLayers, alive: ReadonlySet<LookupId>, now: number): OcrLayers => Object.fromEntries(
+  Object.entries(layers)
+    .map(([key, layer]) => [key, now - (layer.at ?? 0) < OCR_GRACE_MS ? layer : { ...layer, lookups: layer.lookups.filter((id) => alive.has(id)) }] as const)
+    .filter(([, layer]) => layer.lookups.length > 0),
+);
+/** The pages to drop once `page` was used at `at`: the oldest beyond `OCR_PAGES`, and those unused for `OCR_DAYS`. */
+export const ocrPagesAfter = (index: Record<string, number>, page: PageKey | null, at: number): { index: Record<string, number>; dropped: string[] } => {
+  const sorted = Object.entries(page === null ? index : { ...index, [page]: at }).sort((a, b) => b[1] - a[1]);
+  const kept = sorted.filter(([, used], place) => place < OCR_PAGES && at - used < OCR_DAYS * DAY_MS);
+  return { index: Object.fromEntries(kept), dropped: sorted.filter((entry) => !kept.includes(entry)).map(([key]) => key) };
 };
 export const readOcrLayers = async (page: PageKey): Promise<OcrLayers> => ocrLayersOf(await read<unknown>(ocrKey(page)));
 let ocrWriting: Promise<void> = Promise.resolve();
-export const writeOcrLayer = (page: PageKey, layer: string, lookupId: LookupId, text: OcrText): Promise<void> => (ocrWriting = ocrWriting.then(async () => {
-  const { index, dropped } = ocrPagesAfter((await read<Record<string, number>>(KEYS.ocrPages)) ?? {}, page, Date.now());
-  await chrome.storage.local.set({ [ocrKey(page)]: keepOcrLayer(await readOcrLayers(page), layer, lookupId, text), [KEYS.ocrPages]: index });
+const ocrQueue = (work: () => Promise<void>): Promise<void> => (ocrWriting = ocrWriting.then(work).catch(() => {}));
+export const writeOcrLayer = (page: PageKey, layer: string, lookupId: LookupId, text: OcrText): Promise<void> => ocrQueue(async () => {
+  const now = Date.now();
+  const { index, dropped } = ocrPagesAfter((await read<Record<string, number>>(KEYS.ocrPages)) ?? {}, page, now);
+  await chrome.storage.local.set({ [ocrKey(page)]: keepOcrLayer(await readOcrLayers(page), layer, lookupId, text, now), [KEYS.ocrPages]: index });
   if (dropped.length > 0) await chrome.storage.local.remove(dropped.map(ocrKey as (page: string) => string));
-}).catch(() => {}));
-export const forgetOcrLayers = (): Promise<void> => (ocrWriting = ocrWriting.then(async () => {
+});
+/** Drops, on the pages given or on every page kept, the lookups that no longer exist, and the pages unused for `OCR_DAYS`. `alive` throws when it cannot
+ *  tell, and that page is left as it is. Every page is gone over at most once a day: the background starts often. */
+export const pruneOcrPages = (pages: PageKey[] | 'all', alive: (page: PageKey) => Promise<LookupId[]>): Promise<void> => ocrQueue(async () => {
+  const now = Date.now();
+  if (pages === 'all') {
+    if (now - ((await read<number>(KEYS.ocrSwept)) ?? 0) < DAY_MS) return;
+    await chrome.storage.local.set({ [KEYS.ocrSwept]: now });
+  }
+  const stored = (await read<Record<string, number>>(KEYS.ocrPages)) ?? {};
+  const { index, dropped } = ocrPagesAfter(stored, null, now);
+  const gone = new Set(dropped);
+  for (const page of (pages === 'all' ? Object.keys(index) : pages.filter((one) => one in index)) as PageKey[]) {
+    let ids: LookupId[];
+    try {
+      ids = await alive(page);
+    } catch {
+      continue;
+    }
+    const before = await readOcrLayers(page);
+    const after = pruneOcrLayers(before, new Set(ids), now);
+    if (Object.keys(after).length === 0) gone.add(page);
+    else if (Object.keys(after).length !== Object.keys(before).length || Object.entries(after).some(([key, layer]) => layer.lookups.length !== before[key]?.lookups.length)) {
+      await chrome.storage.local.set({ [ocrKey(page)]: after });
+    }
+  }
+  if (gone.size === 0) return;
+  await chrome.storage.local.set({ [KEYS.ocrPages]: Object.fromEntries(Object.entries(stored).filter(([key]) => !gone.has(key))) });
+  await chrome.storage.local.remove([...gone].map(ocrKey as (page: string) => string));
+});
+export const forgetOcrLayers = (): Promise<void> => ocrQueue(async () => {
   const all = await chrome.storage.local.get(null);
   await chrome.storage.local.remove([KEYS.ocrPages, ...Object.keys(all).filter((key) => key.startsWith('ocr:'))]);
-}).catch(() => {}));
+});

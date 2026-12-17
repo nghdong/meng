@@ -29,6 +29,8 @@ export interface HubChrome {
   ocr: OcrPort;
   keepOcr(page: PageKey, layer: string, lookupId: LookupId, text: OcrText): Promise<void>;
   ocrLayers(page: PageKey): Promise<OcrLayers>;
+  /** Drops the kept text of images whose lookups are gone, on the pages given or on all (`pruneOcrPages`). */
+  pruneOcr(pages: PageKey[] | 'all', alive: (page: PageKey) => Promise<LookupId[]>): Promise<void>;
   /** After sign-out: the text read in images of the pages of that account goes too. */
   forgetOcr(): Promise<void>;
 }
@@ -56,7 +58,14 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
     chrome.toPages(notice);
     void chrome.tabIds().then((ids) => { for (const id of ids) chrome.toTab(id, notice); }, () => {});
   };
-  meng.onChange(({ pages }) => broadcast({ type: 'marks_changed', pages }));
+  /** Text in images is kept for web pages only, whose key is their address. */
+  const alive = async (page: PageKey): Promise<LookupId[]> => (await meng.pageMarks({ kind: 'web', url: page, title: '' })).marks.map((mark) => mark.lookupId);
+  // A lookup that goes, here or on another device, takes the text of its image with it; so does a sign-out cut short and finished at the next start.
+  meng.onChange(({ pages }) => {
+    broadcast({ type: 'marks_changed', pages });
+    void chrome.pruneOcr(pages, alive);
+  });
+  void chrome.pruneOcr('all', alive);
 
   /** One sign-in window at a time: a second click, from any surface, waits for the sign-in already open. */
   let signing: ReturnType<Meng['account']['signIn']> | null = null;
@@ -131,7 +140,11 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
       case 'ocr_read':
         return answer(() => chrome.ocr.read(sender, Number(request.width), Array.isArray(request.targets) ? request.targets.slice(0, OCR_TARGETS) : []), respond);
       case 'ocr_keep': return answer(() => chrome.keepOcr(request.page, String(request.layer), request.lookupId, request.text), respond);
-      case 'ocr_layers': return answer(() => chrome.ocrLayers(request.page), respond);
+      case 'ocr_layers':
+        return answer(async () => {
+          await chrome.pruneOcr([request.page], alive);
+          return chrome.ocrLayers(request.page);
+        }, respond);
     }
   };
   const call = ({ method, args }: PageCall, respond: (reply: Reply<unknown>) => void): boolean => {
@@ -182,8 +195,8 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   };
 }
 
-/** At most this many images are read for one Alt+M. */
-export const OCR_TARGETS = 8;
+/** One image is read for each Alt+M or image menu click: the one under the pointer, or the one clicked. */
+export const OCR_TARGETS = 1;
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
 const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
