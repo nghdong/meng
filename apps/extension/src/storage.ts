@@ -7,9 +7,10 @@ import { fileKey, fileStateOf } from './pages/pdf/file-notes.ts';
 import { inReadingOrder, notesKey, notesOf } from './pages/pdf/notes.ts';
 import type { PdfView } from './pages/pdf/view.ts';
 import { viewKey, viewOf } from './pages/pdf/view.ts';
-import type { ErrorLogEntry, ExtensionPrefs, PopupTab, ReportOpening } from './protocol.ts';
+import type { LookupId, PageKey } from '@meng/domain';
+import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening } from './protocol.ts';
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -111,3 +112,27 @@ export const takeReportOpening = async (id: string): Promise<ReportOpening | nul
 export const putReportOpening = async (id: string, opening: ReportOpening): Promise<void> => {
   await chrome.storage.session.set({ [openingKey(id)]: opening });
 };
+
+/** The text Meng read in images stays on this device, under one key per page, for the images where the user looked something up: after a reload, the
+ *  looked-up place is underlined again without reading the image again. At most `OCR_PAGES` pages, the least recently used dropped first. Sign-out drops all. */
+export const OCR_PAGES = 200;
+export const ocrKey = (page: PageKey): string => `ocr:${page}`;
+export const ocrLayersOf = (stored: unknown): OcrLayers => (typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? stored as OcrLayers : {});
+export const keepOcrLayer = (layers: OcrLayers, layer: string, lookupId: LookupId, text: OcrText): OcrLayers =>
+  ({ ...layers, [layer]: { lookups: [...new Set([...(layers[layer]?.lookups ?? []), lookupId])], text } });
+/** The pages to drop once `page` was used at `at`: the oldest beyond `OCR_PAGES`. */
+export const ocrPagesAfter = (index: Record<string, number>, page: PageKey, at: number): { index: Record<string, number>; dropped: string[] } => {
+  const sorted = Object.entries({ ...index, [page]: at }).sort((a, b) => b[1] - a[1]);
+  return { index: Object.fromEntries(sorted.slice(0, OCR_PAGES)), dropped: sorted.slice(OCR_PAGES).map(([key]) => key) };
+};
+export const readOcrLayers = async (page: PageKey): Promise<OcrLayers> => ocrLayersOf(await read<unknown>(ocrKey(page)));
+let ocrWriting: Promise<void> = Promise.resolve();
+export const writeOcrLayer = (page: PageKey, layer: string, lookupId: LookupId, text: OcrText): Promise<void> => (ocrWriting = ocrWriting.then(async () => {
+  const { index, dropped } = ocrPagesAfter((await read<Record<string, number>>(KEYS.ocrPages)) ?? {}, page, Date.now());
+  await chrome.storage.local.set({ [ocrKey(page)]: keepOcrLayer(await readOcrLayers(page), layer, lookupId, text), [KEYS.ocrPages]: index });
+  if (dropped.length > 0) await chrome.storage.local.remove(dropped.map(ocrKey as (page: string) => string));
+}).catch(() => {}));
+export const forgetOcrLayers = (): Promise<void> => (ocrWriting = ocrWriting.then(async () => {
+  const all = await chrome.storage.local.get(null);
+  await chrome.storage.local.remove([KEYS.ocrPages, ...Object.keys(all).filter((key) => key.startsWith('ocr:'))]);
+}).catch(() => {}));

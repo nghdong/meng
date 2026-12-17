@@ -33,6 +33,15 @@ export interface SurfaceDeps {
   busy?(): boolean;
   /** A lookup's card opens: the host closes its own cards, so one card shows at a time. */
   onLookup?(): void;
+  /** Text in images (`layers.ts`), on web pages only. */
+  images?: {
+    /** Whether Alt+M would read an image on screen. */
+    wants(): boolean;
+    scan(): void;
+    kept(lookupId: Capture['id'], range: Range): void;
+    off(): void;
+    lookups(): Array<Capture['id']>;
+  };
 }
 
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
@@ -84,6 +93,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     deps.onLookup?.();
     const page = capture.page;
     last = snapshotOf(capture, anchor instanceof Range ? anchor : null, page.kind === 'web' ? page.url : page.url ?? `pdf:${page.fingerprint}`);
+    if (anchor instanceof Range) deps.images?.kept(capture.id, anchor);
     shown = { capture, lookupId: capture.id, anchor };
     popup.open(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null });
     lightUp();
@@ -186,7 +196,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       }
       popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
     },
-    state: () => marker.state(surface.pageRef()),
+    state: () => (deps.images === undefined ? marker.state(surface.pageRef()) : { ...marker.state(surface.pageRef()), images: deps.images.lookups() }),
+    altM: () => altM(document.activeElement),
     lastLookup: () => last,
     focus: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => { marker.focus(lookupId, occurrence); },
     lookUpHere: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => {
@@ -221,27 +232,42 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     setTimeout(() => offer({ x: event.clientX, y: event.clientY }, event.detail), 0);
   }, true);
   window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) setTimeout(() => offer(), 0); }, true);
+  /** What Alt+M does here: open the side panel on the open card's word, look up the selection, read the images on screen, or open the side panel.
+   *  In a field with no selection it does nothing, since Alt+M types a letter on some keyboards (µ on a Mac). */
+  const altAction = (target: EventTarget | null): 'details' | 'lookup' | 'scan' | 'panel' | null => {
+    if (popup.isOpen() && shown !== null) return 'details';
+    if ((read() ?? offered) !== null) return 'lookup';
+    if (typing(target)) return null;
+    return deps.images?.wants() === true ? 'scan' : 'panel';
+  };
+  const altM = (target: EventTarget | null): boolean => {
+    const action = altAction(target);
+    if (action === 'details') act('details');
+    if (action === 'panel') send({ type: 'open_panel' }).catch(() => {});
+    if (action === 'scan') {
+      popup.hideBubble();
+      popup.close();
+      deps.images?.scan();
+    }
+    // Read again: a selection made with no mouse or arrow key (a touch, a page script) never reached `offer`.
+    const now = action === 'lookup' ? read() ?? offered : null;
+    if (now !== null) lookUp(now.capture, now.anchor, false);
+    return action !== null;
+  };
   window.addEventListener('keydown', (event) => {
     if (!event.isTrusted) return;
-    if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat) {
-      if (popup.isOpen() && shown !== null) {
-        event.preventDefault();
-        act('details');
-        return;
-      }
-      // Read again: a selection made with no mouse or arrow key (a touch, a page script) never reached `offer`.
-      const now = read() ?? offered;
-      if (now !== null) {
-        event.preventDefault();
-        lookUp(now.capture, now.anchor, false);
-      } else if (!typing(event.target)) {
-        event.preventDefault();
-        send({ type: 'open_panel' }).catch(() => {});
-      }
+    // Chrome's Alt+M shortcut takes the M before the page sees it, so the page says at Alt what Alt+M would do: the background opens the side panel while the
+    // shortcut still counts as a user gesture, then asks this frame to do the rest (`alt_m`).
+    if (event.key === 'Alt' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      const action = altAction(event.target);
+      deps.request({ type: 'alt_intent', panel: action === 'details' || action === 'panel' }).catch(() => {});
     }
+    // Without the shortcut (the user removed it in chrome://extensions/shortcuts), the page sees Alt+M itself.
+    if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat && altM(event.target)) event.preventDefault();
     if (event.key === 'Escape') {
       popup.close();
       lightUp();
+      deps.images?.off();
     }
   }, true);
   window.addEventListener('mousedown', (event) => {

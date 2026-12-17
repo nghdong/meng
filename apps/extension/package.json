@@ -14,10 +14,13 @@
     "@meng/providers": "workspace:*",
     "@meng/store-idb": "workspace:*",
     "@meng/ui": "workspace:*",
+    "@tesseract.js-data/eng": "^1.0.0",
     "lucide-react": "^1.78.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "^7.0.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

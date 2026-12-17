@@ -42,7 +42,25 @@ export type ContentRequest =
   | { type: 'update' }
   | { type: 'log_error'; code: string; surface: ReportSurface }
   | { type: 'open_report'; opening: ReportOpening }
-  | { type: 'open_quick' };
+  | { type: 'open_quick' }
+  | { type: 'alt_intent'; panel: boolean }
+  | { type: 'ocr_capture' }
+  | { type: 'ocr_read'; width: number; targets: OcrTarget[] }
+  | { type: 'ocr_keep'; page: PageKey; layer: string; lookupId: LookupId; text: OcrText }
+  | { type: 'ocr_layers'; page: PageKey };
+
+/** A box as fractions of what holds it: left, top, width, height, each from 0 to 1. */
+export type OcrBox = [number, number, number, number];
+/** What Tesseract read in one image, in reading order: paragraphs of lines of words. Every box is a fraction of the image's box on the page, so the text
+ *  still fits the image after the page reflows or reloads. */
+export type OcrText = Array<Array<{ box: OcrBox; words: Array<{ text: string; box: OcrBox }> }>>;
+/** An element to read, in CSS pixels of the viewport at the moment of the capture. */
+export interface OcrTarget { x: number; y: number; width: number; height: number }
+/** The text read in images of a page, by image (`layerKey`), and the lookups made in each. Kept on this device only, in `chrome.storage.local`. */
+export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText }>;
+/** Sent to the frame that the user was in when Chrome's Alt+M shortcut fired. Chrome takes the key, so the page never sees it. `ocr_image` comes from the
+ *  "Read the text in this image" menu, with the image's address and the frame that holds it. */
+export type ShortcutNotice = { type: 'alt_m'; tabId?: number } | { type: 'ocr_image'; src: string; frame: number };
 
 export type BackgroundNotice =
   | { type: 'marks_changed'; pages: PageKey[] | 'all' }
@@ -78,6 +96,8 @@ export interface PageState {
   page: PageRef;
   places: Array<{ lookupId: LookupId; here: boolean; others: number; lookedUp: number[] }>;
   focused: { lookupId: LookupId; occurrence: number } | null;
+  /** Lookups made in the text Meng read in an image of this page, whether or not that text is on the page now. */
+  images?: LookupId[];
 }
 export type SurfaceNotice = { type: 'page_state_changed' };
 

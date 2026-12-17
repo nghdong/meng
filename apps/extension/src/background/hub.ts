@@ -1,7 +1,8 @@
 import type { ClientLookupEvent, Meng } from '@meng/client';
-import type { MengError } from '@meng/domain';
+import type { LookupId, MengError, PageKey } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
-import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, OptionsSection, PageCall, PopupTab, ReportOpening, ReportSurface, Reply } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, ReportOpening, ReportSurface, Reply } from '../protocol.ts';
+import type { OcrPort } from './ocr.ts';
 
 export interface HubChrome {
   /** `chrome.tabs.query({})` returns ids without the `tabs` permission. */
@@ -22,11 +23,17 @@ export interface HubChrome {
   openReport(opening: ReportOpening, tabId: number | null): Promise<void>;
   /** Opens the quick lookup window, or brings the open one to the front, as its shortcut does. */
   openQuick(): void;
+  /** Alt+M on images, and the text read in them (`ocr.ts`). */
+  ocr: OcrPort;
+  keepOcr(page: PageKey, layer: string, lookupId: LookupId, text: OcrText): Promise<void>;
+  ocrLayers(page: PageKey): Promise<OcrLayers>;
+  /** After sign-out: the text read in images of the pages of that account goes too. */
+  forgetOcr(): Promise<void>;
 }
-export interface Sender { tabId: number | null; page: boolean }
+export interface Sender { tabId: number | null; page: boolean; frameId?: number | null; windowId?: number | null }
 /** Content scripts carry the extension's id, so only a URL under the extension's root marks an extension page. */
-export const senderOf = (sender: { id?: string; url?: string; tab?: { id?: number } }, extension: { id: string; root: string }): Sender =>
-  ({ tabId: sender.tab?.id ?? null, page: sender.id === extension.id && sender.url?.startsWith(extension.root) === true });
+export const senderOf = (sender: { id?: string; url?: string; frameId?: number; tab?: { id?: number; windowId?: number } }, extension: { id: string; root: string }): Sender =>
+  ({ tabId: sender.tab?.id ?? null, page: sender.id === extension.id && sender.url?.startsWith(extension.root) === true, frameId: sender.frameId ?? null, windowId: sender.tab?.windowId ?? null });
 export interface LookupPort {
   onMessage(listener: (message: unknown) => void): void;
   onDisconnect(listener: () => void): void;
@@ -94,10 +101,26 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         chrome.openQuick();
         respond({ ok: true, value: null });
         return false;
+      case 'alt_intent':
+        chrome.ocr.intend(sender, request.panel === true);
+        respond({ ok: true, value: null });
+        return false;
+      case 'ocr_capture': return answer(() => chrome.ocr.capture(sender), respond);
+      case 'ocr_read':
+        return answer(() => chrome.ocr.read(sender, Number(request.width), Array.isArray(request.targets) ? request.targets.slice(0, OCR_TARGETS) : []), respond);
+      case 'ocr_keep': return answer(() => chrome.keepOcr(request.page, String(request.layer), request.lookupId, request.text), respond);
+      case 'ocr_layers': return answer(() => chrome.ocrLayers(request.page), respond);
     }
   };
   const call = ({ method, args }: PageCall, respond: (reply: Reply<unknown>) => void): boolean => {
     if (method === 'account.signIn') return answer(signIn, respond);
+    if (method === 'account.signOut') {
+      return answer(async () => {
+        const result = await meng.account.signOut(...(args as Parameters<Meng['account']['signOut']>));
+        if (result.status === 'signed_out') await chrome.forgetOcr();
+        return result;
+      }, respond);
+    }
     const [owner, name] = method.startsWith('account.') ? [meng.account, method.slice('account.'.length)] : [meng, method];
     const target = (owner as unknown as Record<string, (...given: unknown[]) => Promise<unknown>>)[name];
     if (typeof target !== 'function') {
@@ -137,8 +160,10 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   };
 }
 
+/** At most this many images are read for one Alt+M. */
+export const OCR_TARGETS = 8;
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report', 'open_quick'] satisfies Array<ContentRequest['type']>);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;

@@ -9,6 +9,8 @@ import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
 import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
 
+const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {} };
+
 type Listener = (message: unknown, sender: Sender, respond: (reply: unknown) => void) => boolean;
 function world() {
   const pages: Array<{ name: string; listener: Listener }> = [];
@@ -57,6 +59,7 @@ function fakeView(page: PageRef) {
     lookUpHere: (lookupId: LookupId, occurrence: number) => { view.lookedUp.push({ lookupId, occurrence }); },
     last: null as LookupSnapshot | null,
     lastLookup: () => view.last,
+    altM: () => {},
   };
   return view satisfies View;
 }
@@ -80,6 +83,7 @@ async function extension() {
   const { meng, fire } = fakeMeng();
   let prefs = FIRST;
   const hub = createHub(meng, {
+    ...NO_OCR,
     tabIds: async () => [1, 2],
     toTab: (tabId, notice) => void net.tab(tabId, notice),
     toPages: (notice) => void net.runtime('background', notice),
@@ -206,7 +210,7 @@ test('Test 31: only a page of the extension may send a PageCall; a content scrip
 test('Test 31: the background reads a content script from its sender, whatever id it carries: no PageCall, no change', async () => {
   let changed = 0;
   const meng = { ...fakeMeng().meng, change: async () => { changed++; } } as unknown as Meng;
-  const hub = createHub(meng, { tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {} },
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {} },
     async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, ours);
@@ -225,7 +229,7 @@ test('Test 31: the background reads a content script from its sender, whatever i
 test('Test 31: open_options passes its section to the background, so the popup\'s "Dùng key riêng" and "Sửa key" open the keys of Options', async () => {
   const opened: Array<string | null> = [];
   const hub = createHub(fakeMeng().meng, {
-    tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, update: () => {},
+    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => { opened.push('quick'); },
   }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
@@ -274,7 +278,7 @@ test('the popup\'s sign-in goes to Options when the account would erase some of 
       account: { signIn: async () => { signIns++; return { status: 'signed_in' }; } },
     } as unknown as Meng;
     const hub = createHub(meng, {
-      tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {},
+      ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {},
       update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {},
     }, async () => FIRST);
     const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });

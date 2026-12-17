@@ -4,5 +4,8 @@
   },
   "commandQuick": {
     "message": "Mở Tra nhanh: tra từ hoặc câu bạn vừa copy"
+  },
+  "commandLookUp": {
+    "message": "Tra từ đang chọn, mở bảng bên, hoặc đọc chữ trong ảnh"
   }
 }

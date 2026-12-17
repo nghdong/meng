@@ -106,6 +106,13 @@ const typeOnly = ({ type, importKind, exportKind, specifiers }: Loose): boolean 
   || (type === 'ImportDeclaration' && !!specifiers?.length && specifiers.every((s) => s.type === 'ImportSpecifier' && s.importKind === 'type'))
   || (type === 'ExportNamedDeclaration' && !!specifiers?.length && specifiers.every((s) => s.exportKind === 'type'));
 const literal = ({ source }: Loose): unknown => (source?.type === 'Literal' ? source.value : undefined);
+/** `import(chrome.runtime.getURL('layers.js'))`: the content script loading, by a fixed name, a file the extension's build makes from a source the lint already reads. */
+const builtFile = ({ source }: Loose): boolean => {
+  const call = source as unknown as { type: string; callee?: { type: string; object?: { type: string; object?: { name?: string }; property?: { name?: string } }; property?: { name?: string } }; arguments?: Array<{ type: string; value?: unknown }> } | null | undefined;
+  return call?.type === 'CallExpression' && call.callee?.type === 'MemberExpression' && call.callee.property?.name === 'getURL'
+    && call.callee.object?.type === 'MemberExpression' && call.callee.object.object?.name === 'chrome' && call.callee.object.property?.name === 'runtime'
+    && call.arguments?.length === 1 && call.arguments[0]?.type === 'Literal' && typeof call.arguments[0].value === 'string' && /^[\w-]+\.js$/.test(call.arguments[0].value);
+};
 
 const edgeRule: Rule.RuleModule = {
   meta: { type: 'problem', schema: [{ type: 'object' }], messages: { edge: '[{{name}}] {{why}}. See docs/design.md section 2.' } },
@@ -139,6 +146,7 @@ const edgeRule: Rule.RuleModule = {
       ImportExpression(node) {
         const source = literal(loose(node));
         if (typeof source === 'string') check(node, source, false);
+        else if (builtFile(loose(node))) return;
         else if ('literalOnly' in edge || 'typesOnly' in edge) report(node);
       },
       TSImportEqualsDeclaration(node: Rule.Node) {
