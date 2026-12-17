@@ -9,9 +9,8 @@ import { bringsText, findQuote, offsetOf, rangeOf, stray, textSurface } from '..
 import { openErrorOf } from './open-error.ts';
 import { retireable } from './retire.ts';
 import { textOfContent } from './text.ts';
+import { pdfWorker } from './worker.ts';
 
-/** Constraint 17. The extension does not take over Chrome's PDF viewer, and this viewer never fetches a file itself (Constraint 19). */
-pdfjs.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('pdf.worker.min.mjs');
 
 /** `pdf_viewer.mjs` reads the pdf.js library from `globalThis.pdfjsLib`, so it loads after this module has set it. */
 const viewerLibrary = async () => {
@@ -226,7 +225,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     async open(data, url, title, { pageNumber = 1, password } = {}) {
       const mine = ++generation;
       // Warnings about a damaged file go to the console, where Chrome lists them on the extension's Errors page. The viewer says what matters itself.
-      const loading = pdfjs.getDocument({ data, verbosity: pdfjs.VerbosityLevel.ERRORS });
+      const loading = pdfjs.getDocument({ data, worker: pdfWorker(), verbosity: pdfjs.VerbosityLevel.ERRORS });
       let cancelled = false;
       loading.onPassword = (update: (typed: string) => void, reason: number) => {
         void (password?.(reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD) ?? Promise.resolve(null)).then((typed) => {
