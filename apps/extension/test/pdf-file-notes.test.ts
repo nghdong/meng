@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { colorOf, fileKey, fileStateOf, inQuads, quadsOf, rgbOf, sameNote, signatureOf } from '../src/pages/pdf/file-notes.ts';
+import { colorOf, fileKey, fileStateOf, inQuads, isMengColor, knownHere, quadsOf, rgbOf, sameBytes, sameNote, signatureOf, signedToEnd } from '../src/pages/pdf/file-notes.ts';
 import type { PdfNote } from '../src/pages/pdf/notes.ts';
 
 const note = (exact: string, extra: Partial<PdfNote> = {}): PdfNote =>
@@ -39,4 +39,50 @@ test('what a device knows of a file is read back safely', () => {
   assert.deepEqual(fileStateOf({ saved: '[]' }), { saved: '[]' });
   assert.equal(fileStateOf({ saved: 3 }), null);
   assert.equal(fileStateOf(undefined), null);
+});
+
+test('only the colors Meng writes count as Meng highlights, within the rounding of a reader', () => {
+  for (const color of ['yellow', 'green', 'blue', 'pink'] as const) {
+    assert.equal(isMengColor(rgbOf(color)), true);
+    assert.equal(isMengColor(rgbOf(color).map((part) => Math.max(0, part - 1))), true);
+  }
+  assert.equal(isMengColor([255, 0, 0]), false);
+  assert.equal(isMengColor([255, 255, 0]), false);
+  assert.equal(isMengColor(null), false);
+});
+
+test('a highlight this device last knew in the file is told apart, by page and text', () => {
+  const state = { saved: signatureOf([note('the  tide', { pageIndex: 2 }), note('moon', { color: 'blue', note: 'x' })]) };
+  assert.equal(knownHere(state, note('the tide', { pageIndex: 2 })), true);
+  assert.equal(knownHere(state, note('moon', { color: 'green' })), true);
+  assert.equal(knownHere(state, note('moon', { pageIndex: 1 })), false);
+  assert.equal(knownHere(state, note('sun')), false);
+  assert.equal(knownHere(null, note('moon')), false);
+  assert.equal(knownHere({ saved: 'not json' }, note('moon')), false);
+});
+
+test('two files are the same only byte for byte, at any offset into their buffers', () => {
+  const a = new TextEncoder().encode('%PDF-1.7 one two three');
+  assert.equal(sameBytes(a, a.slice()), true);
+  assert.equal(sameBytes(a, new TextEncoder().encode('%PDF-1.7 one two threE')), false);
+  assert.equal(sameBytes(a, a.subarray(0, 10)), false);
+  const shifted = new Uint8Array(a.length + 1);
+  shifted.set(a, 1);
+  assert.equal(sameBytes(a, shifted.subarray(1)), true);
+  shifted[5] = 0;
+  assert.equal(sameBytes(a, shifted.subarray(1)), false);
+});
+
+test('a file counts as signed only while a signature still reaches its end', () => {
+  const file = (head: string, total: number): Uint8Array => {
+    const bytes = new Uint8Array(total).fill(0x20);
+    bytes.set(new TextEncoder().encode(head));
+    return bytes;
+  };
+  assert.equal(signedToEnd(file('%PDF /Type /Sig /ByteRange [0 100 300 700] /Contents <00>', 1000)), true);
+  assert.equal(signedToEnd(file('%PDF /ByteRange[ 0 100 300 700 ]', 1010)), true);
+  assert.equal(signedToEnd(file('%PDF /ByteRange [0 100 300 700]', 4000)), false);
+  assert.equal(signedToEnd(file('%PDF /ByteRange [0 100 300 700] /ByteRange [0 2000 3000 1000]', 4000)), true);
+  assert.equal(signedToEnd(file('%PDF /ByteRanges /ByteRange [0 a]', 1000)), false);
+  assert.equal(signedToEnd(file('%PDF no signature', 1000)), false);
 });

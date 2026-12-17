@@ -5,6 +5,7 @@ import { Textarea } from '@meng/ui/components/textarea';
 import { Check, HardDrive, MessageSquareText, Save, Trash2, X } from 'lucide-react';
 import { Spinner } from '@meng/ui/components/spinner';
 import type { SaveWay } from './chrome.tsx';
+import { SignedLine } from './chrome.tsx';
 import { caretAt } from '../../content/surface.ts';
 import type { Engine } from './engine.ts';
 import type { NoteColor, PdfNote } from './notes.ts';
@@ -175,6 +176,7 @@ function NotesWhere({ t, save }: { t: Translate; save: SaveWay }) {
   if (save.state === 'saving') return <p className={line} data-meng-notes-where="saving"><Spinner className="size-3.5" />{t('viewer.saving')}</p>;
   if (save.state !== 'unsaved') return <p className={line} data-meng-notes-where="local"><HardDrive className="size-3.5" />{t('viewer.notesLocal')}</p>;
   return (
+    <>
     <div className="flex items-center gap-2 rounded-xl bg-sunk py-1.5 pr-1.5 pl-2.5 text-xs font-semibold text-ink-soft" data-meng-notes-where="unsaved">
       <span className="size-2 shrink-0 rounded-full bg-[#9a5b12]" aria-hidden="true" />
       <span className="min-w-0 flex-1">{t('viewer.notesUnsaved')}</span>
@@ -182,6 +184,8 @@ function NotesWhere({ t, save }: { t: Translate; save: SaveWay }) {
         <Save data-icon="inline-start" />{t(save.inPlace ? 'viewer.saveShort' : 'viewer.saveAsShort')}
       </Button>
     </div>
+    {save.signed && <SignedLine t={t} className="px-0.5" />}
+    </>
   );
 }
 

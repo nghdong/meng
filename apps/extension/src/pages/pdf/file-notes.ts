@@ -15,6 +15,12 @@ export const rgbOf = (color: NoteColor): [number, number, number] => {
   const hex = FILLS[color];
   return [Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16)];
 };
+/** Whether a highlight's color in the file is one of the colors Meng writes. With the author, it tells Meng's own highlights from those of a person
+ *  who happens to be called Meng. pdf.js reads the color back rounded, so a step or two off still counts. */
+export function isMengColor(rgb: ArrayLike<number> | null | undefined): boolean {
+  if (rgb === null || rgb === undefined || rgb.length < 3) return false;
+  return NOTE_COLORS.some((color) => rgbOf(color).every((part, at) => Math.abs(part - rgb[at]!) <= 2));
+}
 /** The Meng color nearest a highlight's color in the file. */
 export function colorOf(rgb: ArrayLike<number> | null | undefined): NoteColor {
   if (rgb === null || rgb === undefined || rgb.length < 3) return 'yellow';
@@ -65,8 +71,56 @@ export const signatureOf = (notes: readonly PdfNote[]): string =>
 export const sameNote = (a: Pick<PdfNote, 'pageIndex' | 'anchor'>, b: Pick<PdfNote, 'pageIndex' | 'anchor'>): boolean =>
   a.pageIndex === b.pageIndex && squash(a.anchor.exact) === squash(b.anchor.exact);
 
-/** What this device knows of a file's highlights in the file itself: the signature of the notes last written into it. */
+/** Why a file is not written in place: `signed`, a digital signature covers it as it is (`signedToEnd`), so the notes go to a new file;
+ *  `barred`, its permissions forbid adding notes, so they stay on this device; `none`, nothing stands in the way. */
+export type SaveGuard = 'signed' | 'barred' | 'none';
+
+/** What this device knows of a file's highlights in the file itself: the signature of the notes it last wrote into it or found in it. */
 export interface PdfFileState { saved: string }
 export const fileKey = (fingerprint: string): string => `pdfFile:${fingerprint}`;
 export const fileStateOf = (stored: unknown): PdfFileState | null =>
   typeof stored === 'object' && stored !== null && typeof (stored as { saved?: unknown }).saved === 'string' ? { saved: (stored as PdfFileState).saved } : null;
+/** A highlight read from the file that this device last knew there: dropped on this device since, it is not taken back in from the file. */
+export function knownHere(state: PdfFileState | null, note: Pick<PdfNote, 'pageIndex' | 'anchor'>): boolean {
+  if (state === null) return false;
+  let entries: unknown;
+  try {
+    entries = JSON.parse(state.saved);
+  } catch {
+    return false;
+  }
+  return Array.isArray(entries) && entries.some((entry) => Array.isArray(entry) && entry[0] === note.pageIndex && entry[1] === squash(note.anchor.exact));
+}
+
+/** Whether two files hold the same bytes. */
+export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  if (a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0) {
+    const words = a.length >> 2;
+    const left = new Uint32Array(a.buffer, a.byteOffset, words);
+    const right = new Uint32Array(b.buffer, b.byteOffset, words);
+    for (let at = 0; at < words; at++) if (left[at] !== right[at]) return false;
+    for (let at = words << 2; at < a.length; at++) if (a[at] !== b[at]) return false;
+    return true;
+  }
+  for (let at = 0; at < a.length; at++) if (a[at] !== b[at]) return false;
+  return true;
+}
+
+const BYTE_RANGE = [...'/ByteRange'].map((char) => char.charCodeAt(0));
+/** Some bytes left after a signed part still count as signed: a file copied around may gain a line break at its end. */
+const SIGNED_SLACK = 32;
+/** Whether a digital signature covers the file as it is: a `/ByteRange` that reaches its end. Writing anything after it would make readers
+ *  report the signature as broken, while a file already changed after its signing (a copy Meng saved, say) has nothing left to keep.
+ *  A signature dictionary is never compressed, because the signer writes its bytes in place, so reading the raw bytes finds it. */
+export function signedToEnd(bytes: Uint8Array): boolean {
+  const ascii = new TextDecoder('latin1');
+  for (let at = bytes.indexOf(BYTE_RANGE[0]!); at !== -1; at = bytes.indexOf(BYTE_RANGE[0]!, at + 1)) {
+    if (!BYTE_RANGE.every((code, step) => bytes[at + step] === code)) continue;
+    const numbers = /^\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(ascii.decode(bytes.subarray(at + BYTE_RANGE.length, at + BYTE_RANGE.length + 80)));
+    if (numbers === null) continue;
+    const end = Number(numbers[3]) + Number(numbers[4]);
+    if (end >= bytes.length - SIGNED_SLACK) return true;
+  }
+  return false;
+}

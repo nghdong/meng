@@ -35,10 +35,12 @@ function MenuItem({ icon, onClick, children, end, disabled, ...rest }: { icon: R
   );
 }
 
-/** Where the notes stand against the file itself: `unknown` while the file is read for them, `none` with no notes at all. */
-export type SaveState = 'unknown' | 'none' | 'unsaved' | 'saving' | 'saved' | 'locked';
-/** `inPlace`: the file can be written where it is (picked or dropped on this computer); any other is saved as a new file. */
-export interface SaveWay { state: SaveState; inPlace: boolean; onSave: () => void }
+/** Where the notes stand against the file itself: `unknown` while the file is read for them, `none` with no notes at all. Meng writes no notes into
+ *  a file that is `locked` with a password or whose permissions forbid them (`barred`). */
+export type SaveState = 'unknown' | 'none' | 'unsaved' | 'saving' | 'saved' | 'locked' | 'barred';
+/** `inPlace`: the file can be written where it is (picked or dropped on this computer); any other is saved as a new file. `signed`: a file on this
+ *  computer saved as a new file because a digital signature covers it, which the reader is told. */
+export interface SaveWay { state: SaveState; inPlace: boolean; signed: boolean; onSave: () => void }
 const saveKey = (): string => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘S' : 'Ctrl+S');
 /** The bronze of a lookup kept only on this device: notes not yet in the file are kept only on this device too. */
 const UNSAVED = '#9a5b12';
@@ -46,17 +48,26 @@ const UNSAVED = '#9a5b12';
 /** The notes' line of the file menu: save them into the file, or that they are there. */
 function SaveItem({ t, save }: { t: Translate; save: SaveWay }) {
   if (save.state === 'none' || save.state === 'unknown') return null;
-  if (save.state === 'locked') return <MenuItem icon={<LockKeyhole />} onClick={() => {}} disabled data-meng-pdf-save="locked">{t('viewer.saveLocked')}</MenuItem>;
+  if (save.state === 'locked' || save.state === 'barred') {
+    return <MenuItem icon={<LockKeyhole />} onClick={() => {}} disabled data-meng-pdf-save={save.state}>{t(save.state === 'locked' ? 'viewer.saveLocked' : 'viewer.saveBarred')}</MenuItem>;
+  }
   const label = save.state === 'saving' ? t('viewer.saving') : save.state === 'saved' ? t('viewer.savedToFile') : t(save.inPlace ? 'viewer.saveToFile' : 'viewer.saveAsCopy');
   const icon = save.state === 'saving' ? <Spinner /> : save.state === 'saved' ? <Check /> : <Save />;
   return (
+    <>
     <MenuItem icon={icon} onClick={save.onSave} disabled={save.state === 'saving'} data-meng-pdf-save={save.state}
       end={save.state === 'unsaved'
         ? <><span className="size-2 shrink-0 rounded-full" style={{ background: UNSAVED }} aria-hidden="true" /><kbd className="font-sans text-xs font-semibold text-ink-muted">{saveKey()}</kbd></>
         : <kbd className="font-sans text-xs font-semibold text-ink-muted">{saveKey()}</kbd>}>
       {label}
     </MenuItem>
+    {save.signed && save.state !== 'saved' && <SignedLine t={t} className="px-2.5 pb-1.5 pl-9" />}
+    </>
   );
+}
+/** Why a file on this computer is saved as a new file. */
+export function SignedLine({ t, className }: { t: Translate; className: string }) {
+  return <p className={`text-xs leading-4 font-semibold text-ink-muted ${className}`} data-meng-pdf-signed="">{t('viewer.signedCopy')}</p>;
 }
 
 const ZOOM_MIN = 10;
