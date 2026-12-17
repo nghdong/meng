@@ -5,9 +5,10 @@ import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { WordKey } from '@meng/domain';
 import { ANTHROPIC_API_URL, GOOGLE_API_URL } from '@meng/providers';
+import { MESSAGES } from '@meng/ui/i18n';
 import { build } from 'vite';
 import type { Manifest } from '../release.ts';
-import { BRAND_ICONS, DEFAULT_BACKEND, PDF_WORKER, UNPACKED_KEY, buildPlan, isChromeVersion, builtManifest, distFiles, extensionId, loadsRemoteCode, manifestIcons, pagesBuild, refusePermissions, refuseRemoteCode, scriptBuild } from '../release.ts';
+import { BRAND_ICONS, CONTENT_MESSAGES, DEFAULT_BACKEND, PDF_WORKER, UNPACKED_KEY, buildPlan, droppedMessagesIn, isChromeVersion, builtManifest, distFiles, extensionId, keeps, keptCatalog, loadsRemoteCode, manifestIcons, pagesBuild, refuseDroppedMessages, refusePermissions, refuseRemoteCode, scriptBuild } from '../release.ts';
 import { GOOGLE_SOURCE_URLS } from '../src/background/dictionary.ts';
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as Manifest & {
@@ -217,4 +218,33 @@ test('every __MSG_ name in the manifest has a message in each language, and the 
     for (const name of names) assert.ok((messages[name]?.message ?? '').trim() !== '', `${locale} ${name}`);
     assert.ok(messages.description!.message.length <= 132, `${locale} description fits the store limit of 132 characters`);
   }
+});
+
+test('content.js ships only the messages it keeps, in both languages, and the rest of the catalog stays out', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'meng-catalog-'));
+  try {
+    const i18n = join(import.meta.dirname, '../../../packages/ui/src/i18n.ts');
+    writeFileSync(join(root, 'index.ts'), `import { MESSAGES } from '${i18n}';\n(globalThis as { m?: unknown }).m = MESSAGES;\n`);
+    await build({ ...scriptBuild({ out: join(root, 'dist'), define: {} }, join(root, 'index.ts'), 'content.js', 'iife', CONTENT_MESSAGES), logLevel: 'silent' });
+    const js = readFileSync(join(root, 'dist/content.js'), 'utf8');
+    const shipped = new Function(`${js}; return globalThis.m;`)() as Record<'vi' | 'en', Record<string, string>>;
+    for (const locale of ['vi', 'en'] as const) {
+      const kept = Object.keys(MESSAGES[locale]).filter((key) => keeps(CONTENT_MESSAGES, key));
+      assert.deepEqual(Object.keys(shipped[locale]).sort(), kept.sort());
+      for (const key of kept) assert.equal(shipped[locale][key], MESSAGES[locale][key as keyof typeof MESSAGES.vi]);
+    }
+    assert.ok(Object.keys(shipped.vi).includes('popup.bubble') && !Object.keys(shipped.vi).includes('options.title'));
+    refuseDroppedMessages(js, CONTENT_MESSAGES);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the content build stops on a message it does not ship, named whole or built at run time', () => {
+  assert.deepEqual(droppedMessagesIn('t("popup.bubble");t(`error.${c}`)', CONTENT_MESSAGES), []);
+  assert.deepEqual(droppedMessagesIn('t("signIn.intro")', CONTENT_MESSAGES), ['signIn.intro']);
+  assert.deepEqual(droppedMessagesIn("t(`viewer.${tab}`)", CONTENT_MESSAGES), ['viewer.*']);
+  assert.deepEqual(droppedMessagesIn("t('report.'+kind)", CONTENT_MESSAGES), ['report.*']);
+  assert.throws(() => refuseDroppedMessages("t('options.title')", CONTENT_MESSAGES), /options\.title.*CONTENT_MESSAGES/);
+  assert.throws(() => keptCatalog('const vi = {};', CONTENT_MESSAGES), /update keptCatalog/);
 });
