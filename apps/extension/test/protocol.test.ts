@@ -9,7 +9,7 @@ import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
 import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
 
-const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {} };
+const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {} };
 
 type Listener = (message: unknown, sender: Sender, respond: (reply: unknown) => void) => boolean;
 function world() {

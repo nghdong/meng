@@ -3,7 +3,7 @@ import type { Capture } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot } from '../protocol.ts';
-import { EXTENSION_RELOADED } from '../protocol.ts';
+import { EXTENSION_RELOADED, INTENT_MS } from '../protocol.ts';
 import type { Channel, Link } from './channel.ts';
 import { openChannel } from './channel.ts';
 import type { Regions } from './marks.ts';
@@ -35,9 +35,11 @@ export interface SurfaceDeps {
   onLookup?(): void;
   /** Text in images (`layers.ts`), on web pages only. */
   images?: {
-    /** Whether Alt+M would read an image on screen. */
-    wants(): boolean;
-    scan(): void;
+    /** The image under a point that Alt+M would read, or null. */
+    at(x: number, y: number): Element | null;
+    scan(image: Element): void;
+    /** The selection when it lies in the text read in images, which the document's selection cannot see. */
+    selected(): Range | null;
     kept(lookupId: Capture['id'], range: Range): void;
     off(): void;
     lookups(): Array<Capture['id']>;
@@ -210,9 +212,12 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   const channel = await openChannel(deps.link, view, { top: deps.top, tabId: deps.tabId, pageKey: pageKeyOf });
 
   const read = (): { capture: Capture; anchor: Anchor; quiet: boolean } | null => {
-    const selection = document.getSelection();
-    if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
-    const range = selection.getRangeAt(0);
+    let range = deps.images?.selected() ?? null;
+    if (range === null) {
+      const selection = document.getSelection();
+      if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
+      range = selection.getRangeAt(0);
+    }
     const capture = deps.owns(range) ? surface.captureSelection(range) : null;
     // A copy, because the selection's own range changes with the next selection.
     return capture === null ? null : { capture, anchor: range.cloneRange(), quiet: quietAt(range) };
@@ -232,35 +237,49 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     setTimeout(() => offer({ x: event.clientX, y: event.clientY }, event.detail), 0);
   }, true);
   window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) setTimeout(() => offer(), 0); }, true);
-  /** What Alt+M does here: open the side panel on the open card's word, look up the selection, read the images on screen, or open the side panel.
+  /** The image under the pointer that Alt+M would read. */
+  const aimed = (): Element | null => (hoverAt === null ? null : deps.images?.at(hoverAt.x, hoverAt.y) ?? null);
+  /** What Alt+M does here: open the side panel on the open card's word, look up the selection, read the image under the pointer, or open the side panel.
    *  In a field with no selection it does nothing, since Alt+M types a letter on some keyboards (µ on a Mac). */
   const altAction = (target: EventTarget | null): 'details' | 'lookup' | 'scan' | 'panel' | null => {
     if (popup.isOpen() && shown !== null) return 'details';
     if ((read() ?? offered) !== null) return 'lookup';
     if (typing(target)) return null;
-    return deps.images?.wants() === true ? 'scan' : 'panel';
+    return aimed() !== null ? 'scan' : 'panel';
   };
   const altM = (target: EventTarget | null): boolean => {
     const action = altAction(target);
     if (action === 'details') act('details');
     if (action === 'panel') send({ type: 'open_panel' }).catch(() => {});
-    if (action === 'scan') {
+    const image = action === 'scan' ? aimed() : null;
+    if (image !== null) {
       popup.hideBubble();
       popup.close();
-      deps.images?.scan();
+      deps.images?.scan(image);
     }
     // Read again: a selection made with no mouse or arrow key (a touch, a page script) never reached `offer`.
     const now = action === 'lookup' ? read() ?? offered : null;
     if (now !== null) lookUp(now.capture, now.anchor, false);
     return action !== null;
   };
+  /** When this frame last told the background that Alt+M would not just open the side panel. */
+  let intended = -Infinity;
+  let said = -Infinity;
   window.addEventListener('keydown', (event) => {
     if (!event.isTrusted) return;
     // Chrome's Alt+M shortcut takes the M before the page sees it, so the page says at Alt what Alt+M would do: the background opens the side panel while the
-    // shortcut still counts as a user gesture, then asks this frame to do the rest (`alt_m`).
-    if (event.key === 'Alt' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    // shortcut still counts as a user gesture, then asks this frame to do the rest (`alt_m`). With no word from the page it opens the side panel, so the page
+    // says nothing when that is all Alt+M would do, unless it said otherwise a moment ago: Alt alone, as in Alt+Tab, then does not wake the background.
+    // A held Alt says it again, at most once a second, so the intent is still fresh when the M comes.
+    if (event.key === 'Alt' && !event.ctrlKey && !event.metaKey && !event.shiftKey && !(event.repeat && performance.now() - said < 1_000)) {
       const action = altAction(event.target);
-      deps.request({ type: 'alt_intent', panel: action === 'details' || action === 'panel' }).catch(() => {});
+      const panel = action === 'details' || action === 'panel';
+      const now = performance.now();
+      if (action !== 'panel' || now - intended < INTENT_MS) {
+        said = now;
+        intended = panel ? -Infinity : now;
+        deps.request({ type: 'alt_intent', panel }).catch(() => {});
+      }
     }
     // Without the shortcut (the user removed it in chrome://extensions/shortcuts), the page sees Alt+M itself.
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat && altM(event.target)) event.preventDefault();
@@ -341,7 +360,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       }, HOVER_CLOSE_MS);
     }
   };
-  document.documentElement.addEventListener('mouseleave', unpoint);
+  document.documentElement.addEventListener('mouseleave', () => {
+    hoverAt = null;
+    unpoint();
+  });
   document.addEventListener('scroll', unpoint, { capture: true, passive: true });
   document.addEventListener('mousemove', (event) => {
     if (!event.isTrusted) return;

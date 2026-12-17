@@ -5,7 +5,7 @@ import { DEFAULT_LOCALE } from '@meng/ui/i18n';
 import { runSurface } from './page.ts';
 import { createPacer } from './redraw.ts';
 import type { Layers } from './layers.ts';
-import { ROOT, onScreen } from './images.ts';
+import { ROOT, imageAt } from './images.ts';
 import { bringsText, textSurface } from './surface.ts';
 import type { Capture } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
@@ -26,17 +26,34 @@ const ask = async <T>(request: ContentRequest): Promise<T> => {
 };
 let snapToWord = true;
 let changed = (_records: MutationRecord[]): void => {};
-const surface = textSurface(() => document.body, () => ({ kind: 'web', url: location.href, title: document.title }), { snapToWord: () => snapToWord, changed: (records) => changed(records) });
+/** The closed shadow root that holds the text read in images, once `layers.js` made it. */
+let layerRoot: ShadowRoot | null = null;
+let layersChanged = (): void => {};
+const surface = textSurface(() => document.body, () => ({ kind: 'web', url: location.href, title: document.title }), {
+  snapToWord: () => snapToWord,
+  changed: (records) => changed(records),
+  shadow: (element) => (layerRoot !== null && element.localName === ROOT ? layerRoot : null),
+});
 
-/** `layers.js` loads on the first Alt+M on images, or on a page with a lookup made in an image: never on page load otherwise. */
+/** `layers.js` loads on the first Alt+M on an image, or on a page with a lookup made in an image: never on page load otherwise. */
 let layers: Layers | null = null;
 let loading: Promise<Layers> | null = null;
 let locale = DEFAULT_LOCALE;
 const loadLayers = (): Promise<Layers> => (loading ??= (import(/* @vite-ignore */ chrome.runtime.getURL('layers.js')) as Promise<typeof import('./layers.ts')>).then((module) => {
-  layers = module.createLayers({ ask, locale: () => locale, page: () => pageKeyOf(surface.pageRef()), index: () => surface.index() });
+  layers = module.createLayers({
+    ask,
+    locale: () => locale,
+    page: () => pageKeyOf(surface.pageRef()),
+    index: () => surface.index(),
+    adopt: (root) => { layerRoot = root; },
+    changed: () => {
+      surface.dirty();
+      layersChanged();
+    },
+  });
   return layers;
 }));
-const inLayer = (range: Range): boolean => range.startContainer.parentElement?.closest(ROOT) !== null && range.startContainer.parentElement?.closest(ROOT) !== undefined;
+const inLayer = (range: Range): boolean => layerRoot !== null && range.startContainer.getRootNode() === layerRoot;
 const top = window.top === window;
 
 if (document.body !== null && document.contentType.startsWith('text/html')) {
@@ -49,8 +66,12 @@ if (document.body !== null && document.contentType.startsWith('text/html')) {
       },
     },
     images: top ? {
-      wants: () => onScreen().some((element) => layers?.fresh(element) ?? true),
-      scan: () => { void loadLayers().then((loaded) => loaded.scan(), () => {}); },
+      at: (x, y) => {
+        const image = imageAt(x, y);
+        return image !== null && (layers?.fresh(image) ?? true) ? image : null;
+      },
+      scan: (image) => { void loadLayers().then((loaded) => loaded.scan(image), () => {}); },
+      selected: () => layers?.selected() ?? null,
       kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
       off: () => layers?.off(),
       lookups: () => layers?.lookups() ?? [],
@@ -63,7 +84,7 @@ if (document.body !== null && document.contentType.startsWith('text/html')) {
       regionOf: () => 0,
       reveal: () => {},
     },
-    owns: (range) => document.body.contains(range.commonAncestorContainer),
+    owns: (range) => document.body.contains(range.commonAncestorContainer) || inLayer(range),
     top: window.top === window,
     tabId: null,
     where: 'popup',
@@ -128,6 +149,7 @@ if (document.body !== null && document.contentType.startsWith('text/html')) {
     window.addEventListener('popstate', moved);
     setInterval(moved, 1000);
     const pacer = createPacer(() => channel.redraw(), () => document.hidden);
+    layersChanged = () => { if (channel.hasMarks()) pacer.changed(); };
     changed = (records) => {
       if (!channel.hasMarks()) return;
       if (document.hidden || records.some((record) => !document.head?.contains(record.target) && bringsText(record))) pacer.changed();

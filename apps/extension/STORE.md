@@ -45,7 +45,7 @@ A PR that changes the extension's permissions, host permissions, content scripts
 | unlimitedStorage | Keeps the user's saved lookups in IndexedDB on the device, which is the only copy for a user who does not sign in. The browser must not evict it when disk space runs low. |
 | sidePanel | Shows the full answer and the list of saved words in the side panel. |
 | identity | Signs the user in with Google through chrome.identity.launchWebAuthFlow, to sync saved words between devices. |
-| activeTab | When the user presses the Alt+M shortcut with images on screen, or picks "Read the text in this image" on an image's menu, Meng captures the visible part of that tab (chrome.tabs.captureVisibleTab) and reads the text of the images on the device, so the user can look up words in images like page text. The capture never leaves the device and is dropped once read. |
+| activeTab | When the user points at an image and presses the Alt+M shortcut, or picks "Read the text in this image" on an image's menu, Meng captures the visible part of that tab once (chrome.tabs.captureVisibleTab) and reads the text of that image on the device, so the user can look up words in images like page text. The capture never leaves the device and is dropped once read. |
 | contextMenus | The "Read the text in this image" item on an image's right-click menu. |
 | offscreen | A hidden document that runs the bundled Tesseract text reader (WebAssembly in a worker) on the captured picture, since a service worker cannot run that worker. |
 | alarms | Wakes the service worker to send queued changes to the server and pull updates, since a Manifest V3 service worker cannot keep timers. |
@@ -56,7 +56,7 @@ A PR that changes the extension's permissions, host permissions, content scripts
 | Optional host permissions for all sites | Requested at run time only when the user points the extension at a self-hosted Meng server, whose address is not known at build time. |
 | Optional permission clipboardRead | Requested at run time only when the user turns on "Paste what I copied by itself" in Options. The quick lookup window (opened by its keyboard shortcut) then reads the clipboard once, at the moment the shortcut is pressed, so the copied word or sentence is looked up without a paste. Text that reads like a password, code or a link is neither shown nor sent. Without the permission the user pastes by hand. |
 
-**Remote code.** No. Every script ships in the package, the build fails on a remote script (`refuseRemoteCode`), and the extension pages run under `script-src 'self' 'wasm-unsafe-eval'`. `'wasm-unsafe-eval'` lets the offscreen document compile the bundled Tesseract WebAssembly file (`ocr/tesseract-core-simd-lstm.wasm`); the English model ships too (`ocr/eng.traineddata.gz`), and the build rewrites Tesseract's default CDN addresses to the package's own `ocr/` folder (`localOcr`). `layers.js` is a web-accessible file of the package that the content script loads with `import()` the first time the user reads images.
+**Remote code.** No. Every script ships in the package, the build fails on a remote script (`refuseRemoteCode`), and the extension pages run under `script-src 'self' 'wasm-unsafe-eval'`. `'wasm-unsafe-eval'` lets the offscreen document compile the bundled Tesseract WebAssembly file (`ocr/tesseract-core-simd-lstm.wasm`); the English model ships too (`ocr/eng.traineddata.gz`), and the build rewrites Tesseract's default CDN addresses to the package's own `ocr/` folder and replaces the worker's two unused fallbacks that would build a function from text (`new Function`) with `globalThis` (`localOcr`), so no shipped file evaluates a string. `layers.js` is a web-accessible file of the package, at a per-session address (`use_dynamic_url`), that the content script loads with `import()` the first time the user reads an image.
 
 **Data usage.** Tick these:
 
@@ -65,7 +65,7 @@ A PR that changes the extension's permissions, host permissions, content scripts
 - Website content: the selected text, its sentence and paragraph, and the page title.
 - Web history: the URL of the page where a lookup happened, saved with the lookup.
 
-Reading text in images captures the visible tab only when the user asks (Alt+M or the image menu), reads it on the device and drops it: it is not collected. The text read in images where the user looked something up stays in `chrome.storage.local`, never sent, at most 200 pages, erased at sign-out. A lookup in that text sends what any lookup sends, never the picture.
+Reading text in images captures the visible tab only when the user asks (Alt+M or the image menu), reads it on the device and drops it: it is not collected. The text read in images where the user looked something up stays in `chrome.storage.local`, never sent, erased with the last lookup made in that image, after 90 days unused, past 200 pages, and at sign-out. A lookup in that text sends what any lookup sends, never the picture.
 
 The PDF viewer's highlights, notes, reading position and list of recent files (file names, the URLs of web files, the handles of local files) stay on the device and are never sent, so they are not collected data. Opening a recent web file again opens its URL in a background tab, which needs no extra permission.
 

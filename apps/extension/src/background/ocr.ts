@@ -1,19 +1,24 @@
 import type { OcrTarget, OcrText, ShortcutNotice } from '../protocol.ts';
+import { INTENT_MS } from '../protocol.ts';
 import type { Sender } from './hub.ts';
 
 /** What the page said Alt+M would do, sent when the user pressed Alt. Chrome's shortcut takes the M, so the page never sees it, and the side panel opens only
  *  while Chrome still counts the shortcut as a user gesture: before the first `await` of `onCommand`. */
 export interface Intent { tabId: number; frameId: number; page: boolean; panel: boolean; at: number }
-/** An intent older than this is not the one of the shortcut that just fired. */
-export const INTENT_MS = 3_000;
 /** A shortcut that came before its intent (Alt and M pressed together: the page's message is slower than Chrome's command) waits this long for it. */
 export const LATE_MS = 400;
+/** A picture of the tab must follow its own Alt+M or image menu click by less than this. */
+export const GRANT_MS = 10_000;
+/** Each Alt+M and each image menu click allow one picture of that tab, taken soon after. */
+export const granted = (grant: { tabId: number; at: number } | null, tabId: number, now: number): boolean =>
+  grant !== null && grant.tabId === tabId && now - grant.at >= 0 && now - grant.at < GRANT_MS;
 export const freshIntent = (intent: Intent | null, tabId: number, now: number): Intent | null =>
   intent !== null && intent.tabId === tabId && now - intent.at >= 0 && now - intent.at < INTENT_MS ? intent : null;
 
 export interface OcrPort {
   intend(sender: Sender, panel: boolean): void;
-  /** Takes a picture of the visible part of the sender's tab. Chrome allows it only with `activeTab`, which the Alt+M shortcut and the image menu grant. */
+  /** Takes a picture of the visible part of the sender's tab. Chrome allows it only with `activeTab`, which the Alt+M shortcut and the image menu grant; Meng
+   *  takes one picture for each of them, and only while the sender's tab is the one shown. */
   capture(sender: Sender): Promise<void>;
   /** Reads the text of each target in the last picture of the sender's tab, on this device, in the offscreen document. */
   read(sender: Sender, width: number, targets: OcrTarget[]): Promise<OcrText[]>;
@@ -21,10 +26,12 @@ export interface OcrPort {
 
 interface OffscreenReply { id: number; text?: OcrText[]; error?: string }
 
-export function createOcr(): OcrPort & { command(tabId: number): void; connect(port: chrome.runtime.Port): void } {
+export function createOcr(): OcrPort & { command(tabId: number): void; menu(tabId: number): void; connect(port: chrome.runtime.Port): void } {
   let intent: Intent | null = null;
+  let grant: { tabId: number; at: number } | null = null;
   let early: { tabId: number; at: number } | null = null;
   const forward = (tabId: number, to: Intent): void => {
+    if (!to.panel) grant = { tabId, at: Date.now() };
     const notice: ShortcutNotice = { type: 'alt_m', tabId };
     if (to.page) chrome.runtime.sendMessage(notice).catch(() => {});
     else chrome.tabs.sendMessage(tabId, notice, { frameId: to.frameId }).catch(() => {});
@@ -72,6 +79,9 @@ export function createOcr(): OcrPort & { command(tabId: number): void; connect(p
       early = fresh === null ? { tabId, at: Date.now() } : null;
       if (fresh !== null) forward(tabId, fresh);
     },
+    menu(tabId) {
+      grant = { tabId, at: Date.now() };
+    },
     connect(given) {
       port = given;
       for (const resolve of connected) resolve(given);
@@ -94,6 +104,12 @@ export function createOcr(): OcrPort & { command(tabId: number): void; connect(p
     async capture(sender) {
       if (sender.tabId === null || sender.windowId === null) throw { code: 'ocr_blocked', message: 'no tab to capture' };
       shots.delete(sender.tabId);
+      const allowed = granted(grant, sender.tabId, Date.now());
+      grant = null;
+      if (!allowed) throw { code: 'ocr_blocked', message: 'no Alt+M or image menu click for this picture' };
+      // Chrome pictures the window's tab on show, which may not be the sender's.
+      const tab = await chrome.tabs.get(sender.tabId).catch(() => null);
+      if (tab === null || !tab.active || tab.windowId !== sender.windowId) throw { code: 'ocr_blocked', message: 'the tab is not the one shown' };
       const image = await chrome.tabs.captureVisibleTab(sender.windowId, { format: 'png' }).catch((error: unknown) => {
         throw { code: 'ocr_blocked', message: error instanceof Error ? error.message : String(error) };
       });

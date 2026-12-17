@@ -3,11 +3,12 @@ import { test } from 'node:test';
 import type { LookupId, PageKey } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
 import { OCR_TARGETS, createHub, senderOf } from '../src/background/hub.ts';
-import { INTENT_MS, freshIntent } from '../src/background/ocr.ts';
+import { GRANT_MS, freshIntent, granted } from '../src/background/ocr.ts';
+import { INTENT_MS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
 import { LINE_CONFIDENCE, MAX_ZOOM, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
 import type { OcrTarget, Reply } from '../src/protocol.ts';
-import { OCR_PAGES, keepOcrLayer, ocrPagesAfter } from '../src/storage.ts';
+import { OCR_DAYS, OCR_GRACE_MS, OCR_LAYERS, OCR_PAGES, OCR_WORDS, cappedText, keepOcrLayer, ocrPagesAfter, pruneOcrLayers } from '../src/storage.ts';
 
 const word = (text: string, confidence: number, x0: number, y0 = 10) => ({ text, confidence, bbox: { x0, y0, x1: x0 + 40, y1: y0 + 20 } });
 
@@ -47,14 +48,39 @@ test('Test 39: an Alt+M shortcut uses only the fresh intent of its own tab', () 
 
 test('Test 39: the text kept for a page adds each lookup once, and the oldest pages go first', () => {
   const text = [[{ box: [0, 0, 1, 0.1] as [number, number, number, number], words: [{ text: 'gadgets', box: [0, 0, 0.2, 0.1] as [number, number, number, number] }] }]];
-  const once = keepOcrLayer({}, 'https://x/a.png', 'l1' as LookupId, text);
-  const twice = keepOcrLayer(once, 'https://x/a.png', 'l1' as LookupId, text);
-  assert.deepEqual(keepOcrLayer(twice, 'https://x/a.png', 'l2' as LookupId, text)['https://x/a.png']!.lookups, ['l1', 'l2']);
+  const once = keepOcrLayer({}, 'https://x/a.png', 'l1' as LookupId, text, 1);
+  const twice = keepOcrLayer(once, 'https://x/a.png', 'l1' as LookupId, text, 2);
+  assert.deepEqual(keepOcrLayer(twice, 'https://x/a.png', 'l2' as LookupId, text, 3)['https://x/a.png']!.lookups, ['l1', 'l2']);
+  let full = {};
+  for (let at = 0; at <= OCR_LAYERS; at++) full = keepOcrLayer(full, `https://x/${at}.png`, 'l1' as LookupId, text, at);
+  assert.equal(Object.keys(full).length, OCR_LAYERS);
+  assert.equal('https://x/0.png' in full, false, 'the image used longest ago goes');
+  const long = [[{ box: text[0]![0]!.box, words: Array.from({ length: OCR_WORDS + 50 }, () => text[0]![0]!.words[0]!) }]];
+  assert.equal(cappedText(long).flat().reduce((sum, line) => sum + line.words.length, 0), OCR_WORDS);
   const index = Object.fromEntries(Array.from({ length: OCR_PAGES }, (_, at) => [`p${at}`, at]));
   const after = ocrPagesAfter(index, 'new' as PageKey, 10_000);
   assert.deepEqual(after.dropped, ['p0']);
   assert.equal(Object.keys(after.index).length, OCR_PAGES);
   assert.equal(after.index.new, 10_000);
+  const old = ocrPagesAfter({ stale: 0, used: OCR_DAYS * 86_400_000 }, null, OCR_DAYS * 86_400_000 + 1);
+  assert.deepEqual(old.dropped, ['stale'], `a page unused for ${OCR_DAYS} days goes`);
+});
+
+test('Test 39: kept text goes with the last of its lookups, but not while a new lookup is being saved', () => {
+  const text = [[{ box: [0, 0, 1, 0.1] as [number, number, number, number], words: [{ text: 'gadgets', box: [0, 0, 0.2, 0.1] as [number, number, number, number] }] }]];
+  const layers = { a: { lookups: ['l1', 'l2'] as LookupId[], text, at: 0 }, b: { lookups: ['l3'] as LookupId[], text, at: 0 }, c: { lookups: ['l4'] as LookupId[], text, at: 10_000 } };
+  const after = pruneOcrLayers(layers, new Set(['l2'] as LookupId[]), 10_000 + OCR_GRACE_MS - 1);
+  assert.deepEqual(after.a!.lookups, ['l2']);
+  assert.equal('b' in after, false, 'an image with no lookup left goes');
+  assert.deepEqual(after.c!.lookups, ['l4'], 'a lookup kept a moment ago may not be saved yet');
+  assert.equal('c' in pruneOcrLayers(layers, new Set(), 10_000 + OCR_GRACE_MS), false);
+});
+
+test('Test 39: each picture of a tab needs its own Alt+M or menu click, on that tab, a moment before', () => {
+  assert.equal(granted({ tabId: 3, at: 1_000 }, 3, 1_500), true);
+  assert.equal(granted({ tabId: 3, at: 1_000 }, 4, 1_500), false, 'another tab');
+  assert.equal(granted({ tabId: 3, at: 1_000 }, 3, 1_000 + GRANT_MS), false, 'too old');
+  assert.equal(granted(null, 3, 1_500), false);
 });
 
 test('Test 39: the background takes the sender\'s frame and window, caps the images read, and forgets the text of images only on a real sign-out', async () => {
@@ -62,12 +88,22 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   const reads: OcrTarget[][] = [];
   let forgot = 0;
   let status = 'leftovers';
-  const meng = { onChange: () => () => {}, account: { signOut: async () => ({ status }) } } as never;
+  const pruned: Array<PageKey[] | 'all'> = [];
+  let change: (notice: { pages: PageKey[] | 'all' }) => void = () => {};
+  const meng = {
+    onChange: (listener: typeof change) => { change = listener; },
+    pageMarks: async () => ({ pageKey: 'https://story.example/a.html', ignoredBy: [], marks: [{ lookupId: 'l1' }] }),
+    account: { signOut: async () => ({ status }) },
+  } as never;
   const hub = createHub(meng, {
     tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {},
     ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async () => {}, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
     keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; },
+    pruneOcr: async (pages, alive) => {
+      pruned.push(pages);
+      if (pages !== 'all') assert.deepEqual(await alive(pages[0]!), ['l1']);
+    },
   }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const frame = senderOf({ id: 'meng', frameId: 7, tab: { id: 3, windowId: 9 }, url: 'https://story.example/a.html' }, ours);
@@ -86,4 +122,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   status = 'signed_out';
   await send({ type: 'call', method: 'account.signOut', args: [] }, panel);
   assert.equal(forgot, 1);
+  change({ pages: ['https://story.example/a.html' as PageKey] });
+  await send({ type: 'ocr_layers', page: 'https://story.example/b.html' }, frame);
+  assert.deepEqual(pruned, ['all', ['https://story.example/a.html'], ['https://story.example/b.html']], 'on start, on a change of marks, and before a page reads its kept text');
 });

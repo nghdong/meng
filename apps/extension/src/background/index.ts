@@ -6,7 +6,7 @@ import { openIdbStore } from '@meng/store-idb';
 import { translator } from '@meng/ui/i18n';
 import type { ExtensionPrefs } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
-import { KEYS, appendErrorLog, countMTip, extensionPrefsOf, forgetOcrLayers, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer } from '../storage.ts';
+import { KEYS, appendErrorLog, countMTip, extensionPrefsOf, forgetOcrLayers, pruneOcrPages, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer } from '../storage.ts';
 import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
@@ -35,6 +35,7 @@ const hub = createHub(meng, {
   keepOcr: writeOcrLayer,
   ocrLayers: readOcrLayers,
   forgetOcr: forgetOcrLayers,
+  pruneOcr: pruneOcrPages,
   tabIds: async () => (await chrome.tabs.query({})).flatMap((tab) => (tab.id === undefined ? [] : [tab.id])),
   toTab: (tabId, notice) => { chrome.tabs.sendMessage(tabId, notice).catch(() => {}); },
   toPages: (notice) => { chrome.runtime.sendMessage(notice).catch(() => {}); },
@@ -76,14 +77,17 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 /** The menu item on images, titled in the interface language. Chrome keeps menu items across restarts, so they are made again only on install and update. */
 const MENU = 'ocr';
+/** Where the content script runs: elsewhere the menu could not read the image. */
+const MENU_PAGES = chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? [];
 const menuTitle = (prefs: ExtensionPrefs): string => translator(prefs.locale)('ocr.menu');
 chrome.runtime.onInstalled.addListener(() => {
   void readExtensionPrefs().then((prefs) => {
-    chrome.contextMenus.removeAll(() => chrome.contextMenus.create({ id: MENU, title: menuTitle(prefs), contexts: ['image'] }, () => void chrome.runtime.lastError));
+    chrome.contextMenus.removeAll(() => chrome.contextMenus.create({ id: MENU, title: menuTitle(prefs), contexts: ['image'], documentUrlPatterns: MENU_PAGES }, () => void chrome.runtime.lastError));
   });
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== MENU || tab?.id === undefined || info.srcUrl === undefined) return;
+  ocr.menu(tab.id);
   chrome.tabs.sendMessage(tab.id, { type: 'ocr_image', src: info.srcUrl, frame: info.frameId ?? 0 }, { frameId: 0 }).catch(() => {});
 });
 /** Chrome's Alt+M. Synchronous up to the side panel, which needs the shortcut's user gesture. */

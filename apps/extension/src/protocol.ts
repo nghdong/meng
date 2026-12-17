@@ -56,10 +56,13 @@ export type OcrBox = [number, number, number, number];
 export type OcrText = Array<Array<{ box: OcrBox; words: Array<{ text: string; box: OcrBox }> }>>;
 /** An element to read, in CSS pixels of the viewport at the moment of the capture. */
 export interface OcrTarget { x: number; y: number; width: number; height: number }
-/** The text read in images of a page, by image (`layerKey`), and the lookups made in each. Kept on this device only, in `chrome.storage.local`. */
-export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText }>;
+/** The text read in images of a page, by image address, and the lookups made in each, with when the last of them was made. Kept on this device only, in
+ *  `chrome.storage.local`. */
+export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText; at?: number }>;
 /** Sent to the frame that the user was in when Chrome's Alt+M shortcut fired. Chrome takes the key, so the page never sees it. `ocr_image` comes from the
  *  "Read the text in this image" menu, with the image's address and the frame that holds it. */
+/** An Alt+M intent older than this is not the one of the shortcut that just fired. A page refreshes its intent while Alt is held. */
+export const INTENT_MS = 3_000;
 export type ShortcutNotice = { type: 'alt_m'; tabId?: number } | { type: 'ocr_image'; src: string; frame: number };
 
 export type BackgroundNotice =

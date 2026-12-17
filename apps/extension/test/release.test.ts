@@ -23,14 +23,18 @@ test('the manifest asks for the eight permissions of design.md 3.5, none with an
   assert.deepEqual([...manifest.host_permissions].sort(), [...CALLED].sort(), 'the two AI providers and the three dictionary sources, nothing else');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*'], 'only a self-hosted backend is asked for at run time');
   assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'", 'WebAssembly for the bundled text reader, and no other source');
-  assert.deepEqual(manifest.web_accessible_resources, [{ resources: ['layers.js'], matches: ['http://*/*', 'https://*/*', 'file:///*'] }], 'only the image layer, which the content script loads');
+  assert.deepEqual(manifest.web_accessible_resources, [{ resources: ['layers.js'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true }], 'only the image layer, which the content script loads, at an address no page can guess');
   assert.deepEqual((manifest.commands as Record<string, { suggested_key: { default: string } }>)['look-up']?.suggested_key, { default: 'Alt+M' });
 });
 
 test('the text reader ships whole, and the build points its CDN defaults at the package', () => {
   for (const { source, path } of OCR_FILES) assert.ok(readFileSync(source).length > 1000 && path.startsWith('ocr/'), path);
   assert.equal(localOcr('const p = "https://cdn.jsdelivr.net/npm/tesseract.js-core@v7";'), 'const p = "/ocr/tesseract.js-core@v7";');
-  for (const { source } of OCR_FILES.filter(({ path }) => path.endsWith('.js'))) assert.equal(loadsRemoteCode(localOcr(readFileSync(source, 'utf8'))), false, source);
+  for (const { source } of OCR_FILES.filter(({ path }) => path.endsWith('.js'))) {
+    const shipped = localOcr(readFileSync(source, 'utf8'));
+    assert.equal(loadsRemoteCode(shipped), false, source);
+    assert.doesNotMatch(shipped, /\bFunction\(|\beval\(/, `${source} builds no code from a string`);
+  }
 });
 
 const ASK = `export const ask = () => chrome.permissions.request({ origins: ['https://x/*'] });\n`;
