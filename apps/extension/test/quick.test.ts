@@ -143,13 +143,14 @@ test('quick lookup: the window opens over the Chrome window used last, and Chrom
   assert.equal(quickPlace({ width: 1280, height: 800 }), null);
 });
 
-test('quick lookup: one global command opens it, and reading the clipboard is an optional permission that only Options asks for', () => {
+test('quick lookup: a global command opens it, and reading the clipboard is an optional permission that only Options asks for', () => {
   const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as {
     permissions: string[]; optional_permissions: string[]; commands: Record<string, { suggested_key: Record<string, string>; global: boolean; description: string }>;
   };
   assert.deepEqual(manifest.optional_permissions, ['clipboardRead']);
   assert.equal(manifest.permissions.includes('clipboardRead'), false, 'so installing or updating Meng shows no new warning');
-  assert.deepEqual(Object.keys(manifest.commands), [QUICK_COMMAND]);
+  assert.deepEqual(Object.keys(manifest.commands).sort(), ['look-up', QUICK_COMMAND].sort(), 'and Alt+M, which is not global');
+  assert.equal(manifest.commands['look-up']!.global, undefined);
   const command = manifest.commands[QUICK_COMMAND]!;
   assert.equal(command.global, true);
   // Chrome gives a global command its suggested key only when the key is Ctrl+Shift (Command+Shift on a Mac) and a digit; any other is dropped without a word.
