@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import type { Timestamp, UserId } from '@meng/domain';
 import { lemmaKey } from '@meng/domain';
 import type { Lane } from './kit.ts';
+import { RATE_LIMITS } from '@meng/server';
 import { T0, codeOf, dictionaryOf, json, lookupOf, openLane, ORIGIN, putEntities, setCookie, signIn, webSignIn } from './kit.ts';
 
 const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
@@ -81,6 +82,31 @@ function seed(lane: Lane, user: string): void {
 }
 
 describe('connecting an AI', () => {
+  test('a body without a length is still cut at the cap while it arrives', async () => {
+    const lane = openLane();
+    const chunk = new Uint8Array(32 * 1024).fill(32);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent++;
+        if (sent > 1000) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const response = await lane.app.fetch(new Request('https://meng.test/oauth/agent/register', { method: 'POST', body, duplex: 'half' } as RequestInit), '198.51.100.7');
+    assert.equal(response.status, 413);
+    assert.ok(sent < 10, `stopped reading after ${sent} chunks`);
+  });
+
+  test('an AI spends its own rate bucket, not the one of the user\'s extension', async () => {
+    const lane = openLane();
+    const ai = await connect(lane, 'alice');
+    const extension = await signIn(lane, 'alice');
+    for (let n = 0; n < RATE_LIMITS.read.max; n++) await (await mcp(lane, ai.access, 'ping')).body?.cancel();
+    assert.equal((await mcp(lane, ai.access, 'ping')).status, 429);
+    assert.equal(await codeOf(lane.send('GET', '/v1/me', { token: extension.access })), 'ok');
+  });
+
   test('the metadata documents point the AI at this server', async () => {
     const lane = openLane();
     const resource = await json(await lane.send('GET', '/.well-known/oauth-protected-resource/mcp'));
@@ -105,8 +131,8 @@ describe('connecting an AI', () => {
   test('the consent page names the AI, where it returns and the account, in the browser language', async () => {
     const lane = openLane();
     const { page } = await consentFor(lane, 'alice', { clientId: await register(lane) });
-    assert.match(page, /Claude muốn dùng sổ từ Meng của bạn/);
-    assert.match(page, /claude\.ai/);
+    assert.match(page, /claude\.ai muốn dùng sổ từ Meng của bạn/, 'the heading names the host, which a client cannot fake');
+    assert.match(page, /tự giới thiệu là &#34;Claude&#34;/);
     assert.match(page, /alice@example\.com/);
     assert.match(page, /name="status"/);
   });
@@ -215,8 +241,11 @@ describe('connecting an AI', () => {
     })}`);
     assert.equal(await codeOf(authorize(tampered, CLAUDE)), 'invalid_request');
     assert.equal(await codeOf(authorize(clientId, 'https://evil.example/cb')), 'invalid_request');
-    const noPkce = await lane.send('GET', `/oauth/agent/authorize?${new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: CLAUDE })}`);
-    assert.equal(new URL(noPkce.headers.get('location') ?? '').searchParams.get('error'), 'invalid_request');
+    const noPkce = await lane.send('GET', `/oauth/agent/authorize?${new URLSearchParams({ response_type: 'token', client_id: clientId, redirect_uri: CLAUDE })}`);
+    assert.equal(noPkce.headers.get('location'), null, 'a fault is not redirected, so a registered address cannot turn this server into an open redirector');
+    assert.equal((await json(noPkce)).body.error, 'invalid_request');
+    const spoofed = await lane.send('POST', '/oauth/agent/register', { body: { redirect_uris: [CLAUDE], client_name: 'Cla\u202eude\u200b' } });
+    assert.equal((await json(spoofed)).body.client_name, 'Claude', 'format characters such as a right-to-left override are dropped from the name');
   });
 
   test('a loopback client may come back on any port, and is shown as an app on this computer', async () => {
@@ -225,7 +254,7 @@ describe('connecting an AI', () => {
     const ai = await connect(lane, 'alice', { clientId, redirect: 'http://localhost:43117/callback' });
     assert.equal((await mcp(lane, ai.access, 'ping')).status, 200);
     const { page } = await consentFor(lane, 'bob', { clientId, redirect: 'http://localhost:5000/callback' });
-    assert.match(page, /một ứng dụng trên máy này/);
+    assert.match(page, /Một ứng dụng trên máy này muốn dùng/);
   });
 
   test('an unknown method is a JSON-RPC error, and a lemma the AI typed in another case still matches', async () => {

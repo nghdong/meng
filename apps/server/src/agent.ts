@@ -87,15 +87,8 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
     const redirectUri = query.get('redirect_uri') ?? '';
     if (client === null) throw error('invalid_request', 'client_id is not a client registered with this server');
     if (!client.redirectUris.some((uri) => sameRedirect(uri, redirectUri))) throw error('invalid_request', 'redirect_uri is not one the client registered');
-    const state = query.get('state');
-    const back = (problem: OAuthError): Response => {
-      const url = new URL(redirectUri);
-      url.searchParams.set('error', problem.error);
-      url.searchParams.set('error_description', problem.description);
-      if (state !== null) url.searchParams.set('state', state);
-      url.searchParams.set('iss', issuer);
-      return redirect(url.toString());
-    };
+    /** A fault goes back as JSON, never to the redirect URI: anyone can register one, so a redirect on error would make this server an open redirector. */
+    const back = (problem: OAuthError): Response => oauthError(400, problem);
     const challenge = query.get('code_challenge') ?? '';
     if (query.get('response_type') !== 'code') return back({ error: 'invalid_request', description: 'response_type must be code' });
     if (query.get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43,128}$/.test(challenge)) return back({ error: 'invalid_request', description: 'PKCE with S256 is required' });
@@ -103,7 +96,7 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
     if (target !== null && target.replace(/\/$/, '') !== resource) return back({ error: 'invalid_target', description: `the only resource here is ${resource}` });
     const returnsTo = new URL(redirectUri);
     const login: AgentLogin = {
-      client: client.id, name: client.name, host: isLoopback(returnsTo) ? null : returnsTo.hostname, redirectUri, challenge, state, scopes: readScopes(query.get('scope')),
+      client: client.id, name: client.name, host: isLoopback(returnsTo) ? null : returnsTo.hostname, redirectUri, challenge, state: query.get('state'), scopes: readScopes(query.get('scope')),
       locale: localeOf(c.req.header('accept-language')),
     };
     const { google, cookie } = host.signIn(login, query.get('login_hint'));
@@ -217,18 +210,18 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
       limit('agent', address(c));
       return unauthorized('this connection was revoked or has expired: connect Meng again');
     }
-    limit('read', `u:${grant.user}`);
+    limit('read', `a:${grant.id}`);
     host.seen(grant.user);
     if (utcDay(grant.lastUsedAt) !== utcDay(now)) store.write((tx) => tx.accounts.touchGrant(grant.id, now));
     const message = readRpc(parseJson(await readText(request)));
     if (message === null) return rpc(400, writeRpcError(null, RPC_ERRORS.invalidRequest, 'expected one JSON-RPC 2.0 message'));
     if (message.kind !== 'request') return new Response(null, { status: 202 });
     const scopes = claims.scope.split(' ');
-    const answer = await answerOf(message.id, message.method, message.params, grant.user, scopes, limit);
+    const answer = await answerOf(message.id, message.method, message.params, grant, scopes, limit);
     return rpc(200, answer);
   });
 
-  async function answerOf(id: RpcId, method: string, params: Record<string, unknown>, user: UserId, scopes: string[], limit: Limit): Promise<string> {
+  async function answerOf(id: RpcId, method: string, params: Record<string, unknown>, grant: Grant, scopes: string[], limit: Limit): Promise<string> {
     switch (method) {
       case 'initialize': return writeRpcResult(id, initializeResult(params.protocolVersion, { name: 'meng', version: SERVER_NAME_VERSION, instructions: INSTRUCTIONS }));
       case 'ping': return writeRpcResult(id, {});
@@ -238,10 +231,10 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
         if (typeof call === 'string') return writeRpcResult(id, toolResult({ error: call }, true));
         if (call.tool === 'set_word_status') {
           if (!scopes.includes('vault.status')) return writeRpcResult(id, toolResult({ error: 'The user did not allow this AI to change word status. They can connect Meng again and allow it, or change it in the Meng webapp.' }, true));
-          limit('write', `u:${user}`);
+          limit('write', `a:${grant.id}`);
         }
         try {
-          return writeRpcResult(id, toolResult(await runTool(call, user)));
+          return writeRpcResult(id, toolResult(await runTool(call, grant.user)));
         } catch (thrown) {
           if (isMengError(thrown)) return writeRpcResult(id, toolResult({ error: thrown.message }, true));
           throw thrown;
@@ -397,12 +390,25 @@ function parseJson(text: string): unknown {
     return undefined;
   }
 }
+/** Reads at most `BODY_BYTES`, counting as the bytes arrive, so a chunked body with no length cannot make the server buffer it whole. */
 async function readText(request: Request): Promise<string> {
   const declared = Number(request.headers.get('content-length') ?? '0');
   if (declared > BODY_BYTES) throw error('too_large', `the body is over ${BODY_BYTES} bytes`);
-  const text = await request.text();
-  if (text.length > BODY_BYTES) throw error('too_large', `the body is over ${BODY_BYTES} bytes`);
-  return text;
+  if (request.body === null) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = request.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw error('too_large', `the body is over ${BODY_BYTES} bytes`);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 function cookieOf(request: Request, name: string): string | null {
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {

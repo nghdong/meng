@@ -19,12 +19,12 @@ const TEXT = {
     farewellTitle: 'Xong rồi.',
     farewellBody: 'Cửa sổ này tự đóng. Quay lại trang bạn đang đọc nhé.',
     farewellLink: 'Cửa sổ chưa đóng? Bấm vào đây.',
-    consentTitle: '{name} muốn dùng sổ từ Meng của bạn',
-    consentReturns: 'Sau khi bạn chọn, trang sẽ quay về {host}.',
-    consentLocal: 'một ứng dụng trên máy này',
-    consentTrust: 'Chỉ cho phép nếu bạn vừa thêm Meng vào {name}.',
+    consentTitle: '{host} muốn dùng sổ từ Meng của bạn',
+    consentLocal: 'Một ứng dụng trên máy này',
+    consentNamed: 'Ứng dụng tự giới thiệu là "{name}". Meng không kiểm chứng được tên này, nên hãy xem địa chỉ ở trên.',
+    consentTrust: 'Chỉ cho phép nếu bạn vừa tự thêm Meng vào AI của mình ở đó.',
     consentRead: 'Đọc từ và các lần tra',
-    consentReadNote: 'Từ, câu chứa từ, nghĩa, tiêu đề trang và tên miền. Không có địa chỉ đầy đủ của trang.',
+    consentReadNote: 'Từ và đoạn văn đã tra, câu chứa nó, nghĩa và giải thích của Meng, tiêu đề trang và tên miền. Không có địa chỉ đầy đủ của trang.',
     consentStatus: 'Đổi trạng thái từ',
     consentStatusNote: 'Đang học, Đã thuộc, Bỏ qua. Bạn đổi lại được bất cứ lúc nào.',
     consentAccount: 'Sổ từ của {email}. Thu hồi bất cứ lúc nào ở mục Phiên đăng nhập của webapp.',
@@ -45,12 +45,12 @@ const TEXT = {
     farewellTitle: 'All done.',
     farewellBody: 'This window closes by itself. Head back to what you were reading.',
     farewellLink: 'Window still open? Click here.',
-    consentTitle: '{name} wants to use your Meng notebook',
-    consentReturns: 'Whatever you choose, this page goes back to {host}.',
-    consentLocal: 'an app on this computer',
-    consentTrust: 'Allow only if you just added Meng to {name}.',
+    consentTitle: '{host} wants to use your Meng notebook',
+    consentLocal: 'An app on this computer',
+    consentNamed: 'It calls itself "{name}". Meng cannot check that name, so go by the address above.',
+    consentTrust: 'Allow only if you just added Meng to your AI there yourself.',
     consentRead: 'Read your words and lookups',
-    consentReadNote: 'Words, the sentences they were in, meanings, page titles and site names. Not the full address of a page.',
+    consentReadNote: 'The words and passages you looked up, their sentences, Meng\'s meanings and explanations, page titles and site names. Not the full address of a page.',
     consentStatus: 'Change the status of a word',
     consentStatusNote: 'Learning, Known, Skipped. You can change it back at any time.',
     consentAccount: 'The notebook of {email}. Revoke it at any time under Sessions in the webapp.',
@@ -95,6 +95,7 @@ export function farewellPage(locale: PageLocale, next: string): string {
 }
 
 /** What an AI client asks for on `GET /oauth/agent/authorize`, shown after Google so the user sees which account and which AI.
+ *  The heading names the host the answer goes to, which the client cannot fake; the name it registered with is anyone's pick, so it comes second.
  *  `host` is null for a loopback redirect, which any program on the computer can open. */
 export interface ConsentAsk { name: string; host: string | null; email: string; consent: string; status: boolean }
 export function consentPage(locale: PageLocale, ask: ConsentAsk): string {
@@ -104,7 +105,7 @@ export function consentPage(locale: PageLocale, ask: ConsentAsk): string {
   return page(locale, title, null, 0, 'cream', `
     <img class="bird" src="/oauth/chim-lac-cheer.svg" alt="" width="110" height="110">
     <h1 class="ask">${escape(title)}</h1>
-    <p>${escape(fill(t.consentReturns, values))} ${escape(fill(t.consentTrust, values))}</p>
+    <p>${escape(fill(t.consentNamed, values))} ${escape(t.consentTrust)}</p>
     <form method="post" action="/oauth/agent/consent" class="card">
       <input type="hidden" name="consent" value="${escape(ask.consent)}">
       <label class="perm"><input type="checkbox" checked disabled><span><b>${escape(t.consentRead)}</b><small>${escape(t.consentReadNote)}</small></span></label>

@@ -11,7 +11,7 @@ export function readRegistration(body: unknown): Registration | null {
   const uris = body.redirect_uris;
   if (uris.length === 0 || uris.length > REGISTRATION_LIMITS.redirectUris) return null;
   if (!uris.every((uri) => typeof uri === 'string' && uri.length <= REGISTRATION_LIMITS.uri)) return null;
-  const name = typeof body.client_name === 'string' ? body.client_name.replace(/\p{Cc}/gu, '').trim().slice(0, REGISTRATION_LIMITS.name) : '';
+  const name = typeof body.client_name === 'string' ? body.client_name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, REGISTRATION_LIMITS.name) : '';
   return { redirectUris: uris as string[], name: name === '' ? null : name };
 }
 export function writeRegistration(client: { clientId: string; issuedAt: number; name: string; redirectUris: string[] }): string {
