@@ -20,6 +20,8 @@ export interface HubChrome {
   logError(entry: ErrorLogEntry): Promise<void>;
   /** Opens the report page in a new tab, next to `tabId` when there is one, with what the entry point knows. */
   openReport(opening: ReportOpening, tabId: number | null): Promise<void>;
+  /** Opens the quick lookup window, or brings the open one to the front, as its shortcut does. */
+  openQuick(): void;
 }
 export interface Sender { tabId: number | null; page: boolean }
 /** Content scripts carry the extension's id, so only a URL under the extension's root marks an extension page. */
@@ -88,6 +90,10 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         respond({ ok: true, value: null });
         return false;
       case 'open_report': return answer(() => chrome.openReport(request.opening, sender.tabId), respond);
+      case 'open_quick':
+        chrome.openQuick();
+        respond({ ok: true, value: null });
+        return false;
     }
   };
   const call = ({ method, args }: PageCall, respond: (reply: Reply<unknown>) => void): boolean => {
@@ -131,8 +137,8 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   };
 }
 
-const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options'] satisfies ReportSurface[]);
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report'] satisfies Array<ContentRequest['type']>);
+const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report', 'open_quick'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;

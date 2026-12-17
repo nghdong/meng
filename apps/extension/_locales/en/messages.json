@@ -1,3 +1,8 @@
 {
-  "description": { "message": "Look up English words and passages right on the page, then keep them to study." }
+  "description": {
+    "message": "Look up English words and passages right on the page, then keep them to study."
+  },
+  "commandQuick": {
+    "message": "Open quick lookup: look up the word or sentence you just copied"
+  }
 }
