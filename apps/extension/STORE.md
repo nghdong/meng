@@ -51,6 +51,7 @@ A PR that changes the extension's permissions, host permissions, content scripts
 | Host permission meng-app.nguyenhuydong.com | The Meng server: AI lookups on the free quota, sign-in, and sync. |
 | Content script on all http and https pages | The user can look up a word on any page they read, by double-clicking or selecting it. The script also underlines words the user saved. It sends nothing unless the user looks something up. |
 | Optional host permissions for all sites | Requested at run time only when the user points the extension at a self-hosted Meng server, whose address is not known at build time. |
+| Optional permission clipboardRead | Requested at run time only when the user turns on "Paste what I copied by itself" in Options. The quick lookup window (opened by its keyboard shortcut) then reads the clipboard once, at the moment the shortcut is pressed, so the copied word or sentence is looked up without a paste. Text that reads like a password, code or a link is neither shown nor sent. Without the permission the user pastes by hand. |
 
 **Remote code.** No. Every script ships in the package, the build fails on a remote script (`refuseRemoteCode`), and the extension pages run under `script-src 'self'`.
 
@@ -64,6 +65,8 @@ A PR that changes the extension's permissions, host permissions, content scripts
 The PDF viewer's highlights, notes, reading position and list of recent files (file names, the URLs of web files, the handles of local files) stay on the device and are never sent, so they are not collected data. Opening a recent web file again opens its URL in a background tab, which needs no extra permission.
 
 The "Report a problem or share an idea" page (`report.html`) sends a report to the Meng server only when the user clicks Send, after showing every line it sends. Its data falls under the boxes above: the reply email (personally identifiable information), the spot around the last lookup and the page host or URL, both off by default (website content, web history). Screenshots are files the user picks; the extension never captures a tab, so no permission is added. The message is written to the developer, not between people, so it is not personal communications. Reports are kept 90 days.
+
+The quick lookup window (`quick.html`) looks up text the user pastes or types, or, with the optional `clipboardRead` permission, the text on the clipboard when its shortcut is pressed. That text is website content like any other lookup; it is saved under one page with no URL, so it adds nothing to web history. The shortcut is a global command (`Ctrl+Shift+1`, `Command+Shift+1` on a Mac), which needs no permission; the user changes or removes it on `chrome://extensions/shortcuts`.
 
 Leave the others unticked (health, financial, personal communications, location, user activity). Certify all three statements: no sale to third parties, no use unrelated to the single purpose, no use for credit decisions.
 

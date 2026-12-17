@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { ClientLookupEvent } from '@meng/client';
+import type { Answer, LookupKeys } from '@meng/domain';
+import { LIMITS, decideRecall, deriveKeys } from '@meng/domain';
+import { MESSAGES, translator } from '@meng/ui/i18n';
+import { PAGE_GREYS } from '@meng/ui/themes';
+import { QUICK_SIZE, quickPlace } from '../src/background/quick.ts';
+import type { PopupUi } from '../src/content/popup.ts';
+import { QUICK_COMMAND } from '../src/protocol.ts';
+import { QUICK_URL, applyEvent, askOf, clipOf, failModel, pasteShortcut, quickView, startModel, tokensOf, wholeCapture, wordCapture } from '../src/pages/quick-state.ts';
+
+const t = translator('vi');
+const UI: PopupUi = { selected: null, openPin: 'explanation', confirming: false };
+const SENTENCE = 'Evict stale entries before the cache grows unbounded.';
+
+test('quick lookup: English on the clipboard is looked up, with its spaces and line breaks squashed', () => {
+  assert.deepEqual(clipOf('  idempotent\n'), { kind: 'ok', text: 'idempotent' });
+  assert.deepEqual(clipOf('Evict stale entries\n  before the cache grows unbounded.'), { kind: 'ok', text: 'Evict stale entries before the cache grows unbounded.' });
+  assert.deepEqual(clipOf("state-of-the-art"), { kind: 'ok', text: 'state-of-the-art' });
+  assert.deepEqual(clipOf('a café near the résumé office'), { kind: 'ok', text: 'a café near the résumé office' }, 'accents English borrows are not Vietnamese');
+  assert.deepEqual(clipOf('See https://example.com/docs for the 3 steps.'), { kind: 'ok', text: 'See https://example.com/docs for the 3 steps.' }, 'a link or a number inside a sentence is still a sentence');
+  assert.deepEqual(clipOf(''), { kind: 'empty' });
+  assert.deepEqual(clipOf(' \n\t '), { kind: 'empty' });
+});
+
+test('quick lookup: what does not read as English to look up is neither pasted nor sent', () => {
+  const held = { kind: 'held', why: 'unlikely' } as const;
+  for (const secret of ['hunter2', 'Tr0ub4dor&3', 'sk-ant-api03-AbCdEf123456ZZ', 'p@ssword', '482913', 'correct+horse', 'AKIAIOSFODNN7EXAMPLE']) assert.deepEqual(clipOf(secret), held, secret);
+  for (const code of ['https://example.com/a?b=1', 'www.example.com', 'someone@example.com', 'snake_case_name', 'a=>b', '/usr/local/bin/', 'x'.repeat(41)]) assert.deepEqual(clipOf(code), held, code);
+  assert.deepEqual(clipOf('export ANTHROPIC_API_KEY=sk-ant-api03-AbCdEf123456ZZ'), held, 'a key inside a line');
+  assert.deepEqual(clipOf('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9abc123'), held, 'a token inside a line');
+  for (const foreign of ['Hôm nay trời đẹp quá', 'được', '今日は', '12:30', '…']) assert.deepEqual(clipOf(foreign), held, foreign);
+  assert.deepEqual(clipOf('word '.repeat(LIMITS.text / 5 + 1)), { kind: 'held', why: 'long' });
+  assert.equal(clipOf('w'.repeat(10) + ' ' + 'word '.repeat(LIMITS.text / 5 - 3)).kind, 'ok', 'exactly at the limit still fits');
+});
+
+test('quick lookup: the box asks for whatever the person typed, a bare word or a passage', () => {
+  assert.deepEqual(askOf('  give   up '), { kind: 'ok', text: 'give up', bare: true });
+  assert.deepEqual(askOf('idempotent'), { kind: 'ok', text: 'idempotent', bare: true });
+  assert.deepEqual(askOf(SENTENCE), { kind: 'ok', text: SENTENCE, bare: false });
+  assert.deepEqual(askOf('one two three four'), { kind: 'ok', text: 'one two three four', bare: false });
+  assert.deepEqual(askOf('hunter2'), { kind: 'ok', text: 'hunter2', bare: true }, 'typed by hand and sent with Enter, the person decides');
+  assert.deepEqual(askOf(''), { kind: 'empty' });
+  assert.deepEqual(askOf(' ?! '), { kind: 'empty' });
+  assert.deepEqual(askOf('a'.repeat(LIMITS.text + 1)), { kind: 'long' });
+});
+
+test('quick lookup: every lookup is saved under one page that is not an address, within the limits of a capture', () => {
+  const word = wholeCapture('idempotent', 'Tra nhanh', 1_797_000_000_000);
+  assert.deepEqual(word.page, { kind: 'web', url: QUICK_URL, title: 'Tra nhanh' });
+  assert.equal(word.anchor, null);
+  assert.deepEqual(word.context, { sentence: 'idempotent', paragraph: 'idempotent', before: '', after: '' });
+  assert.equal(new URL(QUICK_URL).hostname, '', 'the page has no host, so no ignore rule of a site matches it');
+  const long = wholeCapture(`${'word '.repeat(590)}end.`, 'x'.repeat(400), 1);
+  assert.equal(long.text.length <= LIMITS.text && long.context.sentence.length === LIMITS.sentence && long.context.paragraph.length === LIMITS.paragraph && long.page.title.length === LIMITS.title, true);
+});
+
+test('quick lookup: the same bare word asked again is the same place, so it is replayed without a new AI call', () => {
+  const first = wholeCapture('idempotent', 'Tra nhanh', 1_797_000_000_000);
+  const again = wholeCapture('Idempotent', 'Quick lookup', 1_797_000_100_000);
+  const keys = deriveKeys(first);
+  assert.equal(keys.mode, 'word');
+  assert.notEqual(first.id, again.id);
+  assert.deepEqual(deriveKeys(again), keys, 'the page title and the time do not change the place');
+  const answer = { kind: 'word' } as Answer;
+  assert.deepEqual(decideRecall([{ id: first.id, keys, answer, hidden: false, lemma: null }], deriveKeys(again), { force: false, aiAvailable: true }), { kind: 'replay', id: first.id });
+  assert.notEqual(deriveKeys(wholeCapture('throttle', 'Tra nhanh', 1)).placeKey, keys.placeKey);
+  const passage = deriveKeys(wholeCapture(SENTENCE, 'Tra nhanh', 1));
+  assert.equal(passage.mode, 'passage');
+  assert.equal(deriveKeys(wholeCapture(SENTENCE, 'Tra nhanh', 2)).placeKey, passage.placeKey, 'so is the same sentence');
+});
+
+test('quick lookup: the pasted text splits into words to pick, and punctuation between them', () => {
+  const tokens = tokensOf("Don't evict state-of-the-art caches (yet) — 3 of them, ở đây.");
+  assert.deepEqual(tokens.filter((token) => token.word).map((token) => token.text), ["Don't", 'evict', 'state-of-the-art', 'caches', 'yet', 'of', 'them', 'ở', 'đây']);
+  assert.equal(tokens.map((token) => token.text).join(''), "Don't evict state-of-the-art caches (yet) — 3 of them, ở đây.", 'nothing of the text is lost');
+  assert.deepEqual(tokens.find((token) => token.text === '3'), { text: '3', start: 44, end: 45, word: false }, 'a number is not a word to learn');
+  for (const token of tokens) assert.equal("Don't evict state-of-the-art caches (yet) — 3 of them, ở đây.".slice(token.start, token.end), token.text);
+  assert.deepEqual(tokensOf(''), []);
+});
+
+test('quick lookup: a word picked in the pasted text is explained in its own sentence, and the same pick is the same place', () => {
+  const text = `The first sentence sets the scene. ${SENTENCE} A third one follows!`;
+  const stale = tokensOf(text).find((token) => token.text === 'stale')!;
+  const capture = wordCapture(text, stale, 'Tra nhanh', 1_797_000_000_000);
+  assert.equal(capture.text, 'stale');
+  assert.equal(capture.context.sentence, SENTENCE);
+  assert.equal(capture.context.paragraph, text);
+  assert.equal(capture.context.before, 'The first sentence sets the scene. Evict');
+  assert.equal(capture.context.after, 'entries before the cache grows unbounded. A third one follows!');
+  assert.deepEqual(capture.page, { kind: 'web', url: QUICK_URL, title: 'Tra nhanh' });
+  const keys = deriveKeys(capture) as Extract<LookupKeys, { mode: 'word' }>;
+  assert.equal(keys.mode, 'word');
+  assert.deepEqual(deriveKeys(wordCapture(text, stale, 'Tra nhanh', 5)), keys);
+  assert.notEqual(deriveKeys(wholeCapture('stale', 'Tra nhanh', 1)).placeKey, keys.placeKey, 'the bare word is another place: it has no sentence');
+  const far = wordCapture(`${'a '.repeat(1000)}stale ${'b '.repeat(1000)}`.trim(), { start: 2000, end: 2005 }, 'Tra nhanh', 1);
+  assert.equal(far.context.before.length <= LIMITS.neighbor && far.context.after.length <= LIMITS.neighbor && far.context.sentence.length <= LIMITS.sentence && far.context.paragraph.length <= LIMITS.paragraph, true);
+});
+
+const event = (key: string, append: string): ClientLookupEvent => ({ type: 'section', key, append } as ClientLookupEvent);
+test('quick lookup: the card follows the stream like the popup, without changing the model it was given', () => {
+  const start = startModel(wholeCapture('idempotent', 'Tra nhanh', 1));
+  assert.deepEqual(start, { text: 'idempotent', mode: 'word', dictionary: 'loading', sections: [], state: 'loading', error: null });
+  const one = applyEvent(start, event('meaning', 'lũy '));
+  const two = applyEvent(one, event('meaning', 'đẳng'));
+  const three = applyEvent(two, event('explanation', 'Làm lại nhiều lần'));
+  assert.deepEqual(start.sections, [], 'React compares models, so each step returns a new one');
+  assert.deepEqual(one.sections, [{ key: 'meaning', text: 'lũy ' }]);
+  assert.deepEqual(three.sections, [{ key: 'meaning', text: 'lũy đẳng' }, { key: 'explanation', text: 'Làm lại nhiều lần' }]);
+  const fallen = applyEvent(three, { type: 'fallback', from: 'google', to: 'anthropic' } as ClientLookupEvent);
+  assert.deepEqual(fallen.fallbacks, [{ from: 'google', to: 'anthropic' }]);
+  const settled = applyEvent(fallen, { type: 'settled', item: { answer: null }, recalled: null, error: null } as unknown as ClientLookupEvent);
+  assert.equal(settled.state, 'settled');
+  assert.equal(settled.dictionary, null, 'a dictionary that never answered stops waiting');
+  assert.deepEqual(settled.sections, three.sections, 'a settled lookup with no parsed answer keeps what the stream brought');
+  const failed = failModel(start, { code: 'interrupted', message: 'cut' });
+  assert.deepEqual([failed.state, failed.error?.code, failed.dictionary], ['error', 'interrupted', null]);
+  assert.equal(startModel(wholeCapture(SENTENCE, 'Tra nhanh', 1)).mode, 'passage');
+});
+
+test('quick lookup: a part is always open, and a bare word shows no translation of a sentence it does not have', () => {
+  const model = { ...startModel(wholeCapture('idempotent', 'Tra nhanh', 1)), dictionary: null, state: 'settled' as const, sections: [
+    { key: 'meaning', text: 'lũy đẳng' }, { key: 'explanation', text: 'Làm lại vẫn thế.' }, { key: 'translation', text: 'lũy đẳng' },
+  ] };
+  const bare = quickView(model, UI, true, t);
+  assert.deepEqual(bare.tabs.map((one) => one.tab), ['explanation']);
+  assert.equal(bare.open, 'explanation');
+  const inSentence = quickView(model, UI, false, t);
+  assert.deepEqual(inSentence.tabs.map((one) => one.tab), ['explanation', 'translation']);
+  assert.equal(quickView(model, { ...UI, openPin: null }, false, t).open, 'explanation', 'with no pinned part the first one opens: the window has room');
+  assert.equal(quickView(model, { ...UI, openPin: 'translation' }, true, t).open, 'explanation', 'a pinned translation falls back for a bare word');
+  assert.equal(quickView(model, { ...UI, selected: 'translation' }, false, t).open, 'translation');
+  assert.equal(quickView({ ...model, mode: 'passage', sections: [{ key: 'translation', text: 'Bản dịch.' }] }, UI, false, t).body, 'Bản dịch.');
+});
+
+test('quick lookup: the window opens over the Chrome window used last, and Chrome places it when that window is unknown or minimized', () => {
+  assert.deepEqual(quickPlace({ left: 100, top: 50, width: 1280, height: 800 }), { left: 500, top: 130, ...QUICK_SIZE });
+  assert.deepEqual(quickPlace({ left: 0, top: 0, width: 400, height: 300 }), { left: -40, top: 0, ...QUICK_SIZE }, 'a small window: Chrome refuses bounds off the screen, and `openQuick` then opens with none');
+  assert.equal(quickPlace(null), null);
+  assert.equal(quickPlace({ left: 0, top: 0, width: 1280, height: 800, state: 'minimized' }), null);
+  assert.equal(quickPlace({ width: 1280, height: 800 }), null);
+});
+
+test('quick lookup: one global command opens it, and reading the clipboard is an optional permission that only Options asks for', () => {
+  const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as {
+    permissions: string[]; optional_permissions: string[]; commands: Record<string, { suggested_key: Record<string, string>; global: boolean; description: string }>;
+  };
+  assert.deepEqual(manifest.optional_permissions, ['clipboardRead']);
+  assert.equal(manifest.permissions.includes('clipboardRead'), false, 'so installing or updating Meng shows no new warning');
+  assert.deepEqual(Object.keys(manifest.commands), [QUICK_COMMAND]);
+  const command = manifest.commands[QUICK_COMMAND]!;
+  assert.equal(command.global, true);
+  // Chrome gives a global command its suggested key only when the key is Ctrl+Shift (Command+Shift on a Mac) and a digit; any other is dropped without a word.
+  assert.match(command.suggested_key.default!, /^Ctrl\+Shift\+[0-9]$/);
+  assert.match(command.suggested_key.mac!, /^Command\+Shift\+[0-9]$/);
+  const page = readFileSync(join(import.meta.dirname, '../src/pages/quick.tsx'), 'utf8');
+  assert.equal(/navigator\.clipboard|readText/.test(page), false, 'the page never asks Chrome for the clipboard: that would show a prompt');
+});
+
+test('quick lookup: the window wears the greys of the popup, and names the paste key of each system', () => {
+  const css = readFileSync(join(import.meta.dirname, '../src/pages/quick.css'), 'utf8');
+  const tokens = { '--sunk': PAGE_GREYS.sunk, '--sunk-hover': PAGE_GREYS.sunkHover, '--ink': PAGE_GREYS.ink, '--ink-soft': PAGE_GREYS.inkSoft, '--ink-muted': PAGE_GREYS.inkMuted,
+    '--hair': PAGE_GREYS.line, '--hair-soft': PAGE_GREYS.lineSoft, '--red-soft': PAGE_GREYS.redSoft, '--jade-soft': PAGE_GREYS.jadeSoft };
+  for (const [name, value] of Object.entries(tokens)) assert.ok(css.includes(`${name}: ${value};`), `${name} is ${value}`);
+  assert.equal(pasteShortcut('MacIntel'), '⌘V');
+  assert.equal(pasteShortcut('Win32'), 'Ctrl+V');
+  assert.equal(pasteShortcut('Linux x86_64'), 'Ctrl+V');
+  for (const messages of Object.values(MESSAGES)) assert.equal(messages['quick.held.unlikely'].length > 0 && messages['report.surface.quick'].length > 0, true);
+});

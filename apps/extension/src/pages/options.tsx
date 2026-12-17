@@ -16,9 +16,11 @@ import { Switch } from '@meng/ui/components/switch';
 import type { Locale, Translate } from '@meng/ui/i18n';
 import { LOCALES, LOCALE_NAMES, errorText, providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
-import type { ExtensionPrefs, OptionsSection } from '../protocol.ts';
+import type { ContentRequest, ExtensionPrefs, OptionsSection } from '../protocol.ts';
+import { QUICK_COMMAND } from '../protocol.ts';
 import { readByokKeys, readDevicePrefs, writeByokKeys, writeDevicePrefs, writeExtensionPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
+import { pasteShortcut } from './quick-state.ts';
 import { SUPPORT_URL } from './report-state.ts';
 import { SignInCard, useSignIn } from './sign-in.tsx';
 import { lostAtSignIn } from './sign-in-state.ts';
@@ -666,6 +668,58 @@ function LookupBody({ t, prefs, device, onDevice }: { t: Translate; prefs: Exten
       </Setting>
       <hr className="border-hair" />
       <Setting id="meng-ai-words" hook="ai-words" title={t('options.lookup.ai')} body={t('options.lookup.aiBody')} checked={device.aiForWords} onChange={(on) => onDevice({ aiForWords: on })} />
+      <hr className="border-hair" />
+      <QuickSetting t={t} />
+    </>
+  );
+}
+
+const CLIPBOARD: chrome.permissions.Permissions = { permissions: ['clipboardRead'] };
+/** Chrome's own page of extension shortcuts, the only place where a key can be changed. */
+const SHORTCUTS_URL = 'chrome://extensions/shortcuts';
+/** The quick lookup window: the key that opens it, and the one switch that lets Meng read the clipboard by itself when that key is pressed.
+ *  The switch is the optional `clipboardRead` permission itself, so Chrome's answer is the only state: nothing is kept in the prefs. */
+function QuickSetting({ t }: { t: Translate }) {
+  const [shortcut, setShortcut] = useState<string | null>(null);
+  const [auto, setAuto] = useState(false);
+  const [denied, setDenied] = useState(false);
+  useEffect(() => {
+    const read = (): void => {
+      void chrome.commands.getAll().then((all) => setShortcut(all.find((one) => one.name === QUICK_COMMAND)?.shortcut ?? ''), () => {});
+      void chrome.permissions.contains(CLIPBOARD).then(setAuto, () => {});
+    };
+    read();
+    // The key is changed on Chrome's page, in another tab: read again when the person comes back.
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
+  }, []);
+  const toggle = (on: boolean): void => {
+    setDenied(false);
+    // Chrome asks only inside the click, so nothing is awaited before `request`.
+    const asked = on ? chrome.permissions.request(CLIPBOARD) : chrome.permissions.remove(CLIPBOARD).then((removed) => !removed);
+    asked.then((granted) => { setAuto(granted); setDenied(on && !granted); }, () => setDenied(on));
+  };
+  const paste = pasteShortcut();
+  return (
+    <>
+      <div className="grid gap-1.5" data-meng-quick-setting data-meng-quick-key={shortcut ?? ''}>
+        <span className="font-extrabold">{t('options.quick')}</span>
+        <p className="text-sm text-ink-soft">
+          {shortcut === '' ? t('options.quick.noKey') : (() => {
+            const [before, after = ''] = t('options.quick.body').split('{key}');
+            return <>{before}<kbd className="inline-block rounded-md border border-b-2 border-[#d8c9b0] bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink">{shortcut ?? '…'}</kbd>{after}</>;
+          })()}
+        </p>
+        <div className="flex flex-wrap gap-2 pt-0.5">
+          <Button variant="secondary" size="sm" onClick={() => void chrome.runtime.sendMessage({ type: 'open_quick' } satisfies ContentRequest).catch(() => {})} data-meng-quick-open>{t('options.quick.open')}</Button>
+          <Button variant="ghost" size="sm" onClick={() => void chrome.tabs.create({ url: SHORTCUTS_URL })} data-meng-quick-keys>
+            {shortcut === '' ? t('options.quick.set') : t('options.quick.change')}<SquareArrowOutUpRight aria-hidden />
+          </Button>
+        </div>
+      </div>
+      <Setting id="meng-auto-paste" hook="auto-paste" title={t('options.quick.auto')} body={t('options.quick.autoBody', { paste })} checked={auto} onChange={toggle}>
+        {denied && <span className="text-sm font-semibold text-red-press" role="status" data-meng-auto-denied>{t('options.quick.autoDenied', { paste })}</span>}
+      </Setting>
     </>
   );
 }

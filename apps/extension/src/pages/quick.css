@@ -1,0 +1,25 @@
+/* The quick lookup window is a lookup surface, like the popup on a page: it wears the popup's neutral greys (`PAGE_GREYS` of `@meng/ui/themes`)
+   in place of the Product beige. The utility classes read these tokens, so the page itself is written like any other. */
+:root {
+  --paper: #ffffff;
+  --sunk: #f0f0f2;
+  --sunk-hover: #e6e6e9;
+  --ink: #141416;
+  --ink-soft: #4a4a52;
+  --ink-muted: #6b6b73;
+  --hair: #e1e1e5;
+  --hair-soft: #ececef;
+  --red-soft: #fdecea;
+  --jade-soft: #e3f2ea;
+}
+html, body, #root { height: 100%; }
+body { margin: 0; overflow: hidden; }
+
+/* The AI is still writing this part. */
+.meng-caret { display: inline-block; width: 6px; height: 14px; margin-left: 2px; border-radius: 1px; background: var(--ink); vertical-align: -2px; }
+@keyframes meng-blink { 50% { opacity: 0; } }
+@keyframes meng-skel { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: no-preference) {
+  .meng-caret { animation: meng-blink 1s steps(1) infinite; }
+  .meng-skel { animation: meng-skel 1.2s ease-in-out infinite; }
+}
