@@ -74,6 +74,96 @@ const t = setInterval(() => { const p = document.createElement('p'); p.textConte
   return { html: base.html.replace('</body>', `<script src="${script}"></script></body>`), js };
 }
 
+/** One frame of a page: from `src`, or written in place (`srcdoc`). */
+export interface Frame { src?: string; srcdoc?: string; width: number; height: number }
+/** `base` with `frames` set between its sections, the way a news page carries ads, a video player, an embedded post and a comments widget. */
+export function framed(base: Article, frames: readonly Frame[]): string {
+  const tags = frames.map(({ src, srcdoc, width, height }) => {
+    const source = src !== undefined ? `src="${src}"` : `srcdoc="${(srcdoc ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
+    return `<iframe ${source} width="${width}" height="${height}" style="display:block;border:0;margin:16px 0"></iframe>`;
+  });
+  let at = 0;
+  const html = base.html.replace(/<\/section>/g, (end) => `${end}${tags.slice(at, (at += 3)).join('')}`);
+  return html.replace('</article>', `${tags.slice(at).join('')}</article>`);
+}
+/** A small frame with a few words and a link, as an ad or a widget has. */
+export function smallFrame(n: number): string {
+  const next = random(0xad + n);
+  const words = Array.from({ length: 6 + Math.floor(next() * 10) }, () => zipf(next)).join(' ');
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Frame ${n}</title><style>body{margin:8px;font:14px sans-serif;background:#f4f4f4}</style></head>
+<body><p><strong>Sponsored ${n}</strong> ${words}. <a href="#">Learn more</a></p></body></html>`;
+}
+
+/** A YouTube watch page, close enough for Meng's subtitles: a player with `getPlayerResponse` and a CC button that makes the player ask for its captions (the
+ *  request carries a `pot`, as YouTube's does), the time shown under it, the title, the description and `comments` comments. `sentences`: the captions, one written
+ *  English track cut into cues of a few words, two seconds each. `lookups` reads the text of the page the way the surface does. */
+export function youtube(id: string, seconds: number, comments: number, seed = 0x7b0e): { html: string; js: string; captions(lang: 'en' | 'vi'): string; source: Article } {
+  const next = random(seed);
+  const sentence = (): string => {
+    const words = Array.from({ length: 6 + Math.floor(next() * 12) }, () => zipf(next));
+    words[0] = words[0]!.charAt(0).toUpperCase() + words[0]!.slice(1);
+    return `${words.join(' ')}.`;
+  };
+  const cues: { from: number; text: string }[] = [];
+  const said: string[] = [];
+  while (cues.length * 2000 < seconds * 1000) {
+    const one = sentence();
+    said.push(one);
+    const words = one.split(' ');
+    for (let at = 0; at < words.length; at += 7) cues.push({ from: cues.length * 2000, text: words.slice(at, at + 7).join(' ') });
+  }
+  const written = Array.from({ length: comments }, () => Array.from({ length: 1 + Math.floor(next() * 3) }, sentence).join(' '));
+  const title = 'A perf video with captions';
+  const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title} - YouTube</title>
+<style>body{margin:0;font:14px Roboto,Arial,sans-serif;background:#fff;color:#0f0f0f}#primary{max-width:900px;margin:16px auto}
+#movie_player{position:relative;width:854px;height:480px;background:#000;overflow:hidden}#movie_player video{width:100%;height:100%;display:block}
+.ytp-chrome-bottom{position:absolute;left:12px;right:12px;bottom:0;height:48px;display:flex;justify-content:space-between;align-items:center;color:#fff}
+.ytp-button{background:none;border:0;color:#fff;width:48px;height:48px}.ytp-caption-window-container{position:absolute;left:0;right:0;bottom:60px;text-align:center;color:#fff}
+.comment{margin:12px 0}.author{font-weight:500}</style></head>
+<body><div id="content"><div id="primary">
+<div id="movie_player" class="html5-video-player"><video class="video-stream html5-main-video" src="/video.webm" muted playsinline preload="auto"></video>
+<div class="ytp-caption-window-container"></div>
+<div class="ytp-chrome-bottom"><div class="ytp-left-controls"><span class="ytp-time-current">0:00</span> / <span class="ytp-time-duration">${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}</span></div>
+<div class="ytp-right-controls"><button class="ytp-subtitles-button ytp-button" aria-pressed="false">CC</button><button class="ytp-settings-button ytp-button">⚙</button></div></div></div>
+<h1>${title}</h1><div id="description"><p>${escape(sentence())} ${escape(sentence())}</p></div>
+<div id="comments">${written.map((text, n) => `<div class="comment"><div class="author">@viewer${n}</div><p>${escape(text)}</p></div>`).join('')}</div>
+</div></div><script src="/player.js"></script></body></html>`;
+  const js = `(() => {
+const id = ${JSON.stringify(id)};
+const player = document.getElementById('movie_player');
+const video = player.querySelector('video');
+player.getPlayerResponse = () => ({ videoDetails: { videoId: id, isLive: false }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [
+  { baseUrl: '/api/timedtext?v=' + id + '&lang=en', languageCode: 'en', isTranslatable: true },
+  { baseUrl: '/api/timedtext?v=' + id + '&lang=en&kind=asr', languageCode: 'en', kind: 'asr', isTranslatable: true },
+] } } });
+const cc = player.querySelector('.ytp-subtitles-button');
+const shown = player.querySelector('.ytp-caption-window-container');
+let cues = [];
+cc.addEventListener('click', () => {
+  const on = cc.getAttribute('aria-pressed') !== 'true';
+  cc.setAttribute('aria-pressed', String(on));
+  if (!on) { shown.textContent = ''; return; }
+  fetch('/api/timedtext?v=' + id + '&lang=en&pot=perf' + Date.now() + '&c=WEB&fmt=json3').then((r) => r.json()).then((body) => { cues = body.events; });
+});
+const time = player.querySelector('.ytp-time-current');
+video.addEventListener('timeupdate', () => {
+  const t = Math.floor(video.currentTime);
+  time.textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+  if (cc.getAttribute('aria-pressed') !== 'true') return;
+  const ms = video.currentTime * 1000;
+  const cue = cues.find((one) => ms >= one.tStartMs && ms < one.tStartMs + one.dDurationMs);
+  const text = cue ? cue.segs[0].utf8 : '';
+  if (shown.textContent !== text) shown.textContent = text;
+});
+})();
+`;
+  const captions = (lang: 'en' | 'vi'): string => JSON.stringify({
+    events: cues.map(({ from, text }, n) => ({ tStartMs: from, dDurationMs: 2000, segs: [{ utf8: lang === 'en' ? text : `Câu dịch số ${n + 1}.` }] })),
+  });
+  return { html, js, captions, source: { title: `${title} - YouTube`, paragraphs: [...said, ...written], html } };
+}
+
 /** Lookups on `url`, `count` of them, spread over the article. Each is a rarer word (rank 200 and up), anchored the way the content script anchors a selection. */
 export function lookupsOn(source: Article, url: string, count: number, firstRev: number, seed: number): Entity[] {
   const next = random(seed);

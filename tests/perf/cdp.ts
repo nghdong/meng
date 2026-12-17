@@ -33,13 +33,14 @@ export class Browser {
     };
   }
 
-  /** Starts Chrome headless on a fresh profile. `--enable-unsafe-extension-debugging` lets CDP load the extension, which Chrome 137+ no longer takes from `--load-extension`. */
-  static async launch(chrome: string, headed = false): Promise<Browser> {
+  /** Starts Chrome headless on a fresh profile. `--enable-unsafe-extension-debugging` lets CDP load the extension, which Chrome 137+ no longer takes from `--load-extension`.
+   *  `extra`: more switches, such as the host rules that send a hostname to a local server. */
+  static async launch(chrome: string, headed = false, extra: readonly string[] = []): Promise<Browser> {
     const profile = mkdtempSync(join(tmpdir(), 'meng-perf-chrome-'));
     const args = [
       `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check',
       '--disable-background-networking', '--disable-component-update', '--disable-sync', '--no-sandbox', '--window-size=1280,900',
-      ...(headed ? [] : ['--headless=new']), 'about:blank',
+      ...extra, ...(headed ? [] : ['--headless=new']), 'about:blank',
     ];
     const child = spawn(chrome, args, { stdio: 'ignore' });
     const portFile = join(profile, 'DevToolsActivePort');

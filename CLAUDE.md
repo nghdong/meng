@@ -38,7 +38,7 @@ In `bun run check`, `tools/check-docs.ts` fails when a document names, in backti
 
 ## Measure performance
 
-`bun tests/perf/run.ts` opens real pages with the extension loaded in Chrome (the lane server, the fake AI) and measures page load, underlines, the M dot, the cards, the side panel, Meng PDF, memory, bundle sizes and the first sync. `--ref ext-v<x.y.z>` measures a release instead of this tree, and `bun tests/perf/compare.ts` puts two runs side by side. Read [tests/perf/README.md](tests/perf/README.md) first.
+`bun tests/perf/run.ts` opens real pages with the extension loaded in Chrome (the lane server, the fake AI) and measures page load, underlines, the M dot, the cards, the side panel, Meng PDF, pages full of frames, a YouTube watch page with Meng's subtitles, memory, bundle sizes and the first sync. `--ref ext-v<x.y.z>` measures a release instead of this tree, and `bun tests/perf/compare.ts` puts two runs side by side. Read [tests/perf/README.md](tests/perf/README.md) first.
 A change to the content script, the marks or a page of the extension should not make a metric worse or push one over its budget. Run it before and after such a change, on an idle machine.
 
 ## Constraints and proposals

@@ -4,7 +4,7 @@ import type { ChangeNotice, Meng, PageMarks } from '@meng/client';
 import type { LookupId, PageRef } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
-import { createHub, senderOf } from '../src/background/hub.ts';
+import { MARKS_FRESH_MS, createHub, senderOf, sharedMarks } from '../src/background/hub.ts';
 import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
 import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
@@ -328,4 +328,38 @@ test('the popup\'s sign-in goes to Options when the account would erase some of 
   assert.deepEqual(await run('none', 500, 0), { value: 'signed_in', opened: [], signIns: 1 }, '0 keeps every lookup');
   assert.deepEqual(await run('none', 500, undefined), { value: 'signed_in', opened: [], signIns: 1 }, 'a server older than the cap');
   assert.deepEqual(await run('active', 500, 200), { value: 'signed_in', opened: [], signIns: 1 }, 'drafts of a signed-in account are not a guest\'s');
+});
+
+test('the frames of a tab share one read of its page marks, until the data changes or the read is old', async () => {
+  let reads = 0;
+  let fail = false;
+  let clock = 1_000;
+  const page: PageRef = { kind: 'web', url: 'https://example.test/a', title: 'A' };
+  const shared = sharedMarks(async (asked) => {
+    reads++;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (fail) throw new Error('store closed');
+    return { pageKey: pageKeyOf(asked), marks: [], ignoredBy: [] } satisfies PageMarks;
+  }, () => clock);
+  const first = await Promise.all(Array.from({ length: 24 }, () => shared.read(page)));
+  assert.equal(reads, 1);
+  assert.ok(first.every((marks) => marks === first[0]));
+  clock += MARKS_FRESH_MS - 1;
+  await shared.read({ ...page, title: 'A, renamed' });
+  assert.equal(reads, 1);
+  await shared.read({ ...page, url: 'https://example.test/b' });
+  assert.equal(reads, 2);
+  shared.changed();
+  await shared.read(page);
+  assert.equal(reads, 3);
+  clock += MARKS_FRESH_MS;
+  await shared.read(page);
+  assert.equal(reads, 4);
+  shared.changed();
+  fail = true;
+  await assert.rejects(shared.read(page));
+  fail = false;
+  await shared.read(page);
+  assert.equal(reads, 6);
+  await assert.rejects(shared.read({ kind: 'nope' } as unknown as PageRef));
 });

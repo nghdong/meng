@@ -1,6 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { cpus } from 'node:os';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { cpus, tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -10,7 +12,8 @@ import { openSqliteStore } from '@meng/store-sqlite';
 import { putEntities, testerOf, vaultEntities } from '../reads/seed.ts';
 import type { CpuProfile, Session } from './cdp.ts';
 import { Browser, profileTime, until } from './cdp.ts';
-import { article, growing, lookupsOn, pdf } from './pages.ts';
+import type { Frame } from './pages.ts';
+import { article, framed, growing, lookupsOn, pdf, smallFrame, youtube } from './pages.ts';
 import { BUDGETS, table } from './report.ts';
 
 /** Usage: `bun tests/perf/run.ts [--ref <git ref>] [--label <name>] [--out <dir>] [--runs 3] [--port 18900] [--only <scenario,…>] [--headed]`.
@@ -18,11 +21,11 @@ import { BUDGETS, table } from './report.ts';
  *  It writes `<out>/<label>.json` (default `.perf/`) and prints a table. `bun tests/perf/compare.ts <before.json> <after.json>` compares two runs.
  *  `--ref`: build the extension of that commit or tag (for example `ext-v0.3.0`) in a temporary worktree; the server, the pages and the vault stay those of this tree.
  *  `--runs`: how many times each page load is measured; the median is kept.
- *  `--only`: some of `bundle,sync,load,select,popup,hover,sweep,scroll,grow,panel,pdf,memory`.
+ *  `--only`: some of `bundle,sync,load,frames,youtube,select,popup,hover,sweep,scroll,grow,panel,pdf,memory`.
  *  Chrome: `MENG_CHROME`, else Chrome for Testing at `/opt/pw-browsers/chromium`, else Google Chrome on a Mac. */
 const ROOT = resolve(import.meta.dirname, '../..');
 const PINNED = join(ROOT, '.claude/skills/verify-meng-web/ext');
-const SCENARIOS = ['bundle', 'sync', 'load', 'select', 'popup', 'hover', 'sweep', 'scroll', 'grow', 'panel', 'pdf', 'memory'] as const;
+const SCENARIOS = ['bundle', 'sync', 'load', 'frames', 'youtube', 'select', 'popup', 'hover', 'sweep', 'scroll', 'grow', 'panel', 'pdf', 'memory'] as const;
 type Scenario = typeof SCENARIOS[number];
 const { values } = parseArgs({
   options: {
@@ -93,6 +96,52 @@ writeFileSync(pdfFile, pdf(PDF_PAGES));
 const pdfSecond = join(work, 'second.pdf');
 writeFileSync(pdfSecond, pdf(PDF_PAGES, 0x5ec0));
 
+// The lane server keeps its pages out of frames (`frame-ancestors 'none'`), and YouTube has to be www.youtube.com over https, so these pages have servers of their own.
+// The frames page is the article with 500 lookups and 24 frames: small ones on its own origin, on another site (their own process), written in place, and two
+// embedded posts. Chrome sends www.youtube.com to the local https server (`--host-resolver-rules`).
+const sitePort = port + 2;
+const site = `http://localhost:${sitePort}`;
+const otherSite = `http://127.0.0.1:${sitePort}`;
+const siteUrl = (name: 'frames-0' | 'frames-500'): string => `${site}/${name}.html`;
+const EMBED = article(20, 0xe1bed);
+const FRAMES: Frame[] = [
+  ...Array.from({ length: 10 }, (_, n): Frame => ({ src: `${site}/small-${n}.html`, width: 300, height: 120 })),
+  ...Array.from({ length: 8 }, (_, n): Frame => ({ src: `${otherSite}/small-${10 + n}.html`, width: 300, height: 250 })),
+  ...Array.from({ length: 4 }, (_, n): Frame => ({ srcdoc: smallFrame(20 + n), width: 300, height: 100 })),
+  { src: `${site}/embed.html`, width: 680, height: 600 },
+  { src: `${site}/embed.html?second`, width: 680, height: 600 },
+];
+const framesPage = framed(ARTICLE, FRAMES);
+const sitePages = new Map<string, string>([['/frames-0.html', framesPage], ['/frames-500.html', framesPage], ['/embed.html', EMBED.html]]);
+for (let n = 0; n < 24; n++) sitePages.set(`/small-${n}.html`, smallFrame(n));
+const siteServer = createServer((request, response) => {
+  const page = sitePages.get(new URL(request.url ?? '/', site).pathname);
+  response.writeHead(page === undefined ? 404 : 200, { 'content-type': 'text/html; charset=utf-8' }).end(page ?? 'not found');
+}).listen(sitePort);
+
+const VIDEO_ID = 'mengPerf001';
+const VIDEO_SECONDS = 90;
+const watchUrl = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
+const video = youtube(VIDEO_ID, VIDEO_SECONDS, 150);
+const videoFile = join(tmpdir(), `meng-perf-video-${VIDEO_SECONDS}.webm`);
+if (!existsSync(videoFile)) {
+  sh('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=size=640x360:rate=24:duration=${VIDEO_SECONDS}`, '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '300k', '-an', `${videoFile}.part.webm`]);
+  renameSync(`${videoFile}.part.webm`, videoFile);
+}
+sh('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=www.youtube.com', '-keyout', join(work, 'yt-key.pem'), '-out', join(work, 'yt-cert.pem')]);
+const youtubePort = port + 3;
+const videoBytes = readFileSync(videoFile);
+const youtubeServer = createHttpsServer({ cert: readFileSync(join(work, 'yt-cert.pem')), key: readFileSync(join(work, 'yt-key.pem')) }, (request, response) => {
+  const url = new URL(request.url ?? '/', 'https://www.youtube.com');
+  const send = (type: string, body: string | Buffer): void => { response.writeHead(200, { 'content-type': type }).end(body); };
+  if (url.pathname === '/watch') send('text/html; charset=utf-8', video.html);
+  else if (url.pathname === '/player.js') send('text/javascript', video.js);
+  else if (url.pathname === '/video.webm') send('video/webm', videoBytes);
+  // Like YouTube, a track's own address with no `pot` answers with an empty body.
+  else if (url.pathname === '/api/timedtext') send('application/json', url.searchParams.has('pot') ? video.captions(url.searchParams.get('tlang') === 'vi' ? 'vi' : 'en') : '');
+  else response.writeHead(404).end();
+}).listen(youtubePort, '127.0.0.1');
+
 mkdirSync(join(work, 'data'));
 const store = openSqliteStore(join(work, 'data/meng.sqlite'));
 const VAULT = { lookups: 2000, lemmas: 300, big: 0 };
@@ -109,6 +158,11 @@ try {
     rev += page.length;
     entities.push(...page);
   }
+  for (const [at, [url, source, count]] of ([[siteUrl('frames-500'), ARTICLE, 500], [watchUrl, video.source, 40]] as const).entries()) {
+    const page = lookupsOn(source, url, count, rev, 0xf4a3 + at);
+    rev += page.length;
+    entities.push(...page);
+  }
   putEntities(store, user, entities);
   seeded = entities.filter((entity) => entity.type === 'lookup').length;
 } finally {
@@ -122,14 +176,21 @@ const server = spawn('bun', ['tests/server/serve.ts', '--port', String(port), '-
 });
 await until(() => fetch(`${base}/healthz`).then((answer) => answer.ok, () => false), 30_000, 'the lane server', 100);
 
-const browser = await Browser.launch(chrome, values.headed);
+const browser = await Browser.launch(chrome, values.headed, [
+  `--host-resolver-rules=MAP www.youtube.com 127.0.0.1:${youtubePort}`, '--ignore-certificate-errors', '--no-proxy-server', '--autoplay-policy=no-user-gesture-required',
+]);
 const finish = async (): Promise<void> => {
   await browser.close();
   server.kill('SIGTERM');
+  siteServer.close();
+  youtubeServer.close();
 };
 process.on('SIGINT', () => void finish().then(() => process.exit(130)));
 
 // ---- Helpers on a tab ----
+
+/** The service worker's `chrome`, for code run there. */
+interface Extension { chrome: { storage: { local: { get(key: string): Promise<Record<string, Record<string, unknown> | undefined>>; set(items: Record<string, unknown>): Promise<void> } } } }
 
 /** Installed in the main world of every page before its scripts run. It timestamps the hooks the extension sets on its hosts, input events and long tasks. */
 const PROBE = `(() => {
@@ -198,6 +259,35 @@ const profiled = async <T>(tab: Session, body: () => Promise<T>, name?: string):
     writeFileSync(join(keep, `${label.replace(/[^\w.-]+/g, '_')}-${name}.cpuprofile`), JSON.stringify(profile));
   }
   return { value, meng: profileTime(profile, ourScript) };
+};
+/** `profiled`, plus the service worker's time and the time in the tab's frames from other sites, which run in a process of their own. All those frames come from
+ *  one site, so the first one's profile holds them all: a second profiler on the same process would count it twice. */
+const profiledAll = async <T>(tab: Session, worker: Session, body: () => Promise<T>, name?: string): Promise<{ value: T; meng: { ms: number; blockMs: number }; sw: { ms: number; blockMs: number }; others: { ms: number; blockMs: number } }> => {
+  const children: Session[] = [];
+  const off = browser.on('Target.attachedToTarget', (params, session) => {
+    if (session !== tab.id) return;
+    const child = browser.session(String(params.sessionId));
+    const first = children.length === 0 && (params.targetInfo as { type: string }).type === 'iframe';
+    if (first) children.push(child);
+    void (async () => {
+      if (first) {
+        await child.send('Profiler.enable');
+        await child.send('Profiler.setSamplingInterval', { interval: 100 });
+        await child.send('Profiler.start');
+      }
+      await child.send('Runtime.runIfWaitingForDebugger');
+    })().catch(() => {});
+  });
+  await tab.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  await worker.send('Profiler.start');
+  const { value, meng } = await profiled(tab, body, name);
+  const { profile } = await worker.send<{ profile: CpuProfile }>('Profiler.stop');
+  off();
+  let others = { ms: 0, blockMs: 0 };
+  const child = children[0];
+  if (child !== undefined) others = await child.send<{ profile: CpuProfile }>('Profiler.stop').then((stopped) => profileTime(stopped.profile, ourScript), () => others);
+  await tab.send('Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false, flatten: true });
+  return { value, meng, sw: profileTime(profile, ourScript), others };
 };
 const mouse = (tab: Session, type: string, x: number, y: number, extra: Record<string, unknown> = {}): Promise<unknown> =>
   tab.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
@@ -277,6 +367,8 @@ try {
   const extUrl = (page: string): string => `chrome-extension://${extensionId}/${page}`;
   const worker = await browser.attach((await browser.waitTarget((target) => target.type === 'service_worker' && target.url.includes(extensionId))).targetId);
   await worker.send('Runtime.enable');
+  await worker.send('Profiler.enable');
+  await worker.send('Profiler.setSamplingInterval', { interval: 100 });
   const control = (await browser.send<{ browserContextId: string }>('Target.createBrowserContext')).browserContextId;
 
   await scenario('bundle', async () => {
@@ -296,7 +388,8 @@ try {
     const worker = /pdf\.worker/;
     for (const [name, match] of [
       ['content', (path: string) => path === 'content.js'], ['background', (path: string) => path === 'background.js'],
-      ['pages', (path: string) => path !== 'content.js' && path !== 'background.js' && !worker.test(path)], ['pdf_worker', (path: string) => worker.test(path)],
+      ['youtube', (path: string) => path === 'youtube.js' || path === 'youtube-page.js'], ['layers', (path: string) => path === 'layers.js'],
+      ['pages', (path: string) => !['content.js', 'background.js', 'youtube.js', 'youtube-page.js', 'layers.js'].includes(path) && !worker.test(path)], ['pdf_worker', (path: string) => worker.test(path)],
     ] as const) {
       const [raw, gz] = size(match);
       put(`bundle.${name}.raw_bytes`, raw);
@@ -377,6 +470,140 @@ try {
       }
       for (const [key, list] of Object.entries(samples)) put(`load.${name}.${key}`, median(list));
     }
+  });
+
+  // The cost of frames: every frame of a tab runs content.js, and each one asks the background for its tab's marks (`frame_start`).
+  await scenario('frames', async () => {
+    for (const name of ['frames-0', 'frames-500'] as const) {
+      const samples: Record<string, number[]> = {};
+      const add = (key: string, value: number): void => { (samples[key] ??= []).push(value); };
+      for (let run = 0; run < runs; run++) {
+        const tab = await openTab('about:blank');
+        const { value: probe, meng, sw, others } = await profiledAll(tab, worker, async () => {
+          await navigate(tab, siteUrl(name));
+          if (name === 'frames-500') await waitEvent(tab, 'popup', 'data-meng-underlined', 0, 20_000, (value) => Number(value) > 0);
+          await sleep(2000);
+          return probeOf(tab);
+        }, `${name}-${run}`);
+        const drawn = eventAt(probe, 'popup', 'data-meng-underlined', 0, (value) => Number(value) > 0);
+        const timing = await tab.run(() => performance.getEntriesByType('navigation')[0]!.toJSON() as { loadEventEnd: number });
+        if (drawn !== null) {
+          add('underline_ms', drawn);
+          add('underline_after_load_ms', drawn - timing.loadEventEnd);
+        }
+        add('meng_cpu_ms', meng.ms);
+        add('meng_block_ms', meng.blockMs);
+        add('other_site_frames.meng_cpu_ms', others.ms);
+        add('service_worker.meng_cpu_ms', sw.ms);
+        add('service_worker.meng_block_ms', sw.blockMs);
+        add('long_task_max_ms', longOf(probe).max);
+        if (name === 'frames-500' && run === runs - 1) {
+          // The first selection in an embedded post: the frame has been idle, so it builds its surface now.
+          const word = await tab.run(() => {
+            const frame = [...document.querySelectorAll('iframe')].find((one) => one.src.includes('/embed.html'))!;
+            const inner = frame.contentDocument!;
+            const paragraph = inner.querySelectorAll('article p')[3]!;
+            paragraph.scrollIntoView({ block: 'center' });
+            const walker = inner.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode() as Text | null; node !== null; node = walker.nextNode() as Text | null) {
+              if (node.parentElement?.closest('a') !== null) continue;
+              const match = /[a-z]{6,}/.exec(node.data);
+              if (match === null) continue;
+              const range = inner.createRange();
+              range.setStart(node, match.index);
+              range.setEnd(node, match.index + match[0].length);
+              const rect = range.getBoundingClientRect();
+              const box = frame.getBoundingClientRect();
+              return { x: box.left + rect.left + rect.width / 2, y: box.top + rect.top + rect.height / 2 };
+            }
+            return null;
+          });
+          if (word === null) throw new Error('no word in the embedded post');
+          await sleep(300);
+          await clickAt(tab, word.x, word.y, 2);
+          const at = (): Promise<{ up: number | null; shown: number | null }> => tab.run(() => {
+            const frame = [...document.querySelectorAll('iframe')].find((one) => one.src.includes('/embed.html'))!;
+            const inner = (frame.contentWindow as unknown as { __mengPerf: { up: number[]; events: [number, string, string, string | null][] } }).__mengPerf;
+            const origin = (frame.contentWindow as Window & typeof globalThis).performance.timeOrigin;
+            const up = inner.up.at(-1);
+            const shown = inner.events.find(([, root, name, value]) => root === 'bubble' && name === 'data-meng-bubble' && value === 'shown');
+            return { up: up === undefined ? null : origin + up, shown: shown === undefined ? null : origin + shown[0] };
+          });
+          await until(async () => (await at()).shown !== null, 5000, 'the M dot in the embedded post').catch(async (error: unknown) => {
+            if (process.env.MENG_PERF_DEBUG) console.log(JSON.stringify(await tab.run(() => {
+              const frame = [...document.querySelectorAll('iframe')].find((one) => one.src.includes('/embed.html'))!;
+              const inner = (frame.contentWindow as unknown as { __mengPerf?: { up: number[]; events: unknown[] } }).__mengPerf;
+              return { selected: frame.contentDocument!.getSelection()?.toString(), up: inner?.up, events: inner?.events.slice(-8), top: (window as unknown as { __mengPerf: { events: unknown[] } }).__mengPerf.events.slice(-5) };
+            })));
+            throw error;
+          });
+          const { up, shown } = await at();
+          put('frames.frames-500.first_select_in_frame.dot_ms', shown! - up!);
+        }
+        await closeTab(tab);
+        const plain = await openTab(siteUrl(name), control);
+        await sleep(2000);
+        add('without_meng.long_task_max_ms', longOf(await probeOf(plain)).max);
+        await closeTab(plain);
+      }
+      for (const [key, list] of Object.entries(samples)) put(`frames.${name}.${key}`, median(list));
+    }
+    notes.push('frames: the 120-paragraph article with 24 frames (10 small on its origin, 8 small on another site, 4 written in place, 2 embedded posts of 20 paragraphs).');
+  });
+
+  await scenario('youtube', async () => {
+    const hasVideo = existsSync(join(extDir, 'youtube.js'));
+    // Meng's subtitles start off; the run turns them on in the stored prefs, and puts the prefs back at the end.
+    const prefs = await worker.run(async () => (await (globalThis as unknown as Extension).chrome.storage.local.get('extensionPrefs')).extensionPrefs ?? {});
+    const setPrefs = (stored: Record<string, unknown>): Promise<void> =>
+      worker.run(async (value: Record<string, unknown>) => { await (globalThis as unknown as Extension).chrome.storage.local.set({ extensionPrefs: value }); }, stored);
+    await setPrefs({ ...prefs, video: { on: true, vietnamese: 'paused' } });
+    const samples: Record<string, number[]> = {};
+    const add = (key: string, value: number): void => { (samples[key] ??= []).push(value); };
+    const subtitled = (tab: Session): Promise<boolean> => tab.run(() => {
+      const box = document.querySelector('.meng-yt-box');
+      return box instanceof HTMLElement && !box.hidden && (box.textContent ?? '').trim() !== '';
+    });
+    for (let run = 0; run < runs; run++) {
+      const tab = await openTab('about:blank');
+      await tab.send('Page.bringToFront');
+      let shownAt: number | null = null;
+      const { value: probe, meng, sw } = await profiledAll(tab, worker, async () => {
+        await navigate(tab, watchUrl);
+        await tab.run(() => { void document.querySelector('video')!.play(); });
+        if (hasVideo) {
+          await until(() => subtitled(tab), 20_000, 'Meng subtitles', 10);
+          shownAt = await now(tab);
+        }
+        await waitEvent(tab, 'popup', 'data-meng-underlined', 0, 20_000, (value) => Number(value) > 0);
+        await sleep(1500);
+        return probeOf(tab);
+      }, `youtube-load-${run}`);
+      const drawn = eventAt(probe, 'popup', 'data-meng-underlined', 0, (value) => Number(value) > 0);
+      if (drawn !== null) add('load.underline_ms', drawn);
+      if (shownAt !== null) add('load.subtitles_shown_ms', shownAt);
+      add('load.meng_cpu_ms', meng.ms);
+      add('load.meng_block_ms', meng.blockMs);
+      add('load.service_worker.meng_cpu_ms', sw.ms);
+      add('load.long_task_max_ms', longOf(probe).max);
+      // Watching: the subtitle follows the video frame by frame.
+      const from = await now(tab);
+      const framesBefore = probe.frames;
+      const started = Date.now();
+      const watched = await profiled(tab, () => sleep(8000), `youtube-play-${run}`);
+      const after = await probeOf(tab);
+      const seconds = (Date.now() - started) / 1000;
+      add('play.meng_cpu_ms_per_s', watched.meng.ms / seconds);
+      add('play.meng_block_ms', watched.meng.blockMs);
+      add('play.long_task_max_ms', longOf(after, from).max);
+      add('play.fps', (after.frames - framesBefore) / seconds);
+      add('play.redraws_count', after.events.filter(([at, root, attr]) => at >= from && root === 'popup' && attr === 'data-meng-underlined').length);
+      await closeTab(tab);
+    }
+    for (const [key, list] of Object.entries(samples)) put(`youtube.${key}`, median(list));
+    if (!hasVideo) notes.push('youtube: this build has no youtube.js, so no subtitles: only the page load and watching are measured.');
+    notes.push(`youtube: a local copy of a watch page (player, 150 comments, ${VIDEO_SECONDS} s video, 40 lookups) with Meng subtitles on; play.* is 8 s of playback.`);
+    await setPrefs(prefs);
   });
 
   // One tab on the page with 500 lookups serves the hover, the sweep, the selection and the side panel.
