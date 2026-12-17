@@ -29,7 +29,7 @@ const PAGE_CSS = `
 .meng-yt-box[hidden] { display: none; }
 .meng-yt-s, .meng-yt-u { display: none; margin: 0; padding: 0; }
 .meng-yt-s.${NOW}, .meng-yt-u.${NOW}, .meng-yt-l { display: block; }
-.meng-yt-l { white-space: nowrap; }
+.meng-yt-l { overflow-wrap: anywhere; text-wrap: balance; }
 .meng-yt-en ::selection { background: rgba(255, 210, 63, .55); color: #fff; }
 .meng-yt-en::highlight(meng-yt-word), .meng-yt-en *::highlight(meng-yt-word) { background-color: rgba(255, 255, 255, .22); }
 .meng-yt-en::highlight(meng-mark), .meng-yt-en *::highlight(meng-mark) { text-decoration: underline wavy #ff8f7d 1.5px; text-underline-offset: .2em; }
@@ -38,7 +38,7 @@ const PAGE_CSS = `
 .meng-yt-tools { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); padding-bottom: .3em; display: none; }
 .meng-yt-held .meng-yt-tools { display: block; }
 :is(html, #movie_player):has(> meng-root[data-meng-popup="open"]) .meng-yt-tools { display: none; }
-.meng-yt-vi { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: .22em; width: max-content; max-width: min(var(--meng-yt-wide, 600px), 32em); display: none; }
+.meng-yt-vi { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); padding-top: .22em; width: max-content; max-width: min(var(--meng-yt-wide, 600px), 32em); display: none; }
 .meng-yt-vi-shown .meng-yt-vi { display: block; }
 .meng-yt-menu { position: absolute; right: 12px; bottom: calc(var(--meng-yt-bar, 60px) + 8px); pointer-events: auto; }
 .meng-yt-pill { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 90%; }
@@ -59,8 +59,9 @@ button:hover { background: rgba(255, 255, 255, .22); }
 button:focus-visible { outline: 2px solid #fff; }
 `;
 const VIETNAMESE_CSS = `
-div { padding: .15em .6em .2em; border-radius: .35em; background: ${DARK}; color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_STYLE.font}; text-align: center; text-wrap: balance;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; cursor: default; user-select: none; }
+.frame { padding: .15em .6em .2em; border-radius: .35em; background: ${DARK}; color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_STYLE.font}; text-align: center; cursor: default; user-select: none; }
+.text { text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.whole .text { display: block; }
 `;
 const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba(8, 8, 8, .85); color: #fff; font: 500 13px/1.4 ${PAGE_STYLE.font}; text-align: center; text-wrap: balance; }`;
 const MENU_CSS = `
@@ -80,6 +81,8 @@ const MENU_CSS = `
 button:focus-visible { outline: 2px solid ${PAGE_STYLE.focusRing}; outline-offset: 1px; }
 `;
 const WORD = /[\p{L}\p{M}\p{N}'’-]/u;
+/** Past this length a lookup is a passage, at a passage's price (`deriveKeys`): of a longer chain of words joined by hyphens, a click takes the one link under the pointer. */
+const WORD_MAX = 40;
 const MODES: readonly VietnameseMode[] = ['paused', 'always', 'off'];
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
@@ -174,9 +177,12 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   english.translate = false;
   const tools = shadowed('meng-yt-tools', TOOLS_CSS);
   const vietnamese = shadowed('meng-yt-vi', VIETNAMESE_CSS);
-  const vietnameseLine = make('div', '');
+  // The cut to two lines is on the text, inside the padded frame: a cut on the frame itself lets the top of the third line show in its padding.
+  const vietnameseFrame = make('div', 'frame');
+  const vietnameseLine = make('div', 'text');
   vietnameseLine.lang = 'vi';
-  vietnamese.root.append(vietnameseLine);
+  vietnameseFrame.append(vietnameseLine);
+  vietnamese.root.append(vietnameseFrame);
   const pill = shadowed('meng-yt-pill', PILL_CSS);
   const menu = shadowed('meng-yt-menu', MENU_CSS);
   // The lookup card opens over this box, on the picture, not over the line under the word.
@@ -209,8 +215,6 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     layer.style.setProperty('--meng-yt-bar', `${player.querySelector('.ytp-chrome-bottom')?.clientHeight ?? 48}px`);
     layer.style.setProperty('--meng-yt-wide', `${Math.round(width * 0.94)}px`);
   };
-  const sized = new ResizeObserver(measure);
-  sized.observe(player);
 
   const ad = (): boolean => player.classList.contains('ad-showing');
   /** The pointer is on the subtitle; Meng paused the video for it; the reader took the video back while still on it, so the hover does not pause again until the pointer has left. */
@@ -229,11 +233,21 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const reflect = (): void => {
     const unit = shown === -1 ? null : track?.units[shown] ?? null;
     const slot = track !== null && track.translation !== null && prefs.vietnamese !== 'off';
-    layer.style.setProperty('--meng-yt-slot', slot ? '2.5em' : '0em');
+    const visible = slot && unit !== null && unit.vietnamese !== null && (prefs.vietnamese === 'always' || video.paused);
     box.classList.toggle('meng-yt-held', inside || video.paused);
-    box.classList.toggle('meng-yt-vi-shown', slot && unit !== null && unit.vietnamese !== null && (prefs.vietnamese === 'always' || video.paused));
+    box.classList.toggle('meng-yt-vi-shown', visible);
     if (vietnameseLine.textContent !== (unit?.vietnamese ?? '')) vietnameseLine.textContent = unit?.vietnamese ?? '';
+    // A Vietnamese line longer than two lines is cut while the video plays, so the subtitle keeps its height. Paused, it shows whole, and the subtitle moves up
+    // by what it needs over the two lines kept for it, so it never runs under the player's controls.
+    const whole = visible && video.paused;
+    vietnameseFrame.classList.toggle('whole', whole);
+    layer.style.setProperty('--meng-yt-slot', !slot ? '0em' : whole ? `max(2.5em, ${vietnamese.host.offsetHeight}px - .1em)` : '2.5em');
   };
+  const sized = new ResizeObserver(() => {
+    measure();
+    reflect();
+  });
+  sized.observe(player);
   const show = (index: number): void => {
     if (index === shown || track === null) return;
     const before = shown === -1 ? null : track.units[shown]!;
@@ -316,7 +330,14 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     let to = from;
     while (from > 0 && WORD.test(node.data[from - 1]!)) from--;
     while (to < node.length && WORD.test(node.data[to]!)) to++;
-    if (from === to) return null;
+    if (to - from > WORD_MAX) {
+      const at = Math.min(Math.max(caret!.offset, from), to - 1);
+      const before = node.data.lastIndexOf('-', at - 1);
+      const after = node.data.indexOf('-', at);
+      if (before >= from) from = before + 1;
+      if (after !== -1 && after < to) to = after;
+    }
+    if (from >= to) return null;
     const range = document.createRange();
     range.setStart(node, from);
     range.setEnd(node, to);
