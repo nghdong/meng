@@ -107,6 +107,10 @@ export function applyEvent(model: PopupModel, event: ClientLookupEvent): PopupMo
 export const failModel = (model: PopupModel, error: MengError): PopupModel =>
   ({ ...model, state: 'error', error, dictionary: model.dictionary === 'loading' ? null : model.dictionary });
 
+/** Whether a lookup already answers, or is about to answer, what it was asked. Asking the same again (a second Enter, a held key, a second click on a word)
+ *  is then not a second question: each one would be saved as a lookup of its own, and "look up again" is a button of its own. A lookup that failed is asked again. */
+export const answers = (model: PopupModel | null): boolean => model !== null && model.state !== 'error';
+
 /** The card of the quick window: the popup's rules, with two differences. The window has room, so a part is always open.
  *  A bare word has no sentence, so its "translation of the sentence" part, which would only repeat the meaning, is left out. */
 export function quickView(model: PopupModel, ui: PopupUi, bare: boolean, t: Translate): PopupView {
