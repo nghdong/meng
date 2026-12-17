@@ -45,6 +45,7 @@ With `--ref`, only the extension comes from that commit. The server, the pages a
 - `--only load,select,…`: some scenarios. Sign-in always runs, since everything needs the synced vault.
 - `--port` (default 18900): the run uses this port and the next one, and `/tmp/meng-perf/<port>`.
 - `--headed`: show the browser.
+- `MENG_PERF_PROFILES=<dir>` keeps the CPU profile of each page load and of `grow` as a `.cpuprofile` file, which Chrome DevTools opens.
 - Chrome comes from `MENG_CHROME`, else Chrome for Testing at `/opt/pw-browsers/chromium` (the cloud container), else Chrome for Testing or Google Chrome in `/Applications` on a Mac.
 
 ## When a feature lands

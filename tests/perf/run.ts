@@ -90,6 +90,8 @@ for (const [name, page] of Object.entries(pages) as [PageName, typeof ARTICLE][]
 const PDF_PAGES = 150;
 const pdfFile = join(work, 'long.pdf');
 writeFileSync(pdfFile, pdf(PDF_PAGES));
+const pdfSecond = join(work, 'second.pdf');
+writeFileSync(pdfSecond, pdf(PDF_PAGES, 0x5ec0));
 
 mkdirSync(join(work, 'data'));
 const store = openSqliteStore(join(work, 'data/meng.sqlite'));
@@ -185,10 +187,16 @@ const closeTab = async (tab: Session): Promise<void> => {
   const { targetInfo } = await tab.send<{ targetInfo: { targetId: string } }>('Target.getTargetInfo');
   await browser.send('Target.closeTarget', { targetId: targetInfo.targetId });
 };
-const profiled = async <T>(tab: Session, body: () => Promise<T>): Promise<{ value: T; meng: { ms: number; blockMs: number } }> => {
+/** `MENG_PERF_PROFILES=<dir>` keeps each CPU profile as `<dir>/<name>.cpuprofile`, which Chrome DevTools opens in its Performance panel. */
+const profiled = async <T>(tab: Session, body: () => Promise<T>, name?: string): Promise<{ value: T; meng: { ms: number; blockMs: number } }> => {
   await tab.send('Profiler.start');
   const value = await body();
   const { profile } = await tab.send<{ profile: CpuProfile }>('Profiler.stop');
+  const keep = process.env.MENG_PERF_PROFILES;
+  if (keep !== undefined && name !== undefined) {
+    mkdirSync(keep, { recursive: true });
+    writeFileSync(join(keep, `${label.replace(/[^\w.-]+/g, '_')}-${name}.cpuprofile`), JSON.stringify(profile));
+  }
   return { value, meng: profileTime(profile, ourScript) };
 };
 const mouse = (tab: Session, type: string, x: number, y: number, extra: Record<string, unknown> = {}): Promise<unknown> =>
@@ -348,7 +356,7 @@ try {
           if (onPage(name) > 0) await waitEvent(tab, 'popup', 'data-meng-underlined', 0, 20_000, (value) => Number(value) > 0);
           await sleep(1500);
           return probeOf(tab);
-        });
+        }, `load-${name}-${run}`);
         const drawn = eventAt(probe, 'popup', 'data-meng-underlined', 0, (value) => Number(value) > 0);
         const timing = await tab.run(() => performance.getEntriesByType('navigation')[0]!.toJSON() as { loadEventEnd: number; domContentLoadedEventEnd: number });
         if (drawn !== null) {
@@ -479,7 +487,7 @@ try {
       await navigate(tab, urlOf('grow-500'));
       await sleep(12_000);
       return probeOf(tab);
-    });
+    }, 'grow');
     const draws = probe.events.filter(([, root, attr]) => root === 'popup' && attr === 'data-meng-underlined').length;
     put('grow.meng_cpu_ms', meng.ms);
     put('grow.meng_block_ms', meng.blockMs);
@@ -540,16 +548,27 @@ try {
   });
 
   await scenario('pdf', async () => {
-    const tab = await openTab(extUrl('viewer.html'));
-    await tab.send('Page.bringToFront');
-    await until(() => tab.run(() => document.querySelector('[data-meng-pdf-file]') !== null), 20_000, 'the viewer');
-    const { root } = await tab.send<{ root: { nodeId: number } }>('DOM.getDocument');
-    const { nodeId } = await tab.send<{ nodeId: number }>('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-meng-pdf-file]' });
-    const before = await metricsOf(tab);
-    await tab.send('DOM.setFileInputFiles', { nodeId, files: [pdfFile] });
-    const chosen = await until(async () => (await probeOf(tab)).change.length > 0, 5000, 'the file input change').then(async () => (await probeOf(tab)).change[0]!);
-    const firstPage = await waitEvent(tab, '0', 'data-meng-ready', chosen, 30_000);
-    put('pdf.first_page_ms', firstPage - chosen);
+    /** A fresh viewer tab given the file from disk: the time from choosing the file to page 1 drawn. */
+    const openFile = async (): Promise<{ tab: Session; chosen: number; firstPage: number; before: Record<string, number> }> => {
+      const tab = await openTab(extUrl('viewer.html'));
+      await tab.send('Page.bringToFront');
+      await until(() => tab.run(() => document.querySelector('[data-meng-pdf-file]') !== null), 20_000, 'the viewer');
+      const { root } = await tab.send<{ root: { nodeId: number } }>('DOM.getDocument');
+      const { nodeId } = await tab.send<{ nodeId: number }>('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-meng-pdf-file]' });
+      const before = await metricsOf(tab);
+      await tab.send('DOM.setFileInputFiles', { nodeId, files: [pdfFile] });
+      const chosen = await until(async () => (await probeOf(tab)).change.length > 0, 5000, 'the file input change').then(async () => (await probeOf(tab)).change[0]!);
+      return { tab, chosen, firstPage: await waitEvent(tab, '0', 'data-meng-ready', chosen, 30_000), before };
+    };
+    const firsts: number[] = [];
+    for (let run = 1; run < Math.max(3, runs); run++) {
+      const once = await openFile();
+      firsts.push(once.firstPage - once.chosen);
+      await closeTab(once.tab);
+    }
+    const { tab, chosen, firstPage, before } = await openFile();
+    firsts.push(firstPage - chosen);
+    put('pdf.first_page_ms', median(firsts));
     await sleep(5000);
     const opened = await probeOf(tab);
     const afterOpen = await metricsOf(tab);
@@ -570,7 +589,14 @@ try {
     put('pdf.scroll.long_task_max_ms', longOf(scrolled, from).max);
     put('pdf.scroll.script_ms', ((afterScroll.ScriptDuration ?? 0) - (afterOpen.ScriptDuration ?? 0)) * 1000);
     put('pdf.heap_mb', await heapMb(tab));
-    notes.push(`pdf: a ${PDF_PAGES}-page text PDF opened from disk, then 80 wheel steps of 600 px.`);
+    // A second file in the same tab: the viewer drops the first document and opens the next.
+    const again = await tab.send<{ nodeId: number }>('DOM.querySelector', { nodeId: (await tab.send<{ root: { nodeId: number } }>('DOM.getDocument')).root.nodeId, selector: '[data-meng-pdf-file]' });
+    const changes = (await probeOf(tab)).change.length;
+    await tab.send('DOM.setFileInputFiles', { nodeId: again.nodeId, files: [pdfSecond] });
+    await until(async () => (await probeOf(tab)).change.length > changes, 5000, 'the second file input change');
+    const second = (await probeOf(tab)).change[changes]!;
+    put('pdf.second_file_first_page_ms', (await waitEvent(tab, '0', 'data-meng-ready', second, 30_000)) - second);
+    notes.push(`pdf: a ${PDF_PAGES}-page text PDF opened from disk, then 80 wheel steps of 600 px, then a second ${PDF_PAGES}-page file in the same tab.`);
     await closeTab(tab);
   });
 

@@ -6,13 +6,14 @@ import { findQuote, indexText, rangeOf } from '../../content/surface.ts';
 import type { FileNote, SaveGuard, Written } from './file-notes.ts';
 import { NOTE_AUTHOR, colorOf, inQuads, isMengColor, quadsOf, rgbOf, signedToEnd } from './file-notes.ts';
 import type { PdfNote } from './notes.ts';
+import { pdfWorker } from './worker.ts';
 
 /** The same options the viewer's text layer reads the page with (`TEXT_OPTIONS` of the engine), so the text and its offsets agree. */
 const TEXT_OPTIONS = { includeMarkedContent: true, disableNormalization: true };
 
 /** Opens a copy of the bytes apart from the viewer, for reading or writing the file. Null for a file locked with a password or one pdf.js cannot read. */
 export async function headless(bytes: Uint8Array): Promise<{ doc: PDFDocumentProxy; close: () => void } | null> {
-  const loading = pdfjs.getDocument({ data: bytes.slice(), verbosity: pdfjs.VerbosityLevel.ERRORS });
+  const loading = pdfjs.getDocument({ data: bytes.slice(), worker: pdfWorker(), verbosity: pdfjs.VerbosityLevel.ERRORS });
   loading.onPassword = () => { void loading.destroy(); };
   const doc = await loading.promise.catch(() => null);
   return doc === null ? null : { doc, close: () => { void loading.destroy(); } };
