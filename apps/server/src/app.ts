@@ -424,7 +424,6 @@ export function createApp(deps: ServerDeps): App {
       logins.issue(nonce, { client: 'mcp', agent: login }, clock.now());
       return { google: deps.idp.authorizeUrl({ state: nonce, redirectUri: callbackUrl, loginHint }), cookie: cookie(LOGIN_COOKIE, nonce, LOGIN_MS / 1000) };
     },
-    vault: (user, client) => createVault(store, { owner: user, actor: { kind: 'user', client } }, clock, lookups),
     seen: (user) => activity.see(`u:${user}`, 'seen', clock.now()),
   });
   /** A cookie belongs only to the host that set it, and Google always returns to `publicUrl`, so a webapp opened at another host

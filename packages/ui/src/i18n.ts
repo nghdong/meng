@@ -141,8 +141,8 @@ const vi = {
   'ai.copied': 'Đã copy',
   'ai.claude': 'Claude: vào Cài đặt, Connectors, bấm "Add custom connector", đặt tên Meng và dán địa chỉ trên.',
   'ai.chatgpt': 'ChatGPT: vào Cài đặt, Apps, Advanced settings, bật Developer mode, rồi tạo app mới với địa chỉ trên.',
-  'ai.consent': 'Meng mở trang đăng nhập Google, rồi hỏi bạn AI được làm gì. Bạn có thể chỉ cho đọc.',
-  'ai.sees': 'AI thấy từ, câu chứa từ, nghĩa, tiêu đề trang và tên miền. Nó không thấy địa chỉ đầy đủ của trang, và không xoá được gì.',
+  'ai.consent': 'Meng mở trang đăng nhập Google, rồi hỏi bạn có cho AI đọc sổ từ không.',
+  'ai.sees': 'AI thấy từ, câu chứa từ, nghĩa, tiêu đề trang và tên miền. Nó không thấy địa chỉ đầy đủ của trang. Nó chỉ đọc, không đổi hay xoá được gì.',
   'ai.manage': 'Các AI đã kết nối nằm trong Phiên đăng nhập. Thu hồi ở đó là ngắt ngay.',
 
   'word.missing': 'Không có từ này',
@@ -831,8 +831,8 @@ const en: Record<MessageKey, string> = {
   'ai.copied': 'Copied',
   'ai.claude': 'Claude: open Settings, Connectors, click "Add custom connector", name it Meng and paste the address above.',
   'ai.chatgpt': 'ChatGPT: open Settings, Apps, Advanced settings, turn on Developer mode, then create an app with the address above.',
-  'ai.consent': 'Meng opens the Google sign-in, then asks what the AI may do. You can allow reading only.',
-  'ai.sees': 'The AI sees words, the sentences they were in, meanings, page titles and site names. It never sees the full address of a page, and it cannot delete anything.',
+  'ai.consent': 'Meng opens the Google sign-in, then asks whether the AI may read your notebook.',
+  'ai.sees': 'The AI sees words, the sentences they were in, meanings, page titles and site names. It never sees the full address of a page. It only reads, and cannot change or delete anything.',
   'ai.manage': 'Connected AIs are listed under Sessions. Revoke one there to cut it off at once.',
 
   'word.missing': 'No such word',

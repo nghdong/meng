@@ -1,8 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import type { Vault } from '@meng/core';
 import type { AgentGrant, Grant } from '@meng/core/accounts';
 import type { AgentScope, GrantId, Lookup, MengError, PageRef, Timestamp, UserId } from '@meng/domain';
-import { lemmaKey, newChangeId } from '@meng/domain';
+import { lemmaKey } from '@meng/domain';
 import type { AgentTokenRequest, OAuthError, RpcId, ToolCall } from '@meng/wire/agent';
 import {
   RPC_ERRORS, TOOLS, initializeResult, readAgentTokenRequest, readRegistration, readRpc, readScopes, readToolCall, toolResult, writeAgentToken, writeOAuthError,
@@ -37,7 +36,6 @@ export interface AgentHost {
   address(c: Ctx): string;
   /** Starts the Google sign-in in this browser and comes back through `consent`, with the login cookie set. */
   signIn(login: AgentLogin, loginHint: string | null): { google: string; cookie: string };
-  vault(user: UserId, client: 'mcp'): Vault;
   seen(user: UserId): void;
 }
 export interface AgentRoutes {
@@ -119,9 +117,8 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
     back.searchParams.set('iss', issuer);
     const allowed = form.get('decision') === 'allow';
     if (allowed) {
-      const scopes = login.scopes.filter((scope) => scope === 'vault.read' || form.get('status') === 'on');
       const code = randomCode();
-      codes.issue(code, { user, login: { ...login, scopes } }, clock.now());
+      codes.issue(code, { user, login }, clock.now());
       back.searchParams.set('code', code);
     } else {
       back.searchParams.set('error', 'access_denied');
@@ -186,7 +183,7 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
 
   const unauthorized = (description: string): Response => new Response(JSON.stringify({ error: 'invalid_token', error_description: description }), {
     status: 401,
-    headers: { 'content-type': 'application/json', 'www-authenticate': `Bearer resource_metadata="${resourceMetadata}", scope="vault.read vault.status", error="invalid_token"` },
+    headers: { 'content-type': 'application/json', 'www-authenticate': `Bearer resource_metadata="${resourceMetadata}", scope="vault.read", error="invalid_token"` },
   });
   const notAllowed = async (c: Ctx, limit: Limit): Promise<Response> => {
     limit('anonymous', address(c));
@@ -216,12 +213,11 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
     const message = readRpc(parseJson(await readText(request)));
     if (message === null) return rpc(400, writeRpcError(null, RPC_ERRORS.invalidRequest, 'expected one JSON-RPC 2.0 message'));
     if (message.kind !== 'request') return new Response(null, { status: 202 });
-    const scopes = claims.scope.split(' ');
-    const answer = await answerOf(message.id, message.method, message.params, grant, scopes, limit);
+    const answer = await answerOf(message.id, message.method, message.params, grant);
     return rpc(200, answer);
   });
 
-  async function answerOf(id: RpcId, method: string, params: Record<string, unknown>, grant: Grant, scopes: string[], limit: Limit): Promise<string> {
+  async function answerOf(id: RpcId, method: string, params: Record<string, unknown>, grant: Grant): Promise<string> {
     switch (method) {
       case 'initialize': return writeRpcResult(id, initializeResult(params.protocolVersion, { name: 'meng', version: SERVER_NAME_VERSION, instructions: INSTRUCTIONS }));
       case 'ping': return writeRpcResult(id, {});
@@ -229,10 +225,6 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
       case 'tools/call': {
         const call = readToolCall(params);
         if (typeof call === 'string') return writeRpcResult(id, toolResult({ error: call }, true));
-        if (call.tool === 'set_word_status') {
-          if (!scopes.includes('vault.status')) return writeRpcResult(id, toolResult({ error: 'The user did not allow this AI to change word status. They can connect Meng again and allow it, or change it in the Meng webapp.' }, true));
-          limit('write', `a:${grant.id}`);
-        }
         try {
           return writeRpcResult(id, toolResult(await runTool(call, grant.user)));
         } catch (thrown) {
@@ -249,10 +241,10 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
     switch (call.tool) {
       case 'list_words': {
         const page = await library.words({
-          cursor: call.cursor, limit: call.limit, sort: call.sort, ...(call.status === null ? {} : { statuses: [call.status] }), ...(call.search === null ? {} : { search: call.search }),
+          cursor: call.cursor, limit: call.limit, sort: call.sort, ...(call.search === null ? {} : { search: call.search }),
         });
         return {
-          words: page.items.map(({ word, meaning, spots, lookups, lastLookupAt }) => ({ word: word.lemma, status: word.status, meaning, sentences: spots, lookups, lastLookedUpAt: iso(lastLookupAt) })),
+          words: page.items.map(({ word, meaning, spots, lookups, lastLookupAt }) => ({ word: word.lemma, meaning, sentences: spots, lookups, lastLookedUpAt: iso(lastLookupAt) })),
           next: page.next,
         };
       }
@@ -263,7 +255,7 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
         const examples = await library.lookups({ cursor: null, limit: EXAMPLES, hidden: 'exclude', mode: 'word', lemma });
         const { summary } = detail;
         return {
-          word: summary.word.lemma, status: summary.word.status, meaning: summary.meaning, sentences: summary.spots, lookups: summary.lookups, lastLookedUpAt: iso(summary.lastLookupAt),
+          word: summary.word.lemma, meaning: summary.meaning, sentences: summary.spots, lookups: summary.lookups, lastLookedUpAt: iso(summary.lastLookupAt),
           forms: detail.forms, dictionary: detail.dictionary.map(({ wordKey, phonetic, translation }) => ({ form: wordKey, phonetic, translation })),
           examples: examples.items.map((lookup) => ({ ...lookupOf(lookup), explanation: explanationOf(lookup) })), moreExamples: examples.next !== null,
         };
@@ -276,14 +268,6 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
         const kept = since === null ? page.items : page.items.filter((lookup) => lookup.capturedAt >= since);
         return { lookups: kept.map(lookupOf), next: kept.length < page.items.length ? null : page.next };
       }
-      case 'set_word_status': {
-        const lemma = lemmaKey(call.word);
-        if (await library.word(lemma) === null) throw error('not_found', `"${call.word}" is not in the user's Meng notebook.`);
-        const now = clock.now() as Timestamp;
-        const [result] = host.vault(user, 'mcp').append([{ id: newChangeId(now), at: now, kind: 'word.status', lemma, status: call.status }]).results;
-        if (result?.status === 'rejected') throw error('invalid_request', `Meng refused the change (${result.code}).`);
-        return { word: lemma, status: call.status };
-      }
     }
   }
 
@@ -291,7 +275,7 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
     consent(login, account) {
       const id = randomCode();
       consents.issue(id, { user: account.user, login }, clock.now());
-      const ask = { name: login.name, host: login.host, email: account.email ?? '', consent: id, status: login.scopes.includes('vault.status') };
+      const ask = { name: login.name, host: login.host, email: account.email ?? '', consent: id };
       const response = page(consentPage(login.locale, ask), CONSENT_PAGE_CSP);
       response.headers.append('set-cookie', `${CONSENT_COOKIE}=${id}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${CONSENT_MS / 1000}`);
       return response;

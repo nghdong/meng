@@ -1,5 +1,5 @@
-import type { AgentScope, WordStatus } from '@meng/domain';
-import { AGENT_SCOPES, WORD_STATUSES } from '@meng/domain';
+import type { AgentScope } from '@meng/domain';
+import { AGENT_SCOPES } from '@meng/domain';
 
 /** The JSON an AI client sends and reads: its OAuth (RFC 7591 registration, RFC 6749 token, RFC 8414 and RFC 9728 metadata) and MCP over JSON-RPC.
  *  These shapes are fixed by those standards, so readers here accept fields they do not know. */
@@ -106,16 +106,14 @@ export const toolResult = (value: unknown, isError = false): unknown => ({ conte
 
 export const SORTS = ['recent', 'most_looked', 'alpha'] as const;
 export type ToolCall =
-  | { tool: 'list_words'; status: WordStatus | null; search: string | null; sort: (typeof SORTS)[number]; limit: number; cursor: string | null }
+  | { tool: 'list_words'; search: string | null; sort: (typeof SORTS)[number]; limit: number; cursor: string | null }
   | { tool: 'get_word'; word: string }
-  | { tool: 'list_lookups'; search: string | null; mode: 'word' | 'passage' | null; since: number | null; limit: number; cursor: string | null }
-  | { tool: 'set_word_status'; word: string; status: WordStatus };
+  | { tool: 'list_lookups'; search: string | null; mode: 'word' | 'passage' | null; since: number | null; limit: number; cursor: string | null };
 export type ToolName = ToolCall['tool'];
 /** At most this many rows per call, well under `BATCH.page`, so one answer stays a small part of the AI's context. */
 export const TOOL_PAGE = 100;
 const TOOL_TEXT = 200;
 
-const statusSchema = { type: 'string', enum: WORD_STATUSES, description: 'learning: still learning it. known: the user knows it. skipped: the user does not want to learn it.' };
 const pageSchema = {
   limit: { type: 'integer', minimum: 1, maximum: TOOL_PAGE, description: `How many rows, 1 to ${TOOL_PAGE}. Default 30.` },
   cursor: { type: 'string', description: 'The `next` value of the previous answer, to read the next page.' },
@@ -123,11 +121,11 @@ const pageSchema = {
 export const TOOLS: ReadonlyArray<{ name: ToolName; title: string; description: string; inputSchema: unknown; annotations: unknown }> = [
   {
     name: 'list_words', title: 'List saved words',
-    description: 'Lists the English words the user looked up while reading with Meng, one row per word (lemma): its status, the latest meaning in Vietnamese, how many times it was looked up and when last. Use it to find what to review, quiz or practise.',
+    description: 'Lists the English words the user looked up while reading with Meng, one row per word (lemma): the latest meaning in Vietnamese, how many times it was looked up and when last. Use it to find words to explain, quiz or practise.',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
-        status: statusSchema, search: { type: 'string', description: 'Only words whose text or looked-up sentence contains this.' },
+        search: { type: 'string', description: 'Only words whose text or looked-up sentence contains this.' },
         sort: { type: 'string', enum: SORTS, description: 'recent (default): last looked up first. most_looked: looked up in the most sentences first. alpha: A to Z.' },
         ...pageSchema,
       },
@@ -153,12 +151,6 @@ export const TOOLS: ReadonlyArray<{ name: ToolName; title: string; description: 
       },
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: 'set_word_status', title: 'Set a word status',
-    description: 'Marks a saved word as learning, known or skipped, as the user asks. Meng stops underlining known and skipped words on the pages the user reads. The user can change it back at any time.',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['word', 'status'], properties: { word: { type: 'string' }, status: statusSchema } },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
 ];
 
@@ -187,9 +179,9 @@ export function readToolCall(params: Record<string, unknown>): ToolCall | string
   };
   switch (params.name) {
     case 'list_words': {
-      const [status, search, sort, count, cursor] = [member('status', WORD_STATUSES, null), text('search'), member('sort', SORTS, 'recent'), limit(), text('cursor')];
-      return first(status, search, sort, count, cursor) ?? {
-        tool: 'list_words', status: status as WordStatus | null, search: search as string | null, sort: sort as (typeof SORTS)[number], limit: count as number, cursor: cursor as string | null,
+      const [search, sort, count, cursor] = [text('search'), member('sort', SORTS, 'recent'), limit(), text('cursor')];
+      return first(search, sort, count, cursor) ?? {
+        tool: 'list_words', search: search as string | null, sort: sort as (typeof SORTS)[number], limit: count as number, cursor: cursor as string | null,
       };
     }
     case 'get_word': {
@@ -203,11 +195,6 @@ export function readToolCall(params: Record<string, unknown>): ToolCall | string
       return first(search, mode, since, count, cursor) ?? {
         tool: 'list_lookups', search: search as string | null, mode: mode as 'word' | 'passage' | null, since: sinceAt, limit: count as number, cursor: cursor as string | null,
       };
-    }
-    case 'set_word_status': {
-      const [word, status] = [text('word', true), member('status', WORD_STATUSES, null)];
-      if (status === null) return 'status is required';
-      return first(word, status) ?? { tool: 'set_word_status', word: word as string, status: status as WordStatus };
     }
     default:
       return `there is no tool named ${JSON.stringify(params.name)}`;

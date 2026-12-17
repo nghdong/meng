@@ -20,7 +20,7 @@ async function register(lane: Lane, redirectUris: string[] = [CLAUDE], name: str
 }
 
 /** Goes through authorize, the fake Google and the consent page the way a browser would; `decision` is the button pressed. */
-async function consentFor(lane: Lane, subject: string, options: { clientId: string; redirect?: string; scope?: string; status?: boolean; decision?: 'allow' | 'deny' }) {
+async function consentFor(lane: Lane, subject: string, options: { clientId: string; redirect?: string; scope?: string; decision?: 'allow' | 'deny' }) {
   const verifier = `${'w'.repeat(43)}${subject}`;
   const redirect = options.redirect ?? CLAUDE;
   const query = new URLSearchParams({
@@ -40,10 +40,10 @@ async function consentFor(lane: Lane, subject: string, options: { clientId: stri
   return { page, consent, cookie, verifier, redirect };
 }
 
-async function connect(lane: Lane, subject: string, options: { clientId?: string; scope?: string; status?: boolean; redirect?: string } = {}) {
+async function connect(lane: Lane, subject: string, options: { clientId?: string; scope?: string; redirect?: string } = {}) {
   const clientId = options.clientId ?? await register(lane);
   const asked = await consentFor(lane, subject, { ...options, clientId });
-  const done = await form(lane, '/oauth/agent/consent', { consent: asked.consent, decision: 'allow', ...(options.status === false ? {} : { status: 'on' }) }, {
+  const done = await form(lane, '/oauth/agent/consent', { consent: asked.consent, decision: 'allow' }, {
     origin: ORIGIN, cookie: `__Host-meng-consent=${asked.cookie}`,
   });
   assert.equal(done.status, 200);
@@ -134,7 +134,7 @@ describe('connecting an AI', () => {
     assert.match(page, /claude\.ai muốn dùng sổ từ Meng của bạn/, 'the heading names the host, which a client cannot fake');
     assert.match(page, /tự giới thiệu là &#34;Claude&#34;/);
     assert.match(page, /alice@example\.com/);
-    assert.match(page, /name="status"/);
+    assert.doesNotMatch(page, /trạng thái/i, 'the page offers reading only');
   });
 
   test('connected, the AI lists words, reads a word with its sentences and lists lookups, and sees sites but never addresses', async () => {
@@ -146,7 +146,7 @@ describe('connecting an AI', () => {
     const notified = await lane.send('POST', '/mcp', { token: ai.access, body: { jsonrpc: '2.0', method: 'notifications/initialized' } });
     assert.equal(notified.status, 202);
     const tools = await json(await mcp(lane, ai.access, 'tools/list'));
-    assert.deepEqual((tools.body.result as { tools: Array<{ name: string }> }).tools.map((one) => one.name), ['list_words', 'get_word', 'list_lookups', 'set_word_status']);
+    assert.deepEqual((tools.body.result as { tools: Array<{ name: string }> }).tools.map((one) => one.name), ['list_words', 'get_word', 'list_lookups']);
 
     const words = await tool(lane, ai.access, 'list_words', { sort: 'most_looked' });
     assert.equal(words.isError, false);
@@ -159,26 +159,21 @@ describe('connecting an AI', () => {
     assert.deepEqual((lookups.value.lookups as Array<{ text: string }>).map((one) => one.text), ['the dog ran home']);
     const all = JSON.stringify([words, word, await tool(lane, ai.access, 'list_lookups')]);
     assert.ok(!all.includes('/private/doc') && !all.includes('id=42'), 'no full page address reaches the AI');
+    assert.ok(!all.includes('"status"'), 'word status does not reach the AI');
     const missing = await tool(lane, ai.access, 'get_word', { word: 'serendipity' });
     assert.equal(missing.isError, true);
   });
 
-  test('set_word_status changes the word through the vault, and only when the user allowed it', async () => {
+  test('the AI only reads: it gets the read scope alone and cannot change a word status', async () => {
     const lane = openLane();
-    const ai = await connect(lane, 'alice');
-    const reader = await connect(lane, 'alice', { status: false });
-    assert.equal(ai.scope, 'vault.read vault.status');
-    assert.equal(reader.scope, 'vault.read');
+    const ai = await connect(lane, 'alice', { scope: 'vault.read vault.status' });
+    assert.equal(ai.scope, 'vault.read');
     const extension = await signIn(lane, 'alice');
     seed(lane, extension.user);
-    const changed = await tool(lane, ai.access, 'set_word_status', { word: 'mitigate', status: 'known' });
-    assert.deepEqual(changed, { isError: false, value: { word: 'mitigate', status: 'known' } });
-    const detail = await json(await lane.send('GET', '/v1/words/mitigate', { token: extension.access }));
-    assert.equal((detail.body.summary as { word: { status: string } }).word.status, 'known');
-    const refused = await tool(lane, reader.access, 'set_word_status', { word: 'mitigate', status: 'learning' });
+    const refused = await tool(lane, ai.access, 'set_word_status', { word: 'mitigate', status: 'known' });
     assert.equal(refused.isError, true);
-    assert.equal((await tool(lane, ai.access, 'set_word_status', { word: 'nowhere', status: 'known' })).isError, true);
-    assert.equal((await tool(lane, ai.access, 'set_word_status', { word: 'mitigate', status: 'forgotten' })).isError, true);
+    const detail = await json(await lane.send('GET', '/v1/words/mitigate', { token: extension.access }));
+    assert.equal((detail.body.summary as { word: { status: string } }).word.status, 'learning');
   });
 
   test('an AI token does not open /v1, and the user sees and revokes the AI in the webapp at once', async () => {
