@@ -3,10 +3,12 @@ import type { RemoteConfig } from '@meng/domain';
 import { DICTIONARY_SOURCES } from '@meng/domain';
 import { anthropicAdapter, googleAdapter } from '@meng/providers';
 import { openIdbStore } from '@meng/store-idb';
+import { QUICK_COMMAND } from '../protocol.ts';
 import { KEYS, appendErrorLog, countMTip, extensionPrefsOf, putReportOpening, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
 import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
+import { openQuick } from './quick.ts';
 
 const BUNDLED: RemoteConfig = {
   api: { version: 1, features: [] }, server: { version: 'bundled' }, minClient: { extension: '0.0.0' }, payers: { project: true },
@@ -50,6 +52,7 @@ const hub = createHub(meng, {
     await chrome.tabs.create({ url, ...(opener === null ? {} : { index: opener.index + 1, openerTabId: tabId! }) });
   },
   relay: (tabId, frameId, message) => chrome.tabs.sendMessage(tabId, message, frameId === null ? {} : { frameId }).catch(() => undefined),
+  openQuick: () => { void openQuick().catch(() => {}); },
 }, readExtensionPrefs);
 
 const ours = { id: chrome.runtime.id, root: chrome.runtime.getURL('') };
@@ -67,6 +70,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   const changed = changes[KEYS.extension];
   if (area === 'local' && changed !== undefined) hub.prefsChanged(extensionPrefsOf(changed.newValue as never));
 });
+chrome.commands.onCommand.addListener((command) => { if (command === QUICK_COMMAND) void openQuick().catch(() => {}); });
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === 'sync') meng.sync().catch(() => {}); });
 void chrome.alarms.get('sync').then((alarm) => { if (alarm === undefined) return chrome.alarms.create('sync', { periodInMinutes: 30 }); });

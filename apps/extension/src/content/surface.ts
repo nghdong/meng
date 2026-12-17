@@ -171,6 +171,7 @@ export function onSelection(rects: Iterable<{ left: number; right: number; top: 
 }
 /** Keys that move or grow a selection. Any other key, with Shift held to type a capital, leaves it where it was. */
 export const movesSelection = (key: string): boolean => /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/.test(key);
+/** The sentence of `text` that holds the characters from `start` to `end`, its spaces squashed. */
 export const sentenceAround = (text: string, start: number, end: number): string => {
   const before = text.slice(0, start);
   const after = text.slice(end);

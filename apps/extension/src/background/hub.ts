@@ -22,6 +22,8 @@ export interface HubChrome {
   openReport(opening: ReportOpening, tabId: number | null): Promise<void>;
   /** Hands `message` to one frame of the tab, or to every frame when `frameId` is null, and gives back the first answer. */
   relay(tabId: number, frameId: number | null, message: Relayed): Promise<unknown>;
+  /** Opens the quick lookup window, or brings the open one to the front, as its shortcut does. */
+  openQuick(): void;
 }
 /** `frameId` and `tab` come from a content script. `tab` is the tab's URL and title, which Chrome shows Meng on the pages its content script matches. */
 export interface Sender { tabId: number | null; page: boolean; frameId?: number | null; tab?: { url: string; title: string } | null }
@@ -110,6 +112,10 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         const to = request.to === 'top' ? 0 : request.to === 'all' ? null : request.to;
         return answer(() => chrome.relay(tabId, to, { type: 'relay', from: frameId, message: request.message }), respond);
       }
+      case 'open_quick':
+        chrome.openQuick();
+        respond({ ok: true, value: null });
+        return false;
     }
   };
   const call = ({ method, args }: PageCall, respond: (reply: Reply<unknown>) => void): boolean => {
@@ -153,8 +159,8 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   };
 }
 
-const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options'] satisfies ReportSurface[]);
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
+const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'update', 'log_error', 'open_report', 'open_quick', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;

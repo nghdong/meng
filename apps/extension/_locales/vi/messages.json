@@ -1,3 +1,8 @@
 {
-  "description": { "message": "Tra từ và đoạn văn tiếng Anh ngay trên trang, rồi giữ lại để học." }
+  "description": {
+    "message": "Tra từ và đoạn văn tiếng Anh ngay trên trang, rồi giữ lại để học."
+  },
+  "commandQuick": {
+    "message": "Mở Tra nhanh: tra từ hoặc câu bạn vừa copy"
+  }
 }

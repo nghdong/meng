@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import type { Manifest } from './release.ts';
-import { BRAND_ICONS, PDF_WORKER, buildPlan, builtManifest, extensionId, distFiles, manifestIcons, pagesBuild, refusePermissions, refuseRemoteCode, scriptBuild } from './release.ts';
+import { BRAND_ICONS, CONTENT_MESSAGES, PDF_WORKER, buildPlan, builtManifest, extensionId, distFiles, manifestIcons, pagesBuild, refuseDroppedMessages, refusePermissions, refuseRemoteCode, scriptBuild } from './release.ts';
 
 /** `bun apps/extension/build.ts [--store] [--version <x.y.z>] [--backend <url>] [--dictionary <url>] [--key <file>] [--probe] [--out <dir>]`.
  *  With no flag: the build to load unpacked, against the project's server, in `dist/`, with the id that server lets sign in.
@@ -39,10 +39,10 @@ const CONTENT_BUDGET = 54 * 1024;
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const settings = { out, define };
-await build(scriptBuild(settings, join(here, 'src/content/index.ts'), 'content.js', 'iife'));
+await build(scriptBuild(settings, join(here, 'src/content/index.ts'), 'content.js', 'iife', CONTENT_MESSAGES));
 await build(scriptBuild(settings, join(here, 'src/background/index.ts'), 'background.js', 'es'));
 const optionsOnly = new Set<string>();
-await build(pagesBuild(settings, join(here, 'src/pages'), ['panel', 'options', 'viewer', 'report', ...(plan.probe ? ['probe'] : [])], optionsOnly));
+await build(pagesBuild(settings, join(here, 'src/pages'), ['panel', 'options', 'viewer', 'report', 'quick', ...(plan.probe ? ['probe'] : [])], optionsOnly));
 copyFileSync(PDF_WORKER.source, join(out, PDF_WORKER.path));
 cpSync(join(here, '_locales'), join(out, '_locales'), { recursive: true });
 for (const icon of manifestIcons(manifest)) {
@@ -60,6 +60,7 @@ console.log(`content.js ${contentGzip} bytes gzipped (budget ${CONTENT_BUDGET})`
 console.log(`backend ${backend.origin}${dictionary === null ? '' : `, dictionary ${dictionary.origin}`}`);
 console.log(key === null ? 'no key: the Chrome Web Store upload. Do not load it unpacked, the server refuses its id' : `extension id ${extensionId(key)}`);
 const outputs = distFiles(out);
+refuseDroppedMessages(readFileSync(join(out, 'content.js'), 'utf8'), CONTENT_MESSAGES);
 refuseRemoteCode(outputs.map(({ path, bytes }) => ({ path, text: Buffer.from(bytes).toString('utf8') })));
 if (contentGzip > CONTENT_BUDGET) throw new Error(`content.js is ${contentGzip} bytes gzipped, over the ${CONTENT_BUDGET} byte budget`);
 refusePermissions(outputs, optionsOnly);

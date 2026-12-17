@@ -17,7 +17,7 @@ export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help'
 export const EXTENSION_RELOADED = 'extension_reloaded';
 
 /** Where an error showed, and where the report page was opened from. */
-export type ReportSurface = 'popup' | 'panel' | 'pdf' | 'options';
+export type ReportSurface = 'popup' | 'panel' | 'pdf' | 'options' | 'quick';
 /** One line of the device's error log: the last `ERROR_LOG.size` errors within `ERROR_LOG.ms`, kept in `chrome.storage.local`. */
 export interface ErrorLogEntry { code: string; at: number; surface: ReportSurface }
 /** What a surface remembers of its last lookup, for the report's opt-in "where you just looked up": the selection, the text Meng snapped it to,
@@ -43,7 +43,8 @@ export type ContentRequest =
   | { type: 'log_error'; code: string; surface: ReportSurface }
   | { type: 'open_report'; opening: ReportOpening }
   | { type: 'frame_start' }
-  | { type: 'relay'; to: 'top' | 'all' | number; message: unknown };
+  | { type: 'relay'; to: 'top' | 'all' | number; message: unknown }
+  | { type: 'open_quick' };
 
 /** What a frame below the top learns from the background when it loads: its own frame id, the page of its tab (the top frame's URL and title, which a frame
  *  from another origin cannot read), that page's marks, and the prefs. `page` and `marks` are null when Chrome does not show Meng the tab's URL. */
@@ -55,6 +56,11 @@ export interface Relayed { type: 'relay'; from: number; message: unknown }
 export type BackgroundNotice =
   | { type: 'marks_changed'; pages: PageKey[] | 'all' }
   | { type: 'prefs_changed'; prefs: ExtensionPrefs };
+
+/** The global command of the manifest that opens the quick lookup window, from any app while Chrome runs. */
+export const QUICK_COMMAND = 'quick-lookup';
+/** The command was given again while the quick lookup window is open: the window comes to the front and starts over, as if it had just opened. */
+export interface QuickWake { type: 'quick_wake' }
 
 export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'admin'>]: { type: 'call'; method: M; args: Parameters<Meng[M]> } }[Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'admin'>]
   | { [M in keyof Meng['account']]: { type: 'call'; method: `account.${M}`; args: Parameters<Meng['account'][M]> } }[keyof Meng['account']];

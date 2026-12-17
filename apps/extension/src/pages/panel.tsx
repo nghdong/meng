@@ -16,7 +16,8 @@ import type { MascotPose } from '@meng/ui/components/mascot';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@meng/ui/components/tooltip';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut } from '@meng/ui/i18n';
-import type { LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest } from '../protocol.ts';
+import type { ContentRequest, LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest } from '../protocol.ts';
+import { QUICK_COMMAND } from '../protocol.ts';
 import { readDevicePrefs, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
 import { offerPicked, pickedViewerUrl, viewerUrl } from './reader-link.ts';
@@ -664,6 +665,11 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
   onOff: (rule: Pick<IgnoreRule, 'scope' | 'value'>) => void; onLibrary: () => void; onOptions: () => void; onReport: () => void;
 }) {
   const host = page === null ? null : hostOf(page);
+  /** The key Chrome holds for the quick lookup window, which the person may have changed or taken away. The menu teaches it. */
+  const [quickKey, setQuickKey] = useState('');
+  useEffect(() => {
+    if (open) void chrome.commands.getAll().then((all) => setQuickKey(all.find((one) => one.name === QUICK_COMMAND)?.shortcut ?? ''), () => {});
+  }, [open]);
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="text-ink-soft" aria-label={t('panel.menu')} data-meng-menu />}>
@@ -696,6 +702,9 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
             <DropdownMenuSeparator className="mx-[7px] bg-hair-soft" />
           </>
         )}
+        <DropdownMenuItem className="min-h-10 justify-between px-2.5 font-semibold" onClick={() => void chrome.runtime.sendMessage({ type: 'open_quick' } satisfies ContentRequest).catch(() => {})} data-meng-menu-quick>
+          {t('quick.page')}{quickKey !== '' && <span className="text-xs font-bold text-ink-muted">{quickKey}</span>}
+        </DropdownMenuItem>
         {signedIn && <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onLibrary} data-meng-menu-library>{t('panel.openLibrary')}</DropdownMenuItem>}
         <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onOptions} data-meng-menu-options>{t('panel.options')}</DropdownMenuItem>
         <DropdownMenuSeparator className="mx-[7px] bg-hair-soft" />

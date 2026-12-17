@@ -1,0 +1,117 @@
+import type { ClientLookupEvent } from '@meng/client';
+import type { Capture, MengError } from '@meng/domain';
+import { LIMITS, deriveKeys, newLookupId } from '@meng/domain';
+import type { Translate } from '@meng/ui/i18n';
+import type { PopupModel, PopupUi, PopupView } from '../content/popup.ts';
+import { partsOf, viewOf } from '../content/popup.ts';
+import { looksLikeCode, sentenceAround } from '../content/surface.ts';
+
+/** The page every quick lookup is saved under. It is not an address, so the webapp shows its title as plain text, and no content script ever draws its lookups. */
+export const QUICK_URL = 'meng:quick';
+
+/** The paste key as each system writes it. */
+export const pasteShortcut = (platform: string = typeof navigator === 'undefined' ? '' : navigator.platform): string => (platform.startsWith('Mac') ? '⌘V' : 'Ctrl+V');
+
+export const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+const clip = (text: string, limit: number): string => (text.length <= limit ? text : text.slice(0, limit));
+
+const LATIN = /\p{Script=Latin}/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+/** Letters that Vietnamese writes and English never borrows, unlike the é of "café". */
+const VIETNAMESE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/iu;
+const WORD_MAX = 40;
+const SECRET_MIN = 20;
+/** One token that people copy to use, not to learn: a link, code, or anything with a digit or a sign of a password in it. */
+const tokenIsSecret = (token: string): boolean => looksLikeCode(token) || /[\d@#$%^&*+~]/.test(token) || [...token].length > WORD_MAX;
+/** Inside a sentence, only a long run that mixes letters and digits is held back, such as a key after `KEY=`. */
+const holdsSecret = (text: string): boolean => text.split(' ').some((token) => token.length >= SECRET_MIN && /\d/.test(token) && /\p{L}/u.test(token));
+
+/** What Meng does with the clipboard it read by itself. `held`: it is neither put in the box nor sent anywhere, because it does not read as English to look up
+ *  (a password, a code, a link, numbers, Vietnamese), or it is longer than a lookup may be. The person can still paste it by hand. */
+export type Clip = { kind: 'empty' } | { kind: 'ok'; text: string } | { kind: 'held'; why: 'unlikely' | 'long' };
+export function clipOf(raw: string): Clip {
+  const text = squash(raw);
+  if (text === '') return { kind: 'empty' };
+  if (text.length > LIMITS.text) return { kind: 'held', why: 'long' };
+  const unlikely = !LATIN.test(text) || VIETNAMESE.test(text) || (text.includes(' ') ? holdsSecret(text) : tokenIsSecret(text));
+  return unlikely ? { kind: 'held', why: 'unlikely' } : { kind: 'ok', text };
+}
+
+/** What the box holds when the person asks for a lookup. `bare`: a word or short phrase with no sentence around it. */
+export type Ask = { kind: 'empty' } | { kind: 'long' } | { kind: 'ok'; text: string; bare: boolean };
+export function askOf(raw: string): Ask {
+  const text = squash(raw);
+  if (!LETTER_OR_DIGIT.test(text)) return { kind: 'empty' };
+  if (text.length > LIMITS.text) return { kind: 'long' };
+  return { kind: 'ok', text, bare: deriveKeys(wholeCapture(text, '', 0)).mode === 'word' };
+}
+
+/** The lookup of everything in the box. A bare word is its own sentence, so the same word asked again finds the same place and is replayed without a new AI call
+ *  (with no sentence, `deriveKeys` makes every lookup a place of its own). */
+export function wholeCapture(text: string, title: string, at: number): Capture {
+  return {
+    id: newLookupId(at as never), text,
+    context: { sentence: clip(text, LIMITS.sentence), paragraph: clip(text, LIMITS.paragraph), before: '', after: '' },
+    page: { kind: 'web', url: QUICK_URL, title: clip(title, LIMITS.title) }, anchor: null, capturedAt: at as never,
+  };
+}
+
+/** A piece of the text in the box: a word the person can pick, or what stands between two words. */
+export interface Token { text: string; start: number; end: number; word: boolean }
+const WORD = /[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu;
+export function tokensOf(text: string): Token[] {
+  const tokens: Token[] = [];
+  let at = 0;
+  for (const match of text.matchAll(WORD)) {
+    if (match.index > at) tokens.push({ text: text.slice(at, match.index), start: at, end: match.index, word: false });
+    at = match.index + match[0].length;
+    tokens.push({ text: match[0], start: match.index, end: at, word: LATIN.test(match[0]) });
+  }
+  if (at < text.length) tokens.push({ text: text.slice(at), start: at, end: text.length, word: false });
+  return tokens;
+}
+
+/** The lookup of one word picked in the text of the box: the text is its page, so the AI explains the word in that sentence. `text` is already squashed. */
+export function wordCapture(text: string, token: Pick<Token, 'start' | 'end'>, title: string, at: number): Capture {
+  return {
+    id: newLookupId(at as never), text: text.slice(token.start, token.end),
+    context: {
+      sentence: clip(sentenceAround(text, token.start, token.end), LIMITS.sentence),
+      paragraph: clip(text, LIMITS.paragraph),
+      before: text.slice(Math.max(0, token.start - LIMITS.neighbor), token.start).trim(),
+      after: text.slice(token.end, token.end + LIMITS.neighbor).trim(),
+    },
+    page: { kind: 'web', url: QUICK_URL, title: clip(title, LIMITS.title) }, anchor: null, capturedAt: at as never,
+  };
+}
+
+export const startModel = (capture: Capture): PopupModel =>
+  ({ text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null });
+/** The popup's `apply`, as a pure step: React draws from the model it returns. */
+export function applyEvent(model: PopupModel, event: ClientLookupEvent): PopupModel {
+  if (event.type === 'dictionary') return { ...model, dictionary: event.entry };
+  if (event.type === 'fallback') return { ...model, fallbacks: [...(model.fallbacks ?? []), { from: event.from, to: event.to }] };
+  if (event.type === 'section') {
+    const held = model.sections.some((section) => section.key === event.key);
+    return {
+      ...model,
+      sections: held ? model.sections.map((section) => (section.key === event.key ? { ...section, text: section.text + event.append } : section))
+        : [...model.sections, { key: event.key, text: event.append }],
+    };
+  }
+  return {
+    ...model, sections: partsOf(event.item.answer) ?? model.sections, state: event.error === null ? 'settled' : 'error', error: event.error,
+    recalled: event.recalled, dictionary: model.dictionary === 'loading' ? null : model.dictionary,
+  };
+}
+export const failModel = (model: PopupModel, error: MengError): PopupModel =>
+  ({ ...model, state: 'error', error, dictionary: model.dictionary === 'loading' ? null : model.dictionary });
+
+/** The card of the quick window: the popup's rules, with two differences. The window has room, so a part is always open.
+ *  A bare word has no sentence, so its "translation of the sentence" part, which would only repeat the meaning, is left out. */
+export function quickView(model: PopupModel, ui: PopupUi, bare: boolean, t: Translate): PopupView {
+  const view = viewOf(model, ui, t);
+  const tabs = bare ? view.tabs.filter((one) => one.tab !== 'translation') : view.tabs;
+  const open = view.open !== null && tabs.some((one) => one.tab === view.open) ? view.open : tabs[0]?.tab ?? null;
+  return { ...view, tabs, open };
+}

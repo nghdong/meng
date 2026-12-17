@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import type { InlineConfig, Plugin } from 'vite';
+import type { MessageKey } from '@meng/ui/i18n';
+import { MESSAGES } from '@meng/ui/i18n';
 
 export interface Manifest { version: string; host_permissions: string[]; [field: string]: unknown }
 
@@ -104,8 +106,46 @@ export const distFiles = (dir: string): Array<{ path: string; bytes: Uint8Array 
 
 export interface Settings { out: string; define: Record<string, string> }
 
-export const scriptBuild = ({ out, define }: Settings, entry: string, name: string, format: 'iife' | 'es'): InlineConfig => ({
-  configFile: false, logLevel: 'warn', define, publicDir: false,
+/** The messages `content.js` ships: whole groups (ending in a dot) and single keys. Every page of the extension shares one catalog of both languages
+ *  (`MESSAGES`), about 93 KB, and the content script, which runs on every page the user opens, needs a sixth of it. A key the content script names that is
+ *  not kept fails the build (`refuseDroppedMessages`): add it here. */
+export const CONTENT_MESSAGES = ['popup.', 'error.', 'failure.', 'provider.', 'action.', 'signIn.again', 'signIn.failedTitle', 'signIn.offlineTitle', 'signIn.refusedTitle'];
+export const keeps = (keep: readonly string[], key: string): boolean => keep.some((one) => (one.endsWith('.') ? key.startsWith(one) : key === one));
+
+const I18N = fileURLToPath(new URL('../../packages/ui/src/i18n.ts', import.meta.url));
+/** Replaces the two catalogs in the source of `@meng/ui/i18n` by the kept messages. It throws when the source no longer has the shape it expects,
+ *  so a change to that file cannot quietly ship the whole catalog again. */
+export function keptCatalog(source: string, keep: readonly string[]): string {
+  const of = (locale: 'vi' | 'en'): string =>
+    JSON.stringify(Object.fromEntries(Object.entries(MESSAGES[locale]).filter(([key]) => keeps(keep, key))));
+  const vi = /^const vi = \{\n[\s\S]*?\n\} as const;$/m;
+  const en = /^const en: Record<MessageKey, string> = \{\n[\s\S]*?\n\};$/m;
+  if (!vi.test(source) || !en.test(source)) throw new Error('packages/ui/src/i18n.ts no longer declares `const vi = {…} as const;` and `const en: Record<MessageKey, string> = {…};`: update keptCatalog');
+  return source.replace(vi, () => `const vi = ${of('vi')} as const;`).replace(en, () => `const en = ${of('en')} as Record<MessageKey, string>;`);
+}
+const contentCatalog = (keep: readonly string[]): Plugin => ({
+  name: 'meng-content-catalog',
+  enforce: 'pre',
+  transform(code, id) {
+    return id.split('?')[0] === I18N ? keptCatalog(code, keep) : null;
+  },
+});
+/** The keys of `MESSAGES` that `js` names but `keep` drops, as a quoted string, or as the start of a key built at run time (`` `viewer.${…}` ``, `"viewer."+…`). */
+export function droppedMessagesIn(js: string, keep: readonly string[]): string[] {
+  const dropped = (Object.keys(MESSAGES.vi) as MessageKey[]).filter((key) => !keeps(keep, key));
+  const named = dropped.filter((key) => ['"', "'", '`'].some((quote) => js.includes(`${quote}${key}${quote}`)));
+  const groups = [...new Set(dropped.map((key) => key.split('.')[0]!))].filter((group) => !keep.includes(`${group}.`));
+  const built = groups.filter((group) => js.includes(`\`${group}.\${`) || ['"', "'", '`'].some((quote) => js.includes(`${quote}${group}.${quote}`))).map((group) => `${group}.*`);
+  return [...named, ...built];
+}
+export function refuseDroppedMessages(js: string, keep: readonly string[]): void {
+  const found = droppedMessagesIn(js, keep);
+  if (found.length > 0) throw new Error(`content.js uses messages it does not ship: ${found.join(', ')}. Add them to CONTENT_MESSAGES in apps/extension/release.ts`);
+}
+
+/** `keep`: for `content.js`, the messages of `@meng/ui/i18n` it ships (`CONTENT_MESSAGES`). */
+export const scriptBuild = ({ out, define }: Settings, entry: string, name: string, format: 'iife' | 'es', keep?: readonly string[]): InlineConfig => ({
+  configFile: false, logLevel: 'warn', define, publicDir: false, plugins: keep === undefined ? [] : [contentCatalog(keep)],
   build: { outDir: out, emptyOutDir: false, minify: true, sourcemap: false, lib: { entry, formats: [format], name: 'meng', fileName: () => name } },
 });
 

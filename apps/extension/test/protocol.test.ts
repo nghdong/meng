@@ -91,6 +91,7 @@ async function extension() {
     logError: async (entry) => { logged.push(entry); },
     openReport: async (opening, tabId) => { reports.push({ opening, tabId }); },
     relay: (tabId, frameId, message) => net.tab(tabId, message, frameId ?? undefined),
+    openQuick: () => {},
   }, async () => prefs);
   net.pages.push({ name: 'background', listener: (message, sender, respond) => hub.message(message, sender, respond) });
 
@@ -243,7 +244,7 @@ test('Test 31: only a page of the extension may send a PageCall; a content scrip
 test('Test 31: the background reads a content script from its sender, whatever id it carries: no PageCall, no change', async () => {
   let changed = 0;
   const meng = { ...fakeMeng().meng, change: async () => { changed++; } } as unknown as Meng;
-  const hub = createHub(meng, { tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, relay: async () => undefined },
+  const hub = createHub(meng, { tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, relay: async () => undefined, openQuick: () => {} },
     async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, ours);
@@ -263,14 +264,15 @@ test('Test 31: open_options passes its section to the background, so the popup\'
   const opened: Array<string | null> = [];
   const hub = createHub(fakeMeng().meng, {
     tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, update: () => {},
-    logError: async () => {}, openReport: async () => {}, relay: async () => undefined,
+    logError: async () => {}, openReport: async () => {}, openQuick: () => { opened.push('quick'); }, relay: async () => undefined,
   }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
   const replies: Array<Reply<unknown>> = [];
   hub.message({ type: 'open_options', section: 'keys' }, content, (reply) => replies.push(reply));
   hub.message({ type: 'open_options', section: null }, content, (reply) => replies.push(reply));
-  assert.deepEqual(opened, ['keys', null]);
-  assert.deepEqual(replies, [{ ok: true, value: null }, { ok: true, value: null }]);
+  hub.message({ type: 'open_quick' }, content, (reply) => replies.push(reply));
+  assert.deepEqual(opened, ['keys', null, 'quick'], 'the side panel and Options open the quick lookup window through the background, which keeps it to one');
+  assert.deepEqual(replies, [{ ok: true, value: null }, { ok: true, value: null }, { ok: true, value: null }]);
 });
 
 test('Test 31: a surface logs its errors through the background, and opens the report page next to its own tab', async () => {
@@ -312,6 +314,7 @@ test('the popup\'s sign-in goes to Options when the account would erase some of 
     const hub = createHub(meng, {
       tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {},
       update: () => {}, logError: async () => {}, openReport: async () => {}, relay: async () => undefined,
+      update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {},
     }, async () => FIRST);
     const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
     const reply = await new Promise<Reply<unknown>>((resolve) => { hub.message({ type: 'sign_in' }, content, resolve); });
