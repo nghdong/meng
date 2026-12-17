@@ -58,8 +58,6 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. */
   let shown: { capture: Capture | null; lookupId: string | null; anchor: Anchor; range?: Range } | null = null;
   const marker = createMarker(deps.regions);
-  /** A "look up here" on a place whose PDF page has no DOM yet waits for the page to render. */
-  let waitingHere: { lookupId: Parameters<typeof marker.focus>[0]; occurrence: number } | null = null;
   /** The looked-up place under the pointer. It draws hot, and so does the place whose card is open. */
   let pointed: Capture['id'] | null = null;
   const lightUp = (): void => { marker.light(litLookup(popup.isOpen() ? (shown?.lookupId ?? null) as Capture['id'] | null : null, pointed)); };
@@ -138,7 +136,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
     switch (action) {
       case 'details': {
         const place = marker.placed().find((one) => one.mark.lookupId === id);
-        if (place !== undefined) marker.focus(place.mark.lookupId, place.occurrence);
+        if (place !== undefined) marker.focus(place.mark.lookupId);
         send({ type: 'open_panel' }).catch(() => {});
         return;
       }
@@ -189,23 +187,12 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       popup.setPrefs(next.locale, next.pinned, next.mTipsLeft);
       prefs = next;
       marker.draw(marks);
-      const waited = waitingHere === null ? undefined : marker.placed().find((one) => one.mark.lookupId === waitingHere!.lookupId && one.occurrence === waitingHere!.occurrence);
-      if (waited?.range) {
-        waitingHere = null;
-        lookUpAt(waited.range);
-      }
       popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
     },
     state: () => (deps.images === undefined ? marker.state(surface.pageRef()) : { ...marker.state(surface.pageRef()), images: deps.images.lookups() }),
     altM: () => altM(document.activeElement),
     lastLookup: () => last,
-    focus: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => { marker.focus(lookupId, occurrence); },
-    lookUpHere: (lookupId: Parameters<typeof marker.focus>[0], occurrence: number) => {
-      const place = marker.focus(lookupId, occurrence);
-      waitingHere = null;
-      if (place?.range) lookUpAt(place.range);
-      else if (place !== null) waitingHere = { lookupId, occurrence };
-    },
+    focus: (lookupId: Parameters<typeof marker.focus>[0]) => { marker.focus(lookupId); },
   };
   const channel = await openChannel(deps.link, view, { top: deps.top, tabId: deps.tabId, pageKey: pageKeyOf });
 

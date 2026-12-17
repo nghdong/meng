@@ -75,12 +75,10 @@ export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'acco
   | { [M in keyof Meng['account']]: { type: 'call'; method: `account.${M}`; args: Parameters<Meng['account'][M]> } }[keyof Meng['account']];
 
 /** Without the `tabs` permission the panel sees a tab's id but not its URL, so it cannot tell which kind of surface the tab holds.
- *  A surface may get a request twice, so every request must be idempotent. 'focus' names an absolute target, never "next".
- *  'look_up_here' looks up the other place `occurrence` of a lookup's word; the surface runs it once per `requestId`. */
+ *  A surface may get a request twice, so every request must be idempotent. 'focus' names an absolute target, never "next". */
 export type PanelRequest =
   | { type: 'page_state'; tabId: number }
-  | { type: 'focus'; tabId: number; lookupId: LookupId; occurrence: number }
-  | { type: 'look_up_here'; tabId: number; lookupId: LookupId; occurrence: number; requestId: string }
+  | { type: 'focus'; tabId: number; lookupId: LookupId }
   | { type: 'last_lookup'; tabId: number };
 export interface PdfRequest { type: 'pdf_bytes'; url: string; offset: number; length: number }
 /** The viewer asks every tab which PDF file it shows, to offer the files open in other tabs. A tab that shows no PDF file does not answer. */
@@ -89,13 +87,11 @@ export interface PdfTab { url: string; title: string }
 /** The slice is base64 because `sendMessage` carries only JSON. */
 export interface PdfSlice { size: number; base64: string }
 
-/** `places` is in page order. `here` says the place that was looked up is found and underlined; `others` counts the other places of the same word, which are not underlined
- *  by this lookup. `lookedUp` lists the other places (numbered from 1, as `occurrence`) that another lookup already covers. A lookup with neither is no longer on the page
- *  and is left out. */
+/** `places` are the lookups whose place is found and underlined, in page order. A lookup that is no longer on the page is left out. */
 export interface PageState {
   page: PageRef;
-  places: Array<{ lookupId: LookupId; here: boolean; others: number; lookedUp: number[] }>;
-  focused: { lookupId: LookupId; occurrence: number } | null;
+  places: Array<{ lookupId: LookupId }>;
+  focused: { lookupId: LookupId } | null;
   /** Lookups made in the text Meng read in an image of this page, whether or not that text is on the page now. */
   images?: LookupId[];
 }

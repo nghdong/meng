@@ -52,11 +52,9 @@ function fakeView(page: PageRef) {
     draw: (_marks: PageMarks, prefs: ExtensionPrefs) => { view.draws.push(prefs); },
     state: (): PageState => {
       view.states++;
-      return { page, places: [{ lookupId: LOOKUP, here: true, others: 1, lookedUp: [] }], focused: view.focused };
+      return { page, places: [{ lookupId: LOOKUP }], focused: view.focused };
     },
-    focus: (lookupId: LookupId, occurrence: number) => { view.focused = { lookupId, occurrence }; },
-    lookedUp: [] as Array<{ lookupId: LookupId; occurrence: number }>,
-    lookUpHere: (lookupId: LookupId, occurrence: number) => { view.lookedUp.push({ lookupId, occurrence }); },
+    focus: (lookupId: LookupId) => { view.focused = { lookupId }; },
     last: null as LookupSnapshot | null,
     lastLookup: () => view.last,
     altM: () => {},
@@ -168,23 +166,12 @@ test('Test 31: a PanelRequest received twice gives the same answer as once', asy
   const once = await x.ask({ type: 'page_state', tabId: 1 });
   const twice = await x.ask({ type: 'page_state', tabId: 1 });
   assert.deepEqual(twice, once);
-  const focus: PanelRequest = { type: 'focus', tabId: 1, lookupId: LOOKUP, occurrence: 1 };
+  const focus: PanelRequest = { type: 'focus', tabId: 1, lookupId: LOOKUP };
   const focusedOnce = await x.ask(focus);
   const focusedTwice = await x.ask(focus);
-  assert.deepEqual(focusedOnce?.focused, { lookupId: LOOKUP, occurrence: 1 }, 'focus names an absolute place');
+  assert.deepEqual(focusedOnce?.focused, { lookupId: LOOKUP }, 'focus names an absolute place');
   assert.deepEqual(focusedTwice, focusedOnce);
   assert.deepEqual((await x.ask({ type: 'page_state', tabId: 2 }))?.page, PDF, 'the viewer answers for its own tab');
-});
-
-test('Test 31: "look up here" received twice runs one lookup, and a new press runs another', async () => {
-  const x = await extension();
-  const here: PanelRequest = { type: 'look_up_here', tabId: 1, lookupId: LOOKUP, occurrence: 2, requestId: 'press-1' };
-  await x.ask(here);
-  await x.ask(here);
-  assert.deepEqual(x.story.lookedUp, [{ lookupId: LOOKUP, occurrence: 2 }], 'the same press, delivered twice');
-  await x.ask({ ...here, requestId: 'press-2' });
-  assert.equal(x.story.lookedUp.length, 2, 'a second press');
-  assert.deepEqual([x.ad.lookedUp, x.pdf.lookedUp], [[], []], 'the iframe and the viewer of another tab ran nothing');
 });
 
 test('Test 31: on a page with an iframe only the top frame answers', async () => {

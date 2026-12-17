@@ -12,8 +12,7 @@ export interface View {
   page(): PageRef;
   draw(marks: PageMarks, prefs: ExtensionPrefs): void;
   state(): PageState;
-  focus(lookupId: PageState['places'][number]['lookupId'], occurrence: number): void;
-  lookUpHere(lookupId: PageState['places'][number]['lookupId'], occurrence: number): void;
+  focus(lookupId: PageState['places'][number]['lookupId']): void;
   lastLookup(): LookupSnapshot | null;
   /** Chrome's Alt+M shortcut fired while the user was in this frame. */
   altM(): void;
@@ -33,7 +32,6 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
   let prefs: ExtensionPrefs | null = null;
   let marks: PageMarks | null = null;
   let turn = 0;
-  const done = new Set<string>();
   const refresh = async (): Promise<void> => {
     const mine = ++turn;
     const read = await link.marks(view.page());
@@ -62,15 +60,10 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
         if (marks !== null) view.draw(marks, prefs);
         return false;
       case 'page_state':
-      case 'focus':
-      case 'look_up_here': {
+      case 'focus': {
         const request = typed as PanelRequest;
         if (!around.top || (around.tabId !== null && around.tabId !== request.tabId)) return false;
-        if (request.type === 'focus') view.focus(request.lookupId, request.occurrence);
-        if (request.type === 'look_up_here' && !done.has(request.requestId)) {
-          done.add(request.requestId);
-          view.lookUpHere(request.lookupId, request.occurrence);
-        }
+        if (request.type === 'focus') view.focus(request.lookupId);
         respond(view.state());
         return false;
       }
