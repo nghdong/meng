@@ -12,7 +12,7 @@ The sessions screen lists the account's live sign-ins, web and extension, with "
 
 ## How to get to it (user POV)
 
-- Click "Phiên đăng nhập" in the header.
+- Click the round account button at the right of the header, then "Phiên đăng nhập".
 
 ## Driving it with agent-browser
 
@@ -20,9 +20,9 @@ Preconditions:
 
 - Two signed-in sessions of the same run: `A=$($B/open.sh <port> a)` and `X=$($B/open.sh <port> b)`, each through `$B/sign-in.sh`. Two names are two profiles with separate cookies.
 
-- **B's id.** In `$X`, click `[data-meng-nav="sessions"]`, `wait '[data-meng-current="true"]'`, then `G=$($B/ab.sh $X get attr '[data-meng-current="true"]' data-meng-grant)`. Keep `XC=$($B/cookie.sh $X)` for the curl check.
+- **B's id.** In `$X`, click `[data-meng-account]`, then `[data-meng-account-menu] [data-meng-nav="sessions"]`, `wait '[data-meng-current="true"]'`, then `G=$($B/ab.sh $X get attr '[data-meng-current="true"]' data-meng-grant)`. Keep `XC=$($B/cookie.sh $X)` for the curl check.
 - **Origin check.** With `AC=$($B/cookie.sh $A)`, record `curl -s -w '\n%{http_code}\n' -X POST $BASE/oauth/revoke -H "cookie: __Host-meng=$AC" -H 'origin: http://evil.test'`, then the same without the `origin` header. Both answer `403` with `forbidden`. `curl -s -o /dev/null -w '%{http_code}\n' $BASE/v1/me -H "cookie: __Host-meng=$AC"` still answers `200`: the refused revoke ended nothing.
-- **Revoke from A.** In `$A`, click `[data-meng-nav="sessions"]`, `wait "[data-meng-grant=\"$G\"]"`, `click "[data-meng-revoke=\"$G\"]"`, wait 1500 ms. `get count "[data-meng-grant=\"$G\"]"` prints `0`, and A stays on `[data-meng-screen="sessions"]`.
+- **Revoke from A.** In `$A`, click `[data-meng-account]`, then `[data-meng-account-menu] [data-meng-nav="sessions"]`, `wait "[data-meng-grant=\"$G\"]"`, `click "[data-meng-revoke=\"$G\"]"`, wait 1500 ms. `get count "[data-meng-grant=\"$G\"]"` prints `0`, and A stays on `[data-meng-screen="sessions"]`.
 - **B is refused.** In `$X`, click `[data-meng-nav="words"]`, `wait '[data-meng-screen="sign-in"]'`, then `get attr '[data-meng-error]' data-meng-error` prints `session_expired`. `curl -s -w '\n%{http_code}\n' $BASE/v1/me -H "cookie: __Host-meng=$XC"` answers `401` with `session_expired`.
 - **Evidence.** `$B/shot.sh $A sessions-a.png` after the revoke, and `$B/shot.sh $X sessions-b.png` on B's sign-in screen.
 

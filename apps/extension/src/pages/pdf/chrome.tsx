@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@meng/ui/components/pop
 import { Spinner } from '@meng/ui/components/spinner';
 import { Switch } from '@meng/ui/components/switch';
 import type { Translate } from '@meng/ui/i18n';
-import { ChevronDown, ChevronUp, CircleAlert, Columns2, FileText, FolderOpen, Globe, Laptop, Link2, LockKeyhole, MessageSquare, Minus, PanelLeft, Plus, RotateCw, Search, TriangleAlert, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Columns2, FileText, FolderOpen, Globe, Laptop, Link2, LockKeyhole, MessageSquare, Minus, PanelLeft, Plus, RotateCw, Save, Search, TriangleAlert, X } from 'lucide-react';
 import type { PdfTab } from '../../protocol.ts';
 import type { Engine, FindResult } from './engine.ts';
 import type { Recent } from './recent.ts';
@@ -26,12 +26,36 @@ const Sep = () => <span className="mx-1 h-5 w-px shrink-0 bg-hair" aria-hidden="
 const Over = ({ children, flush = false }: { children: ReactNode; flush?: boolean }) =>
   <p className={`${flush ? 'px-0' : 'px-1.5'} pt-1 pb-2 text-xs leading-4 font-extrabold tracking-[.08em] text-ink-soft uppercase`}>{children}</p>;
 const MenuSep = () => <hr className="-mx-2.5 my-2 border-hair" />;
-function MenuItem({ icon, onClick, children, ...rest }: { icon: ReactNode; onClick: () => void; children: ReactNode; [hook: `data-${string}`]: string }) {
+function MenuItem({ icon, onClick, children, end, disabled, ...rest }: { icon: ReactNode; onClick: () => void; children: ReactNode; end?: ReactNode; disabled?: boolean; [hook: `data-${string}`]: string }) {
   return (
-    <button type="button" onClick={onClick} {...rest}
-      className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-bold text-ink outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-ink-muted">
-      {icon}<span className="min-w-0 flex-1 truncate">{children}</span>
+    <button type="button" onClick={onClick} disabled={disabled} {...rest}
+      className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-bold text-ink outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring disabled:text-ink-muted disabled:hover:bg-transparent [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-ink-muted">
+      {icon}<span className="min-w-0 flex-1 truncate">{children}</span>{end}
     </button>
+  );
+}
+
+/** Where the notes stand against the file itself: `unknown` while the file is read for them, `none` with no notes at all. */
+export type SaveState = 'unknown' | 'none' | 'unsaved' | 'saving' | 'saved' | 'locked';
+/** `inPlace`: the file can be written where it is (picked or dropped on this computer); any other is saved as a new file. */
+export interface SaveWay { state: SaveState; inPlace: boolean; onSave: () => void }
+const saveKey = (): string => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘S' : 'Ctrl+S');
+/** The bronze of a lookup kept only on this device: notes not yet in the file are kept only on this device too. */
+const UNSAVED = '#9a5b12';
+
+/** The notes' line of the file menu: save them into the file, or that they are there. */
+function SaveItem({ t, save }: { t: Translate; save: SaveWay }) {
+  if (save.state === 'none' || save.state === 'unknown') return null;
+  if (save.state === 'locked') return <MenuItem icon={<LockKeyhole />} onClick={() => {}} disabled data-meng-pdf-save="locked">{t('viewer.saveLocked')}</MenuItem>;
+  const label = save.state === 'saving' ? t('viewer.saving') : save.state === 'saved' ? t('viewer.savedToFile') : t(save.inPlace ? 'viewer.saveToFile' : 'viewer.saveAsCopy');
+  const icon = save.state === 'saving' ? <Spinner /> : save.state === 'saved' ? <Check /> : <Save />;
+  return (
+    <MenuItem icon={icon} onClick={save.onSave} disabled={save.state === 'saving'} data-meng-pdf-save={save.state}
+      end={save.state === 'unsaved'
+        ? <><span className="size-2 shrink-0 rounded-full" style={{ background: UNSAVED }} aria-hidden="true" /><kbd className="font-sans text-xs font-semibold text-ink-muted">{saveKey()}</kbd></>
+        : <kbd className="font-sans text-xs font-semibold text-ink-muted">{saveKey()}</kbd>}>
+      {label}
+    </MenuItem>
   );
 }
 
@@ -166,7 +190,7 @@ export interface OpenWays {
 const MENU_RECENT = 5;
 
 /** The file menu, at the end of the dock: the file being read, then the other ways to open a file. */
-function FileMenu({ t, title, pages, page, ways, onReport }: { t: Translate; title: string; pages: number; page: number; ways: OpenWays; onReport: () => void }) {
+function FileMenu({ t, title, pages, page, ways, save, onReport }: { t: Translate; title: string; pages: number; page: number; ways: OpenWays; save: SaveWay; onReport: () => void }) {
   const [pasting, setPasting] = useState(false);
   return (
     <div className="grid">
@@ -174,6 +198,7 @@ function FileMenu({ t, title, pages, page, ways, onReport }: { t: Translate; tit
         <b className="block text-[15px] leading-5 font-extrabold [overflow-wrap:anywhere]">{title}</b>
         <span className="text-xs font-semibold text-ink-muted">{t('viewer.fileNow', { pages, page })}</span>
       </div>
+      <SaveItem t={t} save={save} />
       {ways.recent !== null && ways.recent.length > 0 && (
         <><MenuSep /><RecentList t={t} recent={ways.recent.slice(0, MENU_RECENT)} now={ways.now} onOpen={ways.reopen} onForget={ways.forget} variant="menu" /></>
       )}
@@ -230,10 +255,10 @@ function FindField({ t, engine, result, onClose, onJump }: { t: Translate; engin
 
 export type Menu = 'view' | 'file' | null;
 /** The dock: a small floating bar at the bottom centre of the reading area. Collapsed, it shrinks in place to the page number. */
-export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, split, finding, found, menu, title, ways,
+export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, split, finding, found, menu, title, ways, save,
   onSidebar, onPage, onFind, onCloseFind, onMenu, onSplit, onReveal, onJump, onHover, onReport }: {
   t: Translate; open: boolean; engine: Engine; pages: number; page: number; chapter: string | null; scale: { value: string; percent: number };
-  sidebar: boolean; split: boolean; finding: boolean; found: FindResult | null; menu: Menu; title: string; ways: OpenWays;
+  sidebar: boolean; split: boolean; finding: boolean; found: FindResult | null; menu: Menu; title: string; ways: OpenWays; save: SaveWay;
   onSidebar: () => void; onPage: (page: number) => void; onFind: () => void; onCloseFind: () => void; onMenu: (menu: Menu) => void; onSplit: () => void;
   onReveal: () => void; onJump: () => void; onHover: (over: boolean) => void; onReport: () => void;
 }) {
@@ -270,10 +295,14 @@ export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, sp
               </PopoverContent>
             </Popover>
             <Popover open={menu === 'file'} onOpenChange={(next) => onMenu(next ? 'file' : null)}>
-              <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label={t('viewer.fileMenu')} title={t('viewer.fileMenu')} data-meng-open-menu=""
-                className={`rounded-full ${menu === 'file' ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)]' : ''}`} />}><FolderOpen className="size-4.5" /></PopoverTrigger>
+              <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label={save.state === 'unsaved' ? `${t('viewer.fileMenu')}. ${t('viewer.unsaved')}` : t('viewer.fileMenu')}
+                title={save.state === 'unsaved' ? `${t('viewer.fileMenu')}. ${t('viewer.unsaved')}` : t('viewer.fileMenu')} data-meng-open-menu="" data-meng-unsaved={save.state === 'unsaved' ? '' : undefined}
+                className={`relative rounded-full ${menu === 'file' ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)]' : ''}`} />}>
+                <FolderOpen className="size-4.5" />
+                {save.state === 'unsaved' && <span className="absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-surface" style={{ background: UNSAVED }} aria-hidden="true" />}
+              </PopoverTrigger>
               <PopoverContent side="top" align="end" sideOffset={14} className="w-86 gap-0 rounded-2xl p-2.5">
-                <FileMenu t={t} title={title} pages={pages} page={page} ways={ways} onReport={onReport} />
+                <FileMenu t={t} title={title} pages={pages} page={page} ways={ways} save={save} onReport={onReport} />
               </PopoverContent>
             </Popover>
           </>
@@ -288,6 +317,7 @@ export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, sp
 export type Notice =
   | { kind: 'progress'; text: string; share: number | null; hint?: string }
   | { kind: 'warn'; text: string; hint: string; count: string }
+  | { kind: 'done'; text: string }
   | { kind: 'error'; text: string; hint: string | null; onRetry: (() => void) | null; actions: Array<{ label: string; run: () => void }>; onClose: () => void };
 /** One small card floating just above the dock, or above the page number when the dock is collapsed. Only while there is something to say. */
 export function StatusPill({ t, notice, low, step, inline = false }: { t: Translate; notice: Notice; low: boolean; step?: string; inline?: boolean }) {
@@ -298,6 +328,14 @@ export function StatusPill({ t, notice, low, step, inline = false }: { t: Transl
         <span className="meng-dots" aria-hidden="true"><i /><i /><i /></span>
         <b className="font-extrabold tabular-nums">{notice.text}</b>
         {notice.share !== null && <span className="h-1.5 w-27.5 overflow-hidden rounded-full bg-hair"><span className="block h-full rounded-full bg-ink-soft transition-[width]" style={{ width: `${notice.share * 100}%` }} /></span>}
+      </div>
+    );
+  }
+  if (notice.kind === 'done') {
+    return (
+      <div className={`${base} bg-surface`} role="status" data-meng-saved>
+        <CircleCheck className="size-4 shrink-0 text-ink-soft" />
+        <b className="font-extrabold">{notice.text}</b>
       </div>
     );
   }

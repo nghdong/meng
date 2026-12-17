@@ -3,6 +3,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Translate } from '@meng/ui/i18n';
 import type { NoteColor, PdfNote } from './notes.ts';
 import { NotesList, SWATCHES } from './notes-ui.tsx';
+import type { SaveWay } from './chrome.tsx';
 import type { Chapter } from './outline.ts';
 import { Seg } from './seg.tsx';
 
@@ -79,8 +80,8 @@ function Contents({ chapters, here, onPick }: { chapters: readonly Chapter[]; he
 const TABS = ['outline', 'pages', 'notes'] as const;
 type Tab = (typeof TABS)[number];
 /** Closed until asked for. It opens on the outline, or on the pages when the file has none. */
-export function Sidebar({ pdf, page, chapters, here, notes, onPage, onChapter, onNote, t }: {
-  pdf: PDFDocumentProxy; page: number; chapters: readonly Chapter[] | null; here: Chapter | null; notes: readonly PdfNote[];
+export function Sidebar({ pdf, page, chapters, here, notes, save, onPage, onChapter, onNote, t }: {
+  pdf: PDFDocumentProxy; page: number; chapters: readonly Chapter[] | null; here: Chapter | null; notes: readonly PdfNote[]; save: SaveWay;
   onPage: (page: number) => void; onChapter: (chapter: Chapter) => void; onNote: (note: PdfNote) => void; t: Translate;
 }) {
   const [tab, setTab] = useState<Tab>(chapters !== null && chapters.length === 0 ? 'pages' : 'outline');
@@ -124,7 +125,7 @@ export function Sidebar({ pdf, page, chapters, here, notes, onPage, onChapter, o
             ))}
           </div>
         ) : tab === 'notes' ? (
-          <NotesList t={t} notes={notes} onPick={onNote} />
+          <NotesList t={t} notes={notes} save={save} onPick={onNote} />
         ) : chapters === null ? null : empty ? (
           <p className="px-2 py-4 text-sm text-ink-soft">{t('viewer.noOutline')}</p>
         ) : (

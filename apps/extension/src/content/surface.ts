@@ -235,12 +235,30 @@ export interface Spot { anchor: TextQuoteAnchor; sentence: string; forms: readon
 
 const fold = (text: string): string => text.replace(/\s+/g, ' ').toLowerCase();
 const LETTER_AT_EDGE = /[\p{L}\p{M}]/u;
-/** `open[0]` lets a match start inside a word, `open[1]` lets it end inside one. */
-const quotePattern = (quote: string, open: [boolean, boolean]): RegExp | null => {
-  const parts = quote.trim().split(/\s+/).filter((part) => part !== '').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (parts.length === 0) return null;
-  return new RegExp(`${open[0] ? '' : '(?<![\\p{L}\\p{M}])'}${parts.join('\\s+')}${open[1] ? '' : '(?![\\p{L}\\p{M}])'}`, 'giu');
+/** The code point that ends just before `at`, or '' at the start. */
+const pointBefore = (text: string, at: number): string => {
+  if (at <= 0) return '';
+  const pair = at >= 2 && /[\uDC00-\uDFFF]/.test(text[at - 1]!) && /[\uD800-\uDBFF]/.test(text[at - 2]!);
+  return text.slice(pair ? at - 2 : at - 1, at);
 };
+const pointAt = (text: string, at: number): string => {
+  const point = text.codePointAt(at);
+  return point === undefined ? '' : String.fromCodePoint(point);
+};
+/** Every match of `quote` in `text`, case and whitespace aside. `open[0]` lets a match start inside a word, `open[1]` lets it end inside one.
+ *  The word edges are tested here, not by look-arounds in the pattern: V8 takes about 0.25 ms to compile each `[\p{L}\p{M}]` look-around, and a page with
+ *  500 lookups compiled a thousand of them each time it drew. A start refused at an edge is tried again one code point later, as the look-behind did. */
+function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): Generator<[number, number]> {
+  const parts = quote.trim().split(/\s+/).filter((part) => part !== '').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (parts.length === 0) return;
+  const pattern = new RegExp(parts.join('\\s+'), 'giu');
+  for (let found = pattern.exec(text); found !== null; found = pattern.exec(text)) {
+    const start = found.index;
+    const end = start + found[0].length;
+    if ((open[0] || !LETTER_AT_EDGE.test(pointBefore(text, start))) && (open[1] || !LETTER_AT_EDGE.test(pointAt(text, end)))) yield [start, end];
+    else pattern.lastIndex = start + pointAt(text, start).length;
+  }
+}
 /** 1 for equal strings, 0 for strings with nothing in common, from the edit distance. */
 export function likeness(a: string, b: string): number {
   if (a === b) return 1;
@@ -298,22 +316,19 @@ export function findQuote(text: string, spot: Spot): [number, number] | null {
   const { anchor, sentence } = spot;
   const prefix = fold(anchor.prefix).trimStart();
   const suffix = fold(anchor.suffix).trimEnd();
-  const patterns: { pattern: RegExp; weight: number }[] = [];
-  const exact = quotePattern(anchor.exact, [LETTER_AT_EDGE.test(anchor.prefix.slice(-1)), LETTER_AT_EDGE.test(anchor.suffix.slice(0, 1))]);
-  if (exact !== null) patterns.push({ pattern: exact, weight: 1 });
+  const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
+    { quote: anchor.exact, open: [LETTER_AT_EDGE.test(anchor.prefix.slice(-1)), LETTER_AT_EDGE.test(anchor.suffix.slice(0, 1))], weight: 1 },
+  ];
   const seen = new Set([fold(anchor.exact).trim()]);
   for (const form of spot.forms) {
     const folded = fold(form).trim();
     if (seen.has(folded)) continue;
     seen.add(folded);
-    const pattern = quotePattern(form, [false, false]);
-    if (pattern !== null) patterns.push({ pattern, weight: FORM_PENALTY });
+    quotes.push({ quote: form, open: [false, false], weight: FORM_PENALTY });
   }
   const candidates: { start: number; end: number; weight: number; edge: number }[] = [];
-  for (const { pattern, weight } of patterns) {
-    for (const found of text.matchAll(pattern)) {
-      const start = found.index;
-      const end = start + found[0].length;
+  for (const { quote, open, weight } of quotes) {
+    for (const [start, end] of quoteMatches(text, quote, open)) {
       const edge = edgeMatch(text, start, -1, prefix) + edgeMatch(text, end, 1, suffix);
       if (weight === 1 && edge === prefix.length + suffix.length && (edge > 0 || sentence.trim() === '')) return [start, end];
       candidates.push({ start, end, weight, edge });

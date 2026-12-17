@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { Locale, Translate } from '@meng/ui/i18n';
 import { DEFAULT_LOCALE, LOCALES, LOCALE_NAMES, localeOf, translator } from '@meng/ui/i18n';
-import { NativeSelect, NativeSelectOption } from '@meng/ui/components/native-select';
 
 const STORAGE_KEY = 'meng.locale';
 
@@ -26,11 +25,18 @@ export function useLocale(): [Translate, (locale: Locale) => void] {
   return [useMemo(() => translator(locale), [locale]), setLocale];
 }
 
+/** Two short segments, as on the extension's Options page; each says its full name to a screen reader. */
 export function LocaleSwitch({ onChange }: { onChange: (locale: Locale) => void }) {
   const t = useT();
   return (
-    <NativeSelect size="sm" aria-label={t('locale.label')} value={t.locale} onChange={(event) => onChange(localeOf(event.target.value))} data-meng-locale>
-      {LOCALES.map((locale) => <NativeSelectOption key={locale} value={locale}>{LOCALE_NAMES[locale]}</NativeSelectOption>)}
-    </NativeSelect>
+    <div role="radiogroup" aria-label={t('locale.label')} className="flex rounded-lg bg-sunk p-0.5" data-meng-locale={t.locale}>
+      {LOCALES.map((locale) => (
+        <button key={locale} type="button" role="radio" aria-checked={t.locale === locale} aria-label={LOCALE_NAMES[locale]} title={LOCALE_NAMES[locale]}
+          onClick={() => onChange(locale)} data-meng-locale-option={locale}
+          className="h-8 cursor-pointer rounded-md px-2.5 text-xs font-extrabold tracking-wide text-ink-soft uppercase transition-colors outline-none hover:text-ink aria-checked:bg-surface aria-checked:text-ink aria-checked:shadow-[0_1px_2px_rgba(31,11,5,0.08)]">
+          {locale}
+        </button>
+      ))}
+    </div>
   );
 }

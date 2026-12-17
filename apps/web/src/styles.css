@@ -1,2 +1,27 @@
 @import "@meng/ui/globals.css";
 @source "./";
+
+/* What utility classes cannot say: the folds, the wavy mark and the faint mark of a word inside its sentence. The same rules as the side panel's. */
+.meng-wavy {
+  text-decoration: underline wavy var(--red) 2px;
+  text-underline-offset: 0.22em;
+  text-decoration-skip-ink: none;
+}
+
+.meng-rest { text-decoration: underline solid rgba(224, 53, 35, 0.35) 1px; text-underline-offset: 0.24em; text-decoration-skip-ink: none; }
+.meng-row[data-open="true"] .meng-rest, .meng-row:hover .meng-rest { text-decoration: underline wavy var(--red) 2px; }
+
+.meng-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.24s cubic-bezier(0.3, 0.7, 0.3, 1), opacity 0.18s ease-out;
+}
+.meng-reveal[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+@starting-style {
+  .meng-reveal[data-open="true"] { grid-template-rows: 0fr; opacity: 0; }
+}
+.meng-reveal-inner { min-height: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .meng-reveal { transition: none; }
+}
