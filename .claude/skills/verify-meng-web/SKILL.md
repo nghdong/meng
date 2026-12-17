@@ -56,26 +56,29 @@ Pick the screen by `data-meng-screen` and controls by their `data-meng-*` hooks:
 | Hook | Where | What |
 |---|---|---|
 | `[data-meng-web]` | root | the webapp root, always present |
-| `[data-meng-screen="sign-in\|words\|word\|history\|sessions\|data\|admin"]` | each screen | the screen shown. `admin` (`#/admin`) answers only `tester`, the admin of the dev server |
+| `[data-meng-screen="sign-in\|words\|word\|history\|ai\|sessions\|data\|admin"]` | each screen | the screen shown. `admin` (`#/admin`) answers only `tester`, the admin of the dev server |
 | `[data-meng-range-option="day\|week\|month"]`, `[data-meng-bucket="<n>"]`, `[data-meng-person]` | admin | the period, a bar of the chart (hover for its tooltip `[data-meng-tip]`), a row of the people table |
 | `[data-meng-sign-in]` | sign-in | "Đăng nhập bằng Google" |
-| `[data-meng-nav="words\|history\|sessions\|data"]` | header | the four nav links |
-| `[data-meng-search]`, `[data-meng-sort]` | words | search box (sent 400 ms after typing stops), sort select (`most_looked`, `recent`, `alpha`) |
+| `[data-meng-nav="words\|history"]` | header | the two tabs |
+| `[data-meng-account]`, `[data-meng-account-menu] [data-meng-nav="ai\|sessions\|data\|admin"]` | header | the round account button, and the menu it opens: "Kết nối AI", "Phiên đăng nhập", "Dữ liệu của bạn", and "Quản trị" (`admin`) for an admin only. Click `[data-meng-account]` before a menu item, or open `#/ai`, `#/sessions`, `#/data` directly |
+| `[data-meng-locale-option="vi\|en"]` | header, sign-in | the VI / EN switch |
+| `[data-meng-search]`, `[data-meng-sort="<value>"]`, `[data-meng-sort-option="recent\|most_looked\|alpha"]` | words | search box (sent 400 ms after typing stops); the sort switch, which names the current value, and its three buttons. Sort with `click '[data-meng-sort-option="alpha"]'` |
 | `[data-meng-word="<lemma>"]` | words | one row, a link to `#/words/<lemma>` |
 | `[data-meng-lemma="<lemma>"]` | word | on the word screen's section |
 | `[data-meng-dictionary="<form>"]` | word | one dictionary entry |
-| `[data-meng-lookup="<id>"]` | word, history | one lookup row |
-| `[data-meng-erase="<id>"]`, `[data-meng-erase-confirm]` | word, history | "Bỏ" on a row, and "Bỏ" in its confirmation (in focus, so Enter erases) |
-| `[data-meng-unhide="<id>"]`, `[data-meng-hidden="true\|false"]` | word, history | "Hiện lại", only on a lookup an older version hid; the actions of a row carry `data-meng-hidden` |
+| `[data-meng-lookup="<id>"]`, `[data-meng-lookup-toggle="<id>"]` | word, history | one lookup row, and its head, which opens and shuts it in place. The row's actions show only while it is open |
+| `[data-meng-erase="<id>"]`, `[data-meng-erase-confirm]` | word, history | the bin "Bỏ lượt tra này" at the foot of an open row (click `[data-meng-lookup-toggle="<id>"]` first), and "Bỏ" in its confirmation (in focus, so Enter erases) |
+| `[data-meng-unhide="<id>"]`, `[data-meng-hidden="true\|false"]` | word, history | "Hiện lại" at the foot of an open row, only on a lookup an older version hid; each row carries `data-meng-hidden` |
 | `[data-meng-hidden-switch]` | history | "Hiện mục đã ẩn", shown only while the account holds a hidden lookup; read it with `get attr … aria-checked` |
 | `[data-meng-grant="<id>"][data-meng-current="true\|false"]` | sessions | one session row |
 | `[data-meng-revoke="<id>"]`, `[data-meng-sign-out]` | sessions | "Thu hồi" on a row, "Đăng xuất" |
-| `[data-meng-export]`, `[data-meng-export-done="<file name>"]` | data | "Xuất file", and the note naming the downloaded file |
-| `[data-meng-import-file]` | data | the file field under "Nhập file"; choosing a file imports it at once |
+| `[data-meng-export]`, `[data-meng-export-done="<file name>"]` | data | "Tải về", and the note naming the downloaded file |
+| `[data-meng-import-file]` | data | the hidden file field behind "Chọn file"; `upload` sets it, and choosing a file imports it at once |
 | `[data-meng-import-result]` with `data-meng-sent`, `data-meng-added`, `data-meng-rejected` | data | the counts `importFile` returned |
-| `[data-meng-delete-account]`, `[data-meng-delete-confirming]`, `[data-meng-delete-confirm]`, `[data-meng-delete-cancel]` | data | "Xoá tài khoản", the confirm box, "Xoá vĩnh viễn", "Huỷ" |
+| `[data-meng-delete-account]`, `[data-meng-delete-confirming]`, `[data-meng-delete-confirm]`, `[data-meng-delete-cancel]` | data | "Xoá tài khoản", the confirmation dialog, "Xoá vĩnh viễn", "Huỷ" |
 | `[data-meng-more]`, `[data-meng-retry]` | lists | "Xem thêm", "Thử lại" |
 | `[data-meng-error="<code>"]` | anywhere | an error note with its `MengError` code |
+| `[data-meng-empty="words\|no-match\|history\|word-missing\|trouble"]` | lists | the bird and a few words where a list is empty or could not load |
 
 - `get attr '<selector>' <name>` reads the first match, for example `get attr '[data-meng-word]' data-meng-word` is the first row's lemma.
 - `download '<selector>' <file>` clicks a control and saves the download it starts; `upload '<selector>' <file>` sets a file field.

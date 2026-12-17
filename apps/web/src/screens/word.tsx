@@ -1,25 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { LemmaKey, WordDetail } from '@meng/domain';
-import { Badge } from '@meng/ui/components/badge';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@meng/ui/components/empty';
-import { ItemGroup } from '@meng/ui/components/item';
-import { Separator } from '@meng/ui/components/separator';
-import { Spinner } from '@meng/ui/components/spinner';
+import { ArrowLeft, BookOpen } from 'lucide-react';
+import type { DictionaryEntry, LemmaKey, LookupId, WordDetail } from '@meng/domain';
 import { hrefOf } from '../route.ts';
-import { ErrorNote, LookupRow, PagedFooter, useDate } from '../show.tsx';
+import { Chevron, Loading, LookupRow, PagedFooter, Reveal, Said, Sheet, Trouble, dayWord } from '../show.tsx';
 import { useT } from '../locale.tsx';
-import { LookupActions } from './history.tsx';
 import { useFail, usePaged, useWeb } from '../use.ts';
 
 type Loaded = { kind: 'loading' } | { kind: 'missing' } | { kind: 'error'; code: string } | { kind: 'word'; detail: WordDetail };
 
+/** One word: what it means, then every sentence it was met in, each opening in place. The dictionary waits folded.
+ *  No status and no review control (decisions.md, open question 7). */
 export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
   const { meng } = useWeb();
   const t = useT();
-  const date = useDate();
   const fail = useFail();
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
   const [turn, setTurn] = useState(0);
+  const [open, setOpen] = useState<LookupId | null>(null);
+  const [dictionary, setDictionary] = useState(false);
 
   const load = useCallback(() => {
     if (lemma === null) return setLoaded({ kind: 'missing' });
@@ -33,51 +31,99 @@ export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
   const lookups = usePaged(JSON.stringify([lemma, turn]), (cursor) => (lemma === null
     ? Promise.resolve({ items: [], next: null })
     : meng.lookups({ cursor, limit: 50, lemma, hidden: 'exclude' })));
-  const changed = () => { load(); setTurn((n) => n + 1); };
+  const changed = () => { setOpen(null); load(); setTurn((n) => n + 1); };
 
-  if (loaded.kind === 'loading') return <section data-meng-screen="word" className="flex justify-center p-8"><Spinner /></section>;
-  if (loaded.kind === 'error') return <section data-meng-screen="word"><ErrorNote code={loaded.code} /></section>;
+  const back = (
+    <a className="inline-flex w-fit items-center gap-1.5 rounded-md text-sm font-bold text-ink-soft hover:text-ink" href={hrefOf({ screen: 'words' })} data-meng-back>
+      <ArrowLeft size={16} aria-hidden />{t('web.word.back')}
+    </a>
+  );
+  if (loaded.kind === 'loading') return <section data-meng-screen="word"><Loading /></section>;
+  if (loaded.kind === 'error') return <section data-meng-screen="word" className="flex flex-col gap-4">{back}<Trouble code={loaded.code} onRetry={load} /></section>;
   if (loaded.kind === 'missing') {
     return (
-      <section data-meng-screen="word">
-        <Empty><EmptyHeader><EmptyTitle>{t('word.missing')}</EmptyTitle><EmptyDescription><a href={hrefOf({ screen: 'words' })}>{t('word.toList')}</a></EmptyDescription></EmptyHeader></Empty>
+      <section data-meng-screen="word" className="flex flex-col gap-4">
+        {back}
+        <Said pose="think" title={t('web.word.missingTitle')} data="word-missing">
+          <p>{t('web.word.missingBody')}</p>
+          <a className="font-bold text-red-press underline-offset-4 hover:underline" href={hrefOf({ screen: 'words' })}>{t('web.word.toList')}</a>
+        </Said>
       </section>
     );
   }
-  const { summary, forms, dictionary } = loaded.detail;
+  const { summary, forms, dictionary: entries } = loaded.detail;
+  const phonetic = entries.find((entry) => entry.phonetic !== null)?.phonetic ?? null;
+  const others = forms.filter((form) => String(form) !== String(summary.word.lemma));
+  const last = dayWord(t, summary.lastLookupAt);
+  const met = summary.lookups === 1
+    ? t('web.word.metOnce', { last })
+    : summary.spots === 1 ? t('web.word.metOnePlace', { lookups: summary.lookups, last }) : t('web.word.met', { spots: summary.spots, lookups: summary.lookups, last });
   return (
-    <section data-meng-screen="word" data-meng-lemma={summary.word.lemma} className="flex flex-col gap-4">
-      <a className="text-sm text-muted-foreground" href={hrefOf({ screen: 'words' })}>{t('word.back')}</a>
-      <div className="flex flex-col gap-1">
-        <h1 className="flex items-center gap-2 text-2xl font-extrabold">{summary.word.lemma}</h1>
-        {summary.meaning !== null && <p className="whitespace-pre-wrap">{summary.meaning}</p>}
-        <p className="text-sm text-muted-foreground">{t('word.stats', { spots: summary.spots, lookups: summary.lookups, last: date(summary.lastLookupAt) })}</p>
+    <section data-meng-screen="word" data-meng-lemma={summary.word.lemma} className="flex flex-col gap-6">
+      {back}
+      <div className="grid gap-2">
+        <h1 className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="meng-wavy text-[34px] leading-[44px] font-extrabold tracking-[-0.01em]">{summary.word.lemma}</span>
+          {phonetic !== null && <span className="text-base font-normal text-ink-soft">{phonetic}</span>}
+        </h1>
+        {summary.meaning !== null && <p className="text-lg leading-7 font-semibold whitespace-pre-wrap">{summary.meaning}</p>}
+        <p className="text-[15px] leading-[22px] text-ink-soft" data-meng-word-stats>{met}</p>
+        {others.length > 0 && (
+          <p className="flex flex-wrap items-center gap-1.5 text-sm text-ink-soft">
+            <span>{t('web.word.forms')}</span>
+            {others.map((form) => <span key={form} className="rounded-full border border-hair bg-surface px-2 py-px text-[13px] font-bold text-ink">{form}</span>)}
+          </p>
+        )}
       </div>
-      {forms.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted-foreground">{t('word.forms')}</span>
-          {forms.map((form) => <Badge key={form} variant="outline">{form}</Badge>)}
+
+      {entries.length > 0 && (
+        <div className="rounded-xl border border-hair bg-surface">
+          <button type="button" aria-expanded={dictionary} onClick={() => setDictionary(!dictionary)} data-meng-dictionary-fold
+            className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left text-sm font-bold text-ink-soft outline-none hover:text-ink focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink">
+            <BookOpen size={16} aria-hidden />{t('panel.dictionary')}
+            <span className="flex-1" />
+            <Chevron open={dictionary} />
+          </button>
+          <Reveal open={dictionary} keep>
+            <div className="grid gap-4 border-t border-hair-soft px-4 py-3">
+              {entries.map((entry) => <Entry key={entry.wordKey} entry={entry} />)}
+            </div>
+          </Reveal>
         </div>
       )}
-      {dictionary.map((entry) => (
-        <div key={entry.wordKey} className="flex flex-col gap-1" data-meng-dictionary={entry.wordKey}>
-          <h2 className="font-medium">{entry.wordKey}{entry.phonetic !== null && <span className="ml-2 text-muted-foreground">{entry.phonetic}</span>}</h2>
-          {entry.translation !== null && <p>{entry.translation}</p>}
-          {entry.senses.map((sense, i) => <p key={i} className="text-sm"><span className="text-muted-foreground">{sense.pos}</span> {sense.terms.join(', ')}</p>)}
-          {entry.definitions.map((definition, i) => (
-            <p key={i} className="text-sm">
-              <span className="text-muted-foreground">{definition.pos}</span> {definition.gloss}
-              {definition.example !== null && <span className="block text-muted-foreground italic">{definition.example}</span>}
-            </p>
-          ))}
-        </div>
-      ))}
-      <Separator />
-      <h2 className="font-medium">{t('word.lookups')}</h2>
-      <ItemGroup className="gap-2">
-        {lookups.items.map((lookup) => <LookupRow key={lookup.id} lookup={lookup} action={<LookupActions lookup={lookup} onDone={changed} />} />)}
-      </ItemGroup>
-      <PagedFooter list={lookups} empty={t('word.empty')} />
+
+      <div className="grid gap-3">
+        <h2 className="text-[17px] leading-6 font-extrabold">{t('web.word.sentences')}</h2>
+        {lookups.items.length > 0 && (
+          <Sheet data="word-lookups">
+            {lookups.items.map((lookup) => (
+              <LookupRow key={lookup.id} lookup={lookup} head="sentence" open={open === lookup.id}
+                onToggle={() => setOpen(open === lookup.id ? null : lookup.id)} onChanged={changed} />
+            ))}
+          </Sheet>
+        )}
+        {!lookups.loading && lookups.error === null && lookups.items.length === 0 && <p className="text-ink-soft">{t('word.empty')}</p>}
+        <PagedFooter list={lookups} />
+      </div>
     </section>
+  );
+}
+
+function Entry({ entry }: { entry: DictionaryEntry }) {
+  return (
+    <div className="grid gap-1" data-meng-dictionary={entry.wordKey}>
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <b className="font-extrabold">{entry.wordKey}</b>
+        {entry.phonetic !== null && <span className="text-ink-soft">{entry.phonetic}</span>}
+      </p>
+      {entry.translation !== null && <p className="font-semibold">{entry.translation}</p>}
+      {entry.senses.map((sense, i) => <p key={`s${i}`}><span className="mr-1.5 font-semibold text-ink-muted">{sense.pos}</span>{sense.terms.join(', ')}</p>)}
+      {entry.definitions.map((definition, i) => (
+        <p key={`d${i}`}>
+          <span className="mr-1.5 font-semibold text-ink-muted">{definition.pos}</span>{definition.gloss}
+          {definition.example !== null && <span className="block text-ink-soft italic">{definition.example}</span>}
+        </p>
+      ))}
+    </div>
   );
 }

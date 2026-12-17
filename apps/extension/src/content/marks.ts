@@ -145,9 +145,35 @@ export function findPlaces(marks: readonly MarkView[], texts: readonly string[],
     const at = findQuote(text, { anchor: mark.anchor, sentence: mark.sentence, forms: mark.mode === 'word' ? mark.forms : [] });
     if (at !== null) exact.push({ region, start: at[0], end: at[1], mark, occurrence: 0, lookedUp: false });
   }
-  const coveredBy = (region: number, start: number, end: number): LookupId[] =>
-    exact.filter((one) => one.region === region && one.start < end && start < one.end).map((one) => one.mark.lookupId);
-  return [...exact, ...otherPlaces(marks, texts, coveredBy)];
+  return [...exact, ...otherPlaces(marks, texts, overlapping(exact))];
+}
+
+/** The lookups whose place overlaps a span, for `otherPlaces`. Each region's places are sorted by start, and a query walks back from the last place
+ *  that starts before the span's end only as far as the longest place reaches: a page with 500 lookups and 7,000 other places compared every pair. */
+export function overlapping(places: readonly OtherPlace[]): (region: number, start: number, end: number) => LookupId[] {
+  const byRegion = new Map<number, { sorted: OtherPlace[]; longest: number }>();
+  for (const one of places) {
+    const entry = byRegion.get(one.region) ?? { sorted: [], longest: 0 };
+    entry.sorted.push(one);
+    entry.longest = Math.max(entry.longest, one.end - one.start);
+    byRegion.set(one.region, entry);
+  }
+  for (const entry of byRegion.values()) entry.sorted.sort((a, b) => a.start - b.start);
+  return (region, start, end) => {
+    const entry = byRegion.get(region);
+    if (entry === undefined) return [];
+    const { sorted, longest } = entry;
+    let low = 0;
+    let high = sorted.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (sorted[mid]!.start < end) low = mid + 1;
+      else high = mid;
+    }
+    const found: LookupId[] = [];
+    for (let at = low - 1; at >= 0 && sorted[at]!.start + longest > start; at--) if (start < sorted[at]!.end) found.push(sorted[at]!.mark.lookupId);
+    return found;
+  };
 }
 
 export interface OtherPlace { region: number; start: number; end: number; mark: MarkView; occurrence: number; lookedUp: boolean }

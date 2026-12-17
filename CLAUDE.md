@@ -36,6 +36,11 @@ A package's unit tests live in `packages/<package>/test/` and import only what t
 In `bun run check`, `tools/check-docs.ts` fails when a document names, in backticks, a name that is not in the code. When you rename a type or a function, fix the docs in the same change.
 `tools/check-tools.ts` runs before it and plants each kind of fault that the checkers promise to catch. When you change `tools/boundaries.ts` or `tools/check-docs.ts`, add a probe for your change there.
 
+## Measure performance
+
+`bun tests/perf/run.ts` opens real pages with the extension loaded in Chrome (the lane server, the fake AI) and measures page load, underlines, the M dot, the cards, the side panel, Meng PDF, memory, bundle sizes and the first sync. `--ref ext-v<x.y.z>` measures a release instead of this tree, and `bun tests/perf/compare.ts` puts two runs side by side. Read [tests/perf/README.md](tests/perf/README.md) first.
+A change to the content script, the marks or a page of the extension should not make a metric worse or push one over its budget. Run it before and after such a change, on an idle machine.
+
 ## Constraints and proposals
 
 In the design, a line marked "Constraint" is a hard rule. Do not deviate from it.

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { ChartColumn, Database, LogOut, MessageSquareHeart, MonitorSmartphone, Sparkles } from 'lucide-react';
 import type { MengLibrary } from '@meng/client';
-import { Button, buttonVariants } from '@meng/ui/components/button';
-import { Spinner } from '@meng/ui/components/spinner';
+import { Button } from '@meng/ui/components/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@meng/ui/components/dropdown-menu';
+import { Logo, Mascot } from '@meng/ui/components/mascot';
 import type { Locale, MessageKey } from '@meng/ui/i18n';
 import type { Route } from './route.ts';
 import { hrefOf, routeOf } from './route.ts';
@@ -13,11 +15,13 @@ import { SessionsScreen } from './screens/sessions.tsx';
 import { WordScreen } from './screens/word.tsx';
 import { WordsScreen } from './screens/words.tsx';
 import { LocaleContext, LocaleSwitch, useLocale, useT } from './locale.tsx';
-import { ErrorNote } from './show.tsx';
+import { ErrorNote, Loading } from './show.tsx';
 import type { Web } from './use.ts';
 import { WebContext, codeOf } from './use.ts';
 
 type Session = { kind: 'loading' } | { kind: 'signed_out'; code: string | null } | { kind: 'signed_in'; email: string | null; admin: boolean };
+
+const SUPPORT_URL = 'https://meng.nguyenhuydong.com/support';
 
 const subscribe = (onChange: () => void) => {
   window.addEventListener('hashchange', onChange);
@@ -25,15 +29,18 @@ const subscribe = (onChange: () => void) => {
 };
 const useRoute = (): Route => routeOf(useSyncExternalStore(subscribe, () => window.location.hash));
 
-const NAV: Array<{ route: Route; label: MessageKey; screens: Route['screen'][] }> = [
-  { route: { screen: 'words' }, label: 'nav.words', screens: ['words', 'word'] },
+/** Every day: the words and the history. Once in a while: the rest, behind the account button. */
+const TABS: Array<{ route: Route; label: MessageKey; screens: Route['screen'][] }> = [
+  { route: { screen: 'words' }, label: 'web.nav.words', screens: ['words', 'word'] },
   { route: { screen: 'history' }, label: 'nav.history', screens: ['history'] },
-  { route: { screen: 'ai' }, label: 'nav.ai', screens: ['ai'] },
-  { route: { screen: 'sessions' }, label: 'nav.sessions', screens: ['sessions'] },
-  { route: { screen: 'data' }, label: 'nav.data', screens: ['data'] },
 ];
-/** Shown only to an account the server answers on the admin routes. */
-const ADMIN_NAV: (typeof NAV)[number] = { route: { screen: 'admin' }, label: 'nav.admin', screens: ['admin'] };
+const MENU: Array<{ route: Route; label: MessageKey; icon: typeof Sparkles }> = [
+  { route: { screen: 'ai' }, label: 'nav.ai', icon: Sparkles },
+  { route: { screen: 'sessions' }, label: 'nav.sessions', icon: MonitorSmartphone },
+  { route: { screen: 'data' }, label: 'web.nav.data', icon: Database },
+];
+/** Shown only to an account that /v1/me calls an admin. */
+const ADMIN_MENU: (typeof MENU)[number] = { route: { screen: 'admin' }, label: 'nav.admin', icon: ChartColumn };
 
 export function App({ meng }: { meng: MengLibrary }) {
   const [session, setSession] = useState<Session>({ kind: 'loading' });
@@ -48,29 +55,19 @@ export function App({ meng }: { meng: MengLibrary }) {
       (error: unknown) => setSession({ kind: 'signed_out', code: codeOf(error) }),
     );
   }, [meng]);
-  const nav = (session.kind === 'signed_in' && session.admin) || route.screen === 'admin' ? [...NAV, ADMIN_NAV] : NAV;
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [route.screen]);
+  const menu = (session.kind === 'signed_in' && session.admin) || route.screen === 'admin' ? [...MENU, ADMIN_MENU] : MENU;
+  const wide = route.screen === 'admin';
 
   return (
     <LocaleContext value={t}>
-      <div data-meng-web className={`isolate mx-auto flex min-h-svh flex-col gap-6 p-4 sm:p-8 ${route.screen === 'admin' && session.kind === 'signed_in' ? 'max-w-6xl' : 'max-w-3xl'}`}>
-        {session.kind === 'loading' && <div className="flex justify-center p-8"><Spinner /></div>}
+      <div data-meng-web className="isolate flex min-h-svh flex-col">
+        {session.kind === 'loading' && <Loading />}
         {session.kind === 'signed_out' && <SignIn meng={meng} code={session.code} onLocale={setLocale} />}
         {session.kind === 'signed_in' && (
           <WebContext value={web}>
-            <header className="flex flex-wrap items-center justify-between gap-3">
-              <nav className="flex flex-wrap gap-1">
-                {nav.map(({ route: target, label, screens }) => (
-                  <a key={label} className={buttonVariants({ variant: screens.includes(route.screen) ? 'secondary' : 'ghost' })} href={hrefOf(target)} data-meng-nav={target.screen}>
-                    {t(label)}
-                  </a>
-                ))}
-              </nav>
-              <div className="flex min-w-0 items-center gap-3">
-                {session.email !== null && <span className="truncate text-sm text-muted-foreground">{session.email}</span>}
-                <LocaleSwitch onChange={setLocale} />
-              </div>
-            </header>
-            <main>
+            <Header route={route} email={session.email} menu={menu} wide={wide} onLocale={setLocale} onSignOut={() => void meng.account.signOut().then(() => signedOut(null), () => signedOut(null))} />
+            <main className={`mx-auto w-full flex-1 px-4 pt-8 pb-20 sm:px-6 ${wide ? 'max-w-6xl' : 'max-w-[760px]'}`}>
               {route.screen === 'words' && <WordsScreen />}
               {route.screen === 'word' && <WordScreen key={route.lemma ?? ''} lemma={route.lemma} />}
               {route.screen === 'history' && <HistoryScreen />}
@@ -86,18 +83,84 @@ export function App({ meng }: { meng: MengLibrary }) {
   );
 }
 
+function Header({ route, email, menu, wide, onLocale, onSignOut }: {
+  route: Route; email: string | null; menu: typeof MENU; wide: boolean; onLocale: (locale: Locale) => void; onSignOut: () => void;
+}) {
+  const t = useT();
+  const initial = (email ?? '?').charAt(0).toLocaleUpperCase();
+  const inMenu = menu.some((item) => item.route.screen === route.screen);
+  return (
+    <header className="sticky top-0 z-10 border-b border-hair bg-paper/92 backdrop-blur-sm">
+      <div className={`mx-auto flex h-15 w-full items-center gap-2 px-4 sm:gap-5 sm:px-6 ${wide ? 'max-w-6xl' : 'max-w-[760px]'}`}>
+        <a href={hrefOf({ screen: 'words' })} className="shrink-0 rounded-md" aria-label="Meng">
+          <Logo height={24} className="max-sm:hidden" />
+          <Logo mark height={28} className="sm:hidden" />
+        </a>
+        <nav className="flex gap-1" aria-label={t('web.nav.label')}>
+          {TABS.map(({ route: target, label, screens }) => {
+            const here = screens.includes(route.screen);
+            return (
+              <a key={label} href={hrefOf(target)} aria-current={here ? 'page' : undefined} data-meng-nav={target.screen}
+                className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-bold text-ink-soft transition-colors hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">
+                {t(label)}
+              </a>
+            );
+          })}
+        </nav>
+        <div className="ml-auto flex items-center gap-2">
+          <LocaleSwitch onChange={onLocale} />
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<button type="button" />} aria-label={t('web.account')} data-meng-account
+              className={`grid size-9 cursor-pointer place-items-center rounded-full text-sm font-extrabold transition-colors outline-none hover:bg-sunk-hover aria-expanded:bg-sunk-hover ${inMenu ? 'bg-ink text-paper hover:bg-ink aria-expanded:bg-ink' : 'bg-sunk text-ink'}`}>
+              {initial}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={8} className="w-64 rounded-xl p-1" data-meng-account-menu>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="grid gap-0 px-2.5 pt-2 pb-1.5">
+                  <span className="text-xs font-bold text-ink-muted">{t('web.signedInAs')}</span>
+                  <span className="truncate text-sm font-semibold text-ink" data-meng-email>{email ?? t('web.account')}</span>
+                </DropdownMenuLabel>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator className="mx-[7px] bg-hair-soft" />
+              {menu.map(({ route: target, label, icon: Icon }) => (
+                <DropdownMenuItem key={label} className="min-h-10 gap-2.5 px-2.5 font-semibold" data-meng-nav={target.screen}
+                  render={<a href={hrefOf(target)} aria-current={route.screen === target.screen ? 'page' : undefined} />}>
+                  <Icon className="text-ink-soft" />{t(label)}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator className="mx-[7px] bg-hair-soft" />
+              <DropdownMenuItem className="min-h-10 gap-2.5 px-2.5 font-semibold" render={<a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" />} data-meng-feedback>
+                <MessageSquareHeart className="text-ink-soft" />{t('web.feedback')}
+              </DropdownMenuItem>
+              <DropdownMenuItem className="min-h-10 gap-2.5 px-2.5 font-semibold" onClick={onSignOut} data-meng-menu-sign-out>
+                <LogOut className="text-ink-soft" />{t('action.signOut')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+    </header>
+  );
+}
+
 function SignIn({ meng, code, onLocale }: { meng: MengLibrary; code: string | null; onLocale: (locale: Locale) => void }) {
   const t = useT();
-  const shown = code === null || code === 'unauthenticated' ? null : code;
+  const expired = code === 'session_expired';
+  const shown = code === null || code === 'unauthenticated' || expired ? null : code;
   return (
-    <section data-meng-screen="sign-in" className="flex flex-col items-start gap-4 py-16">
-      <div className="flex w-full items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold">Meng</h1>
+    <section data-meng-screen="sign-in" className="flex min-h-svh flex-col">
+      <div className="mx-auto flex h-15 w-full max-w-[760px] items-center justify-between px-4 sm:px-6">
+        <Logo height={24} />
         <LocaleSwitch onChange={onLocale} />
       </div>
-      <p className="text-muted-foreground">{t('signIn.intro')}</p>
-      {shown !== null && <ErrorNote code={shown} />}
-      <Button size="lg" onClick={() => void meng.account.signIn()} data-meng-sign-in>{t('action.signInGoogle')}</Button>
+      <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col items-center justify-center gap-4 px-4 pb-24 text-center">
+        <Mascot pose={expired ? 'think' : 'happy'} size={128} />
+        <h1 className="text-[28px] leading-9 font-extrabold text-balance">{t(expired ? 'web.signIn.expiredTitle' : 'web.signIn.title')}</h1>
+        <p className="text-[15px] leading-[22px] text-ink-soft text-pretty" data-meng-error={expired ? code : undefined}>{t(expired ? 'web.signIn.expired' : 'web.signIn.body')}</p>
+        {shown !== null && <div className="w-full text-left"><ErrorNote code={shown} /></div>}
+        <Button size="lg" className="mt-2 h-11 px-6 text-[15px]" onClick={() => void meng.account.signIn()} data-meng-sign-in>{t('action.signInGoogle')}</Button>
+        <p className="max-w-[340px] text-[13px] leading-5 text-ink-muted text-pretty">{t('web.signIn.privacy')}</p>
+      </div>
     </section>
   );
 }

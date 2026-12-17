@@ -103,6 +103,17 @@ test('a quote saved from inside a word may still match inside a word', () => {
   assert.deepEqual(findQuote(text, spot), [6, 8]);
 });
 
+test('a whole-word quote skips its letters inside longer words, then finds the word, also next to accents, marks and letters outside the BMP', () => {
+  const spot = (exact: string, prefix: string, suffix: string): Spot => ({ anchor: { exact, prefix, suffix }, sentence: '', forms: [] });
+  assert.deepEqual(findQuote('aaa aa', spot('aa', 'aaa ', '')), [4, 6]);
+  assert.deepEqual(findQuote('caf\u00e9 vote', spot('vote', 'café ', '')), [5, 9]);
+  assert.equal(findQuote('re\u0301vote', spot('vote', ' ', '')), null);
+  assert.equal(findQuote('\u{1d49c}vote', spot('vote', '', '')), null);
+  assert.deepEqual(findQuote('\u{1d49c} vote', spot('vote', ' ', '')), [3, 7]);
+  assert.equal(findQuote('votes', spot('vote', '', '')), null);
+  assert.deepEqual(findQuote('voté, vote.', spot('vote', ' ', '.')), [6, 10]);
+});
+
 test('a page of 30,000 paragraphs is indexed in linear time', () => {
   const page: Tree = ['body', ...Array.from({ length: 30_000 }, (_, i): Tree => ['p', `Paragraph ${i} says something about the weather today.`])];
   const root = build(page) as unknown as Node;

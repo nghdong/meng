@@ -22,7 +22,7 @@ Preconditions:
 - A signed-in session `$S`. The default seed hides about 3% of lookups, unevenly: the newest 50 hold none and the newest 200 hold two.
 
 - **Open.** `$B/ab.sh $S click '[data-meng-nav="history"]'`, `wait '[data-meng-screen="history"] [data-meng-lookup]'`. `get attr '[data-meng-hidden-switch]' aria-checked` prints `false`, and `get count '[data-meng-hidden="true"]'` prints `0`.
-- **Erase one.** `ID=$($B/ab.sh $S get attr '[data-meng-lookup]' data-meng-lookup)`, `click "[data-meng-erase=\"$ID\"]"`, `wait '[data-meng-erase-confirm]'`, `press Enter`, wait 1500 ms. `get count "[data-meng-lookup=\"$ID\"]"` prints `0`.
+- **Erase one.** `ID=$($B/ab.sh $S get attr '[data-meng-lookup]' data-meng-lookup)`, `click "[data-meng-lookup-toggle=\"$ID\"]"` to open the row, `click "[data-meng-erase=\"$ID\"]"`, `wait '[data-meng-erase-confirm]'`, `press Enter`, wait 1500 ms. `get count "[data-meng-lookup=\"$ID\"]"` prints `0`.
 - **Switch on.** `$B/ab.sh $S click '[data-meng-hidden-switch]'`, wait 1500 ms. `aria-checked` prints `true`, and `get count '[data-meng-hidden="true"]'` is at least `1` once the list is scrolled to the seed's hidden rows.
 - **Evidence.** `$B/shot.sh $S history-erase.png` with the confirmation open.
 
