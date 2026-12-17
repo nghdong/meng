@@ -22,7 +22,9 @@ COPY packages/wire/package.json packages/wire/
 RUN bun install --frozen-lockfile --production --filter @meng/server
 
 FROM oven/bun:1.4.4-slim
-ENV NODE_ENV=production
+# "Release server" passes the version it tags, so /v1/config says which release is running.
+ARG MENG_VERSION=dev
+ENV NODE_ENV=production MENG_VERSION=$MENG_VERSION
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
 COPY --from=deps /app/apps/server/node_modules apps/server/node_modules

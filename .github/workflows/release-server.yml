@@ -66,6 +66,7 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
+          build-args: MENG_VERSION=${{ steps.version.outputs.version }}
           tags: |
             docker.io/nghdong/meng-server:${{ steps.version.outputs.version }}
             docker.io/nghdong/meng-server:${{ github.sha }}
