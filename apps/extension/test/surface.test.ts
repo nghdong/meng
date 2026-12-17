@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Spot } from '../src/content/surface.ts';
-import { EDIT_QUIET_MS, caretAt, editableAt, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
+import { EDIT_QUIET_MS, caretAt, commandLike, editableAt, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
 
 interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -294,4 +294,15 @@ test('the first letter taken belongs to the node that holds it, not to the line 
   const [node, offset] = nodeAt(index, from, false)!;
   assert.deepEqual([(node as unknown as Fake).data, offset], ['Copy message link', 0], 'a drag from the end of "oke anh êi" reads its sentence from the line it took');
   assert.equal((nodeAt(index, 10, true)![0] as unknown as Fake).data, 'oke anh êi', 'as the end of a range, the boundary belongs to the first node');
+});
+
+test('a short clickable line in a short floating layer reads as a command, text to read does not', () => {
+  assert.equal(commandLike('Copy message link', true, 'Copy message link Pin message Delete permanently'), true);
+  assert.equal(commandLike('Copy message link', false, 'Copy message link Pin message'), false, 'a line nobody clicks, such as a caption');
+  assert.equal(commandLike('Copy message link', true, null), false, 'a link in the page, not in a floating layer');
+  assert.equal(commandLike('The quarterly forecast looks pessimistic to me, and the board agreed after a long and heated debate.', true, 'x'), false);
+  assert.equal(commandLike('Read more', true, 'word '.repeat(100)), false, 'a link in a card full of text');
+  assert.equal(commandLike('Read the full story', true, 'Read the full story\nThe merger was approved by regulators after a lengthy review that lasted two years.'), false,
+    'a link over a paragraph in a short card');
+  assert.equal(commandLike('Pin message', true, 'Copy message link\nPin message\nDelete permanently'), true);
 });
