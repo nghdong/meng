@@ -3,6 +3,9 @@ import type { TextQuoteAnchor } from '@meng/domain';
 /** The highlight colors, all fills, so none looks like Meng's underline. */
 export const NOTE_COLORS = ['yellow', 'green', 'blue', 'pink'] as const;
 export type NoteColor = (typeof NOTE_COLORS)[number];
+/** The four washes of Meng 2 (yellow, jade, sky, salmon) as they look on white. The text layer multiplies with the page under it
+ *  (`viewer.css`), so the page's own text stays black under them, and none reads as Meng's underline. */
+export const FILLS: Record<NoteColor, string> = { yellow: '#ffe48c', green: '#c2d6d0', blue: '#c9ddf7', pink: '#facdc1' };
 /** A highlight on one page of a PDF file, with an optional note. Kept on this device only, under the file's fingerprint (`notesKey`).
  *  `start` is where the quote began in the page text when it was made, to sort the highlights of a page. */
 export interface PdfNote { id: string; pageIndex: number; start: number; anchor: TextQuoteAnchor; color: NoteColor; note: string; createdAt: number }

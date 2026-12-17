@@ -2,6 +2,8 @@ import type { ByokChoice, DevicePrefs, DeviceSecrets } from '@meng/client/extens
 import type { ProviderId, RemoteConfig } from '@meng/domain';
 import { DEFAULT_LOCALE, localeOf } from '@meng/ui/i18n';
 import type { PdfNote } from './pages/pdf/notes.ts';
+import type { PdfFileState } from './pages/pdf/file-notes.ts';
+import { fileKey, fileStateOf } from './pages/pdf/file-notes.ts';
 import { inReadingOrder, notesKey, notesOf } from './pages/pdf/notes.ts';
 import type { PdfView } from './pages/pdf/view.ts';
 import { viewKey, viewOf } from './pages/pdf/view.ts';
@@ -60,10 +62,16 @@ export const writeByokKeys = async (keys: Partial<Record<ProviderId, string>>): 
 export const readConfig = async (): Promise<RemoteConfig | null> => (await read<RemoteConfig>(KEYS.config)) ?? null;
 export const readSecrets = async (): Promise<DeviceSecrets> => ({ ...NO_SECRETS, ...(await read<Partial<DeviceSecrets>>(KEYS.secrets)) });
 
-/** PDF highlights and notes stay on this device, keyed by the file's fingerprint. They are not vault data: no sync, no export, and sign-out keeps them. */
+/** PDF highlights and notes stay on this device, keyed by the file's fingerprint, until the reader saves them into the file itself (`pdf/save.ts`).
+ *  They are not vault data: no sync, no export, and sign-out keeps them. */
 export const readPdfNotes = async (fingerprint: string): Promise<PdfNote[]> => notesOf(await read<unknown>(notesKey(fingerprint)));
 export const writePdfNotes = async (fingerprint: string, notes: readonly PdfNote[]): Promise<void> => {
   await chrome.storage.local.set({ [notesKey(fingerprint)]: [...notes].sort(inReadingOrder) });
+};
+/** Whether this device has saved notes into the file, so the next open reads them from the file before showing it. */
+export const readPdfFile = async (fingerprint: string): Promise<PdfFileState | null> => fileStateOf(await read<unknown>(fileKey(fingerprint)));
+export const writePdfFile = async (fingerprint: string, state: PdfFileState): Promise<void> => {
+  await chrome.storage.local.set({ [fileKey(fingerprint)]: state });
 };
 export const readPdfView = async (fingerprint: string): Promise<PdfView> => viewOf(await read<unknown>(viewKey(fingerprint)));
 export const writePdfView = async (fingerprint: string, view: PdfView): Promise<void> => {

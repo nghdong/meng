@@ -16,15 +16,18 @@ import { movesSelection, onSelection } from '../content/surface.ts';
 import type { ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
 import type { RecentFiles, RecentSource } from '@meng/store-idb';
 import { openRecentFiles } from '@meng/store-idb';
-import { readExtensionPrefs, readPdfNotes, readPdfView, readPdfViews, writePdfNotes, writePdfView } from '../storage.ts';
+import { readExtensionPrefs, readPdfFile, readPdfNotes, readPdfView, readPdfViews, writePdfFile, writePdfNotes, writePdfView } from '../storage.ts';
 import { codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
-import type { Menu, Notice, OpenWays } from './pdf/chrome.tsx';
+import type { Menu, Notice, OpenWays, SaveState } from './pdf/chrome.tsx';
 import { Dock, EmptyScreen, LoadScreen, PasswordForm, StatusPill } from './pdf/chrome.tsx';
 import { DOCK, onGreyArea, scrollRun, scrollStep } from './pdf/dock.ts';
 import type { Engine, FindResult, PaneId } from './pdf/engine.ts';
 import { createEngine } from './pdf/engine.ts';
 import type { NoteColor, PdfNote } from './pdf/notes.ts';
 import { joinNotes, notesKey, notesOf } from './pdf/notes.ts';
+import type { FileNote } from './pdf/file-notes.ts';
+import { sameNote, signatureOf } from './pdf/file-notes.ts';
+import { fingerprintOf, placeNotes, readNotes, rewrite, scanFile } from './pdf/save.ts';
 import type { Spot } from './pdf/notes-ui.tsx';
 import { NoteEditor, SelectionToolbar, editorSpot, noteAt, overlaps, paintNotes, spanOf, toolbarSpot } from './pdf/notes-ui.tsx';
 import type { Chapter } from './pdf/outline.ts';
@@ -177,7 +180,10 @@ const progressText = (t: Translate, progress: Progress): string => {
 };
 
 type Handle = FileSystemFileHandle;
-type Loaded = { data: ArrayBuffer; url: string | null; title: string; source: RecentSource<Handle> | null };
+/** The file as it is on disk (`original`, which a save rewrites) and Meng's highlights found in it (`inFile`, null before they are looked for).
+ *  `data` is what the viewer shows: the file without Meng's highlights once they are found, since Meng draws them itself. */
+type Kept = { original: Uint8Array; inFile: FileNote[] | null };
+type Loaded = { data: ArrayBuffer; url: string | null; title: string; source: RecentSource<Handle> | null; kept?: Kept };
 type Load = () => Promise<Loaded>;
 const nameOf = (target: URL): string => decodeURIComponent(target.pathname.split('/').pop() || target.host);
 /** `reopen`: the URL comes from "Gần đây", so when no tab has it open the viewer opens it in a tab of its own instead of asking the user to. */
@@ -209,6 +215,20 @@ const fromHandle = (handle: Handle, ask: boolean): Load => async () => {
 };
 let recentFiles: Promise<RecentFiles<Handle>> | null = null;
 const recentStore = (): Promise<RecentFiles<Handle>> => (recentFiles ??= openRecentFiles<Handle>());
+/** A file this device saved notes into: Meng's highlights are read and taken out before it shows, so they are not drawn twice and the page does not
+ *  open a second time. Any other file shows at once and is read for them after (`readFile`). */
+async function stripKnown(original: Uint8Array): Promise<{ kept: Kept; data: ArrayBuffer } | null> {
+  try {
+    const fingerprint = await fingerprintOf(original);
+    if (fingerprint === null || await readPdfFile(fingerprint) === null) return null;
+    const scanned = await scanFile(original);
+    if (scanned === null) return null;
+    const shown = scanned.notes.length === 0 ? original.slice() : await rewrite(original, scanned.notes, []);
+    return { kept: { original, inFile: scanned.notes }, data: shown.buffer as ArrayBuffer };
+  } catch {
+    return null;
+  }
+}
 
 type Scale = { value: string; percent: number };
 const AUTO: Scale = { value: 'auto', percent: 100 };
@@ -236,7 +256,7 @@ function Viewer() {
   const opens = useRef(0);
   const asking = useRef<((typed: string | null) => void) | null>(null);
   const [locked, setLocked] = useState<{ name: string; wrong: boolean; answer: (typed: string | null) => void } | null>(null);
-  const [error, setError] = useState<{ text: string; retry: Load | null; actions: Array<{ label: string; run: () => void }>; actionsFor?: (code: string) => Array<{ label: string; run: () => void }> } | null>(null);
+  const [error, setError] = useState<{ title?: string; text: string; retry: Load | null; actions: Array<{ label: string; run: () => void }>; actionsFor?: (code: string) => Array<{ label: string; run: () => void }> } | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [page, setPage] = useState(1);
   const [scale, setScale] = useState<Scale>(AUTO);
@@ -275,6 +295,12 @@ function Viewer() {
   const live = useRef<{ engine: Engine | null; notes: PdfNote[]; fingerprint: string | null; pages: number; recentId: string | null }>({ engine: null, notes: [], fingerprint: null, pages: 0, recentId: null });
   live.current.notes = notes;
   const ranges = useRef(new Map<string, Range[]>());
+  /** The file being read, for saving the notes into it. `locked`: a password opened it, and Meng does not write such a file. */
+  const held = useRef<{ kept: Kept; source: RecentSource<Handle> | null; title: string; locked: boolean; fingerprint: string | null; open: number } | null>(null);
+  /** The notes the file itself holds, as `signatureOf` writes them; null until the file has been read for them. */
+  const [inFile, setInFile] = useState<string | null>(null);
+  const [saving, setSaving] = useState<'idle' | 'saving' | { saved: string }>('idle');
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** A highlight to open in the editor once its page has rendered: one just made, or one picked in the sidebar. */
   const pendingOpen = useRef<{ id: string; focus: boolean; scroll: boolean } | null>(null);
 
@@ -420,12 +446,22 @@ function Viewer() {
     setError(null);
     setMenu(null);
     load()
-      .then(async ({ data, url, title: name, source }) => {
+      .then(async ({ data, url, title: name, source, kept: given }) => {
         if (mine !== opens.current) return;
         setProgress({ step: 'opening' });
+        // pdf.js takes the bytes it opens, so the file as it is on disk is kept apart, for a save.
+        let kept: Kept = given ?? { original: new Uint8Array(data.slice(0)), inFile: null };
+        let shown = data;
+        if (given === undefined) {
+          const ready = await stripKnown(kept.original);
+          if (ready !== null) ({ kept, data: shown } = ready);
+        }
+        if (mine !== opens.current) return;
         const made = await engineOf();
-        const doc = await made.open(data, url, name, {
+        let locked = false;
+        const doc = await made.open(shown, url, name, {
           password: (wrong) => new Promise((resolve) => {
+            locked = true;
             if (mine !== opens.current) return resolve(null);
             const answer = (typed: string | null) => {
               asking.current = null;
@@ -468,9 +504,13 @@ function Viewer() {
           live.current.recentId = row.id;
           void recentStore().then((store) => store.put(row)).catch(() => {});
         } else live.current.recentId = null;
+        held.current = { kept, source, title: name, locked, fingerprint, open: mine };
+        setInFile(null);
+        setSaving('idle');
         setNotes(fingerprint === null ? [] : await readPdfNotes(fingerprint));
         channel.current ??= start(made, cards.current);
         await (await channel.current).refresh();
+        if (!locked) void readFile(mine, { url, title: name, source }, actionsFor);
       })
       .catch((thrown: unknown) => {
         if (mine !== opens.current) return;
@@ -485,6 +525,111 @@ function Viewer() {
         setError({ text, retry, actions: [...(actionsFor?.(code) ?? []), ...report], actionsFor });
       });
   };
+  type Again = Pick<Loaded, 'url' | 'title' | 'source'>;
+  /** Meng's highlights already in the file join the notes on this device, and `inFile` learns what the file holds. Found only now, they are taken
+   *  out of what the viewer shows, which opens again on the same page. Reading them is extra: on any failure the file stays as it is. */
+  const readFile = async (mine: number, again: Again, actionsFor?: Actions) => {
+    const file = held.current;
+    const doc = live.current.engine?.document();
+    if (file === null || file.open !== mine || doc === null || doc === undefined) return;
+    try {
+      if (file.kept.inFile === null) {
+        const scanned = await scanFile(file.kept.original);
+        if (scanned === null || mine !== opens.current) return;
+        file.kept.inFile = scanned.notes;
+        if (scanned.notes.length > 0) {
+          const shown = await rewrite(file.kept.original, scanned.notes, []);
+          await takeNotes(mine, file, doc);
+          if (mine !== opens.current) return;
+          show(async () => ({ ...again, data: shown.buffer as ArrayBuffer, kept: file.kept }), actionsFor);
+          return;
+        }
+      }
+      await takeNotes(mine, file, doc);
+    } catch {
+      if (mine === opens.current && file.kept.inFile === null) file.kept.inFile = [];
+    }
+  };
+  const takeNotes = async (mine: number, file: NonNullable<typeof held.current>, doc: PDFDocumentProxy) => {
+    const found = file.kept.inFile ?? [];
+    const read = found.length === 0 ? [] : await readNotes(doc, found, Date.now());
+    const have = file.fingerprint === null ? [] : await readPdfNotes(file.fingerprint);
+    if (mine !== opens.current) return;
+    const fresh = read.filter((one) => !have.some((other) => sameNote(one, other)));
+    const next = [...have, ...fresh];
+    if (fresh.length > 0) {
+      setNotes(next);
+      if (file.fingerprint !== null) await writePdfNotes(file.fingerprint, next);
+    }
+    setInFile(signatureOf(next.filter((one) => read.some((other) => sameNote(one, other) && other.color === one.color && other.note.trim() === one.note.trim()))));
+  };
+  const showSaved = (name: string) => {
+    if (savedTimer.current !== null) clearTimeout(savedTimer.current);
+    setSaving({ saved: name });
+    savedTimer.current = setTimeout(() => setSaving((now) => (typeof now === 'object' ? 'idle' : now)), 2500);
+  };
+  /** Writes the notes into the file: in place for a file picked or dropped on this computer (Chrome asks once to allow it), as a new file
+   *  the reader names for any other, which the next save then writes. The notes stay on this device either way. */
+  const saveToFile = async () => {
+    const file = held.current;
+    const doc = live.current.engine?.document();
+    if (file === null || doc === null || doc === undefined || file.locked || saving === 'saving') return;
+    const notesNow = live.current.notes;
+    const signature = signatureOf(notesNow);
+    setMenu(null);
+    if (signature === inFile) {
+      // Nothing new to write: say where the notes are instead of making the file longer.
+      if (notesNow.length > 0) showSaved(file.title);
+      return;
+    }
+    setError(null);
+    setSaving('saving');
+    try {
+      file.kept.inFile ??= (await scanFile(file.kept.original))?.notes ?? [];
+      const bytes = await rewrite(file.kept.original, file.kept.inFile, await placeNotes(doc, notesNow));
+      const before = file.source?.kind === 'local' ? file.source.handle : null;
+      let handle = before;
+      if (handle !== null && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') handle = null;
+      if (handle === null) {
+        const name = /\.pdf$/i.test(file.title) ? file.title : `${file.title}.pdf`;
+        handle = await window.showSaveFilePicker?.({ suggestedName: name, types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }], excludeAcceptAllOption: true, id: 'meng-pdf' })
+          .catch((thrown: unknown) => { if (thrown instanceof DOMException && thrown.name === 'AbortError') return null; throw thrown; }) ?? null;
+        if (handle === null) return setSaving('idle');
+      }
+      const out = await handle.createWritable();
+      await out.write(bytes as Uint8Array<ArrayBuffer>);
+      await out.close();
+      const scanned = await scanFile(bytes);
+      file.kept = { original: bytes, inFile: scanned?.notes ?? [] };
+      if (handle !== before) {
+        file.source = { kind: 'local', handle };
+        file.title = handle.name;
+        document.title = handle.name;
+        setTitle(handle.name);
+        const row = { id: recentId(file.source, file.fingerprint, handle.name), name: handle.name, source: file.source, fingerprint: file.fingerprint, pages: doc.numPages, openedAt: Date.now() };
+        live.current.recentId = row.id;
+        void recentStore().then((store) => store.put(row)).catch(() => {});
+      }
+      // A file under 1 KB with no ID changes its fingerprint when it grows; its notes follow it.
+      for (const fingerprint of new Set([file.fingerprint, scanned?.fingerprint ?? null])) {
+        if (fingerprint === null) continue;
+        await writePdfFile(fingerprint, { saved: signature });
+        if (fingerprint !== file.fingerprint) await writePdfNotes(fingerprint, notesNow);
+      }
+      setInFile(signature);
+      showSaved(handle.name);
+    } catch (thrown) {
+      setSaving('idle');
+      logError(codeOf(thrown) === 'viewer_save_locked' ? 'viewer_save_locked' : 'viewer_save_failed', 'pdf');
+      setError({ title: t('viewer.saveFailed'), text: t('viewer.saveFailedHint'), retry: null, actions: [{ label: t('viewer.retry'), run: () => { void saveRef.current(); } }] });
+    }
+  };
+  const saveRef = useRef(saveToFile);
+  saveRef.current = saveToFile;
+  const unsaved = inFile !== null && signatureOf(notes) !== inFile;
+  const saveState: SaveState = held.current?.locked === true ? 'locked' : saving === 'saving' ? 'saving' : unsaved ? 'unsaved'
+    : notes.length === 0 ? 'none' : inFile === null ? 'unknown' : 'saved';
+  const inPlace = held.current?.source?.kind === 'local';
   const file = (picked: File | undefined, handle: Promise<FileSystemHandle | null> | null = null) => {
     if (picked === undefined) return;
     show(async () => {
@@ -691,7 +836,10 @@ function Viewer() {
           }
         }
       }
-      if (mod && event.key === 'f') {
+      if (mod && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void saveRef.current();
+      } else if (mod && event.key === 'f') {
         event.preventDefault();
         setFinding(true);
       } else if (mod && (event.key === '=' || event.key === '+')) {
@@ -821,12 +969,14 @@ function Viewer() {
 
   const notice: Notice | null = error !== null ? {
     kind: 'error',
-    text: t(pdf === null ? 'viewer.openFailedFirst' : 'viewer.openFailed'),
+    text: error.title ?? t(pdf === null ? 'viewer.openFailedFirst' : 'viewer.openFailed'),
     hint: error.text,
     onRetry: error.retry === null ? null : () => show(error.retry!, error.actionsFor),
     actions: error.actions,
     onClose: () => setError(null),
-  } : progress === null || pdf === null ? null : progress.step === 'reading' && waiting ? {
+  } : saving === 'saving' ? { kind: 'progress', text: t('viewer.saving'), share: null }
+    : typeof saving === 'object' ? { kind: 'done', text: t('viewer.savedTo', { name: saving.saved }) }
+    : progress === null || pdf === null ? null : progress.step === 'reading' && waiting ? {
     kind: 'warn', text: t('viewer.pageNotReady'), hint: t('viewer.pageNotReadyHint'), count: `${progress.done}/${progress.total}`,
   } : { kind: 'progress', text: progressText(t, progress), share: progressShare(progress), hint: progress.step === 'reading' ? t('viewer.readyPages') : undefined };
   const loading = pdf === null && progress !== null && progress.step !== 'reading';
@@ -867,7 +1017,8 @@ function Viewer() {
       <input ref={picker} type="file" accept="application/pdf" className="sr-only" tabIndex={-1} data-meng-pdf-file onChange={(event) => file(event.target.files?.[0])} />
       <div className="flex min-h-0 flex-1">
         {pdf !== null && sidebar && (
-          <Sidebar key={pdf.fingerprints[0]} pdf={pdf} page={page} chapters={chapters} here={here} notes={notes} onPage={goTo} onChapter={onChapter} onNote={pickNote} t={t} />
+          <Sidebar key={pdf.fingerprints[0]} pdf={pdf} page={page} chapters={chapters} here={here} notes={notes} onPage={goTo} onChapter={onChapter} onNote={pickNote} t={t}
+            save={{ state: saveState, inPlace, onSave: () => { void saveToFile(); } }} />
         )}
         <div ref={reading} className="relative flex min-w-0 flex-1 flex-col" onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
           {toolbar !== null && <SelectionToolbar t={t} spot={toolbar.spot} onColor={(color) => highlight(color, false)} onNote={() => highlight('yellow', true)} />}
@@ -924,7 +1075,7 @@ function Viewer() {
           {notice !== null && pdf !== null && <StatusPill t={t} notice={notice} low={pdf !== null && !dockOpen} step={progress?.step} />}
           {pdf !== null && engine !== null && (
             <Dock t={t} open={dockOpen} engine={engine} pages={pdf.numPages} page={page} chapter={here?.title ?? null} scale={scale} sidebar={sidebar} split={split}
-              finding={finding} found={found} menu={menu} title={title} ways={ways}
+              finding={finding} found={found} menu={menu} title={title} ways={ways} save={{ state: saveState, inPlace, onSave: () => { void saveToFile(); } }}
               onReport={() => { setMenu(null); void reportFromPdf(null); }}
               onSidebar={() => { jump(); setSidebar(!sidebar); }} onPage={goTo} onFind={() => setFinding(true)} onCloseFind={closeFind}
               onMenu={(next) => {
