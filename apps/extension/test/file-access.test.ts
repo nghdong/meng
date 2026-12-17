@@ -27,6 +27,16 @@ test('the settings link opens Meng on chrome://extensions', () => {
 });
 
 test('the content script runs on file pages, so a local page can be looked up once Chrome allows it', () => {
-  const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as { content_scripts: { matches: string[] }[] };
-  assert.deepEqual(manifest.content_scripts.flatMap((script) => script.matches).sort(), ['file:///*', 'http://*/*', 'https://*/*']);
+  const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as { content_scripts: { matches: string[]; js: string[] }[] };
+  const everywhere = manifest.content_scripts.filter((script) => script.js.includes('content.js'));
+  assert.deepEqual(everywhere.flatMap((script) => script.matches).sort(), ['file:///*', 'http://*/*', 'https://*/*']);
+});
+
+test('the subtitle scripts load on YouTube and nowhere else', () => {
+  const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as { content_scripts: { matches: string[]; js: string[]; world?: string; all_frames?: boolean }[] };
+  const video = manifest.content_scripts.filter((script) => !script.js.includes('content.js'));
+  assert.deepEqual(video.map((script) => [script.js, script.matches, script.world ?? 'ISOLATED', script.all_frames ?? false]), [
+    [['youtube.js'], ['https://www.youtube.com/*'], 'ISOLATED', false],
+    [['youtube-page.js'], ['https://www.youtube.com/*'], 'MAIN', false],
+  ]);
 });

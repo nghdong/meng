@@ -330,6 +330,11 @@ const clippersOf = (anchor: Anchor): Element[] => {
   }
   return found;
 };
+/** The box the card stays out of, marked by whoever drew the text (`data-meng-clear`). */
+const clearOf = (anchor: Anchor): Element | null => {
+  const start = anchor.commonAncestorContainer;
+  return (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-clear]') ?? null;
+};
 const viewport = (clippers: Element[]): Viewport =>
   ({ width: window.innerWidth, height: window.innerHeight, clips: clippers.map((clipper) => clipper.getBoundingClientRect()) });
 
@@ -365,13 +370,16 @@ export function bubbleSpot(rect: DOMRect, view: Viewport): { left: number; top: 
 export const pointerIn = (spot: { left: number; top: number }, pointer: { x: number; y: number }): boolean =>
   pointer.x >= spot.left && pointer.x <= spot.left + BUBBLE_BOX && pointer.y >= spot.top && pointer.y <= spot.top + BUBBLE_BOX;
 
-export function cardSpot(rect: DOMRect, width: number, view: Viewport): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
+/** The card opens under its text, or over it when there is no room under. `clear` is a box around the text that the card stays out of: a subtitle on a video, whose other
+ *  line and translation the reader is still reading. There the card opens over the box, on the picture, while there is room for it. */
+export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Box | null = null): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
   if (offScreen(rect, view)) return null;
   const left = Math.min(Math.max(8, rect.left - CARD_INSET), view.width - width - 8);
-  const below = view.height - rect.bottom - 16;
-  const above = rect.top - 16;
-  if (below >= 240 || below >= above) return { left, top: rect.bottom + 8, bottom: null, maxHeight: Math.min(420, below) };
-  return { left, top: null, bottom: view.height - rect.top + 8, maxHeight: Math.min(420, above) };
+  const edge = clear ?? rect;
+  const below = view.height - edge.bottom - 16;
+  const above = edge.top - 16;
+  if (clear === null ? below >= 240 || below >= above : above < 200 && below >= above) return { left, top: edge.bottom + 8, bottom: null, maxHeight: Math.min(420, below) };
+  return { left, top: null, bottom: view.height - edge.top + 8, maxHeight: Math.min(420, above) };
 }
 
 function host(kind: 'popup' | 'bubble'): { element: HTMLElement; root: ShadowRoot; sheet: CSSStyleSheet; place: CSSStyleSheet } {
@@ -422,7 +430,7 @@ export function createPopup(handlers: PopupHandlers) {
   /** Where the meaning line of the last render came from. */
   let shownFrom: 'ai' | 'dictionary' | null = null;
   let swappedAt: number | null = null;
-  let at: { anchor: Anchor; clippers: Element[] } | null = null;
+  let at: { anchor: Anchor; clippers: Element[]; clear: Element | null } | null = null;
   let bubbleAt: { anchor: Anchor; clippers: Element[] } | null = null;
   let t = translator(DEFAULT_LOCALE);
   let tabTimer: ReturnType<typeof setTimeout> | null = null;
@@ -431,10 +439,16 @@ export function createPopup(handlers: PopupHandlers) {
   popup.sheet.replaceSync(popupCss(PAGE_STYLE));
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
 
-  const attach = (element: HTMLElement): void => { if (!element.isConnected) document.documentElement.append(element); };
+  /** A page in fullscreen shows only what lies inside its fullscreen element, so the card and the M go in there with it. A video or a frame in fullscreen draws no
+   *  children, and there they stay on the page. */
+  const home = (): Element => {
+    const full = document.fullscreenElement;
+    return full === null || /^(VIDEO|IFRAME|IMG|CANVAS|EMBED|OBJECT)$/.test(full.tagName) ? document.documentElement : full;
+  };
+  const attach = (element: HTMLElement): void => { if (element.parentNode !== home()) home().append(element); };
   const placeCard = (): void => {
     if (card === null || at === null) return;
-    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers));
+    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), at.clear?.getBoundingClientRect() ?? null);
     if (spot === null) {
       card.style.visibility = 'hidden';
       return;
@@ -466,6 +480,10 @@ export function createPopup(handlers: PopupHandlers) {
   // Capture also hears a scroll inside any scrolling element, which does not bubble.
   window.addEventListener('scroll', follow, { capture: true, passive: true });
   window.addEventListener('resize', follow, { passive: true });
+  document.addEventListener('fullscreenchange', () => {
+    for (const element of [popup.element, bubble.element]) if (element.isConnected) attach(element);
+    follow();
+  });
 
   const trusted = (run: () => void) => (event: Event): void => {
     if (!event.isTrusted) return;
@@ -763,7 +781,7 @@ export function createPopup(handlers: PopupHandlers) {
       if (changed) render();
     },
     open(anchor: Anchor, next: PopupModel): void {
-      at = { anchor, clippers: clippersOf(anchor) };
+      at = { anchor, clippers: clippersOf(anchor), clear: clearOf(anchor) };
       if (model !== null && card !== null) card.classList.remove('enter');
       if (model === null) card = null;
       shownFrom = null;

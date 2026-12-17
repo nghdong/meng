@@ -96,7 +96,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
     account: { signOut: async () => ({ status }) },
   } as never;
   const hub = createHub(meng, {
-    tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {},
+    tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
     ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async () => {}, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
     keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; },
@@ -104,7 +104,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
       pruned.push(pages);
       if (pages !== 'all') assert.deepEqual(await alive(pages[0]!), ['l1']);
     },
-  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
+  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused' } }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const frame = senderOf({ id: 'meng', frameId: 7, tab: { id: 3, windowId: 9 }, url: 'https://story.example/a.html' }, ours);
   assert.deepEqual(frame, { tabId: 3, page: false, frameId: 7, windowId: 9, tab: null });

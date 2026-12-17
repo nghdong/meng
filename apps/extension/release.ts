@@ -126,6 +126,8 @@ export interface Settings { out: string; define: Record<string, string> }
  *  (`MESSAGES`), about 93 KB, and the content script, which runs on every page the user opens, needs a sixth of it. A key the content script names that is
  *  not kept fails the build (`refuseDroppedMessages`): add it here. */
 export const CONTENT_MESSAGES = ['popup.', 'error.', 'failure.', 'provider.', 'action.', 'signIn.again', 'signIn.failedTitle', 'signIn.offlineTitle', 'signIn.refusedTitle'];
+/** The messages `youtube.js` ships: Meng's subtitles on a video, which no other page shows. */
+export const VIDEO_MESSAGES = ['video.'];
 export const keeps = (keep: readonly string[], key: string): boolean => keep.some((one) => (one.endsWith('.') ? key.startsWith(one) : key === one));
 
 const I18N = fileURLToPath(new URL('../../packages/ui/src/i18n.ts', import.meta.url));
@@ -154,12 +156,13 @@ export function droppedMessagesIn(js: string, keep: readonly string[]): string[]
   const built = groups.filter((group) => js.includes(`\`${group}.\${`) || ['"', "'", '`'].some((quote) => js.includes(`${quote}${group}.${quote}`))).map((group) => `${group}.*`);
   return [...named, ...built];
 }
-export function refuseDroppedMessages(js: string, keep: readonly string[]): void {
+export function refuseDroppedMessages(js: string, keep: readonly string[], file = 'content.js'): void {
   const found = droppedMessagesIn(js, keep);
-  if (found.length > 0) throw new Error(`content.js uses messages it does not ship: ${found.join(', ')}. Add them to CONTENT_MESSAGES in apps/extension/release.ts`);
+  const list = keep === VIDEO_MESSAGES ? 'VIDEO_MESSAGES' : 'CONTENT_MESSAGES';
+  if (found.length > 0) throw new Error(`${file} uses messages it does not ship: ${found.join(', ')}. Add them to ${list} in apps/extension/release.ts`);
 }
 
-/** `keep`: for `content.js`, the messages of `@meng/ui/i18n` it ships (`CONTENT_MESSAGES`). */
+/** `keep`: for a content script, the messages of `@meng/ui/i18n` it ships (`CONTENT_MESSAGES`, `VIDEO_MESSAGES`). */
 export const scriptBuild = ({ out, define }: Settings, entry: string, name: string, format: 'iife' | 'es', keep?: readonly string[]): InlineConfig => ({
   configFile: false, logLevel: 'warn', define, publicDir: false, plugins: keep === undefined ? [] : [contentCatalog(keep)],
   build: { outDir: out, emptyOutDir: false, minify: true, sourcemap: false, lib: { entry, formats: [format], name: 'meng', fileName: () => name } },

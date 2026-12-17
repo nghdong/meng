@@ -35,8 +35,12 @@ export interface SurfaceDeps {
   request(request: ContentRequest): Promise<unknown>;
   /** True while the host shows a card of its own, such as the PDF reader's highlight strip or note editor: the hover card does not open over it. */
   busy?(): boolean;
-  /** A lookup's card opens: the host closes its own cards, so one card shows at a time. */
-  onLookup?(): void;
+  /** A lookup's card opens at `anchor`: the host closes its own cards, so one card shows at a time. */
+  onLookup?(anchor: Anchor): void;
+  /** A lookup's card closed. Not called for the hover card of a place looked up before. */
+  onCardClosed?(): void;
+  /** The side panel points at a place that has a range. A host that keeps some of its text hidden (the subtitles of a video) brings the place into view. */
+  onFocus?(range: Range): void;
   /** A web page: this frame's id in its tab (0 for the top frame), and the way to the tab's other frames through the background. The PDF viewer has none. */
   frames?: { self: number; relay(to: number | 'top' | 'all', message: FrameMessage): Promise<unknown> };
   /** When the user last typed in a field or an editor of this frame. */
@@ -53,8 +57,9 @@ export interface SurfaceDeps {
     lookups(): Array<Capture['id']>;
   };
 }
-/** What a frame below the top that started on the user's first selection replays: the M dot for that selection, or the lookup Alt+M asked for. */
-export interface Surfaced extends Channel { offer(pointer?: { x: number; y: number }, clicks?: number): void; lookUpNow(): boolean }
+/** What a frame below the top that started on the user's first selection replays: the M dot for that selection, or the lookup Alt+M asked for.
+ *  `lookUpAt` and `cardOpen` are what a second content script that draws text of its own asks of the surface (`host.ts`). */
+export interface Surfaced extends Channel { offer(pointer?: { x: number; y: number }, clicks?: number): void; lookUpNow(): boolean; lookUpAt(range: Range): void; cardOpen(): boolean }
 
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
 const typing = (target: EventTarget | null): boolean =>
@@ -118,7 +123,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   };
   const lookUp = (capture: Capture, anchor: Anchor, force: boolean, quota = false): void => {
     popup.hideBubble();
-    deps.onLookup?.();
+    deps.onLookup?.(anchor);
     const page = capture.page;
     last = snapshotOf(capture, anchor instanceof Range ? anchor : null, page.kind === 'web' ? page.url : page.url ?? `pdf:${page.fingerprint}`);
     if (anchor instanceof Range) deps.images?.kept(capture.id, anchor);
@@ -161,6 +166,11 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === EXTENSION_RELOADED) fail(RELOADED);
     throw error;
   });
+  const closeCard = (): void => {
+    const looked = card.isOpen() && shown !== null && shown.capture !== null;
+    card.close();
+    if (looked) deps.onCardClosed?.();
+  };
   const act = (action: PopupAction): void => {
     const id = shown?.lookupId ?? null;
     switch (action) {
@@ -176,7 +186,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       case 'discard':
         if (id !== null && streaming.has(id)) discardOnSettle.add(id);
         else if (id !== null) send({ type: 'discard', id: id as Capture['id'] }).then(() => channel.refresh()).catch(() => {});
-        card.close();
+        closeCard();
         lightUp();
         return;
       case 'again':
@@ -235,7 +245,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   };
   const shutCard = (): void => {
     if (!card.isOpen()) return;
-    card.close();
+    closeCard();
     shown = null;
     lightUp();
   };
@@ -286,7 +296,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     state: () => (deps.images === undefined ? marker.state(surface.pageRef()) : { ...marker.state(surface.pageRef()), images: deps.images.lookups() }),
     altM: () => altM(document.activeElement),
     lastLookup: () => last,
-    focus: (lookupId: Parameters<typeof marker.focus>[0]) => { marker.focus(lookupId); },
+    focus: (lookupId: Parameters<typeof marker.focus>[0]) => {
+      const place = marker.focus(lookupId);
+      if (place?.range) deps.onFocus?.(place.range);
+    },
     unfocus: () => { marker.unfocus(); },
   };
   const channel = await openChannel(deps.link, view, { top: deps.top, tabId: deps.tabId, pageKey: pageKeyOf, ...(frames === undefined ? {} : { relay: (to, message) => frames.relay(to, message) }) });
@@ -373,7 +386,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     // Without the shortcut (the user removed it in chrome://extensions/shortcuts), the page sees Alt+M itself.
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat && altM(event.target)) event.preventDefault();
     if (event.key === 'Escape') {
-      card.close();
+      closeCard();
       host?.close();
       lightUp();
       deps.images?.off();
@@ -382,7 +395,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   window.addEventListener('mousedown', (event) => {
     if (!event.isTrusted || popup.contains(event.target) || host?.contains(event.target) === true) return;
     popup.hideBubble();
-    if (card.isOpen()) card.close();
+    if (card.isOpen()) closeCard();
     host?.close();
     if (cardIn !== null) void frames?.relay(cardIn, { kind: 'close_card' }).catch(() => {});
     cardIn = null;
@@ -473,6 +486,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   });
   return Object.assign(channel, {
     offer,
+    lookUpAt,
+    cardOpen: () => card.isOpen(),
     lookUpNow: (): boolean => {
       const now = read();
       if (now === null) return false;

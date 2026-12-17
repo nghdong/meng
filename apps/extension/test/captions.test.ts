@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { CaptionEvent, Sentence } from '../src/content/captions.ts';
+import { pageAddress } from '../src/content/address.ts';
+import { LINE, captionsUrl, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
+
+/** A machine-heard track the way YouTube sends it: lines of `perLine` words, one `segs` entry per word with its offset, and an `aAppend` event after each line.
+ *  A `|` in `text` is a silence of `pauseMs`. Each word takes 300 ms. */
+function heard(text: string, perLine = 6, startMs = 1000, pauseMs = 1200): CaptionEvent[] {
+  const events: CaptionEvent[] = [];
+  let at = startMs;
+  let line: Array<{ utf8: string; at: number }> = [];
+  const flush = (): void => {
+    if (line.length === 0) return;
+    const from = line[0]!.at;
+    events.push({ tStartMs: from, dDurationMs: 4000, segs: line.map((seg, order) => ({ utf8: order === 0 ? seg.utf8 : ` ${seg.utf8}`, ...(order === 0 ? {} : { tOffsetMs: seg.at - from }) })) });
+    events.push({ tStartMs: at, dDurationMs: 2000, aAppend: 1, segs: [{ utf8: '\n' }] });
+    line = [];
+  };
+  for (const token of text.split(/\s+/)) {
+    if (token === '|') {
+      at += pauseMs;
+      continue;
+    }
+    line.push({ utf8: token, at });
+    at += 300;
+    if (line.length === perLine) flush();
+  }
+  flush();
+  return events;
+}
+/** A written track: one event per cue, the whole cue in one `segs` entry, lines parted by a newline. */
+const written = (cues: Array<[number, number, string]>): CaptionEvent[] => cues.map(([from, to, utf8]) => ({ tStartMs: from, dDurationMs: to - from, segs: [{ utf8 }] }));
+const textOf = (sentence: Sentence): string => sentence.units.flatMap((unit) => unit.lines).join(' ');
+
+test('a sentence cut over three caption lines comes back as one sentence, and a line that holds two sentences is parted', () => {
+  const events = heard('The river was low that summer, and the boats stayed tied to the old stone wall. Nobody minded. We walked across the dry bed every evening to buy bread.');
+  const words = wordsOf(events);
+  assert.equal(words.length, 29);
+  assert.ok(punctuated(words));
+  const sentences = sentencesOf(words);
+  assert.deepEqual(sentences.map(textOf), [
+    'The river was low that summer, and the boats stayed tied to the old stone wall.',
+    'Nobody minded.',
+    'We walked across the dry bed every evening to buy bread.',
+  ]);
+  assert.equal(sentences[0]!.from, 1000);
+  assert.equal(sentences[1]!.from, 1000 + 16 * 300);
+});
+
+test('a unit is at most two lines of about 42 characters, broken where a clause ends, and a long sentence takes several units', () => {
+  const words = wordsOf(heard('When the rain finally came, it fell for nine days without a break, and the river that everyone had laughed at in July rose over the wall, through the market, and into the cellar of the bakery where we bought our bread.'));
+  const [sentence] = sentencesOf(words);
+  assert.ok(sentence!.units.length >= 3);
+  for (const unit of sentence!.units) {
+    assert.ok(unit.lines.length <= 2);
+    for (const line of unit.lines) assert.ok(line.length <= LINE + 6, line);
+  }
+  assert.deepEqual(sentence!.units[0]!.lines, ['When the rain finally came,', 'it fell for nine days without a break,']);
+  const articles = sentence!.units.flatMap((unit) => unit.lines).filter((line) => /\b(the|a|of|to|in)$/.test(line));
+  assert.deepEqual(articles, [], 'no line ends on a word that leads the next one');
+  assert.equal(sentence!.units[0]!.from, sentence!.from);
+  assert.equal(sentence!.units.at(-1)!.to, sentence!.to);
+});
+
+test('an abbreviation and a full stop before a lower-case word do not end a sentence; a speaker mark does', () => {
+  const words = wordsOf(heard('We met Dr. Lan at the station e.g. the old one near the bridge >> and who paid for the tickets? >> I did.'));
+  assert.deepEqual(sentencesOf(words).map(textOf), ['We met Dr. Lan at the station e.g. the old one near the bridge', 'and who paid for the tickets?', 'I did.']);
+});
+
+test('what is heard and not said is dropped: [Music], [Applause], (Laughter), music notes; a bleeped word stays', () => {
+  const words = wordsOf(heard('[Music] Good evening everyone. [Applause] That was a [ __ ] long ♪ week.'));
+  assert.equal(words.map((word) => word.text).join(' '), 'Good evening everyone. That was a [ __ ] long week.');
+  const talk = wordsOf(written([[0, 2000, '(Laughter) There is a difference.'], [2000, 4000, '(Music ends)\nIt works (I think) on Mondays.'], [4000, 5000, '(Cười)'], [5000, 7000, 'Cảm ơn (Vỗ tay) các bạn.']]));
+  assert.equal(talk.map((word) => word.text).join(' '), 'There is a difference. It works (I think) on Mondays. Cảm ơn các bạn.', 'a label in round brackets goes, a spoken aside stays');
+});
+
+test('a written cue has no word times: they are spread over the cue by position, and a dash at the start of a line is a speaker', () => {
+  const words = wordsOf(written([[2000, 5000, 'The ferry leaves at six\nand comes back'], [5000, 8000, 'after dark.\n- Is there a later one?'], [8000, 9000, '- No.']]));
+  assert.equal(words[0]!.from, 2000);
+  assert.ok(words[4]!.from > 3000 && words[4]!.from < 4000, 'the fifth word of eight starts past the middle of the cue');
+  assert.equal(words.at(-1)!.to, 9000);
+  const sentences = sentencesOf(words);
+  assert.deepEqual(sentences.map(textOf), ['The ferry leaves at six and comes back after dark.', 'Is there a later one?', 'No.']);
+  assert.ok(sentences[1]!.from >= 5000 && sentences[1]!.from < 8000);
+});
+
+test('short sentences said in one breath show together, and stay apart after a pause or a speaker mark', () => {
+  const together = sentencesOf(wordsOf(heard('Thank you. Thank you very much. | Please sit down.')));
+  assert.deepEqual(together.map(textOf), ['Thank you. Thank you very much.', 'Please sit down.']);
+  const apart = sentencesOf(wordsOf(heard('Ready? >> Yes. >> Go.')));
+  assert.equal(apart.length, 3);
+});
+
+test('a track with no punctuation follows the sentence starts of its translation, at the pause nearest to each', () => {
+  const english = heard('i grew up beside a river | and every summer it almost disappeared | my father kept a small boat there | he never once took it out');
+  const words = wordsOf(english);
+  assert.equal(punctuated(words), false);
+  // The translation's sentences start a little before the second and fourth pauses end: it joined the first two clauses, as a translator would.
+  const starts = [1000, words[13]!.from - 500, words[20]!.from - 300];
+  assert.deepEqual(sentencesOf(words, starts).map(textOf), [
+    'i grew up beside a river and every summer it almost disappeared',
+    'my father kept a small boat there',
+    'he never once took it out',
+  ]);
+  const thanks = wordsOf(heard('and that is where the story ends | thank you | thank you all very much for listening tonight | any questions'));
+  const guide = [1000, thanks[7]!.from + 250, thanks[9]!.from + 250, thanks[17]!.from + 250];
+  assert.deepEqual(sentencesOf(thanks, guide).map(textOf), ['and that is where the story ends', 'thank you', 'thank you all very much for listening tonight', 'any questions'],
+    'two short sentences in a row do not share one pause');
+  assert.deepEqual(sentencesOf(words).map(textOf), [
+    'i grew up beside a river', 'and every summer it almost disappeared', 'my father kept a small boat there', 'he never once took it out',
+  ], 'with no translation to follow, the long pauses part it');
+});
+
+test('a run of more than sixty words with no sentence end is cut at its longest pause', () => {
+  const run = Array.from({ length: 80 }, (_, at) => (at === 41 ? '| word' : 'word')).join(' ');
+  const sentences = sentencesOf(wordsOf(heard(`${run}. And then it ended. It really did end. Yes it did end.`)));
+  assert.equal(sentences[0]!.units.flatMap((unit) => unit.lines).join(' ').split(' ').length, 41);
+});
+
+test('each sentence gets the translation of the same stretch of video, whole, even when the translation is cut at other places', () => {
+  const sentences = sentencesOf(wordsOf(heard('The river was low that summer. Nobody minded at all. We walked across the dry bed every evening to buy bread.')));
+  assert.equal(sentences.length, 3);
+  // The translated track is spread over the original's lines, so its sentence times are off by a few hundred milliseconds.
+  const vietnamese = timedSentences(wordsOf(written([
+    [800, 2900, 'Mùa hè năm ấy nước sông'], [2900, 4500, 'rất cạn. Chẳng ai bận tâm cả.'], [4500, 7900, 'Chiều nào chúng tôi cũng đi bộ qua lòng sông khô để mua bánh mì.'],
+  ])));
+  assert.deepEqual(vietnamese.map((one) => one.text), ['Mùa hè năm ấy nước sông rất cạn.', 'Chẳng ai bận tâm cả.', 'Chiều nào chúng tôi cũng đi bộ qua lòng sông khô để mua bánh mì.']);
+  const joined = withVietnamese(sentences, vietnamese);
+  assert.deepEqual(joined.map((sentence) => sentence.units[0]!.vietnamese), vietnamese.map((one) => one.text));
+});
+
+test('a translation that joins two sentences shows under both, and a long one is dealt out over the units at its commas', () => {
+  const sentences = sentencesOf(wordsOf(heard('The ferry was late again that morning. | So we waited by the gate for a while.')));
+  const both = withVietnamese(sentences, [{ from: 1000, to: sentences[1]!.to, text: 'Sáng hôm đó phà lại trễ, nên chúng tôi đứng chờ ở cổng một lúc.' }]);
+  assert.deepEqual(both.map((sentence) => sentence.units[0]!.vietnamese), Array(2).fill('Sáng hôm đó phà lại trễ, nên chúng tôi đứng chờ ở cổng một lúc.'));
+
+  const [long] = sentencesOf(wordsOf(heard('When the rain finally came, it fell for nine days without a break, and the river that everyone had laughed at in July rose over the wall and into the cellar.')));
+  const text = 'Khi cơn mưa cuối cùng cũng đến, nó rơi suốt chín ngày không ngớt, và con sông mà ai cũng cười nhạo hồi tháng Bảy đã dâng qua bức tường rồi tràn vào hầm chứa.';
+  const [dealt] = withVietnamese([long!], [{ from: long!.from, to: long!.to, text }]);
+  const parts = dealt!.units.map((unit) => unit.vietnamese);
+  assert.equal(parts.join(' '), text);
+  assert.ok(parts.length >= 2 && parts[0]!.endsWith(','), parts[0]!);
+  assert.deepEqual(withVietnamese([long!], []).flatMap((sentence) => sentence.units.map((unit) => unit.vietnamese)), long!.units.map(() => null));
+});
+
+test('the unit on screen: from a little before its first word until the next one, and nothing in a long silence', () => {
+  const units = [{ from: 1000, to: 3000 }, { from: 3200, to: 5000 }, { from: 12_000, to: 13_000 }];
+  assert.equal(unitAt(units, 500), -1);
+  assert.equal(unitAt(units, 900), 0);
+  assert.equal(unitAt(units, 3050), 0, 'held over the short gap');
+  assert.equal(unitAt(units, 3100), 1);
+  assert.equal(unitAt(units, 5600), 1);
+  assert.equal(unitAt(units, 7100), -1);
+  assert.equal(unitAt(units, 11_900), 2);
+  assert.equal(unitAt(units, 13_800), -1);
+  assert.equal(unitAt([], 0), -1);
+});
+
+const ORIGIN = 'https://www.youtube.com';
+const track = (query: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ baseUrl: `${ORIGIN}/api/timedtext?v=abc123XYZ_-&${query}`, languageCode: 'en', translatable: true, ...more });
+test('the track list is the page\'s word: only YouTube\'s own caption address for this video is taken', () => {
+  const list = trackListOf({
+    videoId: 'abc123XYZ_-', live: false,
+    tracks: [
+      track('lang=en&kind=asr', { kind: 'asr' }),
+      { ...track('lang=vi'), languageCode: 'vi' },
+      { ...track('lang=en'), baseUrl: 'https://evil.example/api/timedtext?v=abc123XYZ_-&lang=en' },
+      { ...track('lang=en'), baseUrl: `${ORIGIN}/api/timedtext?v=another&lang=en` },
+      { ...track('lang=en'), baseUrl: `${ORIGIN}/watch?v=abc123XYZ_-` },
+      { languageCode: 'en' }, null, 'x',
+    ],
+  }, ORIGIN);
+  assert.deepEqual(list?.tracks.map((one) => [one.languageCode, one.kind]), [['en', 'asr'], ['vi', null]]);
+  assert.equal(trackListOf({ videoId: 7, tracks: [] }, ORIGIN), null);
+  assert.equal(trackListOf(null, ORIGIN), null);
+  assert.equal(trackListOf({ videoId: 'abc123XYZ_-', tracks: 'no' }, ORIGIN), null);
+});
+
+test('English comes from the written track when there is one; the Vietnamese from the machine-heard one, which YouTube translates by the sentence', () => {
+  const list = trackListOf({ videoId: 'abc123XYZ_-', tracks: [track('lang=en&kind=asr', { kind: 'asr' }), track('lang=en&name=English'), { ...track('lang=ja'), languageCode: 'ja' }] }, ORIGIN)!;
+  const picked = pickTracks(list.tracks)!;
+  assert.equal(picked.english.kind, null);
+  assert.equal(picked.translated?.kind, 'asr');
+  const heardOnly = pickTracks(list.tracks.filter((one) => one.kind === 'asr'))!;
+  assert.equal(heardOnly.english.kind, 'asr');
+  assert.equal(heardOnly.translated, heardOnly.english);
+  const writtenOnly = pickTracks(trackListOf({ videoId: 'abc123XYZ_-', tracks: [track('lang=en-GB', { languageCode: 'en-GB', translatable: false })] }, ORIGIN)!.tracks)!;
+  assert.equal(writtenOnly.english.languageCode, 'en-GB');
+  assert.equal(writtenOnly.translated, null);
+  assert.equal(pickTracks(list.tracks.filter((one) => one.languageCode === 'ja')), null, 'no English, no Meng subtitles');
+  assert.equal(picked.vietnamese, null);
+  const withOwn = trackListOf({ videoId: 'abc123XYZ_-', tracks: [track('lang=en'), track('lang=vi&kind=asr', { languageCode: 'vi', kind: 'asr' }), track('lang=vi', { languageCode: 'vi' })] }, ORIGIN)!;
+  assert.equal(pickTracks(withOwn.tracks)!.vietnamese?.kind, null, 'a Vietnamese track a person wrote comes before YouTube\'s translation');
+});
+
+test('the address to read is the track\'s own, with the proof parameters of the player\'s request and no parameter of the player\'s track', () => {
+  const list = trackListOf({ videoId: 'abc123XYZ_-', tracks: [track('lang=en&kind=asr&signature=S1&expire=9', { kind: 'asr' })] }, ORIGIN)!;
+  const player = `${ORIGIN}/api/timedtext?v=abc123XYZ_-&lang=ja&kind=asr&name=Nihongo&tlang=fr&fmt=json3&pot=PROOF&potc=1&c=WEB&cver=2.1&signature=OTHER`;
+  const english = new URL(captionsUrl(list.tracks[0]!, player, null));
+  assert.deepEqual(Object.fromEntries(english.searchParams), { v: 'abc123XYZ_-', lang: 'en', kind: 'asr', signature: 'S1', expire: '9', pot: 'PROOF', potc: '1', c: 'WEB', cver: '2.1', fmt: 'json3' });
+  assert.equal(new URL(captionsUrl(list.tracks[0]!, player, 'vi')).searchParams.get('tlang'), 'vi');
+});
+
+test('only a watch page of www.youtube.com has a video for Meng: not Shorts, an embed, the home page or another site', () => {
+  assert.equal(watchId('https://www.youtube.com/watch?v=abc123XYZ_-&t=30s&list=PL1'), 'abc123XYZ_-');
+  for (const href of ['https://www.youtube.com/', 'https://www.youtube.com/shorts/abc123XYZ_-', 'https://www.youtube.com/embed/abc123XYZ_-', 'https://www.youtube.com/watch',
+    'https://www.youtube.com/watch?v=a%20b', 'https://m.youtube.com/watch?v=abc123XYZ_-', 'https://example.com/watch?v=abc123XYZ_-', 'not a url']) assert.equal(watchId(href), null, href);
+});
+
+test('a video is one page however it is opened: its lookups are kept under the address with only its id', () => {
+  assert.equal(pageAddress('https://www.youtube.com/watch?v=abc_123-x&t=42s&list=PL1'), 'https://www.youtube.com/watch?v=abc_123-x');
+  assert.equal(pageAddress('https://www.youtube.com/watch?list=PL1&v=abc'), 'https://www.youtube.com/watch?v=abc');
+  assert.equal(pageAddress('https://www.youtube.com/watch?list=PL1'), 'https://www.youtube.com/watch?list=PL1', 'no video, no change');
+  assert.equal(pageAddress('https://www.youtube.com/results?search_query=v'), 'https://www.youtube.com/results?search_query=v');
+  assert.equal(pageAddress('https://story.example/watch?v=abc&t=1'), 'https://story.example/watch?v=abc&t=1', 'other sites keep their address');
+});

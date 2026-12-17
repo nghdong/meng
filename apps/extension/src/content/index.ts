@@ -4,7 +4,9 @@ import { pageKeyOf } from '@meng/domain';
 import { DEFAULT_LOCALE } from '@meng/ui/i18n';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, FrameStart, OcrLayers, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Relayed, Reply, ShortcutNotice } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
+import { pageAddress } from './address.ts';
 import type { FrameMessage } from './frames.ts';
+import { surfaceHost } from './host.ts';
 import { ROOT, imageAt } from './images.ts';
 import type { Layers } from './layers.ts';
 import type { Surfaced } from './page.ts';
@@ -29,7 +31,7 @@ let lastEdit: number | null = null;
 window.addEventListener('input', (event) => { if (event.isTrusted) lastEdit = Date.now(); }, true);
 const relay = (to: number | 'top' | 'all', message: FrameMessage): Promise<unknown> => ask({ type: 'relay', to, message });
 /** The page of a frame Chrome does not show Meng the tab of: its own URL, or its parent's for an `about:blank` or `srcdoc` frame, whose base URL is its parent's. */
-const ownPage = (): PageRef => ({ kind: 'web', url: /^(https?|file):/.test(location.href) ? location.href : document.baseURI, title: document.title });
+const ownPage = (): PageRef => ({ kind: 'web', url: /^(https?|file):/.test(location.href) ? pageAddress(location.href) : document.baseURI, title: document.title });
 
 /** `layers.js` loads on the first Alt+M on an image, or on a page with a lookup made in an image: never on page load otherwise. Images are read in the top frame only. */
 let layers: Layers | null = null;
@@ -66,6 +68,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
     shadow: (element) => (layerRoot !== null && element.localName === ROOT ? layerRoot : null),
   });
   const top = window.top === window;
+  const host = surfaceHost();
   return runSurface({
     surface: {
       ...surface,
@@ -145,7 +148,11 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
     },
     alive,
     request: (request) => ask(request),
+    onLookup: (anchor) => host.guest?.onLookup(anchor),
+    onCardClosed: () => host.guest?.onCardClosed(),
+    onFocus: (range) => host.guest?.onFocus(range),
   }).then((channel) => {
+    if (top) host.surface = channel;
     const pacer = createPacer(() => channel.redraw(), () => document.hidden);
     layersChanged = () => { if (channel.hasMarks()) pacer.changed(); };
     changed = (records) => {

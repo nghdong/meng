@@ -6,7 +6,7 @@ import { openIdbStore } from '@meng/store-idb';
 import { translator } from '@meng/ui/i18n';
 import type { ExtensionPrefs } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
-import { KEYS, appendErrorLog, countMTip, extensionPrefsOf, forgetOcrLayers, pruneOcrPages, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer } from '../storage.ts';
+import { KEYS, appendErrorLog, countMTip, extensionPrefsOf, forgetOcrLayers, pruneOcrPages, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
 import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
@@ -46,6 +46,7 @@ const hub = createHub(meng, {
   },
   savePin: (pinned) => writeExtensionPrefs({ pinned }),
   countMTip,
+  saveVideo: writeVideoPrefs,
   update: () => {
     void chrome.runtime.requestUpdateCheck().then(({ status }) => {
       if (status === 'update_available') chrome.runtime.reload();
