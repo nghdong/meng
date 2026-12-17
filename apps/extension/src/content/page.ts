@@ -10,7 +10,7 @@ import { fieldAnchor, fieldCapture, fieldOf, fieldSpan } from './fields.ts';
 import type { FrameMessage } from './frames.ts';
 import type { Card, GuestHost } from './guest.ts';
 import { frameTokens, guestCard, guestHost, tooSmall } from './guest.ts';
-import type { Regions } from './marks.ts';
+import type { Elsewhere, Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
 import type { Anchor, PopupAction } from './popup.ts';
 import { createPopup, markModel } from './popup.ts';
@@ -50,8 +50,10 @@ export interface SurfaceDeps {
     /** The image under a point that Alt+M would read, or null. */
     at(x: number, y: number): Element | null;
     scan(image: Element): void;
-    /** The selection when it lies in the text read in images, which the document's selection cannot see. */
+    /** The words chosen in the text read in images. Meng keeps that choice itself: a real selection there would let the page read the layer. */
     selected(): Range | null;
+    /** Draws the marks that fall in the text read in images (`Elsewhere`). */
+    paint(sets: Elsewhere): void;
     kept(lookupId: Capture['id'], range: Range): void;
     off(): void;
     lookups(): Array<Capture['id']>;
@@ -74,7 +76,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   let offered: { capture: Capture; anchor: Anchor } | null = null;
   /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. */
   let shown: { capture: Capture | null; lookupId: string | null; anchor: Anchor; range?: Range } | null = null;
-  const marker = createMarker(deps.regions);
+  const marker = createMarker(deps.regions, deps.images === undefined ? undefined : (sets) => deps.images?.paint(sets));
   /** The looked-up place under the pointer. It draws hot, and so does the place whose card is open. */
   let pointed: Capture['id'] | null = null;
   const lightUp = (): void => { marker.light(litLookup(card.isOpen() ? (shown?.lookupId ?? null) as Capture['id'] | null : null, pointed)); };
@@ -313,7 +315,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       const capture = span === null ? null : fieldCapture(field, span, surface.pageRef(), prefs?.snapToWord ?? true);
       return capture === null || span === null ? null : { capture, anchor: fieldAnchor(field, span), quiet: false, editing: true };
     }
-    // The text read in images is in Meng's own shadow root, which the page's selection only sees as its host.
+    // The words chosen in the text read in images are not a selection of the page (`selected`).
     let range = deps.images?.selected() ?? null;
     if (range === null) {
       const selection = document.getSelection();
