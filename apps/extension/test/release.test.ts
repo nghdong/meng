@@ -8,7 +8,7 @@ import { ANTHROPIC_API_URL, GOOGLE_API_URL } from '@meng/providers';
 import { MESSAGES } from '@meng/ui/i18n';
 import { build } from 'vite';
 import type { Manifest } from '../release.ts';
-import { BRAND_ICONS, CONTENT_MESSAGES, DEFAULT_BACKEND, PDF_WORKER, UNPACKED_KEY, buildPlan, droppedMessagesIn, isChromeVersion, builtManifest, distFiles, extensionId, keeps, keptCatalog, loadsRemoteCode, manifestIcons, pagesBuild, refuseDroppedMessages, refusePermissions, refuseRemoteCode, scriptBuild } from '../release.ts';
+import { BRAND_ICONS, buildPlan, builtManifest, CONTENT_MESSAGES, DEFAULT_BACKEND, distFiles, droppedMessagesIn, extensionId, isChromeVersion, keeps, keptCatalog, loadsRemoteCode, localOcr, manifestIcons, OCR_FILES, pagesBuild, PDF_WORKER, refuseDroppedMessages, refusePermissions, refuseRemoteCode, scriptBuild, UNPACKED_KEY } from '../release.ts';
 import { GOOGLE_SOURCE_URLS } from '../src/background/dictionary.ts';
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as Manifest & {
@@ -18,11 +18,19 @@ const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.
 
 const CALLED = [ANTHROPIC_API_URL, GOOGLE_API_URL, ...Object.values(GOOGLE_SOURCE_URLS).map((url) => url('word' as WordKey))].map((url) => `${new URL(url).origin}/*`);
 
-test('the manifest asks for the five permissions of design.md 3.5, never tabs, and host access only to the origins it calls', () => {
-  assert.deepEqual([...manifest.permissions].sort(), ['alarms', 'identity', 'sidePanel', 'storage', 'unlimitedStorage']);
+test('the manifest asks for the eight permissions of design.md 3.5, none with an install warning, never tabs, and host access only to the origins it calls', () => {
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'contextMenus', 'identity', 'offscreen', 'sidePanel', 'storage', 'unlimitedStorage']);
   assert.deepEqual([...manifest.host_permissions].sort(), [...CALLED].sort(), 'the two AI providers and the three dictionary sources, nothing else');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*'], 'only a self-hosted backend is asked for at run time');
-  assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self'; object-src 'self'");
+  assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'", 'WebAssembly for the bundled text reader, and no other source');
+  assert.deepEqual(manifest.web_accessible_resources, [{ resources: ['layers.js'], matches: ['http://*/*', 'https://*/*', 'file:///*'] }], 'only the image layer, which the content script loads');
+  assert.deepEqual((manifest.commands as Record<string, { suggested_key: { default: string } }>)['look-up']?.suggested_key, { default: 'Alt+M' });
+});
+
+test('the text reader ships whole, and the build points its CDN defaults at the package', () => {
+  for (const { source, path } of OCR_FILES) assert.ok(readFileSync(source).length > 1000 && path.startsWith('ocr/'), path);
+  assert.equal(localOcr('const p = "https://cdn.jsdelivr.net/npm/tesseract.js-core@v7";'), 'const p = "/ocr/tesseract.js-core@v7";');
+  for (const { source } of OCR_FILES.filter(({ path }) => path.endsWith('.js'))) assert.equal(loadsRemoteCode(localOcr(readFileSync(source, 'utf8'))), false, source);
 });
 
 const ASK = `export const ask = () => chrome.permissions.request({ origins: ['https://x/*'] });\n`;

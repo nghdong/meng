@@ -1,9 +1,12 @@
 import type { ClientLookupEvent, PageMarks } from '@meng/client';
-import type { PageRef } from '@meng/domain';
+import type { Capture, PageRef } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
-import type { BackgroundNotice, ContentRequest, ExtensionPrefs, FrameStart, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Relayed, Reply } from '../protocol.ts';
+import { DEFAULT_LOCALE } from '@meng/ui/i18n';
+import type { BackgroundNotice, ContentRequest, ExtensionPrefs, FrameStart, OcrLayers, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Relayed, Reply, ShortcutNotice } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
 import type { FrameMessage } from './frames.ts';
+import { ROOT, onScreen } from './images.ts';
+import type { Layers } from './layers.ts';
 import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
 import { createPacer } from './redraw.ts';
@@ -28,6 +31,16 @@ const relay = (to: number | 'top' | 'all', message: FrameMessage): Promise<unkno
 /** The page of a frame Chrome does not show Meng the tab of: its own URL, or its parent's for an `about:blank` or `srcdoc` frame, whose base URL is its parent's. */
 const ownPage = (): PageRef => ({ kind: 'web', url: /^(https?|file):/.test(location.href) ? location.href : document.baseURI, title: document.title });
 
+/** `layers.js` loads on the first Alt+M on images, or on a page with a lookup made in an image: never on page load otherwise. Images are read in the top frame only. */
+let layers: Layers | null = null;
+let loading: Promise<Layers> | null = null;
+let locale = DEFAULT_LOCALE;
+const loadLayers = (surface: ReturnType<typeof textSurface>): Promise<Layers> => (loading ??= (import(/* @vite-ignore */ chrome.runtime.getURL('layers.js')) as Promise<typeof import('./layers.ts')>).then((module) => {
+  layers = module.createLayers({ ask, locale: () => locale, page: () => pageKeyOf(surface.pageRef()), index: () => surface.index() });
+  return layers;
+}));
+const inLayer = (range: Range): boolean => range.startContainer.parentElement?.closest(ROOT) !== null && range.startContainer.parentElement?.closest(ROOT) !== undefined;
+
 /** `first`: what a frame below the top already got from `frame_start`, so its first draw asks the background nothing more. */
 function start(self: number, page: () => PageRef, first: { marks: PageMarks | null; prefs: ExtensionPrefs } | null): Promise<Surfaced> {
   let snapToWord = first?.prefs.snapToWord ?? true;
@@ -37,7 +50,20 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
   const surface = textSurface(() => document.body, page, { snapToWord: () => snapToWord, changed: (records) => changed(records) });
   const top = window.top === window;
   return runSurface({
-    surface,
+    surface: {
+      ...surface,
+      captureSelection: (range): Capture | null => {
+        const capture = surface.captureSelection(range);
+        return capture !== null && layers !== null && inLayer(range) ? layers.patch(capture, range) : capture;
+      },
+    },
+    images: top ? {
+      wants: () => onScreen().some((element) => layers?.fresh(element) ?? true),
+      scan: () => { void loadLayers(surface).then((loaded) => loaded.scan(), () => {}); },
+      kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
+      off: () => layers?.off(),
+      lookups: () => layers?.lookups() ?? [],
+    } : undefined,
     regions: {
       all: () => {
         const index = surface.index();
@@ -63,11 +89,20 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
         prefs = null;
         const loaded = held ?? await ask<ExtensionPrefs>({ type: 'prefs' });
         snapToWord = loaded.snapToWord;
+        locale = loaded.locale;
         return loaded;
       },
       listen: (listener) => chrome.runtime.onMessage.addListener((message, _sender, respond) => {
         const typed = message as { type?: string; prefs?: ExtensionPrefs };
-        if (typed.type === 'prefs_changed' && typed.prefs !== undefined) snapToWord = typed.prefs.snapToWord;
+        if (typed.type === 'prefs_changed' && typed.prefs !== undefined) {
+          snapToWord = typed.prefs.snapToWord;
+          locale = typed.prefs.locale;
+        }
+        const image = message as ShortcutNotice;
+        if (top && image.type === 'ocr_image') {
+          void loadLayers(surface).then((loaded) => loaded.scan(image.frame === 0 ? image.src : ''), () => {});
+          return false;
+        }
         return listener(message, respond);
       }),
       // After the extension reloads, an old content script can still redraw, but its `sendMessage` throws at call time.
@@ -96,9 +131,24 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       if (document.hidden || records.some((record) => !document.head?.contains(record.target) && bringsText(record))) pacer.changed();
     };
     document.addEventListener('visibilitychange', () => pacer.shown());
+    if (top) {
+      // The text of images where the user looked something up comes back over those images, once the page has its marks.
+      const restore = (): void => {
+        if (!channel.hasMarks()) return;
+        const key = pageKeyOf(surface.pageRef());
+        ask<OcrLayers>({ type: 'ocr_layers', page: key }).then(async (kept) => {
+          if (Object.keys(kept).length === 0 || pageKeyOf(surface.pageRef()) !== key) return;
+          (await loadLayers(surface)).restore(kept);
+        }).catch(() => {});
+      };
+      requestIdleCallback(restore, { timeout: 3_000 });
+      restoreLayers = restore;
+    }
     return channel;
   });
 }
+/** Set by the top frame once it runs: brings back the text of images after the URL changes. */
+let restoreLayers = (): void => {};
 
 /** The top frame starts at once, and tells the frames below it when its URL changes, since their lookups belong to its page. */
 function startTop(): void {
@@ -107,7 +157,8 @@ function startTop(): void {
     const moved = (): void => {
       if (location.href === href) return;
       href = location.href;
-      void channel.refresh().catch(() => {});
+      layers?.clear();
+      void channel.refresh().then(() => restoreLayers(), () => {});
       if (document.querySelector('iframe, frame') !== null) void relay('all', { kind: 'page', page: ownPage() }).catch(() => {});
     };
     window.addEventListener('popstate', moved);
@@ -126,12 +177,19 @@ async function startFrame(): Promise<void> {
   let page = told.page;
   const pageOf = (): PageRef => page ?? ownPage();
   let running: Promise<Surfaced> | null = null;
-  const run = (): Promise<Surfaced> => (running ??= start(told.frameId, pageOf, { marks: told.marks, prefs: told.prefs }));
+  // Once running, the frame's own channel answers `alt_m`.
+  let ready = false;
+  const run = (): Promise<Surfaced> => (running ??= start(told.frameId, pageOf, { marks: told.marks, prefs: told.prefs }).then((channel) => {
+    ready = true;
+    return channel;
+  }));
   chrome.runtime.onMessage.addListener((message) => {
     const typed = message as { type?: unknown };
     if (typed.type === 'relay' && ((message as Relayed).message as FrameMessage | undefined)?.kind === 'page') {
       page = ((message as Relayed).message as Extract<FrameMessage, { kind: 'page' }>).page;
       if (running !== null) void running.then((channel) => channel.refresh()).catch(() => {});
+    } else if (typed.type === 'alt_m' && !ready) {
+      void run().then((channel) => { channel.lookUpNow(); }, () => {});
     } else if (typed.type === 'marks_changed' && running === null) {
       const { pages } = message as Extract<BackgroundNotice, { type: 'marks_changed' }>;
       if (pages === 'all' || pages.includes(pageKeyOf(pageOf()))) void run();
@@ -166,10 +224,15 @@ async function startFrame(): Promise<void> {
   const keyup = (event: KeyboardEvent): void => {
     if (event.isTrusted && movesSelection(event.key)) setTimeout(() => { if (selected()) wake((channel) => channel.offer()); }, 0);
   };
+  // Chrome's Alt+M shortcut takes the M, so at Alt the frame tells the background that Alt+M would look its selection up (`alt_m` comes back). The M itself
+  // only reaches the page when the user removed the shortcut.
   const keydown = (event: KeyboardEvent): void => {
-    if (!event.isTrusted || !event.altKey || event.ctrlKey || event.metaKey || event.code !== 'KeyM' || event.repeat || !selected()) return;
-    event.preventDefault();
-    wake((channel) => { channel.lookUpNow(); });
+    if (!event.isTrusted || event.ctrlKey || event.metaKey || event.repeat || !selected()) return;
+    if (event.key === 'Alt' && !event.shiftKey) ask({ type: 'alt_intent', panel: false }).catch(() => {});
+    else if (event.altKey && event.code === 'KeyM') {
+      event.preventDefault();
+      wake((channel) => { channel.lookUpNow(); });
+    }
   };
   window.addEventListener('mouseup', mouseup, true);
   window.addEventListener('keyup', keyup, true);

@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { LookupId, PageKey } from '@meng/domain';
+import type { Sender } from '../src/background/hub.ts';
+import { OCR_TARGETS, createHub, senderOf } from '../src/background/hub.ts';
+import { INTENT_MS, freshIntent } from '../src/background/ocr.ts';
+import type { ReadBlock } from '../src/pages/ocr-read.ts';
+import { LINE_CONFIDENCE, MAX_ZOOM, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
+import type { OcrTarget, Reply } from '../src/protocol.ts';
+import { OCR_PAGES, keepOcrLayer, ocrPagesAfter } from '../src/storage.ts';
+
+const word = (text: string, confidence: number, x0: number, y0 = 10) => ({ text, confidence, bbox: { x0, y0, x1: x0 + 40, y1: y0 + 20 } });
+
+test('Test 39: a target is cropped to the picture, enlarged when small, and skipped when too small to hold text', () => {
+  const picture = { width: 2400, height: 1600 };
+  const crop = cropOf({ x: -50, y: 100, width: 300, height: 120 }, 2, picture)!;
+  assert.deepEqual([crop.x, crop.y, crop.width, crop.height], [0, 200, 500, 240], 'the part off screen is cut, in picture pixels');
+  assert.equal(crop.zoom, MAX_ZOOM);
+  assert.equal(cropOf({ x: 0, y: 0, width: 1200, height: 800 }, 2, picture)!.zoom, 1, 'a picture as large as the screen is not enlarged');
+  assert.equal(cropOf({ x: 10, y: 10, width: 40, height: 100 }, 1, picture), null);
+  assert.equal(cropOf({ x: 1190, y: 10, width: 300, height: 100 }, 1, { width: 1200, height: 800 }), null, 'only 10 pixels of it are on screen');
+});
+
+test('Test 39: Tesseract\'s words become fractions of the image box, and noise is dropped', () => {
+  const crop = cropOf({ x: 100, y: 50, width: 400, height: 200 }, 1, { width: 1200, height: 800 })!;
+  const blocks: ReadBlock[] = [{
+    paragraphs: [
+      { lines: [{ bbox: { x0: 0, y0: 0, x1: 400, y1: 40 }, words: [word('Serendipity', 95, 0), word('|', 96, 60), word('is', 40, 120), word('rare', 90, 160)] }] },
+      { lines: [{ bbox: { x0: 0, y0: 100, x1: 400, y1: 140 }, words: [word('~~', 30, 0, 100), word('xq', 60, 40, 100)] }] },
+    ],
+  }];
+  const text = ocrTextOf(blocks, crop);
+  assert.equal(text.length, 1, 'a paragraph with no line left is dropped');
+  assert.deepEqual(text[0]![0]!.words.map((one) => one.text), ['Serendipity', 'rare'], `no word without a letter, none under ${WORD_CONFIDENCE}`);
+  const [left, top, width, height] = text[0]![0]!.words[0]!.box;
+  assert.deepEqual([left, top, width, height], [0, 0.025, 0.05, 0.05], 'the zoom is undone');
+  assert.ok(LINE_CONFIDENCE > WORD_CONFIDENCE);
+});
+
+test('Test 39: an Alt+M shortcut uses only the fresh intent of its own tab', () => {
+  const intent = { tabId: 4, frameId: 2, page: false, panel: false, at: 1_000 };
+  assert.equal(freshIntent(intent, 4, 1_500), intent);
+  assert.equal(freshIntent(intent, 5, 1_500), null, 'another tab');
+  assert.equal(freshIntent(intent, 4, 1_000 + INTENT_MS), null, 'too old');
+  assert.equal(freshIntent(null, 4, 1_500), null);
+});
+
+test('Test 39: the text kept for a page adds each lookup once, and the oldest pages go first', () => {
+  const text = [[{ box: [0, 0, 1, 0.1] as [number, number, number, number], words: [{ text: 'gadgets', box: [0, 0, 0.2, 0.1] as [number, number, number, number] }] }]];
+  const once = keepOcrLayer({}, 'https://x/a.png', 'l1' as LookupId, text);
+  const twice = keepOcrLayer(once, 'https://x/a.png', 'l1' as LookupId, text);
+  assert.deepEqual(keepOcrLayer(twice, 'https://x/a.png', 'l2' as LookupId, text)['https://x/a.png']!.lookups, ['l1', 'l2']);
+  const index = Object.fromEntries(Array.from({ length: OCR_PAGES }, (_, at) => [`p${at}`, at]));
+  const after = ocrPagesAfter(index, 'new' as PageKey, 10_000);
+  assert.deepEqual(after.dropped, ['p0']);
+  assert.equal(Object.keys(after.index).length, OCR_PAGES);
+  assert.equal(after.index.new, 10_000);
+});
+
+test('Test 39: the background takes the sender\'s frame and window, caps the images read, and forgets the text of images only on a real sign-out', async () => {
+  const intents: Array<[Sender, boolean]> = [];
+  const reads: OcrTarget[][] = [];
+  let forgot = 0;
+  let status = 'leftovers';
+  const meng = { onChange: () => () => {}, account: { signOut: async () => ({ status }) } } as never;
+  const hub = createHub(meng, {
+    tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, update: () => {},
+    logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
+    ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async () => {}, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
+    keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; },
+  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3 }));
+  const ours = { id: 'meng', root: 'chrome-extension://meng/' };
+  const frame = senderOf({ id: 'meng', frameId: 7, tab: { id: 3, windowId: 9 }, url: 'https://story.example/a.html' }, ours);
+  assert.deepEqual(frame, { tabId: 3, page: false, frameId: 7, windowId: 9, tab: null });
+  const send = (message: unknown, sender: Sender) => new Promise<Reply<unknown> | undefined>((resolve) => {
+    if (!hub.message(message, sender, resolve)) setTimeout(() => resolve(undefined), 0);
+  });
+  await send({ type: 'alt_intent', panel: true }, frame);
+  assert.deepEqual(intents, [[frame, true]]);
+  const many = Array.from({ length: 20 }, (_, at) => ({ x: at, y: 0, width: 100, height: 50 }));
+  assert.deepEqual(await send({ type: 'ocr_read', width: 1200, targets: many }, frame), { ok: true, value: [] });
+  assert.equal(reads[0]!.length, OCR_TARGETS);
+  const panel = senderOf({ id: 'meng', url: 'chrome-extension://meng/options.html' }, ours);
+  await send({ type: 'call', method: 'account.signOut', args: [] }, panel);
+  assert.equal(forgot, 0, 'a sign-out that stops on leftovers keeps them');
+  status = 'signed_out';
+  await send({ type: 'call', method: 'account.signOut', args: [] }, panel);
+  assert.equal(forgot, 1);
+});

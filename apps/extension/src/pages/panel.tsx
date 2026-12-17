@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CloudOff, Ellipsis, FileText, Flag, Languages, Lightbulb, Trash, TriangleAlert, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CloudOff, Ellipsis, FileText, Flag, Image as ImageIcon, Languages, Lightbulb, Trash, TriangleAlert, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { HistoryItem, MarkView, PageMarks, PendingSummary } from '@meng/client';
 import type { IgnoreRule, LookupId, Page, PageRef } from '@meng/domain';
@@ -322,8 +322,9 @@ function Panel() {
     void reload();
   };
 
+  const images = new Set<string>(state?.images ?? []);
   const card = (row: Row, onPage: boolean) => (
-    <WordRow key={row.mark.lookupId} t={t} row={row} onPage={onPage} open={open === row.mark.lookupId} flash={flash.has(row.mark.lookupId)} unsynced={signedIn && row.mark.pending && !row.mark.waiting}
+    <WordRow key={row.mark.lookupId} t={t} row={row} onPage={onPage} image={images.has(row.mark.lookupId)} open={open === row.mark.lookupId} flash={flash.has(row.mark.lookupId)} unsynced={signedIn && row.mark.pending && !row.mark.waiting}
       step={step?.lookupId === row.mark.lookupId ? step : null} here={here?.lookupId === row.mark.lookupId ? here : null}
       refOf={(element) => { if (element === null) rows.current.delete(row.mark.lookupId); else rows.current.set(row.mark.lookupId, element); }}
       onToggle={() => toggle(row, onPage)} onStop={() => setStep(null)} onVisit={(index) => visit(row.mark.lookupId, index)} onLookUpHere={lookUpHere} onErase={() => setErasing(row.mark)} onWrong={() => wrongAnswer(row.mark)} />
@@ -455,8 +456,8 @@ function Panel() {
 }
 
 /** One lookup. Closed it is the word and its meaning; open it carries the rest, one row at a time. */
-function WordRow({ t, row, onPage, open, flash, unsynced, step, here, refOf, onToggle, onStop, onVisit, onLookUpHere, onErase, onWrong }: {
-  t: Translate; row: Row; onPage: boolean; open: boolean; flash: boolean; unsynced: boolean; step: Step | null; here: Step | null;
+function WordRow({ t, row, onPage, image, open, flash, unsynced, step, here, refOf, onToggle, onStop, onVisit, onLookUpHere, onErase, onWrong }: {
+  t: Translate; row: Row; onPage: boolean; image: boolean; open: boolean; flash: boolean; unsynced: boolean; step: Step | null; here: Step | null;
   refOf: (element: HTMLElement | null) => void; onToggle: () => void; onStop: () => void; onVisit: (index: number) => void; onLookUpHere: (step: Step) => void; onErase: () => void; onWrong: () => void;
 }) {
   const { mark, others, lookedUp } = row;
@@ -490,6 +491,12 @@ function WordRow({ t, row, onPage, open, flash, unsynced, step, here, refOf, onT
           <Meaning t={t} mark={mark} gloss={gloss} open={open} clamp={!shown} />
         </button>
         <div className="flex items-center gap-1 pr-3 text-ink-muted">
+          {image && (
+            <Tooltip>
+              <TooltipTrigger render={<span className="flex" />} aria-label={t(onPage ? 'panel.image' : 'panel.imageHint')} data-meng-image={mark.lookupId}><ImageIcon size={14} /></TooltipTrigger>
+              <TooltipContent side="left" className="max-w-56">{t(onPage ? 'panel.image' : 'panel.imageHint')}</TooltipContent>
+            </Tooltip>
+          )}
           {unsynced && (
             <Tooltip>
               <TooltipTrigger render={<span className="flex" />} aria-label={t('panel.notSynced')} data-meng-unsynced><CloudOff size={14} /></TooltipTrigger>

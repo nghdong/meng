@@ -30,6 +30,7 @@ async function opened(options: { marks?: MarkView[]; ignored?: boolean; top?: bo
     notify: () => { world.notices++; },
   };
   const view: View = {
+    altM: () => {},
     page: () => world.page,
     draw: (marks) => { world.draws.push(marks); },
     state: () => ({ page: world.page, places: world.shown, focused: null }),

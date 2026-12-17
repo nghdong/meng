@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import type { Manifest } from './release.ts';
-import { BRAND_ICONS, CONTENT_MESSAGES, PDF_WORKER, buildPlan, builtManifest, extensionId, distFiles, manifestIcons, pagesBuild, refuseDroppedMessages, refusePermissions, refuseRemoteCode, scriptBuild } from './release.ts';
+import { BRAND_ICONS, CONTENT_MESSAGES, OCR_FILES, PDF_WORKER, buildPlan, builtManifest, extensionId, distFiles, localOcr, manifestIcons, pagesBuild, refuseDroppedMessages, refusePermissions, refuseRemoteCode, scriptBuild } from './release.ts';
 
 /** `bun apps/extension/build.ts [--store] [--version <x.y.z>] [--backend <url>] [--dictionary <url>] [--key <file>] [--probe] [--out <dir>]`.
  *  With no flag: the build to load unpacked, against the project's server, in `dist/`, with the id that server lets sign in.
@@ -39,9 +39,16 @@ mkdirSync(out, { recursive: true });
 const settings = { out, define };
 await build(scriptBuild(settings, join(here, 'src/content/index.ts'), 'content.js', 'iife', CONTENT_MESSAGES));
 await build(scriptBuild(settings, join(here, 'src/background/index.ts'), 'background.js', 'es'));
+await build(scriptBuild(settings, join(here, 'src/content/layers.ts'), 'layers.js', 'es'));
 const optionsOnly = new Set<string>();
-await build(pagesBuild(settings, join(here, 'src/pages'), ['panel', 'options', 'viewer', 'report', 'quick', ...(plan.probe ? ['probe'] : [])], optionsOnly));
+await build(pagesBuild(settings, join(here, 'src/pages'), ['panel', 'options', 'viewer', 'report', 'quick', 'ocr', ...(plan.probe ? ['probe'] : [])], optionsOnly));
 copyFileSync(PDF_WORKER.source, join(out, PDF_WORKER.path));
+mkdirSync(join(out, 'ocr'), { recursive: true });
+for (const { source, path } of OCR_FILES) {
+  if (path.endsWith('.js')) writeFileSync(join(out, path), localOcr(readFileSync(source, 'utf8')));
+  else copyFileSync(source, join(out, path));
+}
+for (const { path, bytes } of distFiles(out)) if (/\.(m?js|html)$/.test(path) && Buffer.from(bytes).includes('cdn.jsdelivr.net')) writeFileSync(join(out, path), localOcr(Buffer.from(bytes).toString('utf8')));
 cpSync(join(here, '_locales'), join(out, '_locales'), { recursive: true });
 for (const icon of manifestIcons(manifest)) {
   mkdirSync(dirname(join(out, icon)), { recursive: true });

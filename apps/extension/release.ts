@@ -71,6 +71,17 @@ export function manifestIcons(manifest: Manifest): string[] {
   return [...new Set([...Object.values(icons), ...Object.values(action.default_icon ?? {})])];
 }
 
+/** Tesseract's worker, its WebAssembly core with SIMD and LSTM only (Chrome 120 has both), and the English model, copied into `ocr/` so the offscreen document
+ *  fetches nothing. Their defaults point at a CDN: `localOcr` rewrites those addresses to the extension's own folder, so no build can load remote code. */
+const resolveIn = (pkg: string, file: string): string => fileURLToPath(import.meta.resolve(`${pkg}/${file}`));
+export const OCR_FILES = [
+  { source: resolveIn('tesseract.js', 'dist/worker.min.js'), path: 'ocr/worker.min.js' },
+  { source: resolveIn('tesseract.js-core', 'tesseract-core-simd-lstm.js'), path: 'ocr/tesseract-core-simd-lstm.js' },
+  { source: resolveIn('tesseract.js-core', 'tesseract-core-simd-lstm.wasm'), path: 'ocr/tesseract-core-simd-lstm.wasm' },
+  { source: resolveIn('@tesseract.js-data/eng', '4.0.0_best_int/eng.traineddata.gz'), path: 'ocr/eng.traineddata.gz' },
+];
+export const localOcr = (text: string): string => text.replaceAll('https://cdn.jsdelivr.net/npm/', '/ocr/');
+
 export const PDF_WORKER = { source: fileURLToPath(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), path: 'pdf.worker.min.mjs' };
 
 export function optionsChunks(options: string, optionsOnly: Set<string>): Plugin {

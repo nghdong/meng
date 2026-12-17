@@ -1,6 +1,6 @@
 import type { PageMarks } from '@meng/client';
 import type { LookupId, PageKey, PageRef } from '@meng/domain';
-import type { BackgroundNotice, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, Relayed, SurfaceNotice } from '../protocol.ts';
+import type { BackgroundNotice, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, Relayed, ShortcutNotice, SurfaceNotice } from '../protocol.ts';
 import type { FrameMessage, LocalView } from './frames.ts';
 import { topFrames } from './frames.ts';
 
@@ -19,6 +19,8 @@ export interface View {
   unfocus(): void;
   lookUpHere(lookupId: PageState['places'][number]['lookupId'], occurrence: number): void;
   lastLookup(): LookupSnapshot | null;
+  /** Chrome's Alt+M shortcut fired while the user was in this frame. */
+  altM(): void;
 }
 /** `relay` reaches the other frames of a web page's tab through the background; the PDF viewer has none. Through it the top frame gathers the places of
  *  every frame for the side panel (`topFrames`), and a frame below the top tells the top frame about its places instead of telling the panel. */
@@ -67,7 +69,7 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
     if ((around.top || relay !== undefined) && JSON.stringify(view.state().places) !== before) notify();
   };
   link.listen((message, respond) => {
-    const typed = message as BackgroundNotice | PanelRequest | { type?: unknown };
+    const typed = message as BackgroundNotice | PanelRequest | ShortcutNotice | { type?: unknown };
     switch (typed.type) {
       case 'marks_changed': {
         const { pages } = typed as Extract<BackgroundNotice, { type: 'marks_changed' }>;
@@ -123,6 +125,11 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
           done.add(asked.requestId);
           view.lookUpHere(asked.lookupId, asked.occurrence);
         }
+        return false;
+      }
+      case 'alt_m': {
+        const { tabId } = typed as Extract<ShortcutNotice, { type: 'alt_m' }>;
+        if (tabId === undefined || around.tabId === null || around.tabId === tabId) view.altM();
         return false;
       }
       default:

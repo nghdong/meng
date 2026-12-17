@@ -4,5 +4,8 @@
   },
   "commandQuick": {
     "message": "Open quick lookup: look up the word or sentence you just copied"
+  },
+  "commandLookUp": {
+    "message": "Look up the selection, open the side panel, or read the text in images"
   }
 }
