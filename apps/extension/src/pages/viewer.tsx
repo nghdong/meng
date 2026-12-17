@@ -24,9 +24,9 @@ import { DOCK, onGreyArea, scrollRun, scrollStep } from './pdf/dock.ts';
 import type { Engine, FindResult, PaneId } from './pdf/engine.ts';
 import { createEngine } from './pdf/engine.ts';
 import type { NoteColor, PdfNote } from './pdf/notes.ts';
-import { notesKey, notesOf } from './pdf/notes.ts';
+import { joinNotes, notesKey, notesOf } from './pdf/notes.ts';
 import type { Spot } from './pdf/notes-ui.tsx';
-import { NoteEditor, SelectionToolbar, editorSpot, noteAt, paintNotes, toolbarSpot } from './pdf/notes-ui.tsx';
+import { NoteEditor, SelectionToolbar, editorSpot, noteAt, overlaps, paintNotes, spanOf, toolbarSpot } from './pdf/notes-ui.tsx';
 import type { Chapter } from './pdf/outline.ts';
 import { chapterAt, chaptersOf } from './pdf/outline.ts';
 import type { Recent } from './pdf/recent.ts';
@@ -46,7 +46,9 @@ const ask = async <T,>(message: unknown): Promise<T> => {
   if (!reply.ok) throw reply.error;
   return reply.value;
 };
-const start = async (engine: Engine): Promise<Channel> => {
+/** The reader's own cards (the highlight strip and the note editor) and Meng's lookup card take turns: one shows at a time. */
+type Cards = { busy(): boolean; onLookup(): void };
+const start = async (engine: Engine, cards: Cards): Promise<Channel> => {
   snapToWord = (await readExtensionPrefs()).snapToWord;
   chrome.storage.onChanged.addListener(() => { void readExtensionPrefs().then((prefs) => { snapToWord = prefs.snapToWord; }); });
   const tab = await chrome.tabs.getCurrent();
@@ -74,6 +76,8 @@ const start = async (engine: Engine): Promise<Channel> => {
     },
     alive: () => chrome.runtime?.id !== undefined,
     request: (request) => ask(request),
+    busy: cards.busy,
+    onLookup: cards.onLookup,
   });
 };
 
@@ -254,8 +258,20 @@ function Viewer() {
   const [panePages, setPanePages] = useState<[number, number]>([1, 1]);
   const secondStart = useRef(1);
   const [notes, setNotes] = useState<PdfNote[]>([]);
-  const [toolbar, setToolbar] = useState<{ spot: Spot; quote: NonNullable<ReturnType<Engine['quote']>> } | null>(null);
+  const [toolbar, setToolbar] = useState<{ spot: Spot; quote: NonNullable<ReturnType<Engine['quote']>>; range: Range } | null>(null);
   const [editing, setEditing] = useState<{ id: string; spot: Spot; focus: boolean } | null>(null);
+  /** A highlight clicked on the page: one with a note opens its editor, one without shows the strip for it (colors, Ghi chú, delete). */
+  const [picked, setPicked] = useState<{ id: string; spot: Spot } | null>(null);
+  const busy = useRef(false);
+  busy.current = toolbar !== null || picked !== null || editing !== null;
+  const cards = useRef<Cards>({
+    busy: () => busy.current,
+    onLookup: () => {
+      setToolbar(null);
+      setPicked(null);
+      setEditing(null);
+    },
+  });
   const live = useRef<{ engine: Engine | null; notes: PdfNote[]; fingerprint: string | null; pages: number; recentId: string | null }>({ engine: null, notes: [], fingerprint: null, pages: 0, recentId: null });
   live.current.notes = notes;
   const ranges = useRef(new Map<string, Range[]>());
@@ -289,7 +305,6 @@ function Viewer() {
     if (range !== undefined) setEditing({ id, spot: editorSpot(range.getBoundingClientRect()), focus });
   }, []);
   /** A highlight clicked on the page: one with a note opens its editor, one without shows the strip for it (colors, Ghi chú, delete). */
-  const [picked, setPicked] = useState<{ id: string; spot: Spot } | null>(null);
   const openNote = useCallback((id: string) => {
     const note = live.current.notes.find((one) => one.id === id);
     const range = ranges.current.get(id)?.[0];
@@ -454,7 +469,7 @@ function Viewer() {
           void recentStore().then((store) => store.put(row)).catch(() => {});
         } else live.current.recentId = null;
         setNotes(fingerprint === null ? [] : await readPdfNotes(fingerprint));
-        channel.current ??= start(made);
+        channel.current ??= start(made, cards.current);
         await (await channel.current).refresh();
       })
       .catch((thrown: unknown) => {
@@ -717,7 +732,7 @@ function Viewer() {
       const range = selection.getRangeAt(0);
       const beside = event instanceof MouseEvent && event.detail >= 2 && !onSelection(range.getClientRects(), event.clientX, event.clientY);
       const quote = beside ? null : engine.quote(range);
-      setToolbar(quote === null ? null : { spot: toolbarSpot(endRect(range)), quote });
+      setToolbar(quote === null ? null : { spot: toolbarSpot(endRect(range)), quote, range: range.cloneRange() });
     }, 0);
     const down = (event: MouseEvent) => {
       if (!inside(event.target, '[data-meng-note-toolbar]')) {
@@ -751,13 +766,20 @@ function Viewer() {
       for (const box of boxes) box?.removeEventListener('scroll', scrolled);
     };
   }, [engine, openNote, split]);
+  /** A selection over highlights already there joins them into one, so no highlight hides under another with its note out of reach. */
   const highlight = (color: NoteColor, withNote: boolean) => {
     if (toolbar === null) return;
-    const note: PdfNote = { id: crypto.randomUUID(), ...toolbar.quote, color, note: '', createdAt: Date.now() };
+    const under = live.current.notes.flatMap((one) => {
+      const hit = one.pageIndex === toolbar.quote.pageIndex ? (ranges.current.get(one.id) ?? []).filter((range) => overlaps(range, toolbar.range)) : [];
+      return hit.length === 0 ? [] : [{ note: one, hit }];
+    });
+    const quote = under.length === 0 ? toolbar.quote : engine?.quote(spanOf(toolbar.range, under.flatMap((one) => one.hit))) ?? toolbar.quote;
+    const covered = under.map((one) => one.note);
+    const note = joinNotes({ id: crypto.randomUUID(), ...quote, color, note: '', createdAt: Date.now() }, covered);
     document.getSelection()?.removeAllRanges();
     setToolbar(null);
     if (withNote) pendingOpen.current = { id: note.id, focus: true, scroll: false };
-    saveNotes([...live.current.notes, note]);
+    saveNotes([...live.current.notes.filter((one) => !covered.includes(one)), note]);
   };
   const editNote = (id: string, patch: Partial<Pick<PdfNote, 'color' | 'note'>>) =>
     saveNotes(live.current.notes.map((one) => (one.id === id ? { ...one, ...patch } : one)));

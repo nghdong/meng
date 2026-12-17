@@ -78,6 +78,19 @@ export function noteAt(ranges: ReadonlyMap<string, readonly Range[]>, x: number,
   return null;
 }
 
+/** Whether two ranges share some text: touching ends do not count. */
+export const overlaps = (a: Range, b: Range): boolean =>
+  a.compareBoundaryPoints(Range.END_TO_START, b) < 0 && a.compareBoundaryPoints(Range.START_TO_END, b) > 0;
+/** The smallest range over `range` and every one of `others`. */
+export function spanOf(range: Range, others: readonly Range[]): Range {
+  const span = range.cloneRange();
+  for (const other of others) {
+    if (other.compareBoundaryPoints(Range.START_TO_START, span) < 0) span.setStart(other.startContainer, other.startOffset);
+    if (other.compareBoundaryPoints(Range.END_TO_END, span) > 0) span.setEnd(other.endContainer, other.endOffset);
+  }
+  return span;
+}
+
 function Swatch({ color, label, pressed, onPick }: { color: NoteColor; label: string; pressed?: boolean; onPick: (color: NoteColor) => void }) {
   return (
     <button type="button" aria-label={label} title={label} aria-pressed={pressed} data-meng-note-color={color}
