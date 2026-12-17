@@ -189,10 +189,19 @@ function Chart({ overview }: { overview: AdminOverview }) {
           )}
         </div>
       </div>
-      <div className="ml-10 flex text-[11px] text-ink-muted" aria-hidden>
-        {buckets.map((bucket, index) => (
-          <span key={bucket.start} className="flex-1 truncate text-center">{(buckets.length - 1 - index) % every === 0 ? label(bucket) : ''}</span>
-        ))}
+      <div className="relative ml-10 h-4 text-[11px] text-ink-muted" aria-hidden>
+        {buckets.map((bucket, index) => {
+          const fromEnd = buckets.length - 1 - index;
+          if (fromEnd % every !== 0) return null;
+          return (
+            <span
+              key={bucket.start} className={`absolute top-0 -translate-x-1/2 whitespace-nowrap ${fromEnd % (every * 2) === 0 ? '' : 'max-sm:hidden'}`}
+              style={{ left: `${((index + 0.5) / buckets.length) * 100}%` }}
+            >
+              {label(bucket)}
+            </span>
+          );
+        })}
       </div>
     </div>
   );
@@ -224,11 +233,11 @@ function People({ list, overview }: { list: ReturnType<typeof usePaged<AdminUser
         {overview !== null && <span className="text-xs text-ink-muted">{t('admin.users.count', { count: n(overview.accounts.total) })}</span>}
       </div>
       {list.items.length > 0 && (
-        <div className="-mx-4 overflow-x-auto">
+        <div className="relative -mx-4 overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-hair text-left text-xs text-ink-soft">
-                <th className="px-4 py-2 font-medium">{t('admin.col.person')}</th>
+                <th className="sticky left-0 z-[1] bg-surface px-4 py-2 font-medium">{t('admin.col.person')}</th>
                 <th className="px-2 py-2 font-medium">{t('admin.col.active')}</th>
                 <th className="px-2 py-2 text-right font-medium">{t('admin.col.lookups')}</th>
                 <th className="px-2 py-2 font-medium"><span className="sr-only">{t('admin.col.series')}</span></th>
@@ -254,7 +263,7 @@ function PersonRow({ person, overview, top }: { person: AdminUser; overview: Adm
   const limit = overview?.personalPerDay ?? null;
   return (
     <tr className="border-b border-hair-soft align-middle last:border-0 hover:bg-paper/60" data-meng-person={person.user}>
-      <td className="max-w-64 px-4 py-2.5">
+      <td className="sticky left-0 z-[1] max-w-36 bg-surface px-4 py-2.5 sm:max-w-64">
         <div className="truncate font-medium" title={person.email ?? undefined}>{person.email ?? t('admin.user.noEmail')}</div>
         <div className="text-xs text-ink-muted">{t('admin.user.joined', { when: ago(t, person.joinedAt, overview?.now) })}</div>
       </td>

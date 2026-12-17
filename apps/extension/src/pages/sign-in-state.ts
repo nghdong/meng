@@ -7,7 +7,7 @@ export type SignIn =
   | { kind: 'idle' }
   | { kind: 'confirm'; brought: number; kept: number }
   | { kind: 'opening' | 'google' | 'connecting'; since: number; brought: number }
-  | { kind: 'done'; email: string | null; brought: number }
+  | { kind: 'done'; email: string | null; brought: number; kept?: number }
   | { kind: 'refused'; email: string | null }
   | { kind: 'failed'; code: string; extensionId: string | null };
 

@@ -129,7 +129,8 @@ export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView 
   const notice = model.state === 'error' && model.error !== null ? noticeOf(model.error, model.fallbacks, t) : null;
   const lastFallback = model.fallbacks?.at(-1);
   const backup = lastFallback !== undefined && lastFallback.to !== null && notice?.text !== 'popup.keysFailed' ? { from: lastFallback.from, to: lastFallback.to } : null;
-  const offline = model.error?.code === 'offline';
+  // Offline, or with the extension reloaded under the page, the details, again and discard icons can do nothing: only the word and the notice show.
+  const offline = model.error?.code === 'offline' || model.error?.code === EXTENSION_RELOADED;
   const base = { phonetic: entry?.phonetic ?? null, notice, backup };
   if (model.mode === 'passage') {
     const body = partOf(model, 'translation');

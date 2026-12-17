@@ -108,7 +108,7 @@ function importEntity(vault: VaultTx, incoming: ImportEntity, rules: VaultRules,
   }
   const written = stamped(vault, puts, now);
   if (!fits(vault, rules, growthOf(vault, written))) return { status: 'rejected', code: 'vault_full' };
-  for (const entity of written) write(vault, entity, (lookup) => vault.putLookup(lookup, { keys: deriveKeys(captureOf(lookup)), raw: null }));
+  for (const entity of written) write(vault, entity, (lookup) => vault.putLookup(lookup, { keys: deriveKeys(captureOf(lookup)), raw: null, keptAt: keptAtOf(lookup.capturedAt, now) }));
   return { status: 'added', entities: written };
 }
 
@@ -162,7 +162,9 @@ function write(vault: VaultTx, entity: Entity, putLookup: (lookup: Lookup) => vo
   }
 }
 
-export function commitDraft(tx: Tx, owner: UserId, draft: LookupDraft, rules: VaultRules, now: Timestamp): { verdict: DraftVerdict; entities: Entity[] } {
+/** `witnessed`: the lookup runs in this request (`runLookup`), so it was made now, whatever the device clock says. A draft pushed later
+ *  was made at its `capturedAt`, never after it reached the server. */
+export function commitDraft(tx: Tx, owner: UserId, draft: LookupDraft, rules: VaultRules, now: Timestamp, witnessed = false): { verdict: DraftVerdict; entities: Entity[] } {
   const account = tx.accounts.account(owner);
   if (account === null) throw new Error(`no account ${owner}`);
   const vault = tx.vault(owner);
@@ -205,11 +207,14 @@ export function commitDraft(tx: Tx, owner: UserId, draft: LookupDraft, rules: Va
       lookupId: id, at: now, day: dayOf(now), principal: { kind: 'user', quota: account.quota }, receipt: byok, contract: result.contract, outcome: 'completed', units: 0,
     }, rules.knownModels);
   }
-  for (const entity of written) write(vault, entity, (value) => vault.putLookup(value, { keys, raw }));
+  const keptAt = witnessed ? now : keptAtOf(capture.capturedAt, now);
+  for (const entity of written) write(vault, entity, (value) => vault.putLookup(value, { keys, raw, keptAt }));
   trimLookups(vault, rules, now);
   return { verdict: { id, status: 'saved' }, entities: written };
 }
 
+/** A device clock ahead of the server cannot place a lookup after the moment it arrived. */
+const keptAtOf = (capturedAt: Timestamp, now: Timestamp): Timestamp => Math.min(capturedAt, now) as Timestamp;
 /** More than `BATCH.entities`, so one import request is trimmed in its own write. A vault far over the cap shrinks over several writes. */
 export const TRIM_PER_WRITE = 500;
 /** Erases leave tombstones, which reach every device by the pull. They are not returned with the write, whose answer names only what it was asked for. */

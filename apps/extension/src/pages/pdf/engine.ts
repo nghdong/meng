@@ -209,14 +209,14 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
   };
   panes[0] = makePane(0, main);
 
-  /** Reads the text of every page in order, so a lookup on a page that has not rendered is found and counted. */
+  /** Reads the text of every page in order, so a lookup on a page that has not rendered is found and counted. A damaged page counts as one
+   *  with no text, so the reading still ends. */
   const readAll = async (doc: PDFDocumentProxy, mine: number): Promise<void> => {
     for (let number = 1; number <= doc.numPages; number++) {
       if (mine !== generation) return;
-      const page = await doc.getPage(number);
-      const content = await page.getTextContent(TEXT_OPTIONS);
+      const content = await doc.getPage(number).then((page) => page.getTextContent(TEXT_OPTIONS), () => null).catch(() => null);
       if (mine !== generation) return;
-      texts[number - 1] = textOfContent(content.items);
+      texts[number - 1] = content === null ? '' : textOfContent(content.items);
       listener.reading(number, doc.numPages);
     }
   };
@@ -236,6 +236,11 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       };
       const doc = await loading.promise.catch((thrown: unknown) => {
         throw openErrorOf(thrown, cancelled);
+      });
+      // A file whose header and pages list read well can still lack a readable first page; pdf.js's viewer would then show a blank page for good.
+      await doc.getPage(1).catch(() => {
+        void loading.destroy();
+        throw { code: 'viewer_pdf_invalid' };
       });
       if (mine !== generation) {
         void loading.destroy();

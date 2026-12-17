@@ -53,7 +53,7 @@ function step(vault: VaultTx, expected: ExpectedVault, everyLookup: Lookup[], pi
   };
   const putLookup = (lookup: Lookup) => {
     const raw = chance() < 0.5 ? null : 'Nghĩa: chữ thô của câu trả lời';
-    vault.putLookup(lookup, { keys: deriveKeys(captureOf(lookup)), raw });
+    vault.putLookup(lookup, { keys: deriveKeys(captureOf(lookup)), raw, keptAt: lookup.capturedAt });
     expected.put({ type: 'lookup', value: lookup });
     expected.raws.set(lookup.id, raw);
     everyLookup.push(lookup);
