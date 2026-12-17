@@ -313,12 +313,25 @@ export function likeness(a: string, b: string): number {
   return 1 - row[b.length]! / Math.max(a.length, b.length);
 }
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{M}\p{N}'’]+/gu) ?? [];
-/** The share of the words of `sentence` found in the text around the candidate. */
-const sentenceScore = (text: string, start: number, end: number, sentence: string): number => {
-  const words = wordsOf(sentence);
+/** The share of the words of the sentence (`words`, of a sentence `length` long) found in the text around the candidate. */
+const sentenceScore = (text: string, start: number, end: number, length: number, words: readonly string[]): number => {
   if (words.length === 0) return 0;
-  const near = new Set(wordsOf(text.slice(Math.max(0, start - sentence.length), end + sentence.length)));
+  const near = new Set(wordsOf(text.slice(Math.max(0, start - length), end + length)));
   return words.filter((word) => near.has(word)).length / words.length;
+};
+/** The text searched last, in lower case. A page draws all its lookups in one text, and each frame draws all the lookups of its tab's page in its own text. */
+let lowered: { text: string; lower: string } | null = null;
+/** Past this many characters, scanning the text for each word costs more than the patterns it spares. Frames are mostly far shorter. */
+const SCAN_MAX = 20_000;
+/** Whether every word of `quote` is somewhere in `text`, case aside: a quote that fails this has no match. In a frame, which draws every lookup of its tab's
+ *  page in its few words, most lookups fail it, and each failed one costs a scan instead of a pattern built and run. On a text over `SCAN_MAX` it answers true.
+ *  Lower case and the pattern's case-insensitive match differ only on rare letters (ſ against s, ς against σ), and a quote saved from a page carries the
+ *  page's own letter. */
+const holds = (text: string, quote: string): boolean => {
+  if (text.length > SCAN_MAX) return true;
+  if (lowered?.text !== text) lowered = { text, lower: text.toLowerCase() };
+  const { lower } = lowered;
+  return quote.trim().split(/\s+/).every((word) => lower.includes(word.toLowerCase()));
 };
 /** The lowest score at which `findQuote` still places a mark. Below it, the page has changed too much and no place is better than a wrong one. */
 export const QUOTE_THRESHOLD = 0.6;
@@ -355,6 +368,7 @@ const edgeMatch = (text: string, from: number, step: 1 | -1, folded: string): nu
  */
 export function findQuote(text: string, spot: Spot): [number, number] | null {
   const { anchor, sentence } = spot;
+  if (!holds(text, anchor.exact) && !spot.forms.some((form) => holds(text, form))) return null;
   const prefix = fold(anchor.prefix).trimStart();
   const suffix = fold(anchor.suffix).trimEnd();
   const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
@@ -378,12 +392,13 @@ export function findQuote(text: string, spot: Spot): [number, number] | null {
   candidates.sort((a, b) => b.edge * b.weight - a.edge * a.weight || a.start - b.start);
   let best: [number, number] | null = null;
   let bestScore = QUOTE_THRESHOLD;
+  const sentenceWords = sentence.trim() === '' ? null : wordsOf(sentence);
   for (const { start, end, weight } of candidates.slice(0, SHORTLIST)) {
+    const inSentence = sentenceWords === null ? null : sentenceScore(text, start, end, sentence.length, sentenceWords);
     const before = fold(text.slice(Math.max(0, start - anchor.prefix.length * 2 - 8), start)).slice(-prefix.length);
     const after = fold(text.slice(end, end + anchor.suffix.length * 2 + 8)).slice(0, suffix.length);
     const sides = [prefix.trim() === '' ? null : likeness(prefix, before), suffix.trim() === '' ? null : likeness(suffix, after)].filter((one) => one !== null);
     const around = sides.length === 0 ? null : sides.reduce((sum, one) => sum + one, 0) / sides.length;
-    const inSentence = sentence.trim() === '' ? null : sentenceScore(text, start, end, sentence);
     const context = around === null ? inSentence ?? 1 : inSentence === null ? around : 0.6 * around + 0.4 * inSentence;
     const score = context * weight;
     if (score > bestScore || (best === null && score === bestScore)) {
