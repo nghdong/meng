@@ -83,20 +83,22 @@ export function offsetOf(index: TextIndex, node: Node, offset: number): number |
   }
   return index.text.length;
 }
+/** The text node of `index` that holds the character at `at`, and the offset in it. As the end of a range (`isEnd`), a boundary between two nodes belongs to the
+ *  first one; as the start, to the second. */
+export function nodeAt(index: TextIndex, at: number, isEnd: boolean): [Text, number] | null {
+  let low = 0;
+  let high = index.nodes.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (index.starts[mid]! < at || (!isEnd && index.starts[mid] === at)) low = mid;
+    else high = mid - 1;
+  }
+  const node = index.nodes[low];
+  return node === undefined ? null : [node, Math.min(at - index.starts[low]!, node.data.length)];
+}
 export function rangeOf(index: TextIndex, start: number, end: number): Range | null {
-  const point = (at: number, isEnd: boolean): [Text, number] | null => {
-    let low = 0;
-    let high = index.nodes.length - 1;
-    while (low < high) {
-      const mid = (low + high + 1) >> 1;
-      if (index.starts[mid]! < at || (!isEnd && index.starts[mid] === at)) low = mid;
-      else high = mid - 1;
-    }
-    const node = index.nodes[low];
-    return node === undefined ? null : [node, Math.min(at - index.starts[low]!, node.data.length)];
-  };
-  const from = point(start, false);
-  const to = point(end, true);
+  const from = nodeAt(index, start, false);
+  const to = nodeAt(index, end, true);
   if (from === null || to === null) return null;
   const range = document.createRange();
   range.setStart(from[0], from[1]);
@@ -141,6 +143,9 @@ export function pick(text: string, start: number, end: number, snapToWord: boole
   return looksLikeCode(text.slice(from, to)) ? null : [from, to];
 }
 const CONTROL = 'button, select, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"]';
+/** Menus, lists of choices and tooltips: words of the page's own controls that open over the text, such as "Copy message link". They are gone once the menu
+ *  closes, so no lookup is made there, not even with Alt+M. The quick lookup box takes such a word. */
+export const MENU = '[role="menu"], [role="menubar"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="listbox"], [role="option"], [role="tooltip"]';
 /** Longer than this, a "button" is a card that holds text to read, as some feeds wrap whole posts in one. */
 const CONTROL_LABEL = 80;
 /** Whether a selection sits in a short control label (a button clicked twice by habit) or in text being edited, where the M dot stands in the way.
@@ -169,6 +174,19 @@ export const sentenceAround = (text: string, start: number, end: number): string
   const closes = after.search(/[.!?](\s|$)|\n/);
   return squash(text.slice(opened === -1 ? 0 : opened + 1, closes === -1 ? text.length : end + closes + 1));
 };
+
+/** Whether `text` is out of sight: not rendered, or inside a box shrunk to a pixel with its overflow cut, the way pages keep words for screen readers
+ *  ("Message from …", "Edited"). Chrome lets a double click or a drag take such words, and the reader never saw them. */
+export function hiddenAt(text: Text): boolean {
+  const parent = text.parentElement;
+  if (parent === null) return false;
+  if (typeof parent.checkVisibility === 'function' && !parent.checkVisibility({ visibilityProperty: true })) return true;
+  for (let element: Element | null = parent; element !== null && element !== document.body; element = element.parentElement) {
+    const box = element.getBoundingClientRect();
+    if ((box.width <= 1 || box.height <= 1) && getComputedStyle(element).overflow !== 'visible') return true;
+  }
+  return false;
+}
 
 /** With `version`, the caller says when the text under `root` changed, and the surface watches nothing itself. */
 export function textSurface(root: () => Element, page: () => PageRef, options: { snapToWord: () => boolean; changed?: (records: MutationRecord[]) => void; version?: () => number }): Surface & { index(): TextIndex } {
@@ -201,12 +219,16 @@ export function textSurface(root: () => Element, page: () => PageRef, options: {
       const [from, to] = picked;
       const text = all.text.slice(from, to).trim();
       if (text.length > LIMITS.text) return null;
-      let block: Element | null = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer as Element : range.startContainer.parentElement;
+      // The sentence is read around the first letter taken, not around the start of the range: a selection dragged from the end of one line starts in that
+      // line's block, and its word then got the sentence of the line above.
+      const first = nodeAt(all, from, false);
+      if (first === null || hiddenAt(first[0]) || first[0].parentElement?.closest(MENU) != null) return null;
+      let block: Element | null = first[0].parentElement;
       while (block !== null && !BLOCK.test(block.tagName.toUpperCase())) block = block.parentElement;
       const blockIndex = block === null ? null : indexText(block);
-      const inBlock = blockIndex === null ? null : offsetOf(blockIndex, range.startContainer, range.startOffset);
+      const inBlock = blockIndex === null ? null : offsetOf(blockIndex, first[0], first[1]);
       const paragraphText = blockIndex?.text ?? all.text;
-      const local = inBlock === null ? from : inBlock + (from - start);
+      const local = inBlock ?? from;
       const at = Date.now();
       const ref = page();
       return {
