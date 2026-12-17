@@ -2,15 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { Translate } from '@meng/ui/i18n';
 import { Button } from '@meng/ui/components/button';
 import { Textarea } from '@meng/ui/components/textarea';
-import { HardDrive, MessageSquareText, Trash2, X } from 'lucide-react';
+import { Check, HardDrive, MessageSquareText, Save, Trash2, X } from 'lucide-react';
+import { Spinner } from '@meng/ui/components/spinner';
+import type { SaveWay } from './chrome.tsx';
 import { caretAt } from '../../content/surface.ts';
 import type { Engine } from './engine.ts';
 import type { NoteColor, PdfNote } from './notes.ts';
-import { NOTE_COLORS } from './notes.ts';
+import { FILLS, NOTE_COLORS } from './notes.ts';
 
-/** The four washes of Meng 2 (yellow, jade, sky, salmon) as they look on white. The text layer multiplies with the page under it
- *  (`viewer.css`), so the page's own text stays black under them, and none reads as Meng's underline. */
-const FILLS: Record<NoteColor, string> = { yellow: '#ffe48c', green: '#c2d6d0', blue: '#c9ddf7', pink: '#facdc1' };
 /** The swatches, the note marks and the sidebar dots: the same colors, the yellow full. */
 export const SWATCHES: Record<NoteColor, string> = { ...FILLS, yellow: '#ffd23f' };
 const highlightName = (color: NoteColor): string => `meng-note-${color}`;
@@ -169,8 +168,25 @@ export function NoteEditor({ t, note, spot, focus, onChange, onDelete, onClose }
   );
 }
 
+/** Where the notes are kept: only on this device, with a button to save them into the file, or in the file itself. */
+function NotesWhere({ t, save }: { t: Translate; save: SaveWay }) {
+  const line = 'flex items-center gap-1.5 px-0.5 pt-0.5 text-xs font-semibold text-ink-muted';
+  if (save.state === 'saved') return <p className={line} data-meng-notes-where="saved"><Check className="size-3.5" />{t('viewer.notesInFile')}</p>;
+  if (save.state === 'saving') return <p className={line} data-meng-notes-where="saving"><Spinner className="size-3.5" />{t('viewer.saving')}</p>;
+  if (save.state !== 'unsaved') return <p className={line} data-meng-notes-where="local"><HardDrive className="size-3.5" />{t('viewer.notesLocal')}</p>;
+  return (
+    <div className="flex items-center gap-2 rounded-xl bg-sunk py-1.5 pr-1.5 pl-2.5 text-xs font-semibold text-ink-soft" data-meng-notes-where="unsaved">
+      <span className="size-2 shrink-0 rounded-full bg-[#9a5b12]" aria-hidden="true" />
+      <span className="min-w-0 flex-1">{t('viewer.notesUnsaved')}</span>
+      <Button size="sm" variant="secondary" className="shrink-0 bg-surface hover:bg-paper" onClick={save.onSave} data-meng-notes-save>
+        <Save data-icon="inline-start" />{t(save.inPlace ? 'viewer.saveShort' : 'viewer.saveAsShort')}
+      </Button>
+    </div>
+  );
+}
+
 /** Grouped by page; a dot of the highlight's color, the quote, and the note when there is one. */
-export function NotesList({ t, notes, onPick }: { t: Translate; notes: readonly PdfNote[]; onPick: (note: PdfNote) => void }) {
+export function NotesList({ t, notes, save, onPick }: { t: Translate; notes: readonly PdfNote[]; save: SaveWay; onPick: (note: PdfNote) => void }) {
   if (notes.length === 0) return <p className="px-2 py-4 text-sm text-ink-soft">{t('viewer.noNotes')}</p>;
   const pages: { page: number; list: PdfNote[] }[] = [];
   for (const note of notes) {
@@ -180,7 +196,7 @@ export function NotesList({ t, notes, onPick }: { t: Translate; notes: readonly 
   }
   return (
     <div className="grid gap-2" data-meng-notes>
-      <p className="flex items-center gap-1.5 px-0.5 pt-0.5 text-xs font-semibold text-ink-muted"><HardDrive className="size-3.5" />{t('viewer.notesLocal')}</p>
+      <NotesWhere t={t} save={save} />
       {pages.map(({ page, list }) => (
         <section key={page} className="grid gap-2">
           <h3 className="mt-2 px-0.5 text-xs font-bold tracking-wide text-ink-soft uppercase">{t('viewer.pageOf', { page })}</h3>

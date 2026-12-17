@@ -8,5 +8,9 @@ interface FileSystemHandle {
   requestPermission(descriptor: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
 }
 interface OpenFilePickerOptions { types?: Array<{ description?: string; accept: Record<string, string[]> }>; excludeAcceptAllOption?: boolean; multiple?: boolean; id?: string }
-interface Window { showOpenFilePicker?: (options?: OpenFilePickerOptions) => Promise<FileSystemFileHandle[]> }
+interface SaveFilePickerOptions { types?: Array<{ description?: string; accept: Record<string, string[]> }>; excludeAcceptAllOption?: boolean; suggestedName?: string; id?: string; startIn?: FileSystemHandle }
+interface Window {
+  showOpenFilePicker?: (options?: OpenFilePickerOptions) => Promise<FileSystemFileHandle[]>;
+  showSaveFilePicker?: (options?: SaveFilePickerOptions) => Promise<FileSystemFileHandle>;
+}
 interface DataTransferItem { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> }
