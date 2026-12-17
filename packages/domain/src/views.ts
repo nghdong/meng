@@ -83,7 +83,8 @@ export interface UsageReport { provider: ProviderId; model: string; usage: Token
 
 export interface FundView { owner: Open<'personal' | 'guest'>; used: number; limit: number; resetsAt: Timestamp | null }
 export interface Me { principal: { kind: 'guest' } | { kind: 'user'; email: string | null }; funds: FundView[] }
-export interface GrantView { id: GrantId; client: ClientId; createdAt: Timestamp; lastUsedAt: Timestamp; current: boolean }
+/** `agent`: for an 'mcp' grant, the name the AI gave when it registered and the host it returns to, else null. */
+export interface GrantView { id: GrantId; client: Open<ClientId>; agent: { name: string; host: string } | null; createdAt: Timestamp; lastUsedAt: Timestamp; current: boolean }
 export interface Budget { period: string; used: number; limit: number }
 /** `api.features`: names of parts added to /v1 after its first release. A client calls a new part only when the server lists it here.
  *  `payers.project`: the instance has a project key, so quota lookups exist. When it is false the client offers only BYOK, and `quota` is null. */

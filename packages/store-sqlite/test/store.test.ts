@@ -305,7 +305,7 @@ test('deleting an account empties every vault table for it, keeps ledger, funds 
       });
       vault.putIgnoreRule({ scope: 'host', value: 'example.com', subdomains: true, ignored: true, rev: vault.nextRev(T0) });
       vault.log({ id: `${account.user}-c1` as ChangeId, at: T0, kind: 'word.status', lemma: lemmaKey('run'), status: 'known', actor: { kind: 'user', client: 'web' } });
-      tx.accounts.createGrant({ id: `${account.user}-g` as GrantId, user: account.user, client: 'extension', createdAt: T0, lastUsedAt: T0, revokedAt: null }, `${account.user}-hash`);
+      tx.accounts.createGrant({ id: `${account.user}-g` as GrantId, user: account.user, client: 'extension', agent: null, createdAt: T0, lastUsedAt: T0, revokedAt: null }, `${account.user}-hash`);
       tx.ledger.insert(ledgerEntry(`${account.user}-L`, { kind: 'user', quota: account.quota }));
       tx.ledger.add({ owner: `q_${account.quota}`, period: '2026-11-22' }, 1);
     });
@@ -473,7 +473,7 @@ test('reserved returns at most BATCH.page stale reservations, oldest first, and 
 
 test('grants are found by secret, touched, revoked once, and listed per account', () => withStore((store) => {
   const alice = signUp(store, 'alice');
-  const grant = { id: 'g-1' as GrantId, user: alice.user, client: 'web' as const, createdAt: T0, lastUsedAt: T0, revokedAt: null };
+  const grant = { id: 'g-1' as GrantId, user: alice.user, client: 'web' as const, agent: null, createdAt: T0, lastUsedAt: T0, revokedAt: null };
   store.write((tx) => {
     tx.accounts.createGrant(grant, 'hash-1');
     tx.accounts.createGrant({ ...grant, id: 'g-2' as GrantId, createdAt: (T0 + 1) as Timestamp }, 'hash-2');
@@ -484,6 +484,16 @@ test('grants are found by secret, touched, revoked once, and listed per account'
   assert.deepEqual(store.read.grantBySecret('hash-1'), { ...grant, lastUsedAt: T0 + 5, revokedAt: T0 + 6 });
   assert.deepEqual(store.read.grants(alice.user).map((each) => each.id), ['g-2', 'g-1']);
   assert.equal(store.read.grantBySecret('unknown'), null);
+  assert.deepEqual(store.read.grant(grant.id), { ...grant, lastUsedAt: T0 + 5, revokedAt: T0 + 6 });
+  assert.equal(store.read.grant('unknown' as GrantId), null);
+
+  const agent = { name: 'Claude', host: 'claude.ai', client: 'client-hash', scopes: ['vault.read' as const] };
+  store.write((tx) => {
+    tx.accounts.createGrant({ ...grant, id: 'g-ai' as GrantId, client: 'mcp', agent }, 'hash-ai');
+    tx.accounts.rotateGrant('g-ai' as GrantId, 'hash-ai-2');
+  });
+  assert.equal(store.read.grantBySecret('hash-ai'), null, 'a rotated refresh token no longer finds the grant');
+  assert.deepEqual(store.read.grantBySecret('hash-ai-2'), { ...grant, id: 'g-ai', client: 'mcp', agent });
 
   const bob = signUp(store, 'bob');
   const many = Array.from({ length: 503 }, (_, i) => ({ ...grant, id: `b-${String(i).padStart(3, '0')}` as GrantId, user: bob.user, createdAt: (T0 + i) as Timestamp }));

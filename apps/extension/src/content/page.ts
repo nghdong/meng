@@ -12,6 +12,7 @@ import type { Anchor, PopupAction } from './popup.ts';
 import { createPopup, markModel } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
 import type { Surface, TextIndex } from './surface.ts';
+import { movesSelection, onSelection, quietAt } from './surface.ts';
 
 /** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
 export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }
@@ -196,31 +197,42 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
   };
   const channel = await openChannel(deps.link, view, { top: deps.top, tabId: deps.tabId, pageKey: pageKeyOf });
 
-  const offer = (pointer?: { x: number; y: number }): void => {
+  const read = (): { capture: Capture; anchor: Anchor; quiet: boolean } | null => {
     const selection = document.getSelection();
-    if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
-      offered = null;
-      popup.hideBubble();
-      return;
-    }
+    if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
     const range = selection.getRangeAt(0);
     const capture = deps.owns(range) ? surface.captureSelection(range) : null;
-    if (capture === null) return;
     // A copy, because the selection's own range changes with the next selection.
-    offered = { capture, anchor: range.cloneRange() };
-    popup.showBubble(offered.anchor, pointer);
+    return capture === null ? null : { capture, anchor: range.cloneRange(), quiet: quietAt(range) };
   };
-  document.addEventListener('mouseup', (event) => { if (event.isTrusted && !popup.contains(event.target)) setTimeout(() => offer({ x: event.clientX, y: event.clientY }), 0); });
-  document.addEventListener('keyup', (event) => { if (event.isTrusted && (event.shiftKey || event.key.startsWith('Arrow'))) setTimeout(() => offer(), 0); });
-  document.addEventListener('keydown', (event) => {
+  /** `clicks` is the click count of the mouseup: after a double or triple click away from the text it selected, the selection stays without the M dot. */
+  const offer = (pointer?: { x: number; y: number }, clicks = 0): void => {
+    const now = read();
+    offered = now === null ? null : { capture: now.capture, anchor: now.anchor };
+    const beside = pointer !== undefined && clicks >= 2 && now !== null && !onSelection(now.anchor.getClientRects(), pointer.x, pointer.y);
+    if (now === null || now.quiet || beside) popup.hideBubble();
+    else popup.showBubble(now.anchor, pointer);
+  };
+  // On the window and in the capture phase, so a page that stops these events on their way up (an editor, a drag library) does not keep the M dot away.
+  window.addEventListener('mouseup', (event) => {
+    // A right click, or a Ctrl click that opens the menu on a Mac, selects a word in some browsers: that word is for the menu, not for Meng.
+    if (!event.isTrusted || event.button !== 0 || event.ctrlKey || popup.contains(event.target)) return;
+    setTimeout(() => offer({ x: event.clientX, y: event.clientY }, event.detail), 0);
+  }, true);
+  window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) setTimeout(() => offer(), 0); }, true);
+  window.addEventListener('keydown', (event) => {
     if (!event.isTrusted) return;
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat) {
       if (popup.isOpen() && shown !== null) {
         event.preventDefault();
         act('details');
-      } else if (offered !== null) {
+        return;
+      }
+      // Read again: a selection made with no mouse or arrow key (a touch, a page script) never reached `offer`.
+      const now = read() ?? offered;
+      if (now !== null) {
         event.preventDefault();
-        lookUp(offered.capture, offered.anchor, false);
+        lookUp(now.capture, now.anchor, false);
       } else if (!typing(event.target)) {
         event.preventDefault();
         send({ type: 'open_panel' }).catch(() => {});
@@ -230,14 +242,14 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       popup.close();
       lightUp();
     }
-  });
-  document.addEventListener('mousedown', (event) => {
+  }, true);
+  window.addEventListener('mousedown', (event) => {
     if (!event.isTrusted || popup.contains(event.target)) return;
     popup.hideBubble();
     if (popup.isOpen()) popup.close();
     shown = null;
     lightUp();
-  });
+  }, true);
   // The hover card opens once the pointer has rested on an underlined place for HOVER_OPEN_MS, and closes HOVER_CLOSE_MS after the pointer has left both
   // the place and the card, long enough to cross the gap between them. It does not open while the M button waits on a selection,
   // nor over a card of the host's own (`busy`): the reader acting on the text gets the screen to itself.
