@@ -147,7 +147,7 @@ export function putEntities(store: Store, user: UserId, entities: Array<Lookup |
       for (const entity of entities.slice(start, start + 1000)) {
         if ('wordKey' in entity) vault.putDictionary(entity);
         else if ('scope' in entity) vault.putIgnoreRule(entity);
-        else vault.putLookup(entity, { keys: deriveKeys(captureOf(entity)), raw: null });
+        else vault.putLookup(entity, { keys: deriveKeys(captureOf(entity)), raw: null, keptAt: entity.capturedAt });
       }
     });
   }

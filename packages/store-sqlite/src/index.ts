@@ -173,6 +173,10 @@ CREATE TABLE report_images (
 `ALTER TABLE grants ADD COLUMN agent TEXT;`,
 "CREATE INDEX ix_lookups_live ON lookups (user_id, facts ->> '$.committedAt', id) WHERE erased_at IS NULL;",
 `CREATE TABLE activity_keys (period TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (period, kind, key)) STRICT, WITHOUT ROWID;`,
+`ALTER TABLE lookups ADD COLUMN kept_at INTEGER;
+UPDATE lookups SET kept_at = facts ->> '$.committedAt' WHERE erased_at IS NULL;
+DROP INDEX ix_lookups_live;
+CREATE INDEX ix_lookups_kept ON lookups (user_id, kept_at, id) WHERE erased_at IS NULL;`,
 ];
 
 /** On macOS, Bun uses the system SQLite, which keeps the `-wal` and `-shm` files after the last close unless this is off. */
@@ -743,12 +747,11 @@ const DIGEST_COLUMN = { lookup: 'digest_lookup', word: 'digest_word', dictionary
   Record<EntityFamily, keyof UserRow>;
 const USER = 'SELECT rev, bytes, digest_lookup, digest_word, digest_dictionary, digest_ignore FROM users WHERE id = ?';
 const LOOKUP_COLUMNS = 'id, rev, erased_at, mode, lemma, hidden, captured_at, page_key, place_key, spot_key, facts, raw';
-/** The server clock when the lookup was stored orders the trim, so a device clock that is wrong cannot. */
-const STORED = "facts ->> '$.committedAt'";
-const LIVE = 'FROM lookups INDEXED BY ix_lookups_live WHERE user_id = ? AND erased_at IS NULL';
+/** `kept_at` (`LookupIndex.keptAt`) orders the trim. */
+const LIVE = 'FROM lookups INDEXED BY ix_lookups_kept WHERE user_id = ? AND erased_at IS NULL';
 export const TRIM_SQL = {
-  cut: `SELECT ${STORED} AS at, id ${LIVE} ORDER BY ${STORED} DESC, id DESC LIMIT 1 OFFSET ?`,
-  beyond: `SELECT id ${LIVE} AND (${STORED}, id) <= (?, ?) ORDER BY ${STORED}, id LIMIT ?`,
+  cut: `SELECT kept_at AS at, id ${LIVE} ORDER BY kept_at DESC, id DESC LIMIT 1 OFFSET ?`,
+  beyond: `SELECT id ${LIVE} AND (kept_at, id) <= (?, ?) ORDER BY kept_at, id LIMIT ?`,
 } as const;
 
 function headOf(user: UserRow): VaultHead {
@@ -858,8 +861,8 @@ function vaultOn(sql: Sql, owner: UserId): VaultTx {
         id: lookup.id, rev: lookup.rev, erased_at: null, mode: lookup.mode, lemma: lookup.lemma, hidden: lookup.hidden ? 1 : 0, captured_at: lookup.capturedAt,
         page_key: index.keys.pageKey, place_key: index.keys.placeKey, spot_key: index.keys.spotKey, facts: JSON.stringify(factsOf(lookup)), raw: index.raw,
       };
-      move(undefined, row, lookupEntity, () => sql.run(`INSERT INTO lookups (user_id, ${LOOKUP_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        owner, row.id, row.rev, row.erased_at, row.mode, row.lemma, row.hidden, row.captured_at, row.page_key, row.place_key, row.spot_key, row.facts, row.raw), rawOf);
+      move(undefined, row, lookupEntity, () => sql.run(`INSERT INTO lookups (user_id, ${LOOKUP_COLUMNS}, kept_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        owner, row.id, row.rev, row.erased_at, row.mode, row.lemma, row.hidden, row.captured_at, row.page_key, row.place_key, row.spot_key, row.facts, row.raw, index.keptAt), rawOf);
     },
     assignLookup(id, { lemma, hidden }, rev) {
       const old = lookupRow(id);
@@ -876,7 +879,7 @@ function vaultOn(sql: Sql, owner: UserId): VaultTx {
       };
       move(old, row, lookupEntity, () => sql.run(`INSERT INTO lookups (user_id, id, rev, erased_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, id) DO UPDATE SET
         rev = excluded.rev, erased_at = excluded.erased_at, mode = NULL, lemma = NULL, hidden = NULL, captured_at = NULL,
-        page_key = NULL, place_key = NULL, spot_key = NULL, facts = NULL, raw = NULL`, owner, row.id, row.rev, row.erased_at), rawOf);
+        page_key = NULL, place_key = NULL, spot_key = NULL, facts = NULL, raw = NULL, kept_at = NULL`, owner, row.id, row.rev, row.erased_at), rawOf);
     },
     putWord(word) {
       const old = sql.get<WordRow>('SELECT lemma, rev, status FROM words WHERE user_id = ? AND lemma = ?', owner, word.lemma);

@@ -74,7 +74,7 @@ export function useSignIn(onSignedIn: () => void): { state: SignIn; start: () =>
     call('account.signIn').then(async (result) => {
       if (result.status === 'refused') return setState({ kind: 'refused', email: await emailOf() });
       const email = await emailOf();
-      setState((now) => ({ kind: 'done', email, brought: signingIn(now) ? now.brought : 0 }));
+      setState((now) => ({ kind: 'done', email, brought: signingIn(now) ? now.brought : 0, ...(kept.current > 0 ? { kept: kept.current } : {}) }));
       after.current();
     }, (error: unknown) => setState({ kind: 'failed', code: codeOf(error), extensionId: extensionIdOf(error) }));
   }, []);
@@ -164,7 +164,7 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
           <h2 className={`font-extrabold ${title}`}>{t('signIn.doneTitle')}</h2>
           <p className="mt-1 text-ink-soft">{[
             state.email === null ? null : t('signIn.doneAs', { email: state.email }),
-            state.brought > 0 ? t('signIn.doneBrought', { n: state.brought }) : t('signIn.doneBroughtNone'),
+            state.kept !== undefined ? t('signIn.doneKept', { kept: state.kept }) : state.brought > 0 ? t('signIn.doneBrought', { n: state.brought }) : t('signIn.doneBroughtNone'),
             extra,
           ].filter((part) => part !== null).join(' ')}</p>
           <div className={`mt-2.5 flex gap-2 ${hero ? 'justify-center sm:justify-start' : 'justify-center'}`}>

@@ -35,7 +35,7 @@ export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Ca
       return settled({ kind: 'replayed', by: recall.id, entities: old === null ? [] : [lookupEntity(old)] });
     }
     if (recall.kind === 'reuse') {
-      const { verdict, entities } = commitDraft(tx, principal.user, { capture, result: { kind: 'reused', from: recall.from, answer: recall.answer } }, deps, now);
+      const { verdict, entities } = commitDraft(tx, principal.user, { capture, result: { kind: 'reused', from: recall.from, answer: recall.answer } }, deps, now, true);
       switch (verdict.status) {
         case 'saved': return settled({ kind: 'reused', entities });
         case 'replayed': return settled({ kind: 'replayed', by: verdict.by, entities });
@@ -68,7 +68,7 @@ export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Ca
     error = exhaustedError(reserved.exhausted, now);
   }
   if (principal.kind === 'guest') return settled({ kind: 'unanswered', error, entities: null });
-  const { verdict, entities } = commitDraft(tx, principal.user, { capture, result: { kind: 'none', aiError: error.code } }, deps, now);
+  const { verdict, entities } = commitDraft(tx, principal.user, { capture, result: { kind: 'none', aiError: error.code } }, deps, now, true);
   return settled({ kind: 'unanswered', error, entities: verdict.status === 'saved' ? entities : null });
 }
 
@@ -121,7 +121,7 @@ export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: C
     outcome = { kind: 'unanswered', error: end.error, entities: null };
   }
   if (session.principal.kind === 'guest' || tx.accounts.account(session.principal.user) === null) return outcome;
-  const { verdict, entities } = commitDraft(tx, session.principal.user, { capture, result }, deps, now);
+  const { verdict, entities } = commitDraft(tx, session.principal.user, { capture, result }, deps, now, true);
   if (verdict.status !== 'saved') return outcome;
   if (entities.some((entity) => entity.type === 'lookup.erased')) return { kind: 'replayed', by: capture.id, entities };
   return { ...outcome, entities };

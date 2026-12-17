@@ -22,7 +22,7 @@ export function putEntities(store: Store, user: UserId, entities: Entity[]): voi
       const vault = tx.vault(user);
       for (const entity of entities.slice(start, start + 1000)) {
         switch (entity.type) {
-          case 'lookup': vault.putLookup(entity.value, { keys: deriveKeys(captureOf(entity.value)), raw: null }); break;
+          case 'lookup': vault.putLookup(entity.value, { keys: deriveKeys(captureOf(entity.value)), raw: null, keptAt: entity.value.capturedAt }); break;
           case 'lookup.erased': vault.eraseLookup(entity.value); break;
           case 'word': vault.putWord(entity.value); break;
           case 'dictionary': vault.putDictionary(entity.value); break;

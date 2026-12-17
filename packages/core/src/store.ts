@@ -27,7 +27,7 @@ export interface VaultTx {
   ignoreRule(scope: 'page' | 'host', value: string): IgnoreRule | null;
   hasChange(id: ChangeId): boolean;
   related(keys: LookupKeys): RecallCandidate[];
-  /** The live lookups past the `kept` newest by the time the server stored them (then by id), oldest first, at most `limit`. */
+  /** The live lookups past the `kept` newest by `LookupIndex.keptAt` (then by id), oldest first, at most `limit`. */
   lookupsBeyond(kept: number, limit: number): LookupId[];
   putLookup(lookup: Lookup, index: LookupIndex): void;
   assignLookup(id: LookupId, assigned: { lemma: LemmaKey | null; hidden: boolean }, rev: Rev): void;
@@ -37,7 +37,8 @@ export interface VaultTx {
   putIgnoreRule(rule: IgnoreRule): void;
   log(change: LoggedChange): void;
 }
-export interface LookupIndex { keys: LookupKeys; raw: string | null }
+/** `keptAt`: when the lookup was made, as the server can vouch for it, which orders the lookups a capped vault keeps. */
+export interface LookupIndex { keys: LookupKeys; raw: string | null; keptAt: Timestamp }
 
 export interface Reads extends ReportReads, ActivityReads, AdminReads {
   account(user: UserId): Account | null;

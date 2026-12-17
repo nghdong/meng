@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { Database } from 'bun:sqlite';
 import { test } from 'node:test';
-import type { Lookup, PageRef, Rev } from '@meng/domain';
+import type { Lookup, PageRef, Rev, Timestamp } from '@meng/domain';
 import { KEYS_VERSION, captureOf, deriveKeys, ignoreRulesFor } from '@meng/domain';
 import { MIGRATIONS, openSqliteStore } from '../src/index.ts';
 import { T0, capture, lookupFor, openToRead, rowsOf, signUp, tempFile } from './fixtures.ts';
@@ -86,7 +86,7 @@ test('a file from an older key rule gets its three key columns rebuilt from fact
     const vault = tx.vault(alice.user);
     for (const source of sources) {
       const { lookup, keys } = lookupFor(source, vault.nextRev(T0));
-      vault.putLookup(lookup, { keys, raw: null });
+      vault.putLookup(lookup, { keys, raw: null, keptAt: lookup.capturedAt });
       saved.push(lookup);
     }
     vault.eraseLookup({ id: saved[1].id, rev: vault.nextRev(T0), erasedAt: T0 });
@@ -131,7 +131,7 @@ test('the key rebuild reaches every lookup, past its first page of 1000 rows', (
     const vault = tx.vault(alice.user);
     for (let i = 0; i < 1001; i++) {
       const { lookup, keys } = lookupFor(capture(`w${i}`, `Sentence ${i}.`), vault.nextRev(T0));
-      vault.putLookup(lookup, { keys, raw: null });
+      vault.putLookup(lookup, { keys, raw: null, keptAt: lookup.capturedAt });
     }
   });
   store.close();
@@ -149,13 +149,37 @@ test('reopening a file at the current key version leaves the key columns alone',
   store.write((tx) => {
     const vault = tx.vault(alice.user);
     const { lookup, keys } = lookupFor(capture('ran', 'They ran home.'), vault.nextRev(T0));
-    vault.putLookup(lookup, { keys, raw: null });
+    vault.putLookup(lookup, { keys, raw: null, keptAt: lookup.capturedAt });
   });
   store.close();
   exec(file, "UPDATE lookups SET page_key = 'kept'");
   store = openSqliteStore(file);
   assert.deepEqual(rowsOf(file, 'SELECT page_key FROM lookups'), [{ page_key: 'kept' }]);
   assert.equal(store.read.changedSince(alice.user, 0 as Rev, 10).entities.length, 1);
+  store.close();
+  cleanup();
+});
+
+test('the kept_at migration gives every live lookup stored before it its committedAt, and leaves a tombstone at NULL', () => {
+  const { file, cleanup } = tempFile();
+  let store = openSqliteStore(file);
+  const alice = signUp(store, 'alice');
+  const [live, gone] = store.write((tx) => {
+    const vault = tx.vault(alice.user);
+    return ['ran', 'went'].map((text) => {
+      const { lookup, keys } = lookupFor(capture(text, `They ${text} home.`), vault.nextRev(T0));
+      vault.putLookup(lookup, { keys, raw: null, keptAt: 1 as Timestamp });
+      return lookup;
+    });
+  });
+  store.write((tx) => tx.vault(alice.user).eraseLookup({ id: (gone ?? assert.fail()).id, rev: tx.vault(alice.user).nextRev(T0), erasedAt: T0 }));
+  store.close();
+  exec(file, `DROP INDEX ix_lookups_kept; ALTER TABLE lookups DROP COLUMN kept_at;
+    CREATE INDEX ix_lookups_live ON lookups (user_id, facts ->> '$.committedAt', id) WHERE erased_at IS NULL; PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+  store = openSqliteStore(file);
+  assert.ok(live !== undefined && gone !== undefined);
+  assert.deepEqual(rowsOf(file, 'SELECT kept_at FROM lookups WHERE id = ?', live.id), [{ kept_at: live.committedAt }]);
+  assert.deepEqual(rowsOf(file, 'SELECT kept_at FROM lookups WHERE id = ?', gone.id), [{ kept_at: null }]);
   store.close();
   cleanup();
 });
