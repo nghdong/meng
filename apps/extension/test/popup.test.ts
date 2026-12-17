@@ -259,6 +259,8 @@ test('offline before the dictionary answered: no meaning line, only the notice; 
   assert.equal(offline.dictionaryOnly, false);
   assert.equal(offline.notice?.text, 'popup.notice.offline');
   assert.equal(offline.icons, false, 'only the word and the notice');
+  const reloaded = viewOf(fresh({ dictionary: null, state: 'error', error: { code: EXTENSION_RELOADED, message: '' } }), PINNED, t);
+  assert.deepEqual([reloaded.notice?.text, reloaded.icons], ['popup.notice.reloaded', false], 'the extension reloaded: no icon that cannot work');
   const cut = viewOf(fresh({ dictionary: ENTRY, state: 'error', error: { code: 'interrupted', message: '' }, sections: [{ key: 'meaning', text: 'dồn dập' }, { key: 'explanation', text: 'Từ này tả' }] }), PINNED, t);
   assert.deepEqual(cut.tabs.map((one) => one.tab), ['explanation', 'dictionary']);
   assert.equal(cut.open, 'explanation');

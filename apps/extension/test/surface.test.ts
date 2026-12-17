@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Spot } from '../src/content/surface.ts';
-import { EDIT_QUIET_MS, caretAt, commandLike, editableAt, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
+import { EDIT_QUIET_MS, caretAt, commandLike, editableAt, labelLike, lineAround, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
 
 interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -305,4 +305,15 @@ test('a short clickable line in a short floating layer reads as a command, text 
   assert.equal(commandLike('Read the full story', true, 'Read the full story\nThe merger was approved by regulators after a lengthy review that lasted two years.'), false,
     'a link over a paragraph in a short card');
   assert.equal(commandLike('Pin message', true, 'Copy message link\nPin message\nDelete permanently'), true);
+});
+
+test('a toast reads as a notice, a chat window and a caption do not; in a dialog a title is a label and a sentence is not', () => {
+  assert.equal(commandLike('Undo last action', false, 'Conversation archived\nUndo last action', true), true, 'a snackbar fixed to the window');
+  assert.equal(commandLike('Undo last action', false, 'Conversation archived\nUndo last action', false), false, 'a caption floating in the page');
+  assert.equal(commandLike('oke anh êi', false, `Hieu Bui\n${'oke anh êi\nanh Đông check giúp em nhé\n'.repeat(5)}`, true), false, 'a chat window holds more than a toast');
+  assert.equal(labelLike('Confirm permanent deletion'), true);
+  assert.equal(labelLike('You will lose every word you saved.'), false);
+  assert.equal(labelLike('By continuing you agree to the terms of service and the privacy policy of this site'), false);
+  assert.equal(lineAround('Title\nFirst line\nLast', 8), 'First line');
+  assert.equal(lineAround('One line', 0), 'One line');
 });
