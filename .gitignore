@@ -8,3 +8,4 @@ meng-store.zip
 *.sqlite-shm
 .dev
 tools/eval/out/
+.perf/
