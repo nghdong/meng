@@ -146,9 +146,17 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
     port.postMessage({ capture, force: options.force === true, ...(options.quota === true ? { quota: true } : {}) } satisfies LookupPortRequest);
   }, []);
 
+  /** A note says Meng did not look something up. The lookup that was on show answers another text, so it leaves with the note's arrival: a card under "not looked up" reads as the answer to what was just pasted. */
+  const drop = useCallback((): void => {
+    setMain(null);
+    setWord(null);
+    setFromClipboard(false);
+  }, []);
+
   const submit = useCallback((raw: string, clipboard: boolean): void => {
     const asked = askOf(raw);
     setBoxNote(asked.kind === 'long' ? 'long' : null);
+    if (asked.kind === 'long') drop();
     if (asked.kind !== 'ok') return;
     setText(asked.text);
     setFromClipboard(clipboard);
@@ -156,7 +164,7 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
     setWord(null);
     look('main', wholeCapture(asked.text, live.current.t('quick.page'), Date.now()), { bare: asked.bare, token: null });
     setSelectTick((tick) => tick + 1);
-  }, [look]);
+  }, [look, drop]);
 
   /** The shortcut was pressed: the window just opened, or came back to the front. */
   const arrive = useCallback((): void => {
@@ -293,10 +301,10 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
               event.preventDefault();
               if (clip.kind === 'ok') return submit(clip.text, false);
               // Pasted by habit, perhaps: what does not read as English waits in the box for Enter, and what is too long never fits a lookup.
-              setFromClipboard(false);
+              drop();
               setHeld(clip.why === 'long' ? 'long' : null);
               setBoxNote(clip.why === 'long' ? null : 'pasted');
-              if (clip.why === 'unlikely') setText(squash(raw));
+              setText(clip.why === 'unlikely' ? squash(raw) : '');
             }} />
           {text !== '' && (
             <>
