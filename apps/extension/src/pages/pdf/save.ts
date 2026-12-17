@@ -3,15 +3,15 @@ import { LIMITS } from '@meng/domain';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { findQuote, indexText, rangeOf } from '../../content/surface.ts';
-import type { FileNote, Written } from './file-notes.ts';
-import { NOTE_AUTHOR, colorOf, inQuads, quadsOf, rgbOf } from './file-notes.ts';
+import type { FileNote, SaveGuard, Written } from './file-notes.ts';
+import { NOTE_AUTHOR, colorOf, inQuads, isMengColor, quadsOf, rgbOf, signedToEnd } from './file-notes.ts';
 import type { PdfNote } from './notes.ts';
 
 /** The same options the viewer's text layer reads the page with (`TEXT_OPTIONS` of the engine), so the text and its offsets agree. */
 const TEXT_OPTIONS = { includeMarkedContent: true, disableNormalization: true };
 
 /** Opens a copy of the bytes apart from the viewer, for reading or writing the file. Null for a file locked with a password or one pdf.js cannot read. */
-async function headless(bytes: Uint8Array): Promise<{ doc: PDFDocumentProxy; close: () => void } | null> {
+export async function headless(bytes: Uint8Array): Promise<{ doc: PDFDocumentProxy; close: () => void } | null> {
   const loading = pdfjs.getDocument({ data: bytes.slice(), verbosity: pdfjs.VerbosityLevel.ERRORS });
   loading.onPassword = () => { void loading.destroy(); };
   const doc = await loading.promise.catch(() => null);
@@ -26,8 +26,15 @@ export async function fingerprintOf(bytes: Uint8Array): Promise<string | null> {
   return open.doc.fingerprints[0] ?? null;
 }
 
+/** What stands in the way of writing the notes into the file (`bytes`, open as `doc`) where it is. */
+export async function guardOf(doc: PDFDocumentProxy, bytes: Uint8Array): Promise<SaveGuard> {
+  const allowed = await doc.getPermissions().catch(() => null);
+  if (allowed !== null && !allowed.has(pdfjs.PermissionFlag.MODIFY_ANNOTATIONS)) return 'barred';
+  return signedToEnd(bytes) ? 'signed' : 'none';
+}
+
 type Annotation = { id?: string; subtype?: string; titleObj?: { str?: string }; contentsObj?: { str?: string }; color?: ArrayLike<number> | null; quadPoints?: ArrayLike<number> | null; popupRef?: string | null };
-/** Meng's own highlights in the file: those whose author is `NOTE_AUTHOR`. Null when the file cannot be read this way (locked with a password). */
+/** Meng's own highlights in the file: those whose author is `NOTE_AUTHOR`, in one of Meng's colors. Null when the file cannot be read this way (locked with a password). */
 export async function scanFile(bytes: Uint8Array): Promise<{ fingerprint: string; notes: FileNote[] } | null> {
   const open = await headless(bytes);
   if (open === null) return null;
@@ -37,7 +44,7 @@ export async function scanFile(bytes: Uint8Array): Promise<{ fingerprint: string
     for (let number = 1; number <= doc.numPages; number++) {
       const annotations = await (await doc.getPage(number)).getAnnotations() as Annotation[];
       for (const one of annotations) {
-        if (one.subtype !== 'Highlight' || one.titleObj?.str !== NOTE_AUTHOR || typeof one.id !== 'string' || one.quadPoints == null) continue;
+        if (one.subtype !== 'Highlight' || one.titleObj?.str !== NOTE_AUTHOR || !isMengColor(one.color) || typeof one.id !== 'string' || one.quadPoints == null) continue;
         notes.push({ ref: one.id, popupRef: one.popupRef ?? null, pageIndex: number - 1, color: colorOf(one.color), note: one.contentsObj?.str ?? '', quads: [...Array.from(one.quadPoints)] });
       }
     }
@@ -104,9 +111,11 @@ async function layOut(doc: PDFDocumentProxy, pageIndex: number) {
   return { index, origin, toPdf, done: () => { layer.cancel(); holder.remove(); } };
 }
 
-/** Where each note sits on its page, ready to write. A note whose quote is no longer found on its page is left out. */
-export async function placeNotes(doc: PDFDocumentProxy, notes: readonly PdfNote[]): Promise<Written[]> {
+/** Where each note sits on its page, ready to write (`written`), and the notes that found their place (`placed`). A note whose quote is no
+ *  longer found on its page is left out. */
+export async function placeNotes(doc: PDFDocumentProxy, notes: readonly PdfNote[]): Promise<{ written: Written[]; placed: PdfNote[] }> {
   const written: Written[] = [];
+  const placed: PdfNote[] = [];
   for (const pageIndex of [...new Set(notes.map((one) => one.pageIndex))].sort((a, b) => a - b)) {
     if (pageIndex >= doc.numPages) continue;
     const page = await layOut(doc, pageIndex);
@@ -117,13 +126,15 @@ export async function placeNotes(doc: PDFDocumentProxy, notes: readonly PdfNote[
         if (range === null) continue;
         const boxes = [...range.getClientRects()].map((rect) => ({ left: rect.left - page.origin.left, top: rect.top - page.origin.top, right: rect.right - page.origin.left, bottom: rect.bottom - page.origin.top }));
         const place = quadsOf(boxes, page.toPdf);
-        if (place !== null) written.push({ pageIndex, color: note.color, note: note.note, ...place });
+        if (place === null) continue;
+        written.push({ pageIndex, color: note.color, note: note.note, ...place });
+        placed.push(note);
       }
     } finally {
       page.done();
     }
   }
-  return written;
+  return { written, placed };
 }
 
 /** Meng's highlights read back from a file as notes: the text under each one's boxes, with its color and comment. */
