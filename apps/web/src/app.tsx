@@ -7,6 +7,7 @@ import type { Route } from './route.ts';
 import { hrefOf, routeOf } from './route.ts';
 import { DataScreen } from './screens/data.tsx';
 import { HistoryScreen } from './screens/history.tsx';
+import { AiScreen } from './screens/ai.tsx';
 import { SessionsScreen } from './screens/sessions.tsx';
 import { WordScreen } from './screens/word.tsx';
 import { WordsScreen } from './screens/words.tsx';
@@ -26,6 +27,7 @@ const useRoute = (): Route => routeOf(useSyncExternalStore(subscribe, () => wind
 const NAV: Array<{ route: Route; label: MessageKey; screens: Route['screen'][] }> = [
   { route: { screen: 'words' }, label: 'nav.words', screens: ['words', 'word'] },
   { route: { screen: 'history' }, label: 'nav.history', screens: ['history'] },
+  { route: { screen: 'ai' }, label: 'nav.ai', screens: ['ai'] },
   { route: { screen: 'sessions' }, label: 'nav.sessions', screens: ['sessions'] },
   { route: { screen: 'data' }, label: 'nav.data', screens: ['data'] },
 ];
@@ -52,7 +54,7 @@ export function App({ meng }: { meng: MengLibrary }) {
         {session.kind === 'signed_in' && (
           <WebContext value={web}>
             <header className="flex flex-wrap items-center justify-between gap-3">
-              <nav className="flex gap-1">
+              <nav className="flex flex-wrap gap-1">
                 {NAV.map(({ route: target, label, screens }) => (
                   <a key={label} className={buttonVariants({ variant: screens.includes(route.screen) ? 'secondary' : 'ghost' })} href={hrefOf(target)} data-meng-nav={target.screen}>
                     {t(label)}
@@ -68,6 +70,7 @@ export function App({ meng }: { meng: MengLibrary }) {
               {route.screen === 'words' && <WordsScreen />}
               {route.screen === 'word' && <WordScreen key={route.lemma ?? ''} lemma={route.lemma} />}
               {route.screen === 'history' && <HistoryScreen />}
+              {route.screen === 'ai' && <AiScreen />}
               {route.screen === 'sessions' && <SessionsScreen />}
               {route.screen === 'data' && <DataScreen />}
             </main>

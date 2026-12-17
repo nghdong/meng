@@ -13,7 +13,9 @@ export const GRANT_IDLE_MS = 180 * 86_400_000;
 
 export type Claims =
   | { typ: 'access'; sub: UserId; grant: GrantId; iat: number; exp: number }
-  | { typ: 'guest'; sub: GuestId; iat: number };
+  | { typ: 'guest'; sub: GuestId; iat: number }
+  /** An AI client's token: it works only at `/mcp`, never at `/v1`. `scope` is space-separated `AgentScope` names. */
+  | { typ: 'agent'; sub: UserId; grant: GrantId; scope: string; iat: number; exp: number };
 const SECRET_PREFIX = 'mgs_';
 
 const base64url = (bytes: Buffer | string): string => Buffer.from(bytes).toString('base64url');
@@ -38,7 +40,10 @@ export function verifyToken(token: string, key: string, now: Timestamp): Claims 
   }
   if (typeof claims.sub !== 'string') return null;
   if (claims.typ === 'guest') return claims as Claims;
-  if (claims.typ === 'access' && typeof claims.grant === 'string' && typeof claims.exp === 'number' && claims.exp * 1000 > now) return claims as Claims;
+  if ((claims.typ === 'access' || claims.typ === 'agent') && typeof claims.grant === 'string' && typeof claims.exp === 'number' && claims.exp * 1000 > now) {
+    if (claims.typ === 'agent' && typeof claims.scope !== 'string') return null;
+    return claims as Claims;
+  }
   return null;
 }
 

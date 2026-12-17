@@ -1,5 +1,5 @@
 import type {
-  Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ClientId, ContractId, DictionaryEntry, DictionarySourceId,
+  Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
   Digest, DraftResult, DraftVerdict, Entity, ErasedLookup, ErrorCode, ExportHeader, ExportPage, FundView, GrantId, GrantView, IgnoreRule, ImportEntity,
   ImportResult, Json, LemmaKey, Lookup, LookupDraft, LookupEvent, LookupId, LookupOutcome, LookupQuery, Me, MengError, Page, PageRef, ProviderId, PushDraftsResult,
   QuotaConfig, Receipt, RemoteConfig, ReportDetail, ReportDraft, ReportId, ReportImage, ReportReceipt, Rev, SyncCursor, SyncPage, TextQuoteAnchor, Timestamp, TokenUsage, UsageReport, UserId, VaultHead, Word, WordDetail,
@@ -469,7 +469,8 @@ const me = object<Me>({
   funds: array(fundView),
 });
 const grantView = object<GrantView>({
-  id: str<GrantId>(), client: oneOf<ClientId>({ extension: true, web: true }), createdAt: timestamp, lastUsedAt: timestamp, current: bool,
+  id: str<GrantId>(), client: openString, agent: nullable(object<NonNullable<GrantView['agent']>>({ name: openString, host: openString })),
+  createdAt: timestamp, lastUsedAt: timestamp, current: bool,
 });
 const dictionarySource = object<RemoteConfig['dictionary'][DictionarySourceId]>({ enabled: bool, order: num });
 const remoteConfig = object<RemoteConfig>({

@@ -205,6 +205,13 @@ describe('rate limits', () => {
     assert.equal(await codeOf(lane.send('GET', '/v1/config')), 'ok');
   });
 
+  test('agent: the calls of AI servers before a token get a bucket of their own, by address', async () => {
+    const lane = openLane();
+    const result = await pastCap('agent', () => lane.send('GET', '/.well-known/oauth-authorization-server'));
+    assert.deepEqual(result, { refusedBefore: 0, last: 'rate_limited', retryAt: lane.now + 60_000 });
+    assert.equal(await codeOf(lane.send('GET', '/v1/config')), 'ok');
+  });
+
   test('lookup: per principal, whatever the gate answers', async () => {
     const lane = openLane({ MENG_GUEST_UNITS_LIFETIME: '1' });
     const token = await guestToken(lane);
