@@ -55,7 +55,7 @@ async function isReaderTab(tabId: number): Promise<boolean> {
 }
 
 const FLASH_MS = 1600;
-/** Matches the transition of `.meng-reveal` in panel.css. */
+/** Matches the transition of `.meng-reveal` in the shared stylesheet of `@meng/ui`. */
 const REVEAL_MS = 240;
 /** What the head grows by as it opens (the meaning goes from 14px to 16px, the padding changes): enough to leave the open row's foot in view. */
 const REVEAL_SLACK = 16;

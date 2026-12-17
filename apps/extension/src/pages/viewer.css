@@ -34,7 +34,7 @@ body { margin: 0; }
 /* The dock floats at the bottom centre of the reading area. Collapsed, the bar fades and shrinks a little where it is,
    and the page number pill takes its place. Keyboard focus inside brings the bar back. */
 .meng-dockwrap { position: absolute; left: 50%; bottom: 16px; z-index: 15; translate: -50% 0; }
-.meng-dock { transition: opacity 0.2s, scale 0.2s; }
+.meng-dock { transition: opacity 0.2s var(--ease-out), scale 0.2s var(--ease-out); }
 .meng-dockwrap[data-open="false"] .meng-dock { opacity: 0; scale: 0.9; pointer-events: none; }
 .meng-dockmini {
   position: absolute; left: 50%; bottom: 11px; translate: -50% 0; height: 26px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 999px;
@@ -48,8 +48,8 @@ body { margin: 0; }
 .meng-dockwrap[data-open="false"]:has(.meng-dock :focus-visible) .meng-dockmini { opacity: 0; pointer-events: none; }
 
 /* The status card sits just above the dock, or just above the page number when the dock is collapsed. */
-.meng-status { position: absolute; left: 50%; bottom: 76px; z-index: 14; translate: -50% 0; transition: bottom 0.2s; }
-.meng-status.is-low { bottom: 62px; }
+.meng-status { position: absolute; left: 50%; bottom: 76px; z-index: 14; translate: -50% 0; transition: translate 0.2s var(--ease-out); }
+.meng-status.is-low { translate: -50% 14px; }
 .meng-status.is-inline { position: static; translate: none; white-space: normal; }
 
 /* Split view: the divider between the panes, two hairlines and a grip. */

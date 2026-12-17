@@ -97,6 +97,12 @@
   --font-page: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+/* `static` keeps the two curves on :root even where no utility class uses them: the plain stylesheets and the content script's rules read them. */
+@theme static {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
 @theme {
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -216,4 +222,20 @@ svg.lucide {
   .meng-ai .big { animation: meng-ai-grow 1.6s -0.9s ease-in-out infinite; }
   .meng-ai .tw1 { animation: meng-ai-pop 1.6s -0.75s ease-out infinite; }
   .meng-ai .tw2 { animation: meng-ai-pop 1.6s -1.55s ease-out infinite; }
+}
+
+/* A fold opens and shuts by height. A transition, not a keyframe animation, so a second click halfway turns it round from where it is; @starting-style gives the first frame of a fold that just mounted. */
+.meng-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.24s var(--ease-out), opacity 0.18s ease-out;
+}
+.meng-reveal[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+@starting-style {
+  .meng-reveal[data-open="true"] { grid-template-rows: 0fr; opacity: 0; }
+}
+.meng-reveal-inner { min-height: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .meng-reveal { transition: none; }
 }

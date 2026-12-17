@@ -125,7 +125,10 @@ function Options() {
   }, []);
   useEffect(() => {
     if (open === null) return;
-    document.getElementById(`meng-${open}`)?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    // The section is still folding open: scroll once it has its full height.
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = setTimeout(() => document.getElementById(`meng-${open}`)?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' }), still ? 0 : REVEAL_MS);
+    return () => clearTimeout(timer);
   }, [open]);
 
   const signing = useSignIn(() => { setOpen(null); void reload(); });
@@ -536,9 +539,27 @@ function KeySteps({ t, provider }: { t: Translate; provider: KeyProvider }) {
   );
 }
 
+/** Matches the transition of `.meng-reveal` in the shared stylesheet of `@meng/ui`. */
+const REVEAL_MS = 240;
+
+/** True while `open`, and for one closing transition after it: the body of a fold stays mounted until it has folded shut. */
+function useLinger(open: boolean): boolean {
+  const [held, setHeld] = useState(open);
+  useEffect(() => {
+    if (open) {
+      setHeld(true);
+      return;
+    }
+    const timer = setTimeout(() => setHeld(false), REVEAL_MS);
+    return () => clearTimeout(timer);
+  }, [open]);
+  return open || held;
+}
+
 function Fold({ id, icon, title, sub, badge = null, open, onToggle, children }: {
   id: OptionsSection; icon: ReactNode; title: string; sub: string; badge?: ReactNode; open: boolean; onToggle(open: boolean): void; children: ReactNode;
 }) {
+  const mounted = useLinger(open);
   return (
     <section id={`meng-${id}`} className={cn('rounded-2xl border border-hair bg-card', !open && 'hover:bg-[#fffdf9]')}>
       <button type="button" aria-expanded={open} aria-controls={`meng-${id}-body`} onClick={() => onToggle(!open)} data-meng-fold={id}
@@ -549,9 +570,15 @@ function Fold({ id, icon, title, sub, badge = null, open, onToggle, children }: 
           <span className="block truncate text-sm text-ink-soft">{sub}</span>
         </span>
         {badge}
-        <ChevronDown className={cn('size-5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
+        <ChevronDown className={cn('size-5 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
       </button>
-      {open && <div id={`meng-${id}-body`} className="mx-4 grid gap-4 border-t border-hair pt-4 pb-4.5 text-base leading-5.5">{children}</div>}
+      {mounted && (
+        <div className="meng-reveal" data-open={open} inert={!open}>
+          <div className="meng-reveal-inner">
+            <div id={`meng-${id}-body`} className="mx-4 grid gap-4 border-t border-hair pt-4 pb-4.5 text-base leading-5.5">{children}</div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

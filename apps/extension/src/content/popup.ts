@@ -180,6 +180,8 @@ export function partsOf(answer: Answer | null): PopupModel['sections'] | null {
 
 /** How long the meaning line takes to fade in when the AI's meaning takes the place of the dictionary's. */
 const SWAP_MS = 260;
+/** The page's stylesheet cannot reach in here, so the curve of `--ease-out` in `@meng/ui` is written out: quick at the start, so a move answers the hand at once. */
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 
 /** Page rules still reach `<meng-root>`, and its inherited properties flow in, so `:host { all: initial !important }` resets it, with `direction` and `unicode-bidi`, which `all` skips. */
 export const popupCss = (tokens: PageStyle): string => `
@@ -188,7 +190,7 @@ export const popupCss = (tokens: PageStyle): string => `
   font: 14px/20px ${tokens.font}; color: ${tokens.foreground}; background: ${tokens.background}; border: 1px solid ${tokens.border};
   border-radius: ${tokens.radius}; box-shadow: ${tokens.shadow}; text-align: left; cursor: default; }
 .card * { box-sizing: border-box; }
-.card.enter { animation: meng-in 160ms ease-out; }
+.card.enter { animation: meng-in 160ms ${EASE_OUT}; }
 @keyframes meng-in { from { opacity: 0; translate: 0 4px; } }
 @media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
 button { all: unset; box-sizing: border-box; cursor: pointer; }
@@ -205,6 +207,10 @@ svg { display: block; flex: none; }
 .acts { display: inline-flex; align-items: center; flex: none; margin-left: 8px; margin-right: -6px; }
 .ib { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: ${tokens.controlRadius}; color: ${tokens.foreground}; }
 .ib:hover { background: ${tokens.muted}; }
+/* A press answers at once: the control shrinks a little under the pointer. */
+.ib, .btn, .confirm { transition: background-color 160ms ease-out, scale 160ms ${EASE_OUT}; }
+.ib:active { scale: .92; }
+.btn:active, .confirm:active { scale: .97; }
 .slot { position: relative; display: inline-grid; width: 28px; height: 28px; }
 .confirm { position: absolute; top: 1px; right: 2px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; white-space: nowrap; border-radius: ${tokens.controlRadius};
   background: ${tokens.primary}; color: ${tokens.primaryForeground}; font: 700 13px/1 ${tokens.font}; }
@@ -278,7 +284,7 @@ svg { display: block; flex: none; }
 .note.limit .note-text svg { color: ${tokens.foreground}; }
 .note-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: ${tokens.controlRadius}; background: ${tokens.background};
-  color: ${tokens.foreground}; font: 700 13px/1 ${tokens.font}; transition: background-color 160ms ease-out; }
+  color: ${tokens.foreground}; font: 700 13px/1 ${tokens.font}; }
 .btn:hover { background: ${tokens.muted}; }
 .btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; }
 .btn.primary:hover { background: ${tokens.primaryHover}; }
@@ -427,6 +433,7 @@ export function createPopup(handlers: PopupHandlers) {
   /** Until the prefs arrive the M blooms without its tooltip. */
   let mTipsLeft = 0;
   let card: HTMLDivElement | null = null;
+  let still = false;
   /** Where the meaning line of the last render came from. */
   let shownFrom: 'ai' | 'dictionary' | null = null;
   let swappedAt: number | null = null;
@@ -682,7 +689,7 @@ export function createPopup(handlers: PopupHandlers) {
     const view = viewOf(model, ui, t);
     const fresh = card === null;
     const focused = (popup.root.activeElement as HTMLElement | null)?.dataset.focus;
-    card ??= make('div', 'card enter');
+    card ??= make('div', still ? 'card' : 'card enter');
     if (fresh) card.addEventListener('mousedown', (event) => event.stopPropagation());
     const parts: Node[] = [head(view)];
     if (view.lemma !== null) parts.push(lemmaLine(view.lemma));
@@ -779,6 +786,10 @@ export function createPopup(handlers: PopupHandlers) {
       pinned = pin;
       mTipsLeft = tipsLeft;
       if (changed) render();
+    },
+    /** The cards opened while this is on come with no entrance: a card asked for from the keyboard is simply there. */
+    setStill(on: boolean): void {
+      still = on;
     },
     open(anchor: Anchor, next: PopupModel): void {
       at = { anchor, clippers: clippersOf(anchor), clear: clearOf(anchor) };
