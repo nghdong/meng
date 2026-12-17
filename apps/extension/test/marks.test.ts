@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MarkView } from '@meng/client';
 import { PAGE_STYLE } from '@meng/ui/themes';
-import { findPlaces, highlightCss, litLookup } from '../src/content/marks.ts';
+import { findPlaces, highlightCss, litLookup, markCss } from '../src/content/marks.ts';
 
 const mark = (id: string, text: string, sentence: string, forms: string[] = []): MarkView => ({
   lookupId: id as never, pending: false, waiting: false, mode: 'word', text, anchor: null, pageIndex: null, sentence,
@@ -34,6 +34,12 @@ test('highlightCss: a faint line at rest, the wavy red only for the place the po
   assert.match(rule('meng-pending-hot'), /underline dotted #9a5b12 2px/);
   assert.doesNotMatch(rule('meng-mark'), /wavy|background/);
   assert.ok(css.indexOf('meng-mark-hot') > css.indexOf('::highlight(meng-pending)'));
+});
+
+test('markCss: the text read in images draws its marks by class with the rules of the page highlights', () => {
+  const css = markCss(PAGE_STYLE, (name) => `span.${name}`);
+  assert.equal(css.replaceAll(/span\.(meng-[a-z-]+)/g, '::highlight($1)'), highlightCss(PAGE_STYLE));
+  assert.doesNotMatch(css, /::highlight/);
 });
 
 test('litLookup: the open card wins over a place the pointer passes, and the pointed place lights when no card is open', () => {

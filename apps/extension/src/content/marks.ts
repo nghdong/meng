@@ -18,16 +18,22 @@ export interface Placed { range: Range | null; mirrors: Range[]; region: number;
 const NAMES = { mark: 'meng-mark', pending: 'meng-pending', markHot: 'meng-mark-hot', pendingHot: 'meng-pending-hot', focus: 'meng-focus' } as const;
 const line = (spec: PageStyle['mark']): string =>
   `text-decoration: underline ${spec.style} ${spec.color} ${spec.thickness}; text-underline-offset: 3px;${spec.background === undefined ? '' : ` background-color: ${spec.background};`}`;
-/** The one sheet Meng adds to the page. The hot rules come after the resting ones, so a place in both draws hot. */
-export const highlightCss = (tokens: PageStyle): string =>
-  `::highlight(${NAMES.mark}) { ${line(tokens.mark)} } ::highlight(${NAMES.pending}) { ${line(tokens.pending)} } `
-  + `::highlight(${NAMES.markHot}) { ${line(tokens.markHot)} } ::highlight(${NAMES.pendingHot}) { ${line(tokens.pendingHot)} } `
-  + `::highlight(${NAMES.focus}) { background-color: ${tokens.focusBackground}; }`;
+/** The rules of the marks, for each name a `selector` makes. The hot rules come after the resting ones, so a place in both draws hot. */
+export const markCss = (tokens: PageStyle, selector: (name: string) => string): string =>
+  `${selector(NAMES.mark)} { ${line(tokens.mark)} } ${selector(NAMES.pending)} { ${line(tokens.pending)} } `
+  + `${selector(NAMES.markHot)} { ${line(tokens.markHot)} } ${selector(NAMES.pendingHot)} { ${line(tokens.pendingHot)} } `
+  + `${selector(NAMES.focus)} { background-color: ${tokens.focusBackground}; }`;
+/** The one sheet Meng adds to the page. */
+export const highlightCss = (tokens: PageStyle): string => markCss(tokens, (name) => `::highlight(${name})`);
+/** The places outside the page's own tree, by mark name: the text read in images, which lives in Meng's closed shadow root. */
+export type Elsewhere = Record<string, Range[]>;
 
 /** The lookup to draw hot. An open card wins over a place the pointer only passes, so its word stays marked while the reader moves to the card. */
 export const litLookup = <T>(open: T | null, pointed: T | null): T | null => open ?? pointed;
 
-export function createMarker(regions: Regions) {
+/** `elsewhere` draws the places outside the page's own tree. They never go in `CSS.highlights`, which the page can read, and a range there would hand the page
+ *  the closed shadow root that holds them. */
+export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => void) {
   const sheet = new CSSStyleSheet();
   let adopted = false;
   let placed: Placed[] = [];
@@ -39,14 +45,20 @@ export function createMarker(regions: Regions) {
   const show = (target: Placed): void => { target.range?.startContainer.parentElement?.scrollIntoView({ block: 'center' }); };
 
   const paint = (): void => {
-    const sets = { mark: new Highlight(), pending: new Highlight(), markHot: new Highlight(), pendingHot: new Highlight() };
+    const sets = { mark: new Highlight(), pending: new Highlight(), markHot: new Highlight(), pendingHot: new Highlight(), focus: new Highlight() };
+    const outside: Elsewhere = Object.fromEntries(Object.values(NAMES).map((name) => [name, []]));
+    const add = (name: keyof typeof sets, one: Range): void => {
+      if (one.startContainer.getRootNode() === document) sets[name].add(one);
+      else outside[NAMES[name]]!.push(one);
+    };
     for (const { range, mirrors, mark: view } of placed) {
-      const set = sets[view.lookupId === lit ? (view.pending ? 'pendingHot' : 'markHot') : (view.pending ? 'pending' : 'mark')];
-      for (const one of range === null ? mirrors : [range, ...mirrors]) set.add(one);
+      const name = view.lookupId === lit ? (view.pending ? 'pendingHot' : 'markHot') : (view.pending ? 'pending' : 'mark');
+      for (const one of range === null ? mirrors : [range, ...mirrors]) add(name, one);
     }
-    for (const [name, set] of Object.entries(sets)) CSS.highlights.set(NAMES[name as keyof typeof sets], set);
     const target = focused === null ? null : find(focused.lookupId);
-    CSS.highlights.set(NAMES.focus, target === null ? new Highlight() : new Highlight(...(target.range === null ? target.mirrors : [target.range, ...target.mirrors])));
+    if (target !== null) for (const one of target.range === null ? target.mirrors : [target.range, ...target.mirrors]) add('focus', one);
+    for (const [name, set] of Object.entries(sets)) CSS.highlights.set(NAMES[name as keyof typeof sets], set);
+    elsewhere?.(outside);
   };
 
   return {
