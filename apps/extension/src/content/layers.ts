@@ -6,14 +6,17 @@ import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, OcrBox, OcrLayers, OcrTarget, OcrText } from '../protocol.ts';
 import type { TextIndex } from './surface.ts';
 import { indexText, offsetOf } from './surface.ts';
-import { highlightCss } from './marks.ts';
+import type { Elsewhere } from './marks.ts';
+import { markCss } from './marks.ts';
 import { ROOT, foreignAt, keyOf, ours, textIn } from './images.ts';
 
 /** The text Meng read in images, laid over each image as invisible text the reader selects like any other: a double click or a drag, the M dot, the card.
  *  Built as its own file (`layers.js`), which `content.js` loads only on the first Alt+M on an image, or on a page that has a lookup made in an image.
  *  The layers sit in a closed shadow root of one `meng-ocr` element at the end of `<body>`, out of the page's reach: an image can show pixels the page itself may
  *  not read. The surface indexes their text through `adopt` like the page's own, so marks, the hover card and "look up here" work on them unchanged: each
- *  paragraph is a div, a block, and each word a span that holds the word and the space after it. */
+ *  paragraph is a div, a block, and each word a span, with a space between. The page's own selection never enters a layer: the spans cannot be selected, and
+ *  Meng keeps the words the reader picks itself (`selected`), drawn with classes like the marks (`paint`), since a selection or a highlight range in a layer
+ *  would lead a page script to the shadow root and all its text. */
 export interface LayerHost {
   ask<T>(request: ContentRequest): Promise<T>;
   locale(): Locale;
@@ -29,8 +32,10 @@ export interface Layers {
   fresh(element: Element): boolean;
   /** Reads one image, given as the element under the pointer (Alt+M) or as its address (the image menu), and lays its text over it. */
   scan(source: Element | string): Promise<void>;
-  /** The selection, when it lies in a layer: the page's own selection only sees the shadow root's host. */
+  /** The words the reader picked in a layer with a double or triple click or a drag, or null. */
   selected(): Range | null;
+  /** Draws the marks that fall in the layers. */
+  paint(sets: Elsewhere): void;
   /** Lays text kept from an earlier visit over the images still on the page. Those layers let the pointer through: hover works, selection does not. */
   restore(layers: OcrLayers): void;
   /** The capture of a selection in a layer, with the page's text around the image as its `before` and `after`, since the layer itself sits at the end of the page. */
@@ -77,7 +82,9 @@ function uncovered(source: Element, text: OcrText): OcrText {
 }
 
 const measure = document.createElement('canvas').getContext('2d');
-const SELECTION = 'span::selection { background: rgba(45, 120, 230, 0.32); color: transparent; }';
+const CHOSEN = 'meng-chosen';
+const SHEET = `span { all: initial; } span.${CHOSEN} { background: rgba(45, 120, 230, 0.32); } ${markCss(PAGE_STYLE, (name) => `span.${name}`)}`;
+const MARK_CLASSES = [CHOSEN, 'meng-mark', 'meng-pending', 'meng-mark-hot', 'meng-pending-hot', 'meng-focus'];
 
 export function createLayers(host: LayerHost): Layers {
   const layers: Layer[] = [];
@@ -97,10 +104,10 @@ export function createLayers(host: LayerHost): Layers {
     holder.setAttribute('aria-hidden', 'true');
     holder.style.cssText = 'all: initial; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483000; pointer-events: none;';
     root = holder.attachShadow({ mode: 'closed' });
-    // The page's sheets do not reach into a shadow root: the marks' highlights are styled here again.
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(`${SELECTION} ${highlightCss(PAGE_STYLE)}`);
+    sheet.replaceSync(SHEET);
     root.adoptedStyleSheets = [sheet];
+    root.addEventListener('mousedown', (event) => pick(event as MouseEvent));
     host.adopt(root);
     document.body.append(holder);
     return root;
@@ -129,9 +136,9 @@ export function createLayers(host: LayerHost): Layers {
         const font = Math.max(4, height * 0.9);
         if (measure !== null) measure.font = `${font}px ${FONT}`;
         const natural = measure?.measureText(text).width ?? width;
-        span.style.cssText = `all: initial; position: absolute; left: ${box[0] * rect.width}px; top: ${box[1] * rect.height}px; height: ${height}px; line-height: ${height}px;`
+        span.style.cssText = `position: absolute; left: ${box[0] * rect.width}px; top: ${box[1] * rect.height}px; height: ${height}px; line-height: ${height}px;`
           + ` font: ${font}px ${FONT}; white-space: pre; color: transparent; transform-origin: 0 0; transform: scaleX(${natural > 0 ? width / natural : 1});`
-          + ` user-select: text; -webkit-user-select: text; cursor: text; pointer-events: ${layer.element.dataset.active === '' ? 'auto' : 'none'};`;
+          + ` user-select: none; -webkit-user-select: none; cursor: text; pointer-events: ${layer.element.dataset.active === '' ? 'auto' : 'none'};`;
       }
     });
   };
@@ -150,6 +157,7 @@ export function createLayers(host: LayerHost): Layers {
   setInterval(later, 1_000);
 
   const drop = (layer: Layer): void => {
+    if (chosen?.layer === layer) choose(null);
     layer.element.remove();
     layers.splice(layers.indexOf(layer), 1);
     host.changed();
@@ -159,17 +167,17 @@ export function createLayers(host: LayerHost): Layers {
     if (old !== undefined) drop(old);
     if (text.length === 0) return;
     const element = document.createElement('div');
-    element.style.cssText = 'all: initial; position: absolute; display: block;';
+    element.style.cssText = 'all: initial; position: absolute; display: block; pointer-events: none;';
     if (live) element.dataset.active = '';
     const words: Layer['words'] = [];
     for (const lines of text) {
       const paragraph = document.createElement('div');
-      paragraph.style.cssText = 'all: initial; display: block;';
+      paragraph.style.cssText = 'all: initial; display: block; pointer-events: none; font-size: 0;';
       for (const line of lines) {
         for (const word of line.words) {
           const span = document.createElement('span');
-          span.textContent = `${word.text} `;
-          paragraph.append(span);
+          span.textContent = word.text;
+          paragraph.append(span, ' ');
           words.push({ span, box: word.box, text: word.text });
         }
       }
@@ -225,6 +233,54 @@ export function createLayers(host: LayerHost): Layers {
       },
     };
   };
+
+  /** The words the reader picked, from `from` to `to` in one layer, and the drag that picks them. */
+  let chosen: { layer: Layer; from: number; to: number } | null = null;
+  let dragging: { layer: Layer; at: number; boxes: DOMRect[] } | null = null;
+  const choose = (next: typeof chosen): void => {
+    if (chosen === null && next === null) return;
+    chosen = next;
+    for (const layer of layers) layer.words.forEach(({ span }, at) => span.classList.toggle(CHOSEN, chosen?.layer === layer && at >= chosen.from && at <= chosen.to));
+  };
+  /** The word nearest to a point, among boxes measured when the drag began. */
+  const nearest = (boxes: DOMRect[], x: number, y: number): number => {
+    let best = 0;
+    let far = Infinity;
+    boxes.forEach((box, at) => {
+      const dx = x < box.left ? box.left - x : x > box.right ? x - box.right : 0;
+      const dy = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
+      const distance = dy * 4 + dx;
+      if (distance < far) [best, far] = [at, distance];
+    });
+    return best;
+  };
+  /** A press on a word of a layer: a double click picks the word, a triple click its paragraph, a drag the words it crosses. */
+  function pick(event: MouseEvent): void {
+    if (!event.isTrusted || event.button !== 0 || !(event.target instanceof HTMLSpanElement)) return;
+    const span = event.target;
+    const layer = layers.find((one) => one.element.contains(span));
+    const at = layer?.words.findIndex((word) => word.span === span) ?? -1;
+    if (layer === undefined || at === -1) return;
+    dragging = null;
+    if (event.detail === 2) return choose({ layer, from: at, to: at });
+    if (event.detail >= 3) {
+      const own = layer.words.map((word, index) => (word.span.parentElement === span.parentElement ? index : -1)).filter((index) => index !== -1);
+      return choose({ layer, from: own[0]!, to: own.at(-1)! });
+    }
+    choose(null);
+    dragging = { layer, at, boxes: layer.words.map((word) => word.span.getBoundingClientRect()) };
+  }
+  addEventListener('mousedown', (event) => { if (event.isTrusted && (holder === null || event.target !== holder)) choose(null); }, true);
+  addEventListener('mousemove', (event) => {
+    if (dragging === null || !event.isTrusted) return;
+    if ((event.buttons & 1) === 0) {
+      dragging = null;
+      return;
+    }
+    const at = nearest(dragging.boxes, event.clientX, event.clientY);
+    choose({ layer: dragging.layer, from: Math.min(dragging.at, at), to: Math.max(dragging.at, at) });
+  }, { capture: true, passive: true });
+  addEventListener('mouseup', () => { dragging = null; }, true);
 
   const fresh = (element: Element): boolean => {
     const layer = layers.find((one) => one.source === element);
@@ -289,12 +345,22 @@ export function createLayers(host: LayerHost): Layers {
       activate(active);
     },
     selected() {
-      if (root === null) return null;
-      // Chrome's own `getSelection` on a shadow root: the document's selection is moved out to the host.
-      const selection = (root as ShadowRoot & { getSelection?: () => Selection | null }).getSelection?.() ?? null;
-      if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
-      const range = selection.getRangeAt(0);
-      return range.startContainer.getRootNode() === root && range.endContainer.getRootNode() === root ? range : null;
+      if (chosen === null || !chosen.layer.element.isConnected) return null;
+      const first = chosen.layer.words[chosen.from]!.span.firstChild!;
+      const last = chosen.layer.words[chosen.to]!.span.firstChild as Text;
+      const range = document.createRange();
+      range.setStart(first, 0);
+      range.setEnd(last, last.length);
+      return range;
+    },
+    paint(sets) {
+      for (const layer of layers) for (const { span } of layer.words) span.classList.remove(...MARK_CLASSES.filter((name) => name !== CHOSEN));
+      for (const [name, ranges] of Object.entries(sets)) {
+        for (const range of ranges) {
+          const layer = layerOf(range);
+          for (const { span } of layer?.words ?? []) if (range.intersectsNode(span)) span.classList.add(name);
+        }
+      }
     },
     patch(capture, range) {
       const layer = layerOf(range);
@@ -329,10 +395,12 @@ export function createLayers(host: LayerHost): Layers {
     lookups: () => [...known.keys()],
     off() {
       toast?.hide();
+      choose(null);
       if (active) activate(false);
     },
     clear() {
       toast?.hide();
+      choose(null);
       for (const layer of [...layers]) drop(layer);
       known.clear();
       active = false;

@@ -146,7 +146,7 @@ export function pick(text: string, start: number, end: number, snapToWord: boole
   return looksLikeCode(text.slice(from, to)) ? null : [from, to];
 }
 const CONTROL = 'button, select, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"]';
-/** Menus, lists of choices and tooltips: words of the page's own controls that open over the text, such as "Copy message link". They are gone once the menu
+/** Menus, lists of choices and tooltips (`floatingCommandAt` catches menus with no role): words of the page's own controls that open over the text, such as "Copy message link". They are gone once the menu
  *  closes, so no lookup is made there, not even with Alt+M. The quick lookup box takes such a word. */
 export const MENU = '[role="menu"], [role="menubar"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="listbox"], [role="option"], [role="tooltip"]';
 /** Longer than this, a "button" is a card that holds text to read, as some feeds wrap whole posts in one. */
@@ -201,6 +201,29 @@ export function hiddenAt(text: Text): boolean {
   return false;
 }
 
+/** Longer than this, a clickable line is text to read, not a command. */
+const COMMAND_TEXT = 60;
+/** Longer than this, a floating layer holds content (a card, a dialog with a story), not a menu. */
+const LAYER_TEXT = 400;
+/** Whether a clickable line whose text is `item`, inside a floating layer whose text, line by line as `indexText` breaks it, is `layer`, reads as one command of
+ *  a menu: short, in a short layer where every line is short too. A card with a link over a paragraph is not a menu. `layer` is null when no layer floats. */
+export const commandLike = (item: string, clickable: boolean, layer: string | null): boolean =>
+  clickable && layer !== null && squash(item).length <= COMMAND_TEXT && squash(layer).length <= LAYER_TEXT
+  && layer.split('\n').every((line) => squash(line).length <= COMMAND_TEXT);
+/** A menu built of plain `div`s, with no `role` (`MENU` catches the others): a clickable short line inside a layer that floats over the page (position
+ *  absolute or fixed) with little text in it. Video captions float too but nobody clicks them, and a layer near a `video` is a player's, never a menu here. */
+export function floatingCommandAt(text: Text): boolean {
+  const item = text.parentElement;
+  if (item === null || getComputedStyle(item).cursor !== 'pointer') return false;
+  for (let element: Element | null = item; element !== null && element !== document.body; element = element.parentElement) {
+    const position = getComputedStyle(element).position;
+    if (position !== 'absolute' && position !== 'fixed') continue;
+    for (let near = element.parentElement, up = 0; near !== null && up < 3; near = near.parentElement, up++) if (near.querySelector('video') !== null) return false;
+    return (element.textContent ?? '').length <= LAYER_TEXT * 2 && commandLike(item.textContent ?? '', true, indexText(element).text);
+  }
+  return false;
+}
+
 /** With `version`, the caller says when the text under `root` changed, and the surface watches nothing itself. */
 /** `dirty` says that text the observer cannot see changed: the text of a closed shadow root that `shadow` names. */
 export function textSurface(
@@ -241,7 +264,7 @@ export function textSurface(
       // The sentence is read around the first letter taken, not around the start of the range: a selection dragged from the end of one line starts in that
       // line's block, and its word then got the sentence of the line above.
       const first = nodeAt(all, from, false);
-      if (first === null || hiddenAt(first[0]) || first[0].parentElement?.closest(MENU) != null) return null;
+      if (first === null || hiddenAt(first[0]) || first[0].parentElement?.closest(MENU) != null || floatingCommandAt(first[0])) return null;
       let block: Element | null = first[0].parentElement;
       while (block !== null && !BLOCK.test(block.tagName.toUpperCase())) block = block.parentElement;
       const blockIndex = block === null ? null : indexText(block);

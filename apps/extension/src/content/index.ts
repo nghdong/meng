@@ -84,6 +84,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       },
       scan: (image) => { void loadLayers(surface).then((loaded) => loaded.scan(image), () => {}); },
       selected: () => layers?.selected() ?? null,
+      paint: (sets) => layers?.paint(sets),
       kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
       off: () => layers?.off(),
       lookups: () => layers?.lookups() ?? [],

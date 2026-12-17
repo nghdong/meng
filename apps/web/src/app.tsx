@@ -44,7 +44,7 @@ const ADMIN_MENU: (typeof MENU)[number] = { route: { screen: 'admin' }, label: '
 
 export function App({ meng }: { meng: MengLibrary }) {
   const [session, setSession] = useState<Session>({ kind: 'loading' });
-  const route = useRoute();
+  const asked = useRoute();
   const [t, setLocale] = useLocale();
   const signedOut = useCallback((code: string | null) => setSession({ kind: 'signed_out', code }), []);
   const web = useMemo<Web>(() => ({ meng, signedOut }), [meng, signedOut]);
@@ -55,8 +55,11 @@ export function App({ meng }: { meng: MengLibrary }) {
       (error: unknown) => setSession({ kind: 'signed_out', code: codeOf(error) }),
     );
   }, [meng]);
+  const admin = session.kind === 'signed_in' && session.admin;
+  /** For anyone but the admin, `#/admin` is an unknown page like any other, so it opens the words and says nothing about an admin page. */
+  const route: Route = asked.screen === 'admin' && !admin ? { screen: 'words' } : asked;
   useEffect(() => { window.scrollTo({ top: 0 }); }, [route.screen]);
-  const menu = (session.kind === 'signed_in' && session.admin) || route.screen === 'admin' ? [...MENU, ADMIN_MENU] : MENU;
+  const menu = admin ? [...MENU, ADMIN_MENU] : MENU;
   const wide = route.screen === 'admin';
 
   return (
