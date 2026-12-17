@@ -7,7 +7,7 @@
   "minimum_chrome_version": "120",
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
-    { "matches": ["http://*/*", "https://*/*", "file:///*"], "js": ["content.js"], "all_frames": true, "run_at": "document_idle" }
+    { "matches": ["http://*/*", "https://*/*", "file:///*"], "js": ["content.js"], "all_frames": true, "match_origin_as_fallback": true, "run_at": "document_idle" }
   ],
   "side_panel": { "default_path": "panel.html" },
   "options_page": "options.html",

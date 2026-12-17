@@ -1,5 +1,5 @@
 import type { Capture, LookupId, MengError, PageKey, PageRef, ReportKind, TextQuoteAnchor } from '@meng/domain';
-import type { Meng } from '@meng/client';
+import type { Meng, PageMarks } from '@meng/client';
 import type { Locale } from '@meng/ui/i18n';
 
 /** The parts of a word lookup the popup opens one at a time. */
@@ -42,6 +42,8 @@ export type ContentRequest =
   | { type: 'update' }
   | { type: 'log_error'; code: string; surface: ReportSurface }
   | { type: 'open_report'; opening: ReportOpening }
+  | { type: 'frame_start' }
+  | { type: 'relay'; to: 'top' | 'all' | number; message: unknown }
   | { type: 'open_quick' }
   | { type: 'alt_intent'; panel: boolean }
   | { type: 'ocr_capture' }
@@ -65,6 +67,13 @@ export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText; at?
 export const INTENT_MS = 3_000;
 export type ShortcutNotice = { type: 'alt_m'; tabId?: number } | { type: 'ocr_image'; src: string; frame: number };
 
+/** What a frame below the top learns from the background when it loads: its own frame id, the page of its tab (the top frame's URL and title, which a frame
+ *  from another origin cannot read), that page's marks, and the prefs. `page` and `marks` are null when Chrome does not show Meng the tab's URL. */
+export interface FrameStart { frameId: number; page: PageRef | null; marks: PageMarks | null; prefs: ExtensionPrefs }
+/** A message from one frame of a tab to another, which the background carries without reading it (`relay`): to the top frame, to one frame, or to every frame.
+ *  `from` is the frame that sent it. */
+export interface Relayed { type: 'relay'; from: number; message: unknown }
+
 export type BackgroundNotice =
   | { type: 'marks_changed'; pages: PageKey[] | 'all' }
   | { type: 'prefs_changed'; prefs: ExtensionPrefs };
@@ -78,12 +87,10 @@ export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'acco
   | { [M in keyof Meng['account']]: { type: 'call'; method: `account.${M}`; args: Parameters<Meng['account'][M]> } }[keyof Meng['account']];
 
 /** Without the `tabs` permission the panel sees a tab's id but not its URL, so it cannot tell which kind of surface the tab holds.
- *  A surface may get a request twice, so every request must be idempotent. 'focus' names an absolute target, never "next".
- *  'look_up_here' looks up the other place `occurrence` of a lookup's word; the surface runs it once per `requestId`. */
+ *  A surface may get a request twice, so every request must be idempotent. 'focus' names an absolute target, never "next". */
 export type PanelRequest =
   | { type: 'page_state'; tabId: number }
-  | { type: 'focus'; tabId: number; lookupId: LookupId; occurrence: number }
-  | { type: 'look_up_here'; tabId: number; lookupId: LookupId; occurrence: number; requestId: string }
+  | { type: 'focus'; tabId: number; lookupId: LookupId }
   | { type: 'last_lookup'; tabId: number };
 export interface PdfRequest { type: 'pdf_bytes'; url: string; offset: number; length: number }
 /** The viewer asks every tab which PDF file it shows, to offer the files open in other tabs. A tab that shows no PDF file does not answer. */
@@ -92,13 +99,11 @@ export interface PdfTab { url: string; title: string }
 /** The slice is base64 because `sendMessage` carries only JSON. */
 export interface PdfSlice { size: number; base64: string }
 
-/** `places` is in page order. `here` says the place that was looked up is found and underlined; `others` counts the other places of the same word, which are not underlined
- *  by this lookup. `lookedUp` lists the other places (numbered from 1, as `occurrence`) that another lookup already covers. A lookup with neither is no longer on the page
- *  and is left out. */
+/** `places` are the lookups whose place is found and underlined, in page order. A lookup that is no longer on the page is left out. */
 export interface PageState {
   page: PageRef;
-  places: Array<{ lookupId: LookupId; here: boolean; others: number; lookedUp: number[] }>;
-  focused: { lookupId: LookupId; occurrence: number } | null;
+  places: Array<{ lookupId: LookupId }>;
+  focused: { lookupId: LookupId } | null;
   /** Lookups made in the text Meng read in an image of this page, whether or not that text is on the page now. */
   images?: LookupId[];
 }

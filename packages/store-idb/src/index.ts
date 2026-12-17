@@ -380,10 +380,12 @@ const strikeOf = <R extends ReplicaRow>(row: R, error: Open<ErrorCode>): R => {
 interface ReplicaState {
   cursor: SyncCursor | null; gen: number; highest: Rev; digests: Record<EntityFamily, Digest>; last: 'match' | 'mismatch' | null; diverged: string | null;
   pulled: boolean;
+  /** When a `compare` last returned 'equal', the end of a whole pull. It outlives the service worker and a new generation, and `pending` reports it. */
+  pulledAt: Timestamp | null;
 }
 const REPLICA_STATE = 'replica';
 const NO_DIGESTS: Record<EntityFamily, Digest> = { lookup: 0 as Digest, word: 0 as Digest, dictionary: 0 as Digest, ignore: 0 as Digest };
-const FRESH_STATE: ReplicaState = { cursor: null, gen: 0, highest: 0 as Rev, digests: NO_DIGESTS, last: null, diverged: null, pulled: false };
+const FRESH_STATE: ReplicaState = { cursor: null, gen: 0, highest: 0 as Rev, digests: NO_DIGESTS, last: null, diverged: null, pulled: false, pulledAt: null };
 const replicaStateIn = async (tx: IDBTransaction): Promise<ReplicaState> => ({ ...structuredClone(FRESH_STATE), ...await get<ReplicaState>(tx.objectStore('meta'), REPLICA_STATE) });
 const nextGeneration = (state: ReplicaState): void => {
   Object.assign(state, { cursor: null, gen: state.gen + 1, highest: 0 as Rev, digests: { ...NO_DIGESTS }, pulled: false });
@@ -829,13 +831,13 @@ function storeOn(db: IDBDatabase): DeviceStore {
         };
         if (highestBefore > head.rev) return again();
         if (state.diverged === client || state.highest > head.rev) {
-          if (!state.pulled) await ask(meta.put({ ...state, pulled: true }, REPLICA_STATE));
+          await ask(meta.put({ ...state, pulled: true, pulledAt: Date.now() as Timestamp }, REPLICA_STATE));
           return done('equal');
         }
         const known = Object.keys(state.digests) as EntityFamily[];
         const match = known.every((family) => head.digests[family] === undefined || head.digests[family] === state.digests[family]);
         if (match || state.last === 'mismatch') {
-          Object.assign(state, match ? { last: 'match', diverged: null, pulled: true } : { last: null, diverged: client, pulled: true });
+          Object.assign(state, match ? { last: 'match', diverged: null } : { last: null, diverged: client }, { pulled: true, pulledAt: Date.now() as Timestamp });
           await ask(meta.put(state, REPLICA_STATE));
           return done('equal');
         }
@@ -1250,13 +1252,13 @@ function storeOn(db: IDBDatabase): DeviceStore {
           return true;
         });
         if (session === null) return { session: 'none', drafts, changes, unreturned: 0, replica: 'none', syncedAt: null };
-        const { gen, diverged } = await replicaStateIn(tx);
+        const { gen, diverged, pulled, pulledAt } = await replicaStateIn(tx);
         let unreturned = 0;
         await older(tx, gen, (row) => {
           if (row.parked === true) unreturned++;
           return true;
         });
-        return { session: session.expired ? 'expired' : 'active', drafts, changes, unreturned, replica: diverged === null ? 'partial' : 'diverged', syncedAt: null };
+        return { session: session.expired ? 'expired' : 'active', drafts, changes, unreturned, replica: diverged !== null ? 'diverged' : pulled ? 'complete' : 'partial', syncedAt: pulledAt };
       }),
     },
     onChange: (listener) => { listeners.push(listener); },

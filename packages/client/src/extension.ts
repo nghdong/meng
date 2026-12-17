@@ -167,11 +167,7 @@ export function createMeng(opts: {
       if (adapter === undefined) return 'unreachable';
       return within(REQUEST_MS, new AbortController(), (signal) => adapter.check({ apiKey }, signal)).catch(() => 'unreachable' as const);
     },
-    pending: async () => {
-      const summary = await (await store()).reads.pending();
-      if (summary.session === 'none') return summary;
-      return { ...summary, replica: summary.replica === 'diverged' ? 'diverged' : pulledAt === null ? 'partial' : 'complete', syncedAt: pulledAt };
-    },
+    pending: async () => (await store()).reads.pending(),
   };
 }
 

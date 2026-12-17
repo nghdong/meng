@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { ChangeNotice } from '@meng/client';
 import type { DeviceStore } from '@meng/client/extension';
-import type { Capture, Change, LookupId, PageRef, Timestamp, UsageReport } from '@meng/domain';
+import type { Capture, Change, LookupId, PageRef, Rev, Timestamp, UsageReport } from '@meng/domain';
 import { deriveKeys, lemmaKey, newChangeId, pageKeyOf } from '@meng/domain';
 import { dumpIdbStore, openIdbStore } from '@meng/store-idb';
 import { PAGE, T0, capture, entry, explained, fresh, plantLocal, rawPut, saved, seedLookup, seedSession, session } from './fixtures.ts';
@@ -391,6 +391,23 @@ describe('pending', () => {
     });
     await seedSession(factory, { ...session('u1'), expired: true });
     assert.equal((await store.reads.pending()).session, 'expired');
+  });
+
+  test('the end of a whole pull is kept in the store, so a restarted worker still knows when the device last synced', async () => {
+    const { factory, store } = await opened();
+    await seedSession(factory, session('u1'));
+    const before = Date.now();
+    assert.equal(await store.replica.compare(session('u1').user, 0 as Rev, { rev: 3 as Rev, digests: {} }, 'v1'), 'equal');
+    const synced = await store.reads.pending();
+    assert.equal(synced.replica, 'complete');
+    assert.ok(synced.syncedAt !== null && synced.syncedAt >= before, `syncedAt ${synced.syncedAt}`);
+    store.close();
+    const restarted = await openIdbStore(factory);
+    assert.deepEqual([(await restarted.reads.pending()).replica, (await restarted.reads.pending()).syncedAt], ['complete', synced.syncedAt]);
+    assert.equal(await restarted.replica.compare(session('u1').user, 9 as Rev, { rev: 1 as Rev, digests: {} }, 'v1'), 'again');
+    const again = await restarted.reads.pending();
+    assert.deepEqual([again.replica, again.syncedAt], ['partial', synced.syncedAt], 'a new pull generation is not whole yet, and the last sync time stays');
+    restarted.close();
   });
 });
 

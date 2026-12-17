@@ -821,6 +821,8 @@ export function createPopup(handlers: PopupHandlers) {
       render();
     },
     isOpen: (): boolean => model !== null,
+    /** Places the card again, when what it stands next to moved without a scroll or a resize of this window. */
+    follow,
     contains: (target: EventTarget | null): boolean => target === popup.element || target === bubble.element,
     /** `pointer` is where the mouse was released; a selection made with the keyboard has none. */
     showBubble(anchor: Anchor, pointer?: { x: number; y: number }): void {

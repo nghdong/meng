@@ -22,6 +22,8 @@ import { readDevicePrefs, readExtensionPrefs, writeExtensionPrefs } from '../sto
 import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
 import { QuickLookup } from './quick-lookup.tsx';
 import { offerPicked, pickedViewerUrl, viewerUrl } from './reader-link.ts';
+import type { Row } from './panel-rows.ts';
+import { offPageRows, placedRows, rowOf, shownOf } from './panel-rows.ts';
 import { extensionSettingsUrl, fileHint, fileSwitchLabel } from './file-access.ts';
 import { SignInCard, signingIn, useSignIn } from './sign-in.tsx';
 import './styles.css';
@@ -52,11 +54,6 @@ async function isReaderTab(tabId: number): Promise<boolean> {
   return pages.some((page) => page.documentUrl?.startsWith(reader) === true);
 }
 
-/** A row of the list: one lookup, the place it was looked up, how many other places of the same word the page has, and which of them another lookup already covers. */
-interface Row { mark: MarkView; others: number; lookedUp: readonly number[] }
-const NONE: readonly number[] = [];
-type Step = { lookupId: LookupId; index: number };
-
 const FLASH_MS = 1600;
 /** Matches the transition of `.meng-reveal` in panel.css. */
 const REVEAL_MS = 240;
@@ -84,8 +81,8 @@ function Panel() {
   useEffect(() => { void readDevicePrefs().then(({ backendUrl }) => setLibrary(backendUrl)); }, []);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<LookupId | null>(null);
-  const [step, setStep] = useState<Step | null>(null);
-  const [here, setHere] = useState<Step | null>(null);
+  /** The lookup the open row shows, when its word was looked up in more than one place. */
+  const [at, setAt] = useState<LookupId | null>(null);
   const [erasing, setErasing] = useState<MarkView | null>(null);
   const [menu, setMenu] = useState(false);
   const [missingOpen, setMissingOpen] = useState(false);
@@ -121,8 +118,7 @@ function Panel() {
       setTabId(id);
       tabIndex.current = tab?.index ?? null;
       setOpen(null);
-      setStep(null);
-      setHere(null);
+      setAt(null);
       arrived.current = null;
       shown.current = new Set();
       load(id).catch(fail);
@@ -164,24 +160,22 @@ function Panel() {
   // "Chi tiết" in the popup focuses the place on the page and opens the panel: the row of that place opens.
   useEffect(() => {
     const focused = state?.focused ?? null;
-    const key = focused === null ? null : `${focused.lookupId} ${focused.occurrence}`;
+    const key = focused?.lookupId ?? null;
     if (key === seenFocus.current) return;
     seenFocus.current = key;
-    if (focused === null || focused.occurrence !== 0) return;
-    setOpen(focused.lookupId);
-    requestAnimationFrame(() => rows.current.get(focused.lookupId)?.scrollIntoView({ block: 'nearest', behavior: smooth() }));
-  }, [state]);
+    if (focused === null) return;
+    // A word looked up in more than one place has one row: it opens on the lookup of the place in focus.
+    const byId = new Map((marks?.marks ?? []).map((mark) => [mark.lookupId, mark]));
+    const rowKey = rowOf(placedRows(state?.places ?? [], byId), focused.lookupId)?.key ?? focused.lookupId;
+    setOpen(rowKey);
+    setAt(focused.lookupId);
+    requestAnimationFrame(() => rows.current.get(rowKey)?.scrollIntoView({ block: 'nearest', behavior: smooth() }));
+  }, [state, marks]);
 
   const byId = new Map<string, MarkView>((marks?.marks ?? []).map((mark) => [mark.lookupId, mark]));
   const ignored = marks !== null && marks.ignoredBy.length > 0;
-  const placed: Row[] = (state?.places ?? []).flatMap(({ lookupId, here: found, others, lookedUp }) => {
-    const mark = byId.get(lookupId);
-    return found && mark !== undefined ? [{ mark, others, lookedUp }] : [];
-  });
-  const placeOf = new Map((state?.places ?? []).map((place) => [place.lookupId, place]));
-  // After "Tra ở đây" the stepper stays on that place: once the page has drawn the new lookup there, the place reads "Đã tra ở đây".
-  const hereDone = here !== null && (placeOf.get(here.lookupId)?.lookedUp.includes(here.index) ?? false);
-  useEffect(() => { if (hereDone) setHere(null); }, [hereDone]);
+  const placed: Row[] = placedRows(state?.places ?? [], byId);
+  const inRows = new Set(placed.flatMap((row) => row.marks.map((mark) => mark.lookupId)));
   // A new lookup counts as found on the page until the page has had a moment to draw it.
   const fresh = (id: string): boolean => {
     const at = arrived.current?.get(id) ?? 0;
@@ -189,33 +183,34 @@ function Panel() {
   };
   const missing: Row[] = state === null || state.page.kind !== 'web' || marks === null || ignored
     ? []
-    : marks.marks.filter((mark) => mark.anchor !== null && !fresh(mark.lookupId) && !placed.some((row) => row.mark.lookupId === mark.lookupId)).map((mark) => ({ mark, others: placeOf.get(mark.lookupId)?.others ?? 0, lookedUp: placeOf.get(mark.lookupId)?.lookedUp ?? NONE }));
+    : offPageRows(marks.marks.filter((mark) => mark.anchor !== null && !fresh(mark.lookupId) && !inRows.has(mark.lookupId)));
+  const offList: Row[] = ignored ? offPageRows([...marks.marks].reverse()) : [];
   const signedIn = session !== null && session !== 'none';
   // A row that appears for a lookup made while the panel is open flashes yellow and scrolls into view, without opening. This waits for the row itself,
-  // because the page places a new lookup a moment after the lookup is saved.
-  const placedKey = placed.map((row) => row.mark.lookupId).join(' ');
+  // because the page places a new lookup a moment after the lookup is saved. A new lookup of a word already listed flashes that word's row.
+  const placedKey = placed.flatMap((row) => row.marks.map((mark) => `${mark.lookupId}>${row.key}`)).join(' ');
   useEffect(() => {
-    const ids = placedKey === '' ? [] : placedKey.split(' ');
-    const lit = ids.filter((id) => !shown.current.has(id) && (arrived.current?.get(id) ?? 0) > 0);
-    for (const id of ids) shown.current.add(id);
+    const pairs = placedKey === '' ? [] : placedKey.split(' ').map((pair) => pair.split('>') as [string, string]);
+    const lit = [...new Set(pairs.filter(([id]) => !shown.current.has(id) && (arrived.current?.get(id) ?? 0) > 0).map(([, key]) => key))];
+    for (const [id] of pairs) shown.current.add(id);
     if (lit.length === 0) return;
     setFlash(new Set(lit));
     rows.current.get(lit[0]!)?.scrollIntoView({ block: 'nearest', behavior: smooth() });
   }, [placedKey]);
 
-  const focus = (lookupId: LookupId, occurrence: number): void => {
-    if (tabId !== null) void askSurface({ type: 'focus', tabId, lookupId, occurrence }).then((next) => { if (next !== null) setState(next); });
+  const focus = (lookupId: LookupId): void => {
+    if (tabId !== null) void askSurface({ type: 'focus', tabId, lookupId }).then((next) => { if (next !== null) setState(next); });
   };
   const toggle = (row: Row, onPage: boolean): void => {
-    setStep(null);
-    setHere(null);
-    if (open === row.mark.lookupId) {
+    if (open === row.key) {
       setOpen(null);
       return;
     }
-    setOpen(row.mark.lookupId);
-    if (onPage) focus(row.mark.lookupId, 0);
-    reveal(row.mark.lookupId);
+    const first = row.marks[0]!.lookupId;
+    setOpen(row.key);
+    setAt(first);
+    if (onPage) focus(first);
+    reveal(row.key);
   };
   // A row that opens is brought wholly into view in one scroll, alongside the fold: its height once open is the head's plus the folded content's own height.
   const reveal = (lookupId: LookupId): void => {
@@ -240,17 +235,12 @@ function Panel() {
       requestAnimationFrame(frame);
     });
   };
-  const visit = (lookupId: LookupId, index: number): void => {
-    if (open !== lookupId) reveal(lookupId);
-    setOpen(lookupId);
-    setStep({ lookupId, index });
-    setHere(null);
-    focus(lookupId, index);
-  };
-  const lookUpHere = (target: Step): void => {
-    if (tabId === null) return;
-    setHere(target);
-    void askSurface({ type: 'look_up_here', tabId, lookupId: target.lookupId, occurrence: target.index, requestId: crypto.randomUUID() });
+  /** The stepper of a word looked up in more than one place goes to the place of another lookup of it. */
+  const visit = (row: Row, lookupId: LookupId): void => {
+    setAt(lookupId);
+    focus(lookupId);
+    if (open !== row.key) reveal(row.key);
+    setOpen(row.key);
   };
   const setRules = (rules: Array<Pick<IgnoreRule, 'scope' | 'value' | 'subdomains' | 'ignored'>>): void => {
     setError(null);
@@ -324,10 +314,10 @@ function Panel() {
 
   const images = new Set<string>(state?.images ?? []);
   const card = (row: Row, onPage: boolean) => (
-    <WordRow key={row.mark.lookupId} t={t} row={row} onPage={onPage} image={images.has(row.mark.lookupId)} open={open === row.mark.lookupId} flash={flash.has(row.mark.lookupId)} unsynced={signedIn && row.mark.pending && !row.mark.waiting}
-      step={step?.lookupId === row.mark.lookupId ? step : null} here={here?.lookupId === row.mark.lookupId ? here : null}
-      refOf={(element) => { if (element === null) rows.current.delete(row.mark.lookupId); else rows.current.set(row.mark.lookupId, element); }}
-      onToggle={() => toggle(row, onPage)} onStop={() => setStep(null)} onVisit={(index) => visit(row.mark.lookupId, index)} onLookUpHere={lookUpHere} onErase={() => setErasing(row.mark)} onWrong={() => wrongAnswer(row.mark)} />
+    <WordRow key={row.key} t={t} row={row} onPage={onPage} images={images} open={open === row.key} flash={flash.has(row.key)} unsynced={signedIn && row.marks.some((mark) => mark.pending && !mark.waiting)}
+      at={open === row.key ? at : null}
+      refOf={(element) => { if (element === null) rows.current.delete(row.key); else rows.current.set(row.key, element); }}
+      onToggle={() => toggle(row, onPage)} onVisit={(lookupId) => visit(row, lookupId)} onErase={() => setErasing(row.marks[0]!)} onWrong={wrongAnswer} />
   );
   const sheet = (list: Row[], onPage: boolean, dashed = false) => (
     <div className={`overflow-hidden rounded-xl border ${dashed ? 'border-dashed border-[#d8c9b0] bg-transparent' : 'border-hair bg-surface'}`}>
@@ -408,8 +398,8 @@ function Panel() {
               </div>
               {marks.marks.length > 0 && (
                 <div className="grid gap-2">
-                  <Fold label={t('panel.lookedUpHere')} count={marks.marks.length} open={offListOpen} onClick={() => setOffListOpen(!offListOpen)} data="off-list" />
-                  {offListOpen && sheet([...marks.marks].reverse().map((mark) => ({ mark, others: 0, lookedUp: NONE })), false)}
+                  <Fold label={t('panel.lookedUpHere')} count={offList.length} open={offListOpen} onClick={() => setOffListOpen(!offListOpen)} data="off-list" />
+                  {offListOpen && sheet(offList, false)}
                 </div>
               )}
             </>
@@ -455,29 +445,32 @@ function Panel() {
   );
 }
 
-/** One lookup. Closed it is the word and its meaning; open it carries the rest, one row at a time. */
-function WordRow({ t, row, onPage, image, open, flash, unsynced, step, here, refOf, onToggle, onStop, onVisit, onLookUpHere, onErase, onWrong }: {
-  t: Translate; row: Row; onPage: boolean; image: boolean; open: boolean; flash: boolean; unsynced: boolean; step: Step | null; here: Step | null;
-  refOf: (element: HTMLElement | null) => void; onToggle: () => void; onStop: () => void; onVisit: (index: number) => void; onLookUpHere: (step: Step) => void; onErase: () => void; onWrong: () => void;
+/** One word with its lookups on the page, or one passage. Closed it is the word and its meaning; open it carries the rest, one row at a time. A word looked up in more
+ *  than one place says how many times, and its open row steps between those places only, showing the lookup of each; off the page it lists each lookup's sentence. */
+function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onToggle, onVisit, onErase, onWrong }: {
+  t: Translate; row: Row; onPage: boolean; images: ReadonlySet<string>; open: boolean; flash: boolean; unsynced: boolean; at: LookupId | null;
+  refOf: (element: HTMLElement | null) => void; onToggle: () => void; onVisit: (lookupId: LookupId) => void; onErase: () => void; onWrong: (mark: MarkView) => void;
 }) {
-  const { mark, others, lookedUp } = row;
   const [dictionary, setDictionary] = useState(false);
   useEffect(() => { if (!open) setDictionary(false); }, [open]);
-  const gloss = mark.senses[0]?.terms.slice(0, 3).join(', ') ?? null;
-  const lemma = mark.lemma !== null && fold(mark.lemma) !== fold(mark.text) ? mark.lemma : null;
-  const parts = mark.sections.filter((section) => section.key !== 'meaning' && section.key !== 'lemma' && section.text.trim() !== '');
-  const total = others;
   // While the row folds shut it keeps the look it had open: the head eases back with the body, and the stepper stays as it was.
   const shown = useLinger(open);
-  const lastStep = useRef<Step | null>(null);
-  if (open) lastStep.current = step;
-  const shownStep = open ? step : lastStep.current;
-  const at = shownStep === null || total === 0 ? null : { ...shownStep, index: Math.min(shownStep.index, total) };
+  const lastAt = useRef<LookupId | null>(null);
+  if (open) lastAt.current = at;
+  const mark = shownOf(row, onPage && shown ? (open ? at : lastAt.current) : null);
+  const listed = onPage ? [mark] : row.marks;
+  const times = row.marks.length;
+  const index = row.marks.indexOf(mark);
+  const go = (by: number): void => onVisit(row.marks[(index + by + times) % times]!.lookupId);
+  const image = images.has(mark.lookupId);
+  const gloss = mark.senses[0]?.terms.slice(0, 3).join(', ') ?? null;
+  const lemma = mark.lemma !== null && fold(mark.lemma) !== fold(mark.text) ? mark.lemma : null;
+  const partsOf = (one: MarkView) => one.sections.filter((section) => section.key !== 'meaning' && section.key !== 'lemma' && section.text.trim() !== '');
   return (
-    <div ref={refOf} data-meng-word={mark.lookupId} data-open={open} data-flash={flash}
+    <div ref={refOf} data-meng-word={row.key} data-meng-shown={mark.lookupId} data-meng-lookups={row.marks.length} data-open={open} data-flash={flash}
       className={`meng-word border-t border-hair-soft transition-colors duration-200 first:border-t-0 [.meng-sheet-label+&]:border-t-0 ${open ? 'bg-cream' : ''}`}>
       <div className={`flex items-stretch transition-colors duration-200 ${open ? '' : 'hover:bg-cream'}`}>
-        <button type="button" aria-expanded={open} onClick={onToggle} data-meng-panel-mark={mark.lookupId}
+        <button type="button" aria-expanded={open} onClick={onToggle} data-meng-panel-mark={row.key}
           className={`meng-ease block min-w-0 flex-1 cursor-pointer pt-2.5 pr-1 pl-3.5 text-left outline-none transition-[padding] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink ${open ? 'pb-1.5' : 'pb-2.5'}`}>
           {mark.mode === 'passage'
             ? <span className={`block text-[15px] leading-[22px] font-bold ${shown ? '' : 'truncate'}`}>“{mark.text}”</span>
@@ -503,14 +496,12 @@ function WordRow({ t, row, onPage, image, open, flash, unsynced, step, here, ref
               <TooltipContent side="left">{t('panel.notSynced')}</TooltipContent>
             </Tooltip>
           )}
-          {others > 0 && (
+          {times > 1 && (
             <Tooltip>
-              <TooltipTrigger aria-label={t('panel.othersHint', { count: others })} aria-pressed={step !== null} data-meng-others-badge={mark.lookupId} data-meng-others={others}
-                onClick={() => (step === null ? onVisit(1) : onStop())}
-                className="group/count -mr-1 grid size-9 cursor-pointer place-items-center rounded-full outline-none focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink">
-                <Count n={others} pressed={step !== null} />
+              <TooltipTrigger render={<span className="flex" />} aria-label={t('panel.timesHint', { count: times })} data-meng-times={times}>
+                <Count n={times} label={t('panel.times', { count: times })} />
               </TooltipTrigger>
-              <TooltipContent side="bottom" className="max-w-56">{t('panel.othersHint', { count: others })}</TooltipContent>
+              <TooltipContent side="bottom" className="max-w-56">{t('panel.timesHint', { count: times })}</TooltipContent>
             </Tooltip>
           )}
           <Chevron open={open} />
@@ -518,13 +509,17 @@ function WordRow({ t, row, onPage, image, open, flash, unsynced, step, here, ref
       </div>
       <Reveal open={open}>
         <div className="grid gap-2.5 px-3.5 pt-0.5 pb-3" data-meng-word-detail>
-          {!onPage && mark.sentence !== '' && <p className="text-ink-soft">“{withWord(mark.sentence, mark.text, mark.pending ? 'meng-rest-dotted' : 'meng-rest')}”</p>}
-          {mark.waiting && <p className="flex min-h-[26px] items-center gap-2 text-[13px] leading-[18px] text-ink-soft" data-meng-waiting><AiWait />{t('panel.explaining')}</p>}
-          {parts.map((section) => (
-            <div key={section.key}>
-              <div className="mb-px flex items-center gap-1.5 text-xs font-bold text-ink-muted">{iconOf(section.key)}{sectionLabel(t, section.key) ?? section.label}</div>
-              <p className="whitespace-pre-line">{section.text}</p>
-            </div>
+          {listed.map((one) => (
+            <Fragment key={one.lookupId}>
+              {!onPage && one.sentence !== '' && <p className="text-ink-soft" data-meng-word-sentence={one.lookupId}>“{withWord(one.sentence, one.text, one.pending ? 'meng-rest-dotted' : 'meng-rest')}”</p>}
+              {one.waiting && <p className="flex min-h-[26px] items-center gap-2 text-[13px] leading-[18px] text-ink-soft" data-meng-waiting><AiWait />{t('panel.explaining')}</p>}
+              {partsOf(one).map((section) => (
+                <div key={section.key}>
+                  <div className="mb-px flex items-center gap-1.5 text-xs font-bold text-ink-muted">{iconOf(section.key)}{sectionLabel(t, section.key) ?? section.label}</div>
+                  <p className="whitespace-pre-line">{section.text}</p>
+                </div>
+              ))}
+            </Fragment>
           ))}
           {mark.mode === 'word' && mark.senses.length > 0 && (
             <div>
@@ -542,43 +537,23 @@ function WordRow({ t, row, onPage, image, open, flash, unsynced, step, here, ref
             </div>
           )}
           <div className="-mx-3.5 -mb-3 flex min-h-11 items-center gap-1.5 border-t border-cream-line py-1.5 pr-1.5 pl-2.5">
-            {others > 0 && at === null && (
-              <button type="button" onClick={() => onVisit(1)} data-meng-others-go={mark.lookupId}
-                className="-ml-1 inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-full pr-2.5 pl-2 text-[13px] font-bold text-ink-soft hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
-                <ArrowDown size={14} />{others === 1 ? t('panel.othersOne') : t('panel.others', { count: others })}
-              </button>
-            )}
-            {at !== null && (
-              <>
-                <div role="group" aria-label={t('panel.stepLabel', { word: mark.text })} data-meng-find-bar={mark.lookupId} data-meng-find-position={`${at.index}/${total}`}
-                  className="inline-flex h-[30px] items-center rounded-full border border-cream-line bg-surface">
-                  <StepButton label={t('panel.previous')} onClick={() => onVisit(at.index === 1 ? total : at.index - 1)} data="prev"><ArrowUp size={14} /></StepButton>
-                  <span className="px-0.5 text-[13px] font-bold whitespace-nowrap tabular-nums" aria-live="polite">{t('panel.stepPosition', { index: at.index, total })}</span>
-                  <StepButton label={t('panel.next')} onClick={() => onVisit(at.index === total ? 1 : at.index + 1)} data="next"><ArrowDown size={14} /></StepButton>
-                </div>
-                {lookedUp.includes(at.index)
-                  ? (
-                    <span className="inline-flex h-[30px] items-center gap-1.5 px-2.5 text-[13px] font-bold whitespace-nowrap text-ink-muted" data-meng-find-done>
-                      <Check size={14} />{t('panel.lookedUpThere')}
-                    </span>
-                  )
-                  : (
-                    <button type="button" disabled={here !== null && here.index === at.index} onClick={() => onLookUpHere(at)} data-meng-find-here
-                      className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[13px] font-bold whitespace-nowrap text-red-press hover:bg-red-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink disabled:cursor-default disabled:bg-transparent disabled:text-ink-muted">
-                      {here !== null && here.index === at.index ? <><AiWait />{t('panel.lookingUpHere')}</> : t('panel.lookUpHere')}
-                    </button>
-                  )}
-              </>
+            {onPage && times > 1 && (
+              <div role="group" aria-label={t('panel.stepLabel', { word: mark.text })} data-meng-find-bar={row.key} data-meng-find-position={`${index + 1}/${times}`}
+                className="inline-flex h-[30px] items-center rounded-full border border-cream-line bg-surface">
+                <StepButton label={t('panel.previous')} onClick={() => go(-1)} data="prev"><ArrowUp size={14} /></StepButton>
+                <span className="px-0.5 text-[13px] font-bold whitespace-nowrap tabular-nums" aria-live="polite">{t('panel.stepPosition', { index: index + 1, total: times })}</span>
+                <StepButton label={t('panel.next')} onClick={() => go(1)} data="next"><ArrowDown size={14} /></StepButton>
+              </div>
             )}
             <Tooltip>
-              <TooltipTrigger aria-label={t('panel.wrongAnswer')} onClick={onWrong} data-meng-wrong={mark.lookupId}
+              <TooltipTrigger aria-label={t('panel.wrongAnswer')} onClick={() => onWrong(mark)} data-meng-wrong={mark.lookupId}
                 className="ml-auto grid size-8 cursor-pointer place-items-center rounded-full text-ink-muted outline-none hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
                 <Flag />
               </TooltipTrigger>
               <TooltipContent side="left">{t('panel.wrongAnswer')}</TooltipContent>
             </Tooltip>
             <Tooltip>
-              <TooltipTrigger aria-label={t('panel.erase')} onClick={onErase} data-meng-erase={mark.lookupId}
+              <TooltipTrigger aria-label={t('panel.erase')} onClick={onErase} data-meng-erase={row.key}
                 className="grid size-8 cursor-pointer place-items-center rounded-full text-ink-muted outline-none hover:bg-red-soft hover:text-red-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
                 <Trash />
               </TooltipTrigger>
@@ -730,10 +705,8 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
   );
 }
 
-function Count({ n, pressed = false }: { n: number; pressed?: boolean }) {
-  return (
-    <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold tabular-nums ${pressed ? 'bg-ink text-surface' : 'bg-sunk text-ink-soft group-hover/count:bg-sunk-hover group-hover/count:text-ink'}`}>{n}</span>
-  );
+function Count({ n, label }: { n: number; label?: string }) {
+  return <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-sunk px-1.5 text-xs font-bold whitespace-nowrap text-ink-soft tabular-nums">{label ?? n}</span>;
 }
 
 function Fold({ label, count, open, onClick, data }: { label: string; count: number; open: boolean; onClick: () => void; data: string }) {
@@ -898,7 +871,7 @@ function groupsOf(rows: Row[], pdf: boolean): Array<{ label: number | null; rows
   if (!pdf) return [{ label: null, rows }];
   const groups: Array<{ label: number | null; rows: Row[] }> = [];
   for (const row of rows) {
-    const label = row.mark.pageIndex === null ? null : row.mark.pageIndex + 1;
+    const label = row.pageIndex === null ? null : row.pageIndex + 1;
     const last = groups.at(-1);
     if (last !== undefined && last.label === label) last.rows.push(row);
     else groups.push({ label, rows: [row] });

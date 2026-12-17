@@ -86,20 +86,22 @@ export function offsetOf(index: TextIndex, node: Node, offset: number): number |
   }
   return index.text.length;
 }
+/** The text node of `index` that holds the character at `at`, and the offset in it. As the end of a range (`isEnd`), a boundary between two nodes belongs to the
+ *  first one; as the start, to the second. */
+export function nodeAt(index: TextIndex, at: number, isEnd: boolean): [Text, number] | null {
+  let low = 0;
+  let high = index.nodes.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (index.starts[mid]! < at || (!isEnd && index.starts[mid] === at)) low = mid;
+    else high = mid - 1;
+  }
+  const node = index.nodes[low];
+  return node === undefined ? null : [node, Math.min(at - index.starts[low]!, node.data.length)];
+}
 export function rangeOf(index: TextIndex, start: number, end: number): Range | null {
-  const point = (at: number, isEnd: boolean): [Text, number] | null => {
-    let low = 0;
-    let high = index.nodes.length - 1;
-    while (low < high) {
-      const mid = (low + high + 1) >> 1;
-      if (index.starts[mid]! < at || (!isEnd && index.starts[mid] === at)) low = mid;
-      else high = mid - 1;
-    }
-    const node = index.nodes[low];
-    return node === undefined ? null : [node, Math.min(at - index.starts[low]!, node.data.length)];
-  };
-  const from = point(start, false);
-  const to = point(end, true);
+  const from = nodeAt(index, start, false);
+  const to = nodeAt(index, end, true);
   if (from === null || to === null) return null;
   const range = document.createRange();
   range.setStart(from[0], from[1]);
@@ -109,8 +111,8 @@ export function rangeOf(index: TextIndex, start: number, end: number): Range | n
 
 const LETTER = /[\p{L}\p{M}'’-]/u;
 const LATIN = /\p{Script=Latin}/u;
-const clip = (text: string, limit: number): string => (text.length <= limit ? text : text.slice(0, limit));
-const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+export const clip = (text: string, limit: number): string => (text.length <= limit ? text : text.slice(0, limit));
+export const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 export function snap(text: string, start: number, end: number): [number, number] {
   let from = start;
@@ -144,18 +146,31 @@ export function pick(text: string, start: number, end: number, snapToWord: boole
   return looksLikeCode(text.slice(from, to)) ? null : [from, to];
 }
 const CONTROL = 'button, select, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"]';
+/** Menus, lists of choices and tooltips: words of the page's own controls that open over the text, such as "Copy message link". They are gone once the menu
+ *  closes, so no lookup is made there, not even with Alt+M. The quick lookup box takes such a word. */
+export const MENU = '[role="menu"], [role="menubar"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="listbox"], [role="option"], [role="tooltip"]';
 /** Longer than this, a "button" is a card that holds text to read, as some feeds wrap whole posts in one. */
 const CONTROL_LABEL = 80;
-/** Whether a selection sits in a short control label (a button clicked twice by habit) or in text being edited, where the M dot stands in the way.
- *  Alt+M still looks such a selection up. */
-export function quietAt(range: Pick<Range, 'commonAncestorContainer'>): boolean {
+const elementOf = (range: Pick<Range, 'commonAncestorContainer'>): Element | null => {
   const node = range.commonAncestorContainer;
-  const element = node.nodeType === 1 ? node as Element : node.parentElement;
+  return node.nodeType === 1 ? node as Element : node.parentElement;
+};
+/** Whether a selection sits in a short control label, a button clicked twice by habit, where the M dot stands in the way. Alt+M still looks it up. */
+export function quietAt(range: Pick<Range, 'commonAncestorContainer'>): boolean {
+  const element = elementOf(range);
   if (element === null) return false;
-  if ((element as HTMLElement).isContentEditable === true) return true;
   const control = element.closest(CONTROL);
   return control !== null && (control.textContent ?? '').trim().length <= CONTROL_LABEL;
 }
+/** Whether a selection sits in text the user can edit (`contenteditable`, as in Notion or a mail editor): the M dot shows there only after a mouse selection
+ *  made a while after the last keystroke (`editingQuiet`). */
+export const editableAt = (range: Pick<Range, 'commonAncestorContainer'>): boolean => (elementOf(range) as HTMLElement | null)?.isContentEditable === true;
+/** How long after the last edit in a frame a selection in an editor or a field still counts as part of the writing: one selected to be retyped or deleted. */
+export const EDIT_QUIET_MS = 4000;
+/** Whether the M dot stays away from a selection in an editor or a field: one made with the keyboard is part of editing, and so is one made within
+ *  `EDIT_QUIET_MS` of the last edit. A selection made with the mouse after a pause, to read, gets the dot. */
+export const editingQuiet = (byPointer: boolean, now: number, lastEdit: number | null): boolean =>
+  !byPointer || (lastEdit !== null && now - lastEdit < EDIT_QUIET_MS);
 /** Whether a point lies on the text a double or triple click selected. Chrome answers a double click on a blank spot (the space between two words, the margin
  *  between paragraphs) with the word nearest to it, and the pointer then rests beside the selection, not on it. */
 export function onSelection(rects: Iterable<{ left: number; right: number; top: number; bottom: number }>, x: number, y: number, slack = 1): boolean {
@@ -172,6 +187,19 @@ export const sentenceAround = (text: string, start: number, end: number): string
   const closes = after.search(/[.!?](\s|$)|\n/);
   return squash(text.slice(opened === -1 ? 0 : opened + 1, closes === -1 ? text.length : end + closes + 1));
 };
+
+/** Whether `text` is out of sight: not rendered, or inside a box shrunk to a pixel with its overflow cut, the way pages keep words for screen readers
+ *  ("Message from …", "Edited"). Chrome lets a double click or a drag take such words, and the reader never saw them. */
+export function hiddenAt(text: Text): boolean {
+  const parent = text.parentElement;
+  if (parent === null) return false;
+  if (typeof parent.checkVisibility === 'function' && !parent.checkVisibility({ visibilityProperty: true })) return true;
+  for (let element: Element | null = parent; element !== null && element !== document.body; element = element.parentElement) {
+    const box = element.getBoundingClientRect();
+    if ((box.width <= 1 || box.height <= 1) && getComputedStyle(element).overflow !== 'visible') return true;
+  }
+  return false;
+}
 
 /** With `version`, the caller says when the text under `root` changed, and the surface watches nothing itself. */
 /** `dirty` says that text the observer cannot see changed: the text of a closed shadow root that `shadow` names. */
@@ -210,12 +238,16 @@ export function textSurface(
       const [from, to] = picked;
       const text = all.text.slice(from, to).trim();
       if (text.length > LIMITS.text) return null;
-      let block: Element | null = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer as Element : range.startContainer.parentElement;
+      // The sentence is read around the first letter taken, not around the start of the range: a selection dragged from the end of one line starts in that
+      // line's block, and its word then got the sentence of the line above.
+      const first = nodeAt(all, from, false);
+      if (first === null || hiddenAt(first[0]) || first[0].parentElement?.closest(MENU) != null) return null;
+      let block: Element | null = first[0].parentElement;
       while (block !== null && !BLOCK.test(block.tagName.toUpperCase())) block = block.parentElement;
       const blockIndex = block === null ? null : indexText(block);
-      const inBlock = blockIndex === null ? null : offsetOf(blockIndex, range.startContainer, range.startOffset);
+      const inBlock = blockIndex === null ? null : offsetOf(blockIndex, first[0], first[1]);
       const paragraphText = blockIndex?.text ?? all.text;
-      const local = inBlock === null ? from : inBlock + (from - start);
+      const local = inBlock ?? from;
       const at = Date.now();
       const ref = page();
       return {
