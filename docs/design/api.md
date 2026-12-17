@@ -261,7 +261,7 @@ A signed-in user connects their own AI (Claude, ChatGPT, or any MCP client) to t
 
 ## The admin page (`#/admin` of the webapp)
 
-The owner of an instance sees who uses it and how, without a terminal. The page reads the two admin routes and nothing else.
+The owner of an instance sees who uses it and how, without a terminal. The page reads the two admin routes and nothing else. Only an account that `GET /v1/me` marks `admin` gets the link and the page; for anyone else `#/admin` is an unknown address like any other and opens the words.
 
 - **What it shows.** Six numbers: people who looked up, lookups, people using Meng today, what Meng's key cost, the month's budget and the accounts. A bar per hour of today, or per day of the last 7 or 30 days, splits lookups between accounts and guests, and its tooltip adds the people, the guests on their own key, the people seen that day and the cost. A row per account gives its email, when it joined and was last used, its live sessions per client, its lookups with a bar per hour or day, today's quota, the lookups its vault keeps and its cost.
 - **What it never shows.** What anyone looked up: no text, sentence, page or answer reaches the admin routes, only counts.
