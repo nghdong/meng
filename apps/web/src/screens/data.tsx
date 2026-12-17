@@ -1,14 +1,16 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Download, Trash2, Upload } from 'lucide-react';
 import { exportFile, importFile } from '@meng/client';
-import { Alert, AlertDescription, AlertTitle } from '@meng/ui/components/alert';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
 import { Button } from '@meng/ui/components/button';
-import { Input } from '@meng/ui/components/input';
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@meng/ui/components/item';
-import { ErrorNote } from '../show.tsx';
+import { Spinner } from '@meng/ui/components/spinner';
+import { ErrorNote, Lead, Sheet } from '../show.tsx';
 import { useT } from '../locale.tsx';
 import { useFail, useWeb } from '../use.ts';
 
 type Imported = Awaited<ReturnType<typeof importFile>>;
+type Busy = 'export' | 'import' | 'delete' | null;
 
 const exportName = (now: Date): string =>
   `meng-export-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}.ndjson`;
@@ -23,108 +25,115 @@ function saveFile(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** Take the words away, bring them back, or leave for good. Leaving asks first, in a dialog. */
 export function DataScreen() {
   const { meng, signedOut } = useWeb();
   const t = useT();
   const fail = useFail();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [exported, setExported] = useState<string | null>(null);
   const [imported, setImported] = useState<Imported | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
 
-  const act = async (run: () => Promise<void>) => {
-    setBusy(true);
+  const act = async (what: Exclude<Busy, null>, run: () => Promise<void>) => {
+    setBusy(what);
     setError(null);
     try {
       await run();
     } catch (thrown) {
       setError(fail(thrown));
+      setConfirming(false);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
-  const onExport = () => act(async () => {
+  const onExport = () => act('export', async () => {
     setExported(null);
     const name = exportName(new Date());
     saveFile(await exportFile(meng), name);
     setExported(name);
   });
-  const onImport = (file: File) => act(async () => {
+  const onImport = (chosen: File) => act('import', async () => {
     setImported(null);
-    setImported(await importFile(meng, file));
+    setImported(await importFile(meng, chosen));
   });
-  const onDelete = () => act(async () => {
+  const onDelete = () => act('delete', async () => {
     await meng.account.delete();
     signedOut(null);
   });
 
   return (
-    <section data-meng-screen="data" className="flex flex-col gap-4">
-      <h1 className="text-xl font-extrabold">{t('data.title')}</h1>
+    <section data-meng-screen="data" className="flex flex-col gap-6">
+      <Lead title={t('web.data.title')}>{t('web.data.lead')}</Lead>
       {error !== null && <ErrorNote code={error} />}
-      <ItemGroup className="gap-2">
-        <Item variant="outline">
-          <ItemContent>
-            <ItemTitle>{t('action.export')}</ItemTitle>
-            <ItemDescription className="line-clamp-none">{t('data.exportBody')}</ItemDescription>
-            {exported !== null && <p className="text-sm text-muted-foreground" data-meng-export-done={exported}>{t('export.done', { name: exported })}</p>}
-          </ItemContent>
-          <ItemActions>
-            <Button variant="outline" disabled={busy} onClick={() => void onExport()} data-meng-export>{t('action.export')}</Button>
-          </ItemActions>
-        </Item>
+      <Sheet data="data">
+        <Row icon={<Download size={16} aria-hidden />} title={t('web.data.exportTitle')} body={t('data.exportBody')}
+          action={<Button disabled={busy !== null} onClick={() => void onExport()} data-meng-export>{busy === 'export' ? <Spinner /> : <Download />}{t('web.data.exportAction')}</Button>}>
+          {exported !== null && <p className="text-sm font-semibold text-jade" data-meng-export-done={exported}>{t('export.done', { name: exported })}</p>}
+        </Row>
+        <Row icon={<Upload size={16} aria-hidden />} title={t('data.import')} body={t('data.importBody')}
+          action={(
+            <>
+              <input ref={file} type="file" className="sr-only" tabIndex={-1} accept=".ndjson,application/x-ndjson" disabled={busy !== null}
+                onChange={(event) => {
+                  const chosen = event.target.files?.[0];
+                  event.target.value = '';
+                  if (chosen !== undefined) void onImport(chosen);
+                }}
+                data-meng-import-file />
+              <Button variant="secondary" disabled={busy !== null} onClick={() => file.current?.click()} data-meng-import>
+                {busy === 'import' ? <Spinner /> : <Upload />}{t('web.data.importAction')}
+              </Button>
+            </>
+          )}>
+          {imported !== null && (
+            <p className="text-sm font-semibold text-jade" data-meng-import-result data-meng-sent={imported.sent} data-meng-added={imported.added} data-meng-rejected={imported.rejected}>
+              {t('data.imported', { sent: imported.sent, added: imported.added, rejected: imported.rejected })}
+            </p>
+          )}
+        </Row>
+      </Sheet>
 
-        <Item variant="outline">
-          <ItemContent>
-            <ItemTitle>{t('data.import')}</ItemTitle>
-            <ItemDescription className="line-clamp-none">{t('data.importBody')}</ItemDescription>
-            {imported !== null && (
-              <p className="text-sm text-muted-foreground" data-meng-import-result data-meng-sent={imported.sent} data-meng-added={imported.added} data-meng-rejected={imported.rejected}>
-                {t('data.imported', { sent: imported.sent, added: imported.added, rejected: imported.rejected })}
-              </p>
-            )}
-          </ItemContent>
-          <ItemActions>
-            <Input
-              type="file"
-              className="max-w-64"
-              accept=".ndjson,application/x-ndjson"
-              disabled={busy}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file !== undefined) void onImport(file);
-              }}
-              data-meng-import-file
-            />
-          </ItemActions>
-        </Item>
+      <div className="grid gap-2 px-1 pt-4">
+        <h2 className="text-[13px] leading-5 font-bold text-ink-muted">{t('web.data.leave')}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-[460px] text-sm text-ink-soft">{t('data.deleteBody')}</p>
+          <Button variant="destructive" disabled={busy !== null} onClick={() => setConfirming(true)} data-meng-delete-account><Trash2 />{t('data.delete')}</Button>
+        </div>
+      </div>
 
-        <Item variant="outline">
-          <ItemContent>
-            <ItemTitle>{t('data.delete')}</ItemTitle>
-            <ItemDescription className="line-clamp-none">{t('data.deleteBody')}</ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <Button variant="destructive" disabled={busy || confirming} onClick={() => setConfirming(true)} data-meng-delete-account>{t('data.delete')}</Button>
-          </ItemActions>
-        </Item>
-      </ItemGroup>
-
-      {confirming && (
-        <Alert variant="destructive" data-meng-delete-confirming>
-          <AlertTitle>{t('data.deleteConfirm')}</AlertTitle>
-          <AlertDescription>
-            <p>{t('data.deleteAfter')}</p>
-            <div className="mt-2 flex gap-2">
-              <Button variant="destructive" size="sm" disabled={busy} onClick={() => void onDelete()} data-meng-delete-confirm>{t('data.deleteForever')}</Button>
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirming(false)} data-meng-delete-cancel>{t('action.cancel')}</Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
+      <AlertDialog open={confirming} onOpenChange={(next) => { if (busy !== 'delete') setConfirming(next); }}>
+        <AlertDialogContent initialFocus={cancel} data-meng-delete-confirming>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('data.deleteConfirm')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('data.deleteAfter')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel ref={cancel} disabled={busy === 'delete'} data-meng-delete-cancel>{t('action.cancel')}</AlertDialogCancel>
+            <Button variant="default" disabled={busy === 'delete'} onClick={() => void onDelete()} data-meng-delete-confirm>
+              {busy === 'delete' && <Spinner />}{t('data.deleteForever')}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
+  );
+}
+
+function Row({ icon, title, body, action, children }: { icon: ReactNode; title: string; body: string; action: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[36px_1fr] gap-x-3 gap-y-3 border-t border-hair-soft px-4 py-4 first:border-t-0 sm:grid-cols-[36px_1fr_auto]">
+      <span className="grid size-9 place-items-center rounded-full bg-sunk text-ink-soft">{icon}</span>
+      <div className="grid gap-1">
+        <h2 className="text-base leading-6 font-extrabold">{title}</h2>
+        <p className="text-sm text-ink-soft">{body}</p>
+        {children}
+      </div>
+      <div className="col-start-2 flex items-start sm:col-start-3">{action}</div>
+    </div>
   );
 }
