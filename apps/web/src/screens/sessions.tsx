@@ -51,8 +51,14 @@ export function SessionsScreen() {
         {grants?.map((grant) => (
           <Item key={grant.id} variant="outline" data-meng-grant={grant.id} data-meng-current={grant.current}>
             <ItemContent>
-              <ItemTitle>{Object.hasOwn(CLIENTS, grant.client) ? t(CLIENTS[grant.client]!) : grant.client}{grant.current && <Badge>{t('sessions.current')}</Badge>}</ItemTitle>
-              <ItemDescription>{t('sessions.times', { created: date(grant.createdAt), used: date(grant.lastUsedAt) })}</ItemDescription>
+              <ItemTitle>
+                {grant.agent !== null ? t('sessions.agent', { name: grant.agent.name }) : Object.hasOwn(CLIENTS, grant.client) ? t(CLIENTS[grant.client]!) : grant.client}
+                {grant.current && <Badge>{t('sessions.current')}</Badge>}
+              </ItemTitle>
+              <ItemDescription>
+                {grant.agent !== null && <>{t('sessions.agentHost', { host: grant.agent.host })} · </>}
+                {t('sessions.times', { created: date(grant.createdAt), used: date(grant.lastUsedAt) })}
+              </ItemDescription>
             </ItemContent>
             <ItemActions>
               <Button variant="destructive" size="sm" disabled={busy} onClick={() => void act(() => meng.account.revokeGrant(grant.id), grant.current)} data-meng-revoke={grant.id}>

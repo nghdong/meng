@@ -14,7 +14,7 @@
 <body>
 <p class="muted"><a href="#en" lang="en">English</a></p>
 <h1>Chính sách quyền riêng tư của Meng</h1>
-<p class="muted">Áp dụng cho tiện ích Meng trên Chrome và máy chủ meng-app.nguyenhuydong.com. Cập nhật ngày 15/12/2026.</p>
+<p class="muted">Áp dụng cho tiện ích Meng trên Chrome và máy chủ meng-app.nguyenhuydong.com. Cập nhật ngày 17/12/2026.</p>
 
 <p>Meng giúp bạn tra từ và đoạn văn tiếng Anh ngay trên trang web hoặc trong tệp PDF, rồi lưu lại để học. Trang này nói rõ dữ liệu nào rời khỏi máy bạn, đi đâu, và vì sao.</p>
 
@@ -57,6 +57,13 @@
   <li>Bản sao lưu hằng đêm của máy chủ có thể còn giữ dữ liệu đã xóa thêm một thời gian ngắn, tới khi bị ghi đè.</li>
 </ul>
 
+<h2>Nếu bạn kết nối AI của mình</h2>
+<ul>
+  <li>Chỉ khi bạn tự thêm Meng làm connector trong một AI (ví dụ Claude hay ChatGPT) và bấm Cho phép. Mỗi lần kết nối hiện trong mục Phiên đăng nhập của webapp; thu hồi ở đó là AI không đọc được nữa.</li>
+  <li>Khi bạn hỏi, AI đọc từ sổ của bạn: từ và đoạn đã tra, câu chứa nó, nghĩa và giải thích, tiêu đề trang và tên miền, trạng thái từ và thời gian tra. AI không nhận địa chỉ đầy đủ của trang, email hay khoá API của bạn. Công ty làm ra AI đó xử lý những gì nó đọc theo chính sách của họ.</li>
+  <li>AI chỉ đổi được trạng thái từ (Đang học, Đã thuộc, Bỏ qua), và chỉ khi bạn tick ô đó lúc cho phép. Nó không xoá hay thêm được gì.</li>
+</ul>
+
 <h2>Báo lỗi và góp ý</h2>
 <p>Trang "Báo lỗi hoặc góp ý" của tiện ích chỉ gửi khi bạn bấm Gửi, và chỉ tới máy chủ Meng. Trước khi gửi, nút "Xem đúng nội dung sẽ gửi" cho bạn thấy từng dòng sẽ đi.</p>
 <ul>
@@ -79,7 +86,7 @@
 
 <h1 id="en" lang="en">Meng privacy policy (English)</h1>
 <div lang="en">
-<p class="muted">Covers the Meng Chrome extension and the server at meng-app.nguyenhuydong.com. Updated 15 December 2026.</p>
+<p class="muted">Covers the Meng Chrome extension and the server at meng-app.nguyenhuydong.com. Updated 17 December 2026.</p>
 <p>Meng looks up English words and passages on web pages and in PDFs and keeps them for study.</p>
 <ul>
   <li><strong>Never:</strong> no sale or transfer of user data to third parties, no ads, no analytics or tracking, no use of data for anything but looking up and saving words. The content script reads a page only when you look something up. Underlining saved words is matched on your device.</li>
@@ -99,6 +106,7 @@
   <li><strong>Without sign-in:</strong> saved lookups stay on your device. The server keeps a random guest id and a usage counter only. When you look up with your own API key, the extension sends the Meng server the provider, the model and the token counts of that lookup, to estimate usage; never the text or the page address. Turn it off with "Send anonymous usage numbers" in Options, under Advanced.</li>
   <li><strong>Meng PDF:</strong> highlights, notes, the page you were on and the list of recently opened files (file name, the link of a web file, or the permission Chrome grants to read a file on your computer again) stay on your device and are never sent. Meng does not copy your files. Remove a file from the list with the X next to it.</li>
   <li><strong>With Google sign-in:</strong> Meng receives your email address and Google account id. The server stores your lookups, word statuses and a usage ledger to sync your devices. You can export or delete everything from the Data page. After deletion the server keeps only a hash of the Google identity and a count of deletions, to stop quota resets. Nightly backups may hold deleted data until they are overwritten.</li>
+  <li><strong>Connecting your own AI:</strong> only when you add Meng as a connector in an AI (such as Claude or ChatGPT) and click Allow. Each connection is listed under Sessions in the webapp; revoke it there and the AI can no longer read. When you ask, the AI reads from your notebook: the words and passages you looked up, their sentences, meanings and explanations, page titles and site names, word statuses and when you looked them up. It never receives the full page address, your email or your API keys. The company behind that AI handles what it reads under its own policy. The AI can only change a word's status (Learning, Known, Skipped), and only if you ticked that box when you allowed it. It cannot delete or add anything.</li>
   <li><strong>Reporting a problem or sharing an idea:</strong> the report page sends only when you click Send, and only to the Meng server. "See exactly what will be sent" shows every line first. Always sent: what you wrote, the kind of report, and an email to reply to if you leave one (on by default with your account email when signed in; you can turn it off). On by default, can be turned off: Meng's version, browser, system and interface language; whether you are signed in and whether you look up with Meng's lookups or your own key (provider names only, never a key); the codes of up to 20 errors from the last 24 hours with when and where they happened, a log kept only on your device until you send. Only when you turn it on: the site's name or the whole page address; the spot you just looked up (the selected text, the text Meng took, the sentence sent to the AI, its position, and about 300 characters of the HTML around it with every attribute but class removed); screenshots you choose yourself (at most 3, 5 MB each). Meng never captures your screen. A "this explanation is not right" report from the side panel attaches the word, its sentence and Meng's answer, on by default. Never sent: API keys, lookup history, your saved words, page text beyond the spot you looked up. Reports are kept at most 90 days and then deleted; after sending you get a code (like M-7K2Q9A) and can delete the report right there. Deleting your account also deletes the reports you sent while signed in.</li>
   <li><strong>Other services:</strong> Google (Google Translate and the Gemini API), Free Dictionary API and Anthropic handle data under their own policies.</li>
   <li><strong>Technical:</strong> your IP address is used for rate limiting. The server runs on Google Cloud behind Cloudflare. To know how many people use Meng, the server counts the different accounts and installs that call it each day, week and month. Who called stays in memory only and is gone when the server restarts; only the totals are written, never who.</li>

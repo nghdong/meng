@@ -1,12 +1,13 @@
 import type { LemmaKey } from '@meng/domain';
 import { isLemmaKey } from '@meng/domain';
 
-export type Route = { screen: 'words' } | { screen: 'word'; lemma: LemmaKey | null } | { screen: 'history' } | { screen: 'sessions' } | { screen: 'data' };
+export type Route = { screen: 'words' } | { screen: 'word'; lemma: LemmaKey | null } | { screen: 'history' } | { screen: 'sessions' } | { screen: 'ai' } | { screen: 'data' };
 
 export function routeOf(hash: string): Route {
   const path = hash.replace(/^#/, '');
   if (path === '/history') return { screen: 'history' };
   if (path === '/sessions') return { screen: 'sessions' };
+  if (path === '/ai') return { screen: 'ai' };
   if (path === '/data') return { screen: 'data' };
   if (path.startsWith('/words/')) {
     let lemma: string;
@@ -26,6 +27,7 @@ export function hrefOf(route: Route): string {
     case 'word': return `#/words/${encodeURIComponent(route.lemma ?? '')}`;
     case 'history': return '#/history';
     case 'sessions': return '#/sessions';
+    case 'ai': return '#/ai';
     case 'data': return '#/data';
   }
 }
