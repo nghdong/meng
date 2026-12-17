@@ -1,13 +1,15 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BookOpen, Check, ClipboardPaste, Hourglass, Info, KeyRound, RotateCw, Search, ShieldCheck, Trash, TriangleAlert, X } from 'lucide-react';
+import { BookOpen, Check, CornerDownLeft, Hourglass, KeyRound, Languages, RotateCw, Search, Trash, TriangleAlert, X } from 'lucide-react';
 import type { ClientLookupEvent } from '@meng/client';
 import type { Capture, MengError } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
 import { AiWait } from '@meng/ui/components/ai-wait';
 import { Button } from '@meng/ui/components/button';
 import { IconProvider } from '@meng/ui/components/icon-provider';
+import type { MascotPose } from '@meng/ui/components/mascot';
+import { Mascot } from '@meng/ui/components/mascot';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { providerText } from '@meng/ui/i18n';
 import { AI_WAIT_NODE, ICON } from '@meng/ui/icons';
@@ -252,96 +254,127 @@ function Quick() {
   const enter = <Kbd>Enter</Kbd>;
   const state = held !== null ? 'held' : main === null ? 'empty' : main.model.state;
   return (
-    <div className="isolate flex h-full flex-col bg-surface text-ink" data-meng-quick={state} data-meng-auto={auto === null ? '' : String(auto)}>
-      <form className="flex flex-none items-center gap-2.5 border-b border-hair-soft py-2.5 pr-2.5 pl-3.5" onSubmit={(event) => { event.preventDefault(); submit(text, false); }}>
-        <Search className="size-[18px] flex-none text-ink-muted" aria-hidden />
-        <input ref={box} value={text} autoFocus spellCheck={false} autoComplete="off" autoCapitalize="off" enterKeyHint="search"
-          className="h-8 min-w-0 flex-1 bg-transparent text-lg font-medium outline-none placeholder:font-normal placeholder:text-ink-muted"
-          placeholder={t('quick.placeholder')} aria-label={t('quick.inputLabel')} data-meng-quick-box
-          onChange={(event) => {
-            setText(event.target.value);
-            setFromClipboard(false);
-            setBoxNote(null);
-            setHeld(null);
-          }}
-          onPaste={(event) => {
-            // Pasting over everything in the box is the lookup itself, so it needs no Enter. Pasting into text being typed is plain editing.
-            const field = event.currentTarget;
-            if (field.selectionStart !== 0 || field.selectionEnd !== field.value.length) return;
-            const raw = event.clipboardData.getData('text/plain');
-            const clip = clipOf(raw);
-            if (clip.kind === 'empty') return;
-            event.preventDefault();
-            if (clip.kind === 'ok') return submit(clip.text, false);
-            // Pasted by habit, perhaps: what does not read as English waits in the box for Enter, and what is too long never fits a lookup.
-            setFromClipboard(false);
-            setHeld(clip.why === 'long' ? 'long' : null);
-            setBoxNote(clip.why === 'long' ? null : 'pasted');
-            if (clip.why === 'unlikely') setText(squash(raw));
-          }} />
-        {text !== '' && (
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={t('quick.clear')} title={t('quick.clear')} data-meng-quick-clear
-            onClick={() => { setText(''); setFromClipboard(false); setBoxNote(null); setSelectTick((tick) => tick + 1); }}><X /></Button>
-        )}
+    <div className="isolate flex h-full flex-col bg-paper text-ink" data-meng-quick={state} data-meng-auto={auto === null ? '' : String(auto)}>
+      <form className="flex-none px-3.5 pt-3.5 pb-1.5" onSubmit={(event) => { event.preventDefault(); submit(text, false); }}>
+        <div className="flex h-12 items-center gap-2 rounded-xl border border-hair bg-surface pr-1.5 pl-3.5 transition-colors focus-within:border-field-line">
+          <Search className="size-[18px] flex-none text-ink-muted" aria-hidden />
+          <input ref={box} value={text} autoFocus spellCheck={false} autoComplete="off" autoCapitalize="off" enterKeyHint="search"
+            className="h-full min-w-0 flex-1 bg-transparent text-[17px] font-bold outline-none placeholder:font-normal placeholder:text-ink-muted"
+            placeholder={t('quick.placeholder')} aria-label={t('quick.inputLabel')} data-meng-quick-box
+            onChange={(event) => {
+              setText(event.target.value);
+              setFromClipboard(false);
+              setBoxNote(null);
+              setHeld(null);
+            }}
+            onPaste={(event) => {
+              // Pasting over everything in the box is the lookup itself, so it needs no Enter. Pasting into text being typed is plain editing.
+              const field = event.currentTarget;
+              if (field.selectionStart !== 0 || field.selectionEnd !== field.value.length) return;
+              const raw = event.clipboardData.getData('text/plain');
+              const clip = clipOf(raw);
+              if (clip.kind === 'empty') return;
+              event.preventDefault();
+              if (clip.kind === 'ok') return submit(clip.text, false);
+              // Pasted by habit, perhaps: what does not read as English waits in the box for Enter, and what is too long never fits a lookup.
+              setFromClipboard(false);
+              setHeld(clip.why === 'long' ? 'long' : null);
+              setBoxNote(clip.why === 'long' ? null : 'pasted');
+              if (clip.why === 'unlikely') setText(squash(raw));
+            }} />
+          {text !== '' && (
+            <>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={t('quick.clear')} title={t('quick.clear')} data-meng-quick-clear
+                onClick={() => { setText(''); setFromClipboard(false); setBoxNote(null); setSelectTick((tick) => tick + 1); }}><X /></Button>
+              <Button type="submit" variant="secondary" size="sm" data-meng-quick-go>{t('quick.go')}<CornerDownLeft /></Button>
+            </>
+          )}
+        </div>
       </form>
-      <main className="min-h-0 flex-1 overflow-y-auto px-3.5 pt-2 pb-3.5">
-        {fromClipboard && main !== null && (
-          <p className="flex items-center gap-1.5 pb-1 text-xs font-medium text-ink-muted" data-meng-quick-source><ClipboardPaste className="size-[13px] flex-none" aria-hidden />{t('quick.fromClipboard')}</p>
-        )}
+      <main className="min-h-0 flex-1 overflow-y-auto px-3.5 pt-1.5 pb-4">
         {boxNote !== null && (
-          <Note icon={boxNote === 'long' ? <Info aria-hidden /> : <ShieldCheck aria-hidden />} hook={boxNote === 'long' ? 'too-long' : 'pasted'}>
-            {boxNote === 'long' ? t('quick.tooLong', { max: LIMITS.text }) : withParts(t('quick.pasted'), { enter })}
-          </Note>
+          <Chat hook={boxNote === 'long' ? 'too-long' : 'pasted'}>
+            <Said pose="think"><Bubble>{boxNote === 'long' ? t('quick.tooLong', { max: LIMITS.text }) : withParts(t('quick.pasted'), { enter })}</Bubble></Said>
+          </Chat>
         )}
         {held !== null && (
-          <Note icon={held === 'long' ? <Info aria-hidden /> : <ShieldCheck aria-hidden />} hook={`held-${held}`}>
-            {held === 'long' ? t('quick.held.long', { max: LIMITS.text }) : t('quick.held.unlikely')}
-            {held === 'unlikely' && <div className="mt-2"><Button type="button" variant="secondary" size="sm" className="bg-sunk-hover" onClick={pasteHeld} data-meng-quick-paste-held>{t('quick.held.paste')}</Button></div>}
-          </Note>
+          <Chat hook={`held-${held}`}>
+            <Said pose="think"><Bubble>{held === 'long' ? t('quick.held.long', { max: LIMITS.text }) : t('quick.held.unlikely')}</Bubble></Said>
+            {held === 'unlikely' && <Reply onClick={pasteHeld} hook="data-meng-quick-paste-held">{t('quick.held.paste')}</Reply>}
+          </Chat>
         )}
         {main === null && held === null && boxNote === null && (
-          <div className="grid gap-2 pt-2 text-ink-soft" data-meng-quick-empty>
-            <p>{auto === true ? withParts(t('quick.emptyAuto'), { enter }) : withParts(t('quick.empty'), { paste: <Kbd>{paste}</Kbd>, enter })}</p>
-            {auto === false && (
-              <p className="text-[13px] text-ink-muted">
-                {t('quick.offer', { paste })}{' '}
-                <button type="button" className="font-bold text-red-deep underline underline-offset-2 hover:text-red-press" onClick={() => ask({ type: 'open_options', section: 'lookup' })} data-meng-quick-offer>{t('quick.offerLink')}</button>
-              </p>
-            )}
-          </div>
-        )}
-        {main !== null && !main.bare && (
-          <p className="pt-1 font-serif text-[17px] leading-[26px] [overflow-wrap:anywhere]" aria-label={t('quick.sentence')} data-meng-quick-text>
-            {tokens.map((token) => (!token.word ? <Fragment key={token.start}>{token.text}</Fragment> : (
-              <button key={token.start} type="button" data-meng-quick-token={token.text} aria-pressed={word?.token?.start === token.start}
-                className={cn('cursor-pointer rounded-[3px] outline-none hover:bg-sunk focus-visible:bg-sunk focus-visible:outline-2 focus-visible:outline-ink',
-                  word?.token?.start === token.start && 'underline decoration-red decoration-wavy decoration-2 underline-offset-4')}
-                onClick={() => pick(token)}>{token.text}</button>
-            )))}
-          </p>
+          <Chat empty>
+            <Said pose="normal">
+              <Bubble>{auto === true ? t('quick.emptyAuto') : withParts(t('quick.empty'), { paste: <Kbd>{paste}</Kbd> })}</Bubble>
+              <Bubble>{withParts(t('quick.emptyType'), { enter })}</Bubble>
+            </Said>
+            {auto === false && <Reply onClick={() => ask({ type: 'open_options', section: 'lookup' })} hook="data-meng-quick-offer">{t('quick.offer', { paste })}</Reply>}
+          </Chat>
         )}
         {main !== null && (
-          <Card t={t} run={main} slot="main" pinned={pinned} onAct={(action) => act('main', main, action)} onSelect={(tab) => select('main', tab)}>
-            {main.bare && main.model.state === 'settled' && <p className="pt-2 text-xs leading-4 text-ink-muted" data-meng-quick-bare>{t('quick.bare')}</p>}
-            {!main.bare && word === null && main.model.state !== 'error' && tokens.some((token) => token.word) && <p className="pt-2 text-xs leading-4 text-ink-muted" data-meng-quick-pick>{t('quick.pick')}</p>}
-          </Card>
+          <div className="rounded-xl border border-hair bg-surface px-3.5 pt-2 pb-3">
+            {!main.bare && (
+              <p className="border-b border-hair-soft pt-1 pb-2.5 text-base leading-[26px] [overflow-wrap:anywhere]" aria-label={t('quick.sentence')} data-meng-quick-text>
+                {tokens.map((token) => (!token.word ? <Fragment key={token.start}>{token.text}</Fragment> : (
+                  <button key={token.start} type="button" data-meng-quick-token={token.text} aria-pressed={word?.token?.start === token.start}
+                    className={cn('cursor-pointer rounded-[4px] outline-none hover:bg-cream focus-visible:bg-cream focus-visible:outline-2 focus-visible:outline-ink',
+                      word?.token?.start === token.start && 'bg-yellow/55 hover:bg-yellow/55')}
+                    onClick={() => pick(token)}>{token.text}</button>
+                )))}
+              </p>
+            )}
+            <Card t={t} run={main} slot="main" pinned={pinned} onAct={(action) => act('main', main, action)} onSelect={(tab) => select('main', tab)} />
+          </div>
         )}
+        {fromClipboard && main !== null && <Caption hook="data-meng-quick-source">{t('quick.fromClipboard')}</Caption>}
+        {main !== null && main.bare && main.model.state === 'settled' && <Caption hook="data-meng-quick-bare">{t('quick.bare')}</Caption>}
+        {main !== null && !main.bare && word === null && main.model.state !== 'error' && tokens.some((token) => token.word) && <Caption hook="data-meng-quick-pick">{t('quick.pick')}</Caption>}
         {word !== null && (
-          <div className="mt-3 border-t border-hair-soft pt-1.5">
+          <div className="mt-2.5 rounded-xl border border-hair bg-surface px-3.5 pt-2 pb-3">
             <Card t={t} run={word} slot="word" pinned={pinned} onAct={(action) => act('word', word, action)} onSelect={(tab) => select('word', tab)} />
           </div>
         )}
       </main>
-      <footer className="flex flex-none items-center justify-end gap-2 border-t border-hair-soft bg-[#f6f6f7] px-3.5 py-2 text-xs font-medium text-ink-muted">
-        <Kbd>Enter</Kbd><span>{t('quick.hint.enter')}</span><Kbd>Esc</Kbd><span>{t('quick.hint.esc')}</span>
-      </footer>
     </div>
   );
 }
 
+/** Meng speaks in the first person where it has something to say and nothing to show yet, as in the side panel: the bird, then what it says. */
+function Chat({ hook, empty = false, children }: { hook?: string; empty?: boolean; children: ReactNode }) {
+  return <div className="grid gap-2.5 pt-2" role="status" data-meng-quick-note={hook} data-meng-quick-empty={empty ? '' : undefined}>{children}</div>;
+}
+
+function Said({ pose, children }: { pose: MascotPose; children: ReactNode }) {
+  return (
+    <div className="flex items-end gap-2">
+      <Mascot pose={pose} size={56} />
+      <div className="grid min-w-0 justify-items-start gap-1.5">{children}</div>
+    </div>
+  );
+}
+
+function Bubble({ children }: { children: ReactNode }) {
+  return <div className="max-w-[364px] rounded-[4px_16px_16px_16px] border border-hair bg-surface px-3.5 py-2.5 text-sm leading-[21px] text-ink">{children}</div>;
+}
+
+/** What the person may answer, on their side of the talk. */
+function Reply({ hook, onClick, children }: { hook: string; onClick(): void; children: ReactNode }) {
+  return (
+    <div className="flex justify-end">
+      <button type="button" onClick={onClick} {...{ [hook]: '' }}
+        className="min-h-9 cursor-pointer rounded-full border border-cream-line bg-surface px-3.5 text-[13px] leading-[18px] font-bold text-ink hover:bg-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{children}</button>
+    </div>
+  );
+}
+
+function Caption({ hook, children }: { hook: string; children: ReactNode }) {
+  return <p className="px-1 pt-2 text-xs leading-[18px] text-ink-muted" {...{ [hook]: '' }}>{children}</p>;
+}
+
 /** The card of one lookup, drawn from the popup's rules (`quickView`) so both say the same thing in the same order. */
-function Card({ t, run, slot, pinned, onAct, onSelect, children }: {
-  t: Translate; run: Run; slot: Slot; pinned: PopupTab | null; onAct(action: PopupAction): void; onSelect(tab: PopupTab): void; children?: ReactNode;
+function Card({ t, run, slot, pinned, onAct, onSelect }: {
+  t: Translate; run: Run; slot: Slot; pinned: PopupTab | null; onAct(action: PopupAction): void; onSelect(tab: PopupTab): void;
 }) {
   const [confirming, setConfirming] = useState(false);
   useEffect(() => {
@@ -369,11 +402,11 @@ function Card({ t, run, slot, pinned, onAct, onSelect, children }: {
     );
   };
   return (
-    <section className="pt-1" data-meng-card={slot} data-meng-state={model.state} data-meng-tab={view.open ?? ''} data-meng-error={model.error === null ? undefined : String(model.error.code)}>
+    <section data-meng-card={slot} data-meng-state={model.state} data-meng-tab={view.open ?? ''} data-meng-error={model.error === null ? undefined : String(model.error.code)}>
       <div className="flex min-h-8 items-center gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
-          {view.passage ? <span className="text-[11px] leading-4 font-extrabold tracking-[.06em] uppercase">{t('popup.ai.passage')}</span>
-            : <span className="font-serif text-[20px] leading-7 font-semibold [overflow-wrap:anywhere]" data-meng-word>{model.text}</span>}
+          {view.passage ? <span className="flex items-center gap-1.5 text-[13px] leading-[18px] font-bold text-ink-soft"><Languages className="size-3.5" aria-hidden />{t('popup.ai.passage')}</span>
+            : <span className="text-xl leading-7 font-extrabold [overflow-wrap:anywhere]" data-meng-word>{model.text}</span>}
           {view.phonetic !== null && <span className="text-[13px] text-ink-soft">{view.phonetic}</span>}
         </div>
         {view.icons && (
@@ -435,7 +468,6 @@ function Card({ t, run, slot, pinned, onAct, onSelect, children }: {
       ) : signing === 'waiting' && offered !== null ? (
         <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-sunk px-2.5 py-2 text-[13px] leading-[18px]" role="status" data-meng-sign-in="waiting"><span className="meng-dots" aria-hidden><i /><i /><i /></span>{t('popup.signingIn')}</div>
       ) : offered !== null && <NoticeBox t={t} notice={offered} onAct={onAct} />}
-      {children}
     </section>
   );
 }
@@ -443,7 +475,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect, children }: {
 function NoticeBox({ t, notice, onAct }: { t: Translate; notice: Notice; onAct(action: PopupAction): void }) {
   const reportable = notice.buttons.some(([action]) => action === 'report');
   return (
-    <div className={cn('mt-2.5 grid gap-2 rounded-lg px-2.5 pt-2 pb-2.5 text-[13px] leading-[18px]', notice.kind === 'limit' ? 'bg-sunk' : 'bg-red-soft')} role="status" data-meng-notice={notice.kind}>
+    <div className={cn('mt-2.5 grid gap-2 rounded-lg px-2.5 pt-2 pb-2.5 text-[13px] leading-[18px]', notice.kind === 'limit' ? 'bg-cream' : 'bg-red-soft')} role="status" data-meng-notice={notice.kind}>
       <div className="flex items-start gap-2">
         {notice.kind === 'limit' ? <Hourglass className="mt-px flex-none" aria-hidden /> : <TriangleAlert className="mt-px flex-none text-[#b42318]" aria-hidden />}
         <span>{t(notice.text, notice.vars)}</span>
@@ -456,14 +488,6 @@ function NoticeBox({ t, notice, onAct }: { t: Translate; notice: Notice; onAct(a
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-function Note({ icon, hook, children }: { icon: ReactNode; hook: string; children: ReactNode }) {
-  return (
-    <div className="mt-2 flex items-start gap-2.5 rounded-[10px] bg-sunk px-3 py-2.5 text-[13px] leading-[19px] [&>svg]:mt-0.5 [&>svg]:flex-none [&>svg]:text-ink-soft" role="status" data-meng-quick-note={hook}>
-      {icon}<div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }
@@ -487,7 +511,7 @@ function Spark({ label }: { label: string }) {
 }
 
 function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="inline-block rounded-[5px] border border-b-2 border-[#c9c9cf] bg-surface px-1.5 font-sans text-xs leading-4 font-semibold whitespace-nowrap text-ink">{children}</kbd>;
+  return <kbd className="inline-block rounded-[5px] border border-b-2 border-hair bg-paper px-1.5 font-sans text-xs leading-4 font-semibold whitespace-nowrap text-ink">{children}</kbd>;
 }
 
 function withParts(text: string, parts: Record<string, ReactNode>): ReactNode {

@@ -1,17 +1,4 @@
-/* The quick lookup window is a lookup surface, like the popup on a page: it wears the popup's neutral greys (`PAGE_GREYS` of `@meng/ui/themes`)
-   in place of the Product beige. The utility classes read these tokens, so the page itself is written like any other. */
-:root {
-  --paper: #ffffff;
-  --sunk: #f0f0f2;
-  --sunk-hover: #e6e6e9;
-  --ink: #141416;
-  --ink-soft: #4a4a52;
-  --ink-muted: #6b6b73;
-  --hair: #e1e1e5;
-  --hair-soft: #ececef;
-  --red-soft: #fdecea;
-  --jade-soft: #e3f2ea;
-}
+/* The quick lookup window is a page of Meng, like the side panel, so it wears the Product look as it comes. Only what the window needs is here. */
 html, body, #root { height: 100%; }
 body { margin: 0; overflow: hidden; }
 

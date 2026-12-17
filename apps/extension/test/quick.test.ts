@@ -6,7 +6,6 @@ import type { ClientLookupEvent } from '@meng/client';
 import type { Answer, LookupKeys } from '@meng/domain';
 import { LIMITS, decideRecall, deriveKeys } from '@meng/domain';
 import { MESSAGES, translator } from '@meng/ui/i18n';
-import { PAGE_GREYS } from '@meng/ui/themes';
 import { QUICK_SIZE, quickPlace } from '../src/background/quick.ts';
 import type { PopupUi } from '../src/content/popup.ts';
 import { QUICK_COMMAND } from '../src/protocol.ts';
@@ -160,11 +159,9 @@ test('quick lookup: one global command opens it, and reading the clipboard is an
   assert.equal(/navigator\.clipboard|readText/.test(page), false, 'the page never asks Chrome for the clipboard: that would show a prompt');
 });
 
-test('quick lookup: the window wears the greys of the popup, and names the paste key of each system', () => {
+test('quick lookup: the window wears the Product look as it comes, and names the paste key of each system', () => {
   const css = readFileSync(join(import.meta.dirname, '../src/pages/quick.css'), 'utf8');
-  const tokens = { '--sunk': PAGE_GREYS.sunk, '--sunk-hover': PAGE_GREYS.sunkHover, '--ink': PAGE_GREYS.ink, '--ink-soft': PAGE_GREYS.inkSoft, '--ink-muted': PAGE_GREYS.inkMuted,
-    '--hair': PAGE_GREYS.line, '--hair-soft': PAGE_GREYS.lineSoft, '--red-soft': PAGE_GREYS.redSoft, '--jade-soft': PAGE_GREYS.jadeSoft };
-  for (const [name, value] of Object.entries(tokens)) assert.ok(css.includes(`${name}: ${value};`), `${name} is ${value}`);
+  assert.equal(/--[a-z-]+\s*:/.test(css), false, 'the window is a page of Meng: it sets no colour of its own');
   assert.equal(pasteShortcut('MacIntel'), '⌘V');
   assert.equal(pasteShortcut('Win32'), 'Ctrl+V');
   assert.equal(pasteShortcut('Linux x86_64'), 'Ctrl+V');
