@@ -77,7 +77,7 @@
 | `GET /v1/ignore-rules?cursor&limit` | user | → a page of `IgnoreRule` | read-only |
 | `GET /v1/vault/export?cursor` | user | → `ExportPage`, a page of `ImportEntity` and the cursor of the next page | read-only, by key. Tombstones are not exported. See "Export and import" |
 | `POST /v1/vault/import` | user | `{ entities }` → `ImportResult` | per `mergeImported`, which only adds what the vault lacks, so calling again changes nothing |
-| `GET /v1/me` | guest, user | → `Me` | read-only |
+| `GET /v1/me` | guest, user | → `Me`. `principal.admin` is true for a webapp session that the admin routes answer, and absent otherwise, so the webapp shows the admin link without calling them | read-only |
 | `POST /v1/me/delete` | user | `{ confirm: 'delete' }` → `204` | calling again → `401`, because the account no longer exists |
 | `GET /v1/grants` | user | → every live `GrantView` of the account, meaning neither revoked nor unused for more than 180 days. `current` marks the session of the request itself. The list is not paged. The server filters the newest `BATCH.page` sessions that `Reads.grants` returns | read-only |
 | `DELETE /v1/grants/{id}` | user | → `204`. Revokes one of the caller's own sessions, the current one included. The id of another account, or an id that does not exist → `404 not_found`. The owner check runs in the same `Store.write` as the revocation | calling again → `204` |
@@ -89,7 +89,7 @@
 | `GET /v1/admin/users?range&cursor&limit` | admin | → a page of `AdminUser`, by lookups in the range, then by last use | read-only |
 | `GET /healthz` | public | → `200` when the server can open the store | read-only |
 
-An admin is a webapp session (the cookie, never a token) of an account whose verified Google email `MENG_ADMIN_EMAILS` lists. Every other caller, a signed-in user included, gets `404 not_found`, as if the route did not exist.
+An admin is a webapp session (the cookie, never a token) of an account whose verified Google email `MENG_ADMIN_EMAILS` lists. Every other session, a guest token included, gets `404 not_found`, as if the route did not exist, before its query is read, so a malformed query gets `404` too; a call with no session gets `401` as on every route. The answers carry `cache-control: no-store`, because they name accounts.
 
 Every read route of the webapp (`words`, `lookups`, `ignore-rules`) calls the `LibraryReads` of `Store.read`, the same interface that the extension calls on the replica. There is no separate endpoint for dictionary entries. Entries that the device fetched itself go up through `POST /v1/vault/import` and come down through sync.
 
@@ -267,3 +267,4 @@ The owner of an instance sees who uses it and how, without a terminal. The page 
 - **What it never shows.** What anyone looked up: no text, sentence, page or answer reaches the admin routes, only counts.
 - **Days.** UTC days, like the daily quota and `meng stats`, so the numbers agree with what limits people. The page names the local time at which a day starts.
 - **Sources.** Lookups, people and cost come from `ledger` (`AdminReads`), so they are exact across restarts, and cover signed-in users on either payer and guests on Meng's quota. Guests on their own key come from `usage_daily`, per day only. "Using Meng" comes from `activity` plus what `ActivityCounter` has not written yet (`ActivityCounter.pending`).
+- **Limits.** A lookup is a `ledger` row whatever its outcome, so one that was aborted or is still reserved counts as asked. Each call scans the `ledger` rows of its window without a cache, and SQLite blocks the server meanwhile: about 35 ms for a day and under a second for 30 days with 300,000 rows and 3,000 accounts in a test, so a busier instance needs daily totals first. A new `MENG_SIGNING_KEY` changes every fingerprint of the current periods, so the people seen before it count twice in those periods. The admin right follows the email an account had when it was created.

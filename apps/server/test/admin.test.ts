@@ -35,13 +35,19 @@ describe('Test 37: the admin page', () => {
     const { lane, admin, bob } = await seeded();
     const alice = await signIn(lane, 'alice');
     for (const options of [{ cookie: bob }, { token: alice.access }, { token: await guestToken(lane) }, {}]) {
-      for (const path of ['/v1/admin/overview?range=day', '/v1/admin/users?range=day']) {
+      for (const path of ['/v1/admin/overview?range=day', '/v1/admin/users?range=day', '/v1/admin/overview?range=year', '/v1/admin/users']) {
         const { status, body } = await json(await lane.send('GET', path, options));
-        assert.ok(status === 404 || status === 401, `${path} answered ${status}`);
-        if ('cookie' in options || 'token' in options) assert.equal((body.error as { code: string }).code, status === 404 ? 'not_found' : 'unauthenticated');
+        const session = 'cookie' in options || 'token' in options;
+        assert.equal(status, session ? 404 : 401, `${path} answered ${status}`);
+        assert.equal((body.error as { code: string }).code, session ? 'not_found' : 'unauthenticated');
       }
     }
-    assert.equal((await lane.send('GET', '/v1/admin/overview?range=day', { cookie: admin })).status, 200);
+    const answered = await lane.send('GET', '/v1/admin/overview?range=day', { cookie: admin });
+    assert.equal(answered.status, 200);
+    assert.equal(answered.headers.get('cache-control'), 'no-store', 'the answers name accounts, so no cache keeps them');
+    const meOf = async (options: { cookie: string } | { token: string }) => ((await json(await lane.send('GET', '/v1/me', options))).body.principal as Record<string, unknown>);
+    assert.equal((await meOf({ cookie: admin })).admin, true, '/v1/me tells the webapp to show the admin link');
+    for (const options of [{ cookie: bob }, { token: alice.access }]) assert.equal('admin' in (await meOf(options)), false, 'everyone else gets the same shape as before');
     const off = openLane();
     const offAdmin = await webSignIn(off, 'alice');
     assert.equal((await off.send('GET', '/v1/admin/overview?range=day', { cookie: offAdmin })).status, 404, 'with no MENG_ADMIN_EMAILS nobody is an admin');

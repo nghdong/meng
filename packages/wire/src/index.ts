@@ -466,7 +466,7 @@ const fundView = object<FundView>({ owner: openString, used: num, limit: num, re
 const me = object<Me>({
   principal: tagged<Me['principal'], 'kind'>('kind', {
     guest: object({ kind: literal('guest') }),
-    user: object({ kind: literal('user'), email: nullable(openString) }),
+    user: object<Extract<Me['principal'], { kind: 'user' }>>({ kind: literal('user'), email: nullable(openString), admin: optional(bool) }),
   }),
   funds: array(fundView),
 });

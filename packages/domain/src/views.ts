@@ -82,7 +82,8 @@ export interface ExportPage { entities: ImportEntity[]; next: string | null; com
 export interface UsageReport { provider: ProviderId; model: string; usage: TokenUsage }
 
 export interface FundView { owner: Open<'personal' | 'guest'>; used: number; limit: number; resetsAt: Timestamp | null }
-export interface Me { principal: { kind: 'guest' } | { kind: 'user'; email: string | null }; funds: FundView[] }
+/** `admin` is true only for a webapp session that the admin routes answer; an older server and every other session leave it out. */
+export interface Me { principal: { kind: 'guest' } | { kind: 'user'; email: string | null; admin?: boolean }; funds: FundView[] }
 /** `agent`: for an 'mcp' grant, the name the AI gave when it registered and the host it returns to, else null. */
 export interface GrantView { id: GrantId; client: Open<ClientId>; agent: { name: string; host: string } | null; createdAt: Timestamp; lastUsedAt: Timestamp; current: boolean }
 export interface Budget { period: string; used: number; limit: number }
