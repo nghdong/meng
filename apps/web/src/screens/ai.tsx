@@ -27,7 +27,7 @@ export function AiScreen() {
           <div className="flex flex-wrap gap-2">
             <label htmlFor="meng-mcp-url" className="sr-only">{t('ai.url')}</label>
             <input id="meng-mcp-url" readOnly value={address} onFocus={(event) => event.currentTarget.select()} data-meng-mcp-url
-              className="h-10 min-w-60 flex-1 rounded-lg border border-field-line bg-paper px-3 font-mono text-sm outline-none focus-visible:border-ink" />
+              className="h-10 min-w-60 flex-1 rounded-lg border border-field-line bg-paper px-3 font-mono text-sm outline-none pointer-coarse:text-base focus-visible:border-ink" />
             <Button className="h-10 px-4" onClick={copy} data-meng-copy>{copied ? <Check /> : <Copy />}{copied ? t('ai.copied') : t('ai.copy')}</Button>
           </div>
         </Step>

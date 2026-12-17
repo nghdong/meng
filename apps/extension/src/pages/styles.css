@@ -36,5 +36,5 @@
 @media (prefers-reduced-motion: no-preference) {
   .meng-pop { animation: meng-pop 0.35s ease-out; }
   .meng-fill { animation: meng-fill 1.4s cubic-bezier(0.3, 0.6, 0.4, 1) both, meng-hold 1.2s ease-in-out 1.4s infinite; }
-  .meng-rise { animation: meng-rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .meng-rise { animation: meng-rise 0.35s var(--ease-out); }
 }

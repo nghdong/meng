@@ -3,6 +3,7 @@ import type { Answer, DictionaryEntry, ErrorCode, MengError } from '@meng/domain
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { DEFAULT_LOCALE, altShortcut, providerText, translator } from '@meng/ui/i18n';
 import { AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
+import { emphasisOf } from '@meng/ui/lib/emphasis';
 import type { PageStyle } from '@meng/ui/themes';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { PopupTab } from '../protocol.ts';
@@ -180,6 +181,8 @@ export function partsOf(answer: Answer | null): PopupModel['sections'] | null {
 
 /** How long the meaning line takes to fade in when the AI's meaning takes the place of the dictionary's. */
 const SWAP_MS = 260;
+/** The page's stylesheet cannot reach in here, so the curve of `--ease-out` in `@meng/ui` is written out: quick at the start, so a move answers the hand at once. */
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 
 /** Page rules still reach `<meng-root>`, and its inherited properties flow in, so `:host { all: initial !important }` resets it, with `direction` and `unicode-bidi`, which `all` skips. */
 export const popupCss = (tokens: PageStyle): string => `
@@ -188,7 +191,7 @@ export const popupCss = (tokens: PageStyle): string => `
   font: 14px/20px ${tokens.font}; color: ${tokens.foreground}; background: ${tokens.background}; border: 1px solid ${tokens.border};
   border-radius: ${tokens.radius}; box-shadow: ${tokens.shadow}; text-align: left; cursor: default; }
 .card * { box-sizing: border-box; }
-.card.enter { animation: meng-in 160ms ease-out; }
+.card.enter { animation: meng-in 160ms ${EASE_OUT}; }
 @keyframes meng-in { from { opacity: 0; translate: 0 4px; } }
 @media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
 button { all: unset; box-sizing: border-box; cursor: pointer; }
@@ -205,6 +208,10 @@ svg { display: block; flex: none; }
 .acts { display: inline-flex; align-items: center; flex: none; margin-left: 8px; margin-right: -6px; }
 .ib { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: ${tokens.controlRadius}; color: ${tokens.foreground}; }
 .ib:hover { background: ${tokens.muted}; }
+/* A press answers at once: the control shrinks a little under the pointer. */
+.ib, .btn, .confirm { transition: background-color 160ms ease-out, scale 160ms ${EASE_OUT}; }
+.ib:active { scale: .92; }
+.btn:active, .confirm:active { scale: .97; }
 .slot { position: relative; display: inline-grid; width: 28px; height: 28px; }
 .confirm { position: absolute; top: 1px; right: 2px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; white-space: nowrap; border-radius: ${tokens.controlRadius};
   background: ${tokens.primary}; color: ${tokens.primaryForeground}; font: 700 13px/1 ${tokens.font}; }
@@ -258,6 +265,13 @@ svg { display: block; flex: none; }
 .pinned .ic-pin path { fill: ${tokens.accent}; }
 .panel { flex: 0 1 auto; min-height: 0; margin-top: 10px; overflow: auto; white-space: pre-line; text-wrap: pretty; overflow-wrap: anywhere; }
 .panel.hold { min-height: 60px; }
+.panel b { font-weight: 700; }
+/* A long answer scrolls inside the card. Its last lines fade while more waits below, so a cut line reads as "there is more" and not as the end. */
+.panel { mask-image: linear-gradient(#000 calc(100% - var(--more, 0px)), transparent); }
+@supports (animation-timeline: scroll()) {
+  .panel { animation: meng-more linear both; animation-timeline: scroll(self); }
+}
+@keyframes meng-more { from, 96% { --more: 28px; } to { --more: 0px; } }
 .caret { display: inline-block; width: 6px; height: 14px; margin-left: 2px; border-radius: 1px; background: ${tokens.foreground}; vertical-align: -2px; }
 @keyframes meng-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) { .caret { animation: meng-blink 1s steps(1) infinite; } }
@@ -278,7 +292,7 @@ svg { display: block; flex: none; }
 .note.limit .note-text svg { color: ${tokens.foreground}; }
 .note-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: ${tokens.controlRadius}; background: ${tokens.background};
-  color: ${tokens.foreground}; font: 700 13px/1 ${tokens.font}; transition: background-color 160ms ease-out; }
+  color: ${tokens.foreground}; font: 700 13px/1 ${tokens.font}; }
 .btn:hover { background: ${tokens.muted}; }
 .btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; }
 .btn.primary:hover { background: ${tokens.primaryHover}; }
@@ -397,6 +411,11 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string |
   if (text !== undefined) element.textContent = text;
   return element;
 };
+/** Writes an AI answer into `element`, bold where the model marked it with `**`. */
+const say = <E extends HTMLElement>(element: E, text: string): E => {
+  for (const run of emphasisOf(text)) element.append(run.bold ? make('b', null, run.text) : document.createTextNode(run.text));
+  return element;
+};
 const icon = (name: keyof typeof PAGE_ICONS, size = 16, className?: string): SVGSVGElement => iconSvg(PAGE_ICONS[name], { size, ...(className === undefined ? {} : { className }) });
 const dots = (): HTMLElement => {
   const holder = make('span', 'dots');
@@ -427,6 +446,7 @@ export function createPopup(handlers: PopupHandlers) {
   /** Until the prefs arrive the M blooms without its tooltip. */
   let mTipsLeft = 0;
   let card: HTMLDivElement | null = null;
+  let still = false;
   /** Where the meaning line of the last render came from. */
   let shownFrom: 'ai' | 'dictionary' | null = null;
   let swappedAt: number | null = null;
@@ -682,7 +702,7 @@ export function createPopup(handlers: PopupHandlers) {
     const view = viewOf(model, ui, t);
     const fresh = card === null;
     const focused = (popup.root.activeElement as HTMLElement | null)?.dataset.focus;
-    card ??= make('div', 'card enter');
+    card ??= make('div', still ? 'card' : 'card enter');
     if (fresh) card.addEventListener('mousedown', (event) => event.stopPropagation());
     const parts: Node[] = [head(view)];
     if (view.lemma !== null) parts.push(lemmaLine(view.lemma));
@@ -696,7 +716,7 @@ export function createPopup(handlers: PopupHandlers) {
       parts.push(wait);
     }
     if (view.body !== null) {
-      const body = make('div', 'panel body', view.body);
+      const body = say(make('div', 'panel body'), view.body ?? '');
       if (model.state === 'loading') body.append(make('span', 'caret'));
       body.dataset.panel = 'translation';
       parts.push(body);
@@ -707,7 +727,7 @@ export function createPopup(handlers: PopupHandlers) {
       else if (view.open !== null) {
         const busy = view.tabs.find((one) => one.tab === view.open)?.busy === true;
         // Three lines held for the AI's parts while they arrive and after, so the card does not shrink when the text ends.
-        const panel = make('div', 'panel hold', model.sections.find((section) => section.key === view.open)?.text.trim() ?? '');
+        const panel = say(make('div', 'panel hold'), model.sections.find((section) => section.key === view.open)?.text.trim() ?? '');
         if (busy) panel.append(make('span', 'caret'));
         panel.setAttribute('role', 'tabpanel');
         panel.dataset.panel = view.open;
@@ -779,6 +799,10 @@ export function createPopup(handlers: PopupHandlers) {
       pinned = pin;
       mTipsLeft = tipsLeft;
       if (changed) render();
+    },
+    /** The cards opened while this is on come with no entrance: a card asked for from the keyboard is simply there. */
+    setStill(on: boolean): void {
+      still = on;
     },
     open(anchor: Anchor, next: PopupModel): void {
       at = { anchor, clippers: clippersOf(anchor), clear: clearOf(anchor) };

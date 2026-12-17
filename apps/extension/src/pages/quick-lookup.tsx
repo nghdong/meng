@@ -6,6 +6,7 @@ import type { Capture, MengError } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
 import { AiWait } from '@meng/ui/components/ai-wait';
 import { Button } from '@meng/ui/components/button';
+import { Emphasis } from '@meng/ui/components/emphasis';
 import type { MascotPose } from '@meng/ui/components/mascot';
 import { Mascot } from '@meng/ui/components/mascot';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
@@ -456,7 +457,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
         <Wait dots={view.wait === 'dictionary'} hook={view.wait}>{t(view.wait === 'dictionary' ? 'popup.dictionary' : view.wait === 'ai' ? 'popup.explaining' : 'popup.translating')}</Wait>
       )}
       {view.body !== null && (
-        <p className="pt-1 text-[15px] leading-[22px] whitespace-pre-line text-pretty [overflow-wrap:anywhere]" data-meng-panel="translation">{view.body}{model.state === 'loading' && <span className="meng-caret" />}</p>
+        <p className="pt-1 text-[15px] leading-[22px] whitespace-pre-line text-pretty [overflow-wrap:anywhere]" data-meng-panel="translation"><Emphasis text={view.body ?? ''} />{model.state === 'loading' && <span className="meng-caret" />}</p>
       )}
       {view.tabs.length > 0 && (
         <>
@@ -470,7 +471,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
             ))}
           </div>
           {view.open === 'dictionary' ? dictionary(false) : view.open !== null && (
-            <p className="min-h-[60px] pt-2.5 whitespace-pre-line text-pretty [overflow-wrap:anywhere]" role="tabpanel" data-meng-panel={view.open}>{openText}{openBusy && <span className="meng-caret" />}</p>
+            <p className="min-h-[60px] pt-2.5 whitespace-pre-line text-pretty [overflow-wrap:anywhere]" role="tabpanel" data-meng-panel={view.open}><Emphasis text={openText} />{openBusy && <span className="meng-caret" />}</p>
           )}
         </>
       )}

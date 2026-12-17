@@ -92,7 +92,7 @@ function Header({ route, email, menu, wide, onLocale, onSignOut }: {
   return (
     <header className="sticky top-0 z-10 border-b border-hair bg-paper/92 backdrop-blur-sm">
       <div className={`mx-auto flex h-15 w-full items-center gap-2 px-4 sm:gap-5 sm:px-6 ${wide ? 'max-w-6xl' : 'max-w-[760px]'}`}>
-        <a href={hrefOf({ screen: 'words' })} className="shrink-0 rounded-md" aria-label="Meng">
+        <a href={hrefOf({ screen: 'words' })} className="shrink-0 rounded-md max-[359px]:hidden" aria-label="Meng">
           <Logo height={24} className="max-sm:hidden" />
           <Logo mark height={28} className="sm:hidden" />
         </a>
@@ -101,7 +101,7 @@ function Header({ route, email, menu, wide, onLocale, onSignOut }: {
             const here = screens.includes(route.screen);
             return (
               <a key={label} href={hrefOf(target)} aria-current={here ? 'page' : undefined} data-meng-nav={target.screen}
-                className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-bold text-ink-soft transition-colors hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">
+                className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-bold whitespace-nowrap pointer-coarse:h-11 text-ink-soft transition-colors max-[359px]:px-2 hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">
                 {t(label)}
               </a>
             );
@@ -111,7 +111,7 @@ function Header({ route, email, menu, wide, onLocale, onSignOut }: {
           <LocaleSwitch onChange={onLocale} />
           <DropdownMenu>
             <DropdownMenuTrigger render={<button type="button" />} aria-label={t('web.account')} data-meng-account
-              className={`grid size-9 cursor-pointer place-items-center rounded-full text-sm font-extrabold transition-colors outline-none hover:bg-sunk-hover aria-expanded:bg-sunk-hover ${inMenu ? 'bg-ink text-paper hover:bg-ink aria-expanded:bg-ink' : 'bg-sunk text-ink'}`}>
+              className={`grid size-9 cursor-pointer place-items-center rounded-full text-sm font-extrabold pointer-coarse:size-11 transition-colors outline-none hover:bg-sunk-hover aria-expanded:bg-sunk-hover ${inMenu ? 'bg-ink text-paper hover:bg-ink aria-expanded:bg-ink' : 'bg-sunk text-ink'}`}>
               {initial}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8} className="w-64 rounded-xl p-1" data-meng-account-menu>

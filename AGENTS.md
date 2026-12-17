@@ -30,3 +30,19 @@ Every screen of the extension and the webapp is the Product surface of the Meng 
 - While the AI answers, show `AiWait` (`@meng/ui/components/ai-wait`), or `aiWait` with `AI_WAIT_CSS` in a shadow root. A wait on anything else is not the sparkle.
 - The chim Lạc (`Mascot`, five poses) appears only on empty, waiting and offline screens, one per screen, never on someone else's page. `Logo` draws the bird with "Meng", or the bird alone with `mark`.
 - AI names: Gemini and Claude come first, "của Google" and "của Anthropic" (`provider.google.by`, `provider.anthropic.by`) second.
+
+## Motion
+
+How things move, press and load. The rules come from Emil Kowalski's UI skills (github.com/emilkowalski/skills), run on Meng in December 2026.
+
+- Two curves, as tokens in `globals.css`: `--ease-out` for what enters, leaves or answers a press (the `ease-out` class uses it), `--ease-in-out` for what moves on screen. Do not type a `cubic-bezier` by hand. The content script cannot read the tokens, so `popup.ts` writes the same curve out once.
+- What the user opens and closes (a menu, a popover, a dialog, a fold) moves with a CSS transition, not a keyframe animation: a second click halfway must turn it round from where it is. Base UI popups take `data-starting-style:` and `data-ending-style:` classes; a fold is `.meng-reveal`. Keyframes are for what runs on its own (the AI sparkle, a flash, the waiting dots).
+- A press answers at once: `Button` and `Toggle` shrink to 0.97 while pressed. Give a hand-made button the same.
+- Interface motion stays under 300ms, and leaving is quicker than entering. Name the properties in a transition (`transition-colors`, `transition-[opacity,scale]`), never `transition-all`. Move with `transform`, `translate`, `scale` and `opacity`, not with `top`, `bottom`, `width` or `height`.
+- What the keyboard asks for is simply there: the card opened by Alt+M has no entrance.
+- Nothing moves after the first draw. Read what the first draw needs before drawing (`startPage`), keep the place of what arrives late, and give a web font a stand-in of the same width (`Allo Fallback`).
+- Every motion has a `prefers-reduced-motion` answer that drops the movement and keeps the change.
+- On a touch screen (`pointer-coarse:`): a control is at least 44px tall, and a field's text is at least 16px, or iOS zooms the page when the field takes focus. A hover that moves something sits behind `@media (hover: hover) and (pointer: fine)`; Tailwind's `hover:` already does.
+- A count shown to the user goes through `numberText`, and an English noun follows its count with `{n|lookup|lookups}` in the catalog.
+- An AI answer is drawn with `Emphasis` (or `emphasisOf` in a shadow root), so a model's `**bold**` is bold and not asterisks. A box that scrolls a long answer fades its last lines while more waits below.
+- Check a list, a card or a row against `bun run dev --worst` before calling it done.

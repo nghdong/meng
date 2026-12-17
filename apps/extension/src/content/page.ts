@@ -361,7 +361,11 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     }
     // Read again: a selection made with no mouse or arrow key (a touch, a page script) never reached `offer`.
     const now = action === 'lookup' ? read() ?? offered : null;
-    if (now !== null) lookUp(now.capture, now.anchor, false);
+    if (now !== null) {
+      popup.setStill(true);
+      lookUp(now.capture, now.anchor, false);
+      popup.setStill(false);
+    }
     return action !== null;
   };
   /** When this frame last told the background that Alt+M would not just open the side panel. */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import type { DictionaryEntry, LemmaKey, LookupId, WordDetail } from '@meng/domain';
+import { numberText } from '@meng/ui/i18n';
 import { hrefOf } from '../route.ts';
 import { Chevron, Loading, LookupRow, PagedFooter, Reveal, Said, Sheet, Trouble, dayWord } from '../show.tsx';
 import { useT } from '../locale.tsx';
@@ -57,7 +58,7 @@ export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
   const last = dayWord(t, summary.lastLookupAt);
   const met = summary.lookups === 1
     ? t('web.word.metOnce', { last })
-    : summary.spots === 1 ? t('web.word.metOnePlace', { lookups: summary.lookups, last }) : t('web.word.met', { spots: summary.spots, lookups: summary.lookups, last });
+    : summary.spots === 1 ? t('web.word.metOnePlace', { lookups: numberText(t, summary.lookups), last }) : t('web.word.met', { spots: numberText(t, summary.spots), lookups: numberText(t, summary.lookups), last });
   return (
     <section data-meng-screen="word" data-meng-lemma={summary.word.lemma} className="flex flex-col gap-6">
       {back}

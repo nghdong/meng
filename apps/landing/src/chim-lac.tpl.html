@@ -21,6 +21,10 @@
 <style>
 @font-face { font-family: "Dela Gothic One"; src: url("fonts/DelaGothicOne-VietLatin.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Allo"; src: url("fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+/* The landing's stand-ins while the two fonts load, so the title keeps its lines when its font arrives. */
+@font-face { font-family: "Dela Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold"); size-adjust: 125.8%; ascent-override: 92.2%; descent-override: 22.9%; line-gap-override: 0%; }
+@font-face { font-family: "Allo Fallback"; src: local("Arial"), local("Liberation Sans"), local("Arimo"); font-weight: 100 549; size-adjust: 103.0%; ascent-override: 94.1%; descent-override: 23.4%; line-gap-override: 0%; }
+@font-face { font-family: "Allo Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold"); font-weight: 550 900; size-adjust: 98.8%; ascent-override: 98.1%; descent-override: 24.4%; line-gap-override: 0%; }
 
 /* Tokens and m- classes are the landing's own (Meng 2, Landing surface). Classes of this block are cl-. */
 :root {
@@ -29,8 +33,8 @@
   --ink: #1f0b05; --ink-soft: #5c3a2a; --ink-muted: #6f6154; --line: #d8c9b0;
   --red: #e03523; --red-deep: #c62a1a; --on-red: #ffffff;
   --yellow: #ffd23f; --amber: #f0a820; --salmon: #f59a83; --sky: #c9ddf7; --night: #2e1309; --bronze: #9a5b12;
-  --font-display: "Dela Gothic One", "Allo", system-ui, sans-serif;
-  --font-sans: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Dela Gothic One", "Dela Fallback", system-ui, sans-serif;
+  --font-sans: "Allo", "Allo Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
   --shadow-1: 2px 2px 0 var(--ink); --shadow-2: 4px 4px 0 var(--ink); --shadow-3: 6px 6px 0 var(--ink); --shadow-4: 8px 8px 0 var(--ink);
   --gutter: clamp(16px, 4vw, 40px);
   --spring: cubic-bezier(.3, 1.5, .5, 1);
@@ -48,7 +52,7 @@ button { font: inherit; color: inherit; }
 
 .m-display { font-family: var(--font-display); font-weight: 400; word-spacing: .18em; text-transform: uppercase; text-wrap: balance; }
 .m-btn { --lift: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px; border: 3px solid var(--ink); border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: var(--lift) var(--lift) 0 var(--ink); font: 800 14px/1 var(--font-sans); letter-spacing: .03em; text-transform: uppercase; text-decoration: none; white-space: nowrap; cursor: pointer; transition: translate .12s ease-out, box-shadow .12s ease-out, scale .3s var(--spring), opacity .3s; }
-.m-btn:hover { translate: calc(var(--lift) / 2) calc(var(--lift) / 2); box-shadow: calc(var(--lift) / 2) calc(var(--lift) / 2) 0 var(--ink); }
+@media (hover: hover) and (pointer: fine) { .m-btn:hover { translate: calc(var(--lift) / 2) calc(var(--lift) / 2); box-shadow: calc(var(--lift) / 2) calc(var(--lift) / 2) 0 var(--ink); } }
 .m-btn:active { translate: var(--lift) var(--lift); box-shadow: 0 0 0 var(--ink); }
 .m-btn:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .m-btn--primary { background: var(--red-deep); color: var(--on-red); }
@@ -81,7 +85,8 @@ button { font: inherit; color: inherit; }
 /* ---------- the block ---------- */
 .cl-story { position: relative; border-bottom: 3px solid var(--ink); --stage-h: 100vh; }
 @supports (height: 100svh) { .cl-story { --stage-h: 100svh; } }
-.cl-track { margin-top: calc(-1 * var(--stage-h)); pointer-events: none; }
+/* The script fills the track with the beats. Until it runs, the track keeps the height of the stage, so the end of the page waits below the stage and not on top of it. */
+.cl-track { margin-top: calc(-1 * var(--stage-h)); min-height: var(--stage-h); pointer-events: none; }
 .cl-beat { height: calc(var(--h) * var(--stage-h) / 100); }
 .cl-tail { height: calc(var(--stage-h) * .9); }
 

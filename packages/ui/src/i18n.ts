@@ -902,10 +902,10 @@ const en: Record<MessageKey, string> = {
   'signIn.connectBody': 'Bringing the words on this device to your library…',
   'signIn.doneTitle': 'Hi! You are signed in.',
   'signIn.doneAs': 'As {email}.',
-  'signIn.doneBrought': '{n} lookups from this device are in your library now. Any device you look up on sees them again.',
+  'signIn.doneBrought': '{n} {n|lookup|lookups} from this device {n|is|are} in your library now. Any device you look up on sees {n|it|them} again.',
   'signIn.doneBroughtNone': 'Any device you look up on sees your words again.',
   'signIn.doneDaily': '{daily} lookups a day, free.',
-  'signIn.connectBodyCount': 'Bringing {n} lookups from this device to your library…',
+  'signIn.connectBodyCount': 'Bringing {n} {n|lookup|lookups} from this device to your library…',
   'signIn.waiting': 'Waiting',
   'signIn.bringCount': '{n}/{total} lookups',
   'signIn.refusedBodyEmail': 'You picked a different account from the one whose words are on this device ({email}). Sign that account out in Options first, then sign in again.',
@@ -1004,13 +1004,13 @@ const en: Record<MessageKey, string> = {
   'admin.legend.users': 'Accounts',
   'admin.legend.guests': 'Guests',
   'admin.when.hour': '{from} – {to}',
-  'admin.tip.users': 'Accounts: {lookups} lookups · {people} people',
-  'admin.tip.guests': 'Guests on Meng’s lookups: {lookups} lookups · {people} installs',
-  'admin.tip.ownKey': 'Guests on their own key: {lookups} lookups',
+  'admin.tip.users': 'Accounts: {lookups} {lookups|lookup|lookups} · {people} {people|person|people}',
+  'admin.tip.guests': 'Guests on Meng’s lookups: {lookups} {lookups|lookup|lookups} · {people} {people|install|installs}',
+  'admin.tip.ownKey': 'Guests on their own key: {lookups} {lookups|lookup|lookups}',
   'admin.tip.seen': 'Using Meng that day: {users} accounts · {guests} guests',
   'admin.tip.cost': 'Cost: {cost} · {units} units',
   'admin.users.title': 'People',
-  'admin.users.count': '{count} accounts',
+  'admin.users.count': '{count} {count|account|accounts}',
   'admin.users.empty': 'No accounts on this server yet.',
   'admin.col.person': 'Account',
   'admin.col.active': 'Last used',
@@ -1096,9 +1096,9 @@ const en: Record<MessageKey, string> = {
   'options.aiStaysVi': 'AI answers stay in Vietnamese.',
   'options.heroLabel': 'Your lookups',
   'options.close': 'Close',
-  'options.hero.user': '{n} lookups left today.',
+  'options.hero.user': '{n} {n|lookup|lookups} left today.',
   'options.hero.userBody': 'Meng is free. You get {limit} AI lookups a day, and Meng pays for them.',
-  'options.hero.guest': '{n} trial lookups left.',
+  'options.hero.guest': '{n} trial {n|lookup|lookups} left.',
   'options.hero.guestBody': 'Sign in for {daily} lookups a day, still free. Your words then follow you to other devices.',
   'options.hero.own': 'Looking up with your own AI.',
   'options.hero.ownBody': 'No daily limit, and Meng adds no charge. The free lookups stay in reserve for when a key fails.',
@@ -1207,13 +1207,13 @@ const en: Record<MessageKey, string> = {
   'options.account.syncNow': 'Sync now',
   'options.account.openLibrary': 'Open the library',
   'options.account.expiredTitle': 'Your session has ended.',
-  'options.account.expiredBody': '{n} new lookups are waiting on this device. Meng sends them as soon as you sign in again.',
+  'options.account.expiredBody': '{n} new {n|lookup is|lookups are} waiting on this device. Meng sends {n|it|them} as soon as you sign in again.',
   'options.account.expiredEmpty': 'Sign in again so Meng can keep syncing.',
-  'options.signOut.title': '{n} lookups are not sent yet.',
+  'options.signOut.title': '{n} {n|lookup is|lookups are} not sent yet.',
   'options.signOut.body': 'This device could not send them to your account. If you sign out now, what should happen to them?',
   'options.signOut.keep': 'Keep them on this device',
   'options.signOut.keepHelp': 'Whoever uses this device next can see them.',
-  'options.signOut.discard': 'Delete those {n} lookups',
+  'options.signOut.discard': 'Delete {n|that|those} {n} {n|lookup|lookups}',
   'options.signOut.cancel': 'Stay signed in',
   'options.lookup': 'How lookups work',
   'options.lookup.snap': 'Selecting part of a word looks up the whole word',
@@ -1312,7 +1312,7 @@ const en: Record<MessageKey, string> = {
   'panel.offOnHost': 'On every page of {host}. The words you looked up are all still here.',
   'panel.turnBackOn': 'Turn back on',
   'panel.lookedUpHere': 'Words looked up here',
-  'panel.times': '{count} times',
+  'panel.times': '{count} {count|time|times}',
   'panel.timesHint': 'You looked this word up {count} times on this page. The arrows below go through each place you looked it up.',
   'panel.notSynced': 'Saved on this device, not sent yet',
   'panel.guest': 'Not signed in: your words stay on this device.',
@@ -1335,7 +1335,7 @@ const en: Record<MessageKey, string> = {
   'panel.missing': 'No longer found on the page',
   'ocr.menu': 'Read the text in this image',
   'ocr.reading': 'Meng is reading the text in the image, on this device. The picture goes nowhere.',
-  'ocr.done': 'Read {count} words in the image. Double-click or select to look up, as with any text. Esc to turn off.',
+  'ocr.done': 'Read {count} {count|word|words} in the image. Double-click or select to look up, as with any text. Esc to turn off.',
   'ocr.none': 'Meng found no readable text in this image.',
   'ocr.blocked': 'Chrome has not let Meng read images on this page. Point at the image and press Alt+M again, or right-click the image and choose "Read the text in this image".',
   'ocr.failed': 'Meng could not read this image. Try again in a moment.',
@@ -1578,8 +1578,8 @@ const en: Record<MessageKey, string> = {
   'report.value.quota': "Meng's lookups",
   'report.value.quotaToday': "Meng's lookups · {used}/{limit} used today",
   'report.value.quotaUsed': 'trial lookups · {used}/{limit} used',
-  'report.value.sync': 'last {at} · {changes} changes and {lookups} lookups waiting',
-  'report.value.notSynced': 'never synced · {changes} changes and {lookups} lookups waiting',
+  'report.value.sync': 'last {at} · {changes} {changes|change|changes} and {lookups} {lookups|lookup|lookups} waiting',
+  'report.value.notSynced': 'never synced · {changes} {changes|change|changes} and {lookups} {lookups|lookup|lookups} waiting',
   'report.value.noErrors': 'no errors in the last 24 hours',
   'report.ask.bug': 'What happened?',
   'report.ask.answer': 'What is not right?',
@@ -1622,7 +1622,7 @@ const en: Record<MessageKey, string> = {
   'report.item.account.keys': 'Your own key: {keys} (Meng never sends the key)',
   'report.item.errors': 'Recent errors',
   'report.item.errors.short': 'recent errors',
-  'report.item.errors.count': '{count} errors in the last 24 hours',
+  'report.item.errors.count': '{count} {count|error|errors} in the last 24 hours',
   'report.item.errors.none': 'No errors in the last 24 hours',
   'report.item.spot': 'Where you just looked up',
   'report.item.spot.short': 'where you looked up',
@@ -1692,8 +1692,12 @@ export interface Translate {
 
 export function translator(locale: Locale): Translate {
   const messages = MESSAGES[locale];
+  const has = (params: Record<string, string | number> | undefined, name: string): params is Record<string, string | number> => params !== undefined && Object.hasOwn(params, name);
+  // `{n|lookup|lookups}` is the first word when `n` is 1 and the second otherwise, for a language whose nouns follow the count.
   const t = ((key: MessageKey, params?: Record<string, string | number>) =>
-    messages[key].replace(/\{(\w+)\}/g, (whole, name: string) => (params !== undefined && Object.hasOwn(params, name) ? String(params[name]) : whole))) as Translate;
+    messages[key]
+      .replace(/\{(\w+)\|([^|}]*)\|([^}]*)\}/g, (_, name: string, one: string, many: string) => (has(params, name) && String(params[name]) === '1' ? one : many))
+      .replace(/\{(\w+)\}/g, (whole, name: string) => (has(params, name) ? String(params[name]) : whole))) as Translate;
   t.locale = locale;
   t.maybe = (key) => (Object.hasOwn(messages, key) ? messages[key as MessageKey] : null);
   return t;
@@ -1704,6 +1708,8 @@ export const statusText = (t: Translate, status: string): string => t.maybe(`sta
 export const providerText = (t: Translate, provider: string): string => t.maybe(`provider.${provider}`) ?? provider;
 export const dayText = (t: Translate, at: number): string => new Date(at).toLocaleDateString(DATE_LOCALES[t.locale], { day: 'numeric', month: 'short', year: 'numeric' });
 export const dateText = (t: Translate, at: number): string => new Date(at).toLocaleString(DATE_LOCALES[t.locale]);
+/** A count with the language's digit grouping: 50.000 in Vietnamese, 50,000 in English. */
+export const numberText = (t: Translate, n: number): string => n.toLocaleString(DATE_LOCALES[t.locale]);
 /** Alt plus a key, written the way each system writes it: a Mac calls Alt Option and writes ⌥M, as Chrome's own shortcut page does; Windows and Linux write Alt+M. */
 export const altShortcut = (key: string, platform: string = typeof navigator === 'undefined' ? '' : navigator.platform): string =>
   (platform.startsWith('Mac') ? `⌥${key}` : `Alt+${key}`);

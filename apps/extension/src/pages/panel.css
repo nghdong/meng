@@ -1,5 +1,5 @@
 /* The side panel's own rules, for what utility classes cannot say: the menu's water-drop shape, the flash of a new lookup and the wavy mark.
-   Plain CSS outside any layer, so it wins over the menu's default open animation. */
+   Plain CSS outside any layer, so it wins over the menu's default open transition. */
 html, body, #root { height: 100%; }
 body { margin: 0; }
 
@@ -20,23 +20,19 @@ body { margin: 0; }
 .meng-drop { filter: drop-shadow(0 1px 1px rgba(31, 11, 5, 0.06)) drop-shadow(0 8px 18px rgba(31, 11, 5, 0.12)); }
 .meng-drop-tab { position: absolute; top: -45px; right: -1px; z-index: 1; display: block; }
 .meng-drop-btn { position: absolute; top: -45px; right: -1px; z-index: 2; }
+/* The menu grows out of the ⋯ button like a drop and goes back into it. Transitions, not keyframes: a click halfway turns the drop round from where it is.
+   `scale: none` drops the menu's default shrink, which would fight the drop. */
+.meng-drop { scale: none; transform-origin: calc(100% - 18px) -45px; clip-path: circle(160% at calc(100% - 18px) -27px); }
+.meng-drop .meng-drop-tab { transform-origin: 100% 0; }
+.meng-drop[data-starting-style], .meng-drop[data-ending-style] { opacity: 1; clip-path: circle(10px at calc(100% - 18px) -27px); transform: scaleY(0.92); }
+.meng-drop[data-starting-style] .meng-drop-tab, .meng-drop[data-ending-style] .meng-drop-tab { transform: scaleY(0.8); opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .meng-drop[data-open] { animation: meng-drop-body 0.42s cubic-bezier(0.3, 0.7, 0.3, 1) 0.04s backwards; transform-origin: calc(100% - 18px) -45px; }
-  .meng-drop[data-open] .meng-drop-tab { transform-origin: 100% 0; animation: meng-drop-tab 0.16s cubic-bezier(0.3, 0.7, 0.4, 1) backwards; }
+  .meng-drop { transition: clip-path 0.25s var(--ease-out), transform 0.25s var(--ease-out); }
+  .meng-drop .meng-drop-tab { transition: transform 0.16s var(--ease-out), opacity 0.16s var(--ease-out); }
+  .meng-drop[data-ending-style] { transition-duration: 0.16s; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .meng-drop[data-open] { animation: none; }
-}
-@keyframes meng-drop-tab { from { transform: scaleY(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes meng-drop-body {
-  0% { clip-path: circle(10px at calc(100% - 18px) -27px); transform: scaleY(0.92); }
-  65% { transform: scaleY(1.012); }
-  100% { clip-path: circle(200% at calc(100% - 18px) -27px); transform: none; }
-}
-
-.meng-dotted {
-  text-decoration: underline dotted #9a5b12 2px;
-  text-underline-offset: 0.24em;
+  .meng-drop, .meng-drop .meng-drop-tab { transition: none; }
 }
 
 /* A looked-up word inside a quoted sentence rests faint, as on the page, and turns wavy while its row is open or under the pointer. */
@@ -45,25 +41,9 @@ body { margin: 0; }
 .meng-word[data-open="true"] .meng-rest, .meng-word:hover .meng-rest { text-decoration: underline wavy var(--red) 2px; }
 .meng-word[data-open="true"] .meng-rest-dotted, .meng-word:hover .meng-rest-dotted { text-decoration: underline dotted #9a5b12 2px; }
 
-/* A row's detail (and the dictionary inside it) folds open and shut by height; @starting-style gives the first frame of a fold that just mounted. */
-.meng-reveal {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 0.24s cubic-bezier(0.3, 0.7, 0.3, 1), opacity 0.18s ease-out;
-}
-.meng-reveal[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
-@starting-style {
-  .meng-reveal[data-open="true"] { grid-template-rows: 0fr; opacity: 0; }
-}
-.meng-reveal-inner { min-height: 0; overflow: hidden; }
-@media (prefers-reduced-motion: reduce) {
-  .meng-reveal { transition: none; }
-}
-
-/* The head of a row eases with its fold: same length and curve as .meng-reveal. */
-.meng-ease { transition-duration: 0.24s; transition-timing-function: cubic-bezier(0.3, 0.7, 0.3, 1); }
-.meng-head-mark { transition: text-decoration-color 0.24s cubic-bezier(0.3, 0.7, 0.3, 1); }
+/* The head of a row eases with its fold: same length and curve as .meng-reveal in the shared stylesheet. */
+.meng-ease { transition-duration: 0.24s; transition-timing-function: var(--ease-out); }
+.meng-head-mark { transition: text-decoration-color 0.24s var(--ease-out); }
 .meng-word[data-open="false"] .meng-head-mark { text-decoration-color: transparent; }
 @media (prefers-reduced-motion: reduce) {
   .meng-ease, .meng-head-mark { transition: none; }

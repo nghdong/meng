@@ -4,6 +4,10 @@
 
 @font-face { font-family: "Dela Gothic One"; src: url("fonts/DelaGothicOne-VietLatin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Allo"; src: url("fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+/* Stand in while the two fonts load: Arial scaled to each font's width and line box, a regular and a bold cut for Allo, sized for body text, so a heading keeps its lines when its font arrives. */
+@font-face { font-family: "Dela Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold"); size-adjust: 125.8%; ascent-override: 92.2%; descent-override: 22.9%; line-gap-override: 0%; }
+@font-face { font-family: "Allo Fallback"; src: local("Arial"), local("Liberation Sans"), local("Arimo"); font-weight: 100 549; size-adjust: 103.0%; ascent-override: 94.1%; descent-override: 23.4%; line-gap-override: 0%; }
+@font-face { font-family: "Allo Fallback"; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold"); font-weight: 550 900; size-adjust: 98.8%; ascent-override: 98.1%; descent-override: 24.4%; line-gap-override: 0%; }
 
 :root {
   --paper: #f3eee6; --surface: #ffffff; --cream: #fdf4db; --sunk: #ece4d6;
@@ -12,8 +16,8 @@
   --yellow: #ffd23f; --amber: #f0a820; --salmon: #f59a83; --sky: #c9ddf7;
   --jade: #1d6b55; --jade-soft: #d9eedf; --night: #2e1309; --bronze: #9a5b12;
   --mark: var(--red); --mark-rest: rgba(224, 53, 35, .35); --mark-pending: var(--bronze); --focus: var(--ink);
-  --font-display: "Dela Gothic One", "Allo", system-ui, sans-serif;
-  --font-sans: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Dela Gothic One", "Dela Fallback", system-ui, sans-serif;
+  --font-sans: "Allo", "Allo Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-page: system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-reading: Georgia, "Times New Roman", serif;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-12: 48px; --space-16: 64px;
@@ -54,7 +58,8 @@ button { font: inherit; color: inherit; }
 .m-red { color: var(--red-deep); }
 
 .m-btn { --lift: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px; border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); box-shadow: var(--lift) var(--lift) 0 var(--ink); font: 800 14px/1 var(--font-sans); letter-spacing: .03em; text-transform: uppercase; text-decoration: none; white-space: nowrap; cursor: pointer; transition: translate .12s ease-out, box-shadow .12s ease-out; }
-.m-btn:hover { translate: calc(var(--lift) / 2) calc(var(--lift) / 2); box-shadow: calc(var(--lift) / 2) calc(var(--lift) / 2) 0 var(--ink); }
+/* Hover is for a pointer that can hover. On a touch screen a tap leaves :hover on until the next tap, and the button would stay half pressed. */
+@media (hover: hover) and (pointer: fine) { .m-btn:hover { translate: calc(var(--lift) / 2) calc(var(--lift) / 2); box-shadow: calc(var(--lift) / 2) calc(var(--lift) / 2) 0 var(--ink); } }
 .m-btn:active { translate: var(--lift) var(--lift); box-shadow: 0 0 0 var(--ink); }
 .m-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .m-btn--primary { background: var(--red-deep); color: var(--on-red); }
@@ -76,7 +81,7 @@ button { font: inherit; color: inherit; }
 
 .m-card { position: relative; background: var(--surface); border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-xl); box-shadow: var(--shadow-3); padding: var(--space-4); }
 .m-card--lift { transition: translate .16s, box-shadow .16s; }
-.m-card--lift:hover { translate: -2px -2px; box-shadow: var(--shadow-4); }
+@media (hover: hover) and (pointer: fine) { .m-card--lift:hover { translate: -2px -2px; box-shadow: var(--shadow-4); } }
 .m-card--cream { background: var(--cream); }
 .m-card--sky { background: var(--sky); }
 .m-card--salmon { background: var(--salmon); }

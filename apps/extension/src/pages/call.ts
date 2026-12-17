@@ -16,10 +16,20 @@ export async function call<M extends Method>(method: M, ...args: Extract<PageCal
   return reply.value;
 }
 
+/** What a page's first render starts from, read by `startPage` before React draws anything. */
+let firstPrefs: ExtensionPrefs | null = null;
+
+/** Reads the preferences, then draws the page. Drawing first would show one frame in the default language and redraw it in the user's, which moves everything on the page. */
+export async function startPage(draw: () => void): Promise<void> {
+  firstPrefs = await readExtensionPrefs().catch(() => null);
+  if (firstPrefs !== null) document.documentElement.lang = firstPrefs.locale;
+  draw();
+}
+
 export function usePrefs(): ExtensionPrefs | null {
-  const [prefs, setPrefs] = useState<ExtensionPrefs | null>(null);
+  const [prefs, setPrefs] = useState<ExtensionPrefs | null>(firstPrefs);
   useEffect(() => {
-    void readExtensionPrefs().then(setPrefs);
+    if (firstPrefs === null) void readExtensionPrefs().then(setPrefs);
     const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
       const changed = changes[KEYS.extension];
       if (area === 'local' && changed !== undefined) setPrefs(extensionPrefsOf(changed.newValue as Partial<ExtensionPrefs> | undefined));

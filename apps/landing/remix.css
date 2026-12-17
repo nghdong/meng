@@ -450,7 +450,7 @@ mark.x-found { background: var(--yellow); color: inherit; border-radius: 3px; pa
 .x-lac__beats li::before { content: counter(beat); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--yellow); color: var(--ink); font: 400 13px/1 var(--font-display); }
 .x-lac .l-cta { margin: 4px 0 0; }
 .x-lac .m-btn { box-shadow: 6px 6px 0 var(--red-deep); }
-.x-lac .m-btn:hover { box-shadow: 3px 3px 0 var(--red-deep); }
+@media (hover: hover) and (pointer: fine) { .x-lac .m-btn:hover { box-shadow: 3px 3px 0 var(--red-deep); } }
 .x-lac__note { margin: 0; font: 400 17px/23px var(--font-hand); color: var(--yellow); }
 .x-lac__art { position: relative; padding-bottom: 40px; }
 .x-lac__photo { margin: 0; rotate: 1.5deg; }

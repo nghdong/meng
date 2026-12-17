@@ -19,7 +19,7 @@ import { cn } from '@meng/ui/lib/utils';
 import type { ContentRequest, ExtensionPrefs, OptionsSection } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
 import { readByokKeys, readDevicePrefs, writeByokKeys, writeDevicePrefs, writeExtensionPrefs } from '../storage.ts';
-import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
+import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import { pasteShortcut } from './quick-state.ts';
 import { SUPPORT_URL } from './report-state.ts';
 import { SignInCard, useSignIn } from './sign-in.tsx';
@@ -125,7 +125,10 @@ function Options() {
   }, []);
   useEffect(() => {
     if (open === null) return;
-    document.getElementById(`meng-${open}`)?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    // The section is still folding open: scroll once it has its full height.
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = setTimeout(() => document.getElementById(`meng-${open}`)?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' }), still ? 0 : REVEAL_MS);
+    return () => clearTimeout(timer);
   }, [open]);
 
   const signing = useSignIn(() => { setOpen(null); void reload(); });
@@ -245,7 +248,8 @@ function Header({ t, prefs }: { t: Translate; prefs: ExtensionPrefs }) {
         <h1><Logo height={34} label="Meng" /></h1>
         <span className="rounded-full border border-hair bg-surface px-2.5 py-0.5 text-xs font-bold text-ink-soft">{t('options.badge')}</span>
       </div>
-      <div className="grid justify-items-end gap-1">
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+        {prefs.locale !== 'vi' && <span className="text-xs font-semibold text-ink-muted">{t('options.aiStaysVi')}</span>}
         <div role="radiogroup" aria-label={t('options.localeLabel')} className="flex rounded-lg bg-sunk p-0.5">
           {LOCALES.map((locale) => (
             <button key={locale} type="button" role="radio" aria-checked={prefs.locale === locale} data-meng-locale={locale}
@@ -255,7 +259,6 @@ function Header({ t, prefs }: { t: Translate; prefs: ExtensionPrefs }) {
             </button>
           ))}
         </div>
-        {prefs.locale !== 'vi' && <span className="text-xs font-semibold text-ink-muted">{t('options.aiStaysVi')}</span>}
       </div>
     </header>
   );
@@ -337,6 +340,8 @@ function Tiles({ t, hero, loading, limited, keys, saved, faults, open, onOpenKey
           <b className="text-xs font-extrabold tracking-[0.06em] text-ink-soft uppercase">{t('options.tile.free')}</b>
           <TileBadge tone={own || expired || fund === null ? 'plain' : left === 0 ? 'red' : 'ink'}>{badge}</TileBadge>
         </div>
+        {/* The number and the meter keep their place while the count is on its way, so the sections below do not jump when it lands. */}
+        {loading && <div aria-hidden className="grid gap-2.5"><div className="h-11" /><div className="h-2.5 rounded-full bg-sunk" /></div>}
         {fund !== null && !loading && (
           <>
             <div className="flex flex-wrap items-baseline gap-2" data-meng-left={left}>
@@ -534,9 +539,27 @@ function KeySteps({ t, provider }: { t: Translate; provider: KeyProvider }) {
   );
 }
 
+/** Matches the transition of `.meng-reveal` in the shared stylesheet of `@meng/ui`. */
+const REVEAL_MS = 240;
+
+/** True while `open`, and for one closing transition after it: the body of a fold stays mounted until it has folded shut. */
+function useLinger(open: boolean): boolean {
+  const [held, setHeld] = useState(open);
+  useEffect(() => {
+    if (open) {
+      setHeld(true);
+      return;
+    }
+    const timer = setTimeout(() => setHeld(false), REVEAL_MS);
+    return () => clearTimeout(timer);
+  }, [open]);
+  return open || held;
+}
+
 function Fold({ id, icon, title, sub, badge = null, open, onToggle, children }: {
   id: OptionsSection; icon: ReactNode; title: string; sub: string; badge?: ReactNode; open: boolean; onToggle(open: boolean): void; children: ReactNode;
 }) {
+  const mounted = useLinger(open);
   return (
     <section id={`meng-${id}`} className={cn('rounded-2xl border border-hair bg-card', !open && 'hover:bg-[#fffdf9]')}>
       <button type="button" aria-expanded={open} aria-controls={`meng-${id}-body`} onClick={() => onToggle(!open)} data-meng-fold={id}
@@ -547,9 +570,15 @@ function Fold({ id, icon, title, sub, badge = null, open, onToggle, children }: 
           <span className="block truncate text-sm text-ink-soft">{sub}</span>
         </span>
         {badge}
-        <ChevronDown className={cn('size-5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
+        <ChevronDown className={cn('size-5 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
       </button>
-      {open && <div id={`meng-${id}-body`} className="mx-4 grid gap-4 border-t border-hair pt-4 pb-4.5 text-base leading-5.5">{children}</div>}
+      {mounted && (
+        <div className="meng-reveal" data-open={open} inert={!open}>
+          <div className="meng-reveal-inner">
+            <div id={`meng-${id}-body`} className="mx-4 grid gap-4 border-t border-hair pt-4 pb-4.5 text-base leading-5.5">{children}</div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -812,4 +841,4 @@ function SignOutDialog({ t, count, onKeep, onDiscard, onCancel }: { t: Translate
   );
 }
 
-createRoot(document.getElementById('root')!).render(<IconProvider><Options /></IconProvider>);
+void startPage(() => createRoot(document.getElementById('root')!).render(<IconProvider><Options /></IconProvider>));

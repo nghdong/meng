@@ -17,6 +17,25 @@
   font-style: normal;
   font-display: swap;
 }
+/* Stand in while Allo loads: Arial scaled to Allo's width and line box at body sizes (Allo narrows as it grows), in a regular and a bold cut, so the text keeps its lines when Allo arrives and nothing below it moves. */
+@font-face {
+  font-family: "Allo Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Arimo");
+  font-weight: 100 549;
+  size-adjust: 103.0%;
+  ascent-override: 94.1%;
+  descent-override: 23.4%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Allo Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
+  font-weight: 550 900;
+  size-adjust: 98.8%;
+  ascent-override: 98.1%;
+  descent-override: 24.4%;
+  line-gap-override: 0%;
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -73,9 +92,15 @@
   --color-jade-soft: var(--jade-soft);
   --color-night: var(--night);
   --color-primary-active: var(--red-press);
-  --font-sans: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Allo", "Allo Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-heading: var(--font-sans);
   --font-page: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* `static` keeps the two curves on :root even where no utility class uses them: the plain stylesheets and the content script's rules read them. */
+@theme static {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 @theme {
@@ -197,4 +222,20 @@ svg.lucide {
   .meng-ai .big { animation: meng-ai-grow 1.6s -0.9s ease-in-out infinite; }
   .meng-ai .tw1 { animation: meng-ai-pop 1.6s -0.75s ease-out infinite; }
   .meng-ai .tw2 { animation: meng-ai-pop 1.6s -1.55s ease-out infinite; }
+}
+
+/* A fold opens and shuts by height. A transition, not a keyframe animation, so a second click halfway turns it round from where it is; @starting-style gives the first frame of a fold that just mounted. */
+.meng-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.24s var(--ease-out), opacity 0.18s ease-out;
+}
+.meng-reveal[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+@starting-style {
+  .meng-reveal[data-open="true"] { grid-template-rows: 0fr; opacity: 0; }
+}
+.meng-reveal-inner { min-height: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .meng-reveal { transition: none; }
 }

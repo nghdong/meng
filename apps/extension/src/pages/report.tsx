@@ -14,7 +14,7 @@ import { providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
 import type { ReportOpening } from '../protocol.ts';
 import { readDevicePrefs, readErrorLog, takeReportOpening } from '../storage.ts';
-import { call, codeOf, usePrefs, useTranslate } from './call.ts';
+import { call, codeOf, startPage, usePrefs, useTranslate } from './call.ts';
 import type { Facts, ItemId, Picked, Shot } from './report-state.ts';
 import { EMAIL, IMAGE_TYPES, PLAIN_OPENING, SUPPORT_EMAIL, SUPPORT_URL, detailsOf, draftOf, sayOf, hostOf, itemsOf, pageOf, picksOf, previewOf } from './report-state.ts';
 import './styles.css';
@@ -424,4 +424,4 @@ function withParts(text: string, parts: Record<string, ReactNode>): ReactNode {
   return text.split('\u0000').map((piece, index) => (index % 2 === 1 && Object.hasOwn(parts, piece) ? parts[piece] : piece));
 }
 
-createRoot(document.getElementById('root')!).render(<IconProvider><Report /></IconProvider>);
+void startPage(() => createRoot(document.getElementById('root')!).render(<IconProvider><Report /></IconProvider>));

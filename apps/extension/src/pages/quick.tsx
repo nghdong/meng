@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { IconProvider } from '@meng/ui/components/icon-provider';
-import { usePrefs, useTranslate } from './call.ts';
+import { startPage, usePrefs, useTranslate } from './call.ts';
 import { QuickLookup } from './quick-lookup.tsx';
 import './styles.css';
 import './quick.css';
@@ -13,4 +13,4 @@ function Quick() {
   return <QuickLookup t={t} prefs={prefs} surface="window" />;
 }
 
-createRoot(document.getElementById('root')!).render(<IconProvider><Quick /></IconProvider>);
+void startPage(() => createRoot(document.getElementById('root')!).render(<IconProvider><Quick /></IconProvider>));
