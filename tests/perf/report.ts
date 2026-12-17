@@ -20,6 +20,12 @@ export const BUDGETS: Record<string, number> = {
   'panel.open_to_cards_ms': 1000,
   'pdf.first_page_ms': 1500,
   'pdf.scroll.long_task_max_ms': 200,
+  'frames.frames-500.underline_after_load_ms': 500,
+  'frames.frames-500.meng_block_ms': 100,
+  'frames.frames-500.first_select_in_frame.dot_ms': 50,
+  'youtube.load.subtitles_shown_ms': 2000,
+  'youtube.play.meng_block_ms': 16,
+  'youtube.play.long_task_max_ms': 50,
 };
 
 /** A metric whose name ends this way is better when higher. Every other metric is better when lower. */

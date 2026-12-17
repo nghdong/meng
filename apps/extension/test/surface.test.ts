@@ -114,6 +114,15 @@ test('a whole-word quote skips its letters inside longer words, then finds the w
   assert.deepEqual(findQuote('voté, vote.', spot('vote', ' ', '.')), [6, 10]);
 });
 
+test('in a short text a quote is found whatever its case and spacing, and one with a word the text lacks is not, nor are its other forms', () => {
+  const spot = (exact: string, forms: string[] = []): Spot => ({ anchor: { exact, prefix: 'the ', suffix: ' until' }, sentence: '', forms });
+  assert.deepEqual(findQuote('Postpone THE Vote until May.', spot('vote')), [13, 17]);
+  assert.deepEqual(findQuote('postpone the  vote\nuntil', spot('the vote')), [9, 18]);
+  assert.deepEqual(findQuote('postpone the votes until', spot('vote', ['votes'])), [13, 18]);
+  assert.equal(findQuote('postpone the ballot until', spot('vote', ['votes'])), null);
+  assert.equal(findQuote('postpone the vote until', spot('the poll')), null);
+});
+
 test('a page of 30,000 paragraphs is indexed in linear time', () => {
   const page: Tree = ['body', ...Array.from({ length: 30_000 }, (_, i): Tree => ['p', `Paragraph ${i} says something about the weather today.`])];
   const root = build(page) as unknown as Node;

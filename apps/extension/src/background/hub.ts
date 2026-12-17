@@ -1,5 +1,6 @@
-import type { ClientLookupEvent, Meng } from '@meng/client';
-import type { LookupId, MengError, PageKey } from '@meng/domain';
+import type { ClientLookupEvent, Meng, PageMarks } from '@meng/client';
+import type { LookupId, MengError, PageKey, PageRef } from '@meng/domain';
+import { pageKeyOf } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
 import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs } from '../protocol.ts';
 import { pageAddress } from '../content/address.ts';
@@ -56,7 +57,32 @@ export interface Hub {
   prefsChanged(prefs: ExtensionPrefs): void;
 }
 
+/** How long one read of a page's marks serves the next requests for that page. Every frame of a tab asks for the marks of the tab's page as it starts
+ *  (`frame_start`), and a news page starts two dozen frames within a second or two. */
+export const MARKS_FRESH_MS = 3000;
+/** One read of a page's marks for every request that comes while it runs and for `MARKS_FRESH_MS` after it started. Each read is a few IndexedDB requests per
+ *  lookup, and the service worker runs them one after another: two dozen frames on a page with 500 lookups held the top frame's underlines back five seconds.
+ *  `changed` drops every read kept, and the hub calls it on each change to the device's data, before it tells the tabs. */
+export function sharedMarks(read: (page: PageRef) => Promise<PageMarks>, now: () => number = Date.now): { read(page: PageRef): Promise<PageMarks>; changed(): void } {
+  const kept = new Map<PageKey, { at: number; marks: Promise<PageMarks> }>();
+  return {
+    async read(page) {
+      const key = pageKeyOf(page);
+      const time = now();
+      const held = kept.get(key);
+      if (held !== undefined && time - held.at < MARKS_FRESH_MS) return held.marks;
+      for (const [other, entry] of kept) if (time - entry.at >= MARKS_FRESH_MS) kept.delete(other);
+      const entry = { at: time, marks: read(page) };
+      kept.set(key, entry);
+      entry.marks.catch(() => { if (kept.get(key) === entry) kept.delete(key); });
+      return await entry.marks;
+    },
+    changed: () => kept.clear(),
+  };
+}
+
 export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<ExtensionPrefs>): Hub {
+  const marks = sharedMarks((page) => meng.pageMarks(page));
   const broadcast = (notice: BackgroundNotice): void => {
     chrome.toPages(notice);
     void chrome.tabIds().then((ids) => { for (const id of ids) chrome.toTab(id, notice); }, () => {});
@@ -65,6 +91,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   const alive = async (page: PageKey): Promise<LookupId[]> => (await meng.pageMarks({ kind: 'web', url: page, title: '' })).marks.map((mark) => mark.lookupId);
   // A lookup that goes, here or on another device, takes the text of its image with it; so does a sign-out cut short and finished at the next start.
   meng.onChange(({ pages }) => {
+    marks.changed();
     broadcast({ type: 'marks_changed', pages });
     void chrome.pruneOcr(pages, alive);
   });
@@ -90,15 +117,15 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
    *  and starts no sync: the top frame does. */
   const frameStart = async (sender: Sender): Promise<FrameStart> => {
     const page = sender.tab === null || sender.tab === undefined || !/^(https?|file):/.test(sender.tab.url) ? null : { kind: 'web' as const, url: pageAddress(sender.tab.url), title: sender.tab.title };
-    const [marks, loaded] = await Promise.all([page === null ? null : meng.pageMarks(page).catch(() => null), prefs()]);
-    return { frameId: sender.frameId ?? 0, page, marks, prefs: loaded };
+    const [held, loaded] = await Promise.all([page === null ? null : marks.read(page).catch(() => null), prefs()]);
+    return { frameId: sender.frameId ?? 0, page, marks: held, prefs: loaded };
   };
   let logging: Promise<void> = Promise.resolve();
   const content = (request: ContentRequest, sender: Sender, respond: (reply: Reply<unknown>) => void): boolean => {
     switch (request.type) {
       case 'page_marks':
         void meng.sync({ maxAge: 30_000 }).catch(() => {});
-        return answer(() => meng.pageMarks(request.page), respond);
+        return answer(() => marks.read(request.page), respond);
       case 'prefs': return answer(prefs, respond);
       case 'open_panel':
         if (sender.tabId !== null) chrome.openPanel(sender.tabId);
