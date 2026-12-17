@@ -16,11 +16,12 @@
       "suggested_key": { "default": "Ctrl+Shift+1", "mac": "Command+Shift+1" },
       "description": "__MSG_commandQuick__",
       "global": true
-    }
+    },
+    "look-up": { "suggested_key": { "default": "Alt+M" }, "description": "__MSG_commandLookUp__" }
   },
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": { "default_title": "Meng", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
-  "permissions": ["storage", "unlimitedStorage", "sidePanel", "identity", "alarms"],
+  "permissions": ["storage", "unlimitedStorage", "sidePanel", "identity", "alarms", "activeTab", "contextMenus", "offscreen"],
   "optional_permissions": ["clipboardRead"],
   "host_permissions": [
     "https://api.anthropic.com/*",
@@ -30,5 +31,6 @@
     "https://api.dictionaryapi.dev/*"
   ],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
-  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
+  "web_accessible_resources": [{ "resources": ["layers.js"], "matches": ["http://*/*", "https://*/*", "file:///*"] }],
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }
 }

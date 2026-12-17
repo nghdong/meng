@@ -1,0 +1,114 @@
+import type { OcrTarget, OcrText, ShortcutNotice } from '../protocol.ts';
+import type { Sender } from './hub.ts';
+
+/** What the page said Alt+M would do, sent when the user pressed Alt. Chrome's shortcut takes the M, so the page never sees it, and the side panel opens only
+ *  while Chrome still counts the shortcut as a user gesture: before the first `await` of `onCommand`. */
+export interface Intent { tabId: number; frameId: number; page: boolean; panel: boolean; at: number }
+/** An intent older than this is not the one of the shortcut that just fired. */
+export const INTENT_MS = 3_000;
+/** A shortcut that came before its intent (Alt and M pressed together: the page's message is slower than Chrome's command) waits this long for it. */
+export const LATE_MS = 400;
+export const freshIntent = (intent: Intent | null, tabId: number, now: number): Intent | null =>
+  intent !== null && intent.tabId === tabId && now - intent.at >= 0 && now - intent.at < INTENT_MS ? intent : null;
+
+export interface OcrPort {
+  intend(sender: Sender, panel: boolean): void;
+  /** Takes a picture of the visible part of the sender's tab. Chrome allows it only with `activeTab`, which the Alt+M shortcut and the image menu grant. */
+  capture(sender: Sender): Promise<void>;
+  /** Reads the text of each target in the last picture of the sender's tab, on this device, in the offscreen document. */
+  read(sender: Sender, width: number, targets: OcrTarget[]): Promise<OcrText[]>;
+}
+
+interface OffscreenReply { id: number; text?: OcrText[]; error?: string }
+
+export function createOcr(): OcrPort & { command(tabId: number): void; connect(port: chrome.runtime.Port): void } {
+  let intent: Intent | null = null;
+  let early: { tabId: number; at: number } | null = null;
+  const forward = (tabId: number, to: Intent): void => {
+    const notice: ShortcutNotice = { type: 'alt_m', tabId };
+    if (to.page) chrome.runtime.sendMessage(notice).catch(() => {});
+    else chrome.tabs.sendMessage(tabId, notice, { frameId: to.frameId }).catch(() => {});
+  };
+  const shots = new Map<number, string>();
+  let port: chrome.runtime.Port | null = null;
+  let connected: Array<(port: chrome.runtime.Port) => void> = [];
+  const waiting = new Map<number, { done: (text: OcrText[]) => void; fail: (error: unknown) => void }>();
+  let next = 0;
+  let opening: Promise<chrome.runtime.Port> | null = null;
+
+  const offscreen = (): Promise<chrome.runtime.Port> => {
+    if (port !== null) return Promise.resolve(port);
+    opening ??= (async () => {
+      const ready = new Promise<chrome.runtime.Port>((resolve) => connected.push(resolve));
+      if (!(await chrome.offscreen.hasDocument())) {
+        await chrome.offscreen.createDocument({ url: 'ocr.html', reasons: [chrome.offscreen.Reason.WORKERS], justification: 'Reads the text of images on this device, with Tesseract in a worker.' });
+      }
+      return ready;
+    })().finally(() => { opening = null; });
+    return opening;
+  };
+  const failAll = (error: unknown): void => {
+    for (const { fail } of waiting.values()) fail(error);
+    waiting.clear();
+  };
+
+  return {
+    intend(sender, panel) {
+      if (sender.tabId === null) return;
+      intent = { tabId: sender.tabId, frameId: sender.frameId ?? 0, page: sender.page, panel, at: Date.now() };
+      // The panel is already open; what is left is the page's part, unless that part was the panel.
+      if (early !== null && early.tabId === sender.tabId && Date.now() - early.at < LATE_MS) {
+        early = null;
+        const late = intent;
+        intent = null;
+        if (!panel) forward(late.tabId, late);
+      }
+    },
+    command(tabId) {
+      const fresh = freshIntent(intent, tabId, Date.now());
+      intent = null;
+      // With no word from the page (a page Meng does not run on, or the page's message still on its way), Alt+M opens the side panel as it always did.
+      if (fresh === null || fresh.panel) chrome.sidePanel.open({ tabId }).catch(() => {});
+      early = fresh === null ? { tabId, at: Date.now() } : null;
+      if (fresh !== null) forward(tabId, fresh);
+    },
+    connect(given) {
+      port = given;
+      for (const resolve of connected) resolve(given);
+      connected = [];
+      given.onMessage.addListener((message: OffscreenReply | { type: 'idle' }) => {
+        if ('type' in message) {
+          if (waiting.size === 0) void chrome.offscreen.closeDocument().catch(() => {});
+          return;
+        }
+        const one = waiting.get(message.id);
+        waiting.delete(message.id);
+        if (message.text !== undefined) one?.done(message.text);
+        else one?.fail({ code: 'ocr_failed', message: message.error ?? 'the text could not be read' });
+      });
+      given.onDisconnect.addListener(() => {
+        if (port === given) port = null;
+        failAll({ code: 'ocr_failed', message: 'the reader closed' });
+      });
+    },
+    async capture(sender) {
+      if (sender.tabId === null || sender.windowId === null) throw { code: 'ocr_blocked', message: 'no tab to capture' };
+      shots.delete(sender.tabId);
+      const image = await chrome.tabs.captureVisibleTab(sender.windowId, { format: 'png' }).catch((error: unknown) => {
+        throw { code: 'ocr_blocked', message: error instanceof Error ? error.message : String(error) };
+      });
+      shots.set(sender.tabId, image);
+    },
+    async read(sender, width, targets) {
+      const image = sender.tabId === null ? undefined : shots.get(sender.tabId);
+      if (sender.tabId !== null) shots.delete(sender.tabId);
+      if (image === undefined) throw { code: 'ocr_blocked', message: 'no picture of the tab' };
+      const reader = await offscreen();
+      const id = ++next;
+      return new Promise<OcrText[]>((done, fail) => {
+        waiting.set(id, { done, fail });
+        reader.postMessage({ id, image, width, targets });
+      });
+    },
+  };
+}

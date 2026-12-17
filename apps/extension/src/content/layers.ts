@@ -1,0 +1,315 @@
+import type { Capture, LookupId, PageKey } from '@meng/domain';
+import { LIMITS } from '@meng/domain';
+import type { Locale, MessageKey } from '@meng/ui/i18n';
+import { translator } from '@meng/ui/i18n';
+import { PAGE_STYLE } from '@meng/ui/themes';
+import type { ContentRequest, OcrBox, OcrLayers, OcrTarget, OcrText } from '../protocol.ts';
+import type { TextIndex } from './surface.ts';
+import { indexText, offsetOf } from './surface.ts';
+import { ROOT, keyOf, onScreen, ours } from './images.ts';
+
+/** The text Meng read in images, laid over each image as invisible text the reader selects like any other: a double click or a drag, the M dot, the card.
+ *  Built as its own file (`layers.js`), which `content.js` loads only on the first Alt+M on images, or on a page that has a lookup made in an image.
+ *  The layers sit in one `meng-ocr` element at the end of `<body>`. The surface indexes their text like the page's own, so marks, the hover card and
+ *  "look up here" work on them unchanged: each paragraph is a div, a block, and each word a span that holds the word and the space after it. */
+export interface LayerHost {
+  ask<T>(request: ContentRequest): Promise<T>;
+  locale(): Locale;
+  page(): PageKey;
+  index(): TextIndex;
+}
+export interface Layers {
+  /** Whether Alt+M would read this image: it has no live layer, or it shows another picture since. */
+  fresh(element: Element): boolean;
+  /** Reads every image on screen that was not read yet, or only `src` (the image menu), and lays its text over it. */
+  scan(src?: string): Promise<void>;
+  /** Lays text kept from an earlier visit over the images still on the page. Those layers let the pointer through: hover works, selection does not. */
+  restore(layers: OcrLayers): void;
+  /** The capture of a selection in a layer, with the page's text around the image as its `before` and `after`, since the layer itself sits at the end of the page. */
+  patch(capture: Capture, range: Range): Capture;
+  /** A lookup was made in a layer: kept on this device with the text of that image. */
+  kept(lookupId: LookupId, range: Range): void;
+  lookups(): LookupId[];
+  /** Esc: the layers let the pointer through again. */
+  off(): void;
+  /** The page moved to another address: its layers go. */
+  clear(): void;
+}
+
+const TOAST_MS = 5_000;
+const LONG_TOAST_MS = 9_000;
+const FONT = 'Arial, Helvetica, sans-serif';
+
+interface Layer { source: Element; key: string | null; text: OcrText; element: HTMLDivElement; words: Array<{ span: HTMLSpanElement; box: OcrBox; text: string }>; size: string }
+
+/** Whether the page's own text is drawn at a point: a text node with letters whose box holds it, in the elements under the point down to the image. */
+function textAt(source: Element, x: number, y: number): boolean {
+  for (const element of document.elementsFromPoint(x, y)) {
+    if (ours(element)) continue;
+    for (const node of element.childNodes) {
+      if (node.nodeType !== 3 || !/\p{L}/u.test(node.textContent ?? '')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      if ([...range.getClientRects()].some((box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)) return true;
+    }
+    if (element === source || element.contains(source)) return false;
+  }
+  return false;
+}
+/** Words of the image that the page's own text covers, such as a headline set over a banner, are left out: the page's text is already there to select. */
+function uncovered(source: Element, text: OcrText): OcrText {
+  const rect = source.getBoundingClientRect();
+  const covered = (box: OcrBox): boolean => {
+    const x = rect.left + (box[0] + box[2] / 2) * rect.width;
+    const y = rect.top + (box[1] + box[3] / 2) * rect.height;
+    return x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && textAt(source, x, y);
+  };
+  return text.map((lines) => lines.map((line) => ({ ...line, words: line.words.filter((word) => !covered(word.box)) })).filter((line) => line.words.length > 0)).filter((lines) => lines.length > 0);
+}
+
+const measure = document.createElement('canvas').getContext('2d');
+const SELECTION = `${ROOT} span::selection { background: rgba(45, 120, 230, 0.32); color: transparent; }`;
+
+export function createLayers(host: LayerHost): Layers {
+  const layers: Layer[] = [];
+  const known = new Map<LookupId, string>();
+  const read = new WeakMap<Element, string | null>();
+  let root: HTMLElement | null = null;
+  let scanning = false;
+  let active = false;
+
+  const rootOf = (): HTMLElement => {
+    if (root !== null && root.isConnected) return root;
+    root = document.createElement(ROOT);
+    root.setAttribute('aria-hidden', 'true');
+    root.style.cssText = 'all: initial; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483000; pointer-events: none;';
+    const style = document.createElement('style');
+    style.textContent = SELECTION;
+    root.append(style);
+    document.body.append(root);
+    return root;
+  };
+  /** Positions every layer on its image, all reads before all writes. A word's font fills its box's height, and is stretched to its box's width. */
+  const place = (): void => {
+    if (layers.length === 0) return;
+    const origin = rootOf().getBoundingClientRect();
+    const rects = layers.map((layer) => (layer.source.isConnected ? layer.source.getBoundingClientRect() : null));
+    layers.forEach((layer, at) => {
+      const rect = rects[at];
+      const shown = rect !== null && rect !== undefined && rect.width > 0 && rect.height > 0;
+      layer.element.style.display = shown ? 'block' : 'none';
+      if (!shown) return;
+      layer.element.style.left = `${rect.left - origin.left}px`;
+      layer.element.style.top = `${rect.top - origin.top}px`;
+      layer.element.style.width = `${rect.width}px`;
+      layer.element.style.height = `${rect.height}px`;
+      const size = `${Math.round(rect.width)}x${Math.round(rect.height)}`;
+      if (size === layer.size) return;
+      layer.size = size;
+      for (const { span, box, text } of layer.words) {
+        const height = box[3] * rect.height;
+        const width = box[2] * rect.width;
+        const font = Math.max(4, height * 0.9);
+        if (measure !== null) measure.font = `${font}px ${FONT}`;
+        const natural = measure?.measureText(text).width ?? width;
+        span.style.cssText = `all: initial; position: absolute; left: ${box[0] * rect.width}px; top: ${box[1] * rect.height}px; height: ${height}px; line-height: ${height}px;`
+          + ` font: ${font}px ${FONT}; white-space: pre; color: transparent; transform-origin: 0 0; transform: scaleX(${natural > 0 ? width / natural : 1});`
+          + ` user-select: text; -webkit-user-select: text; cursor: text; pointer-events: ${layer.element.dataset.active === '' ? 'auto' : 'none'};`;
+      }
+    });
+  };
+  let placing = false;
+  const later = (): void => {
+    if (placing || layers.length === 0) return;
+    placing = true;
+    requestAnimationFrame(() => {
+      placing = false;
+      place();
+    });
+  };
+  addEventListener('resize', later, { passive: true });
+  document.addEventListener('scroll', later, { capture: true, passive: true });
+  addEventListener('load', later, { capture: true, passive: true });
+  setInterval(later, 1_000);
+
+  const drop = (layer: Layer): void => {
+    layer.element.remove();
+    layers.splice(layers.indexOf(layer), 1);
+  };
+  const lay = (source: Element, key: string | null, text: OcrText, live: boolean): void => {
+    const old = layers.find((one) => one.source === source);
+    if (old !== undefined) drop(old);
+    if (text.length === 0) return;
+    const element = document.createElement('div');
+    element.style.cssText = 'all: initial; position: absolute; display: block;';
+    if (live) element.dataset.active = '';
+    const words: Layer['words'] = [];
+    for (const lines of text) {
+      const paragraph = document.createElement('div');
+      paragraph.style.cssText = 'all: initial; display: block;';
+      for (const line of lines) {
+        for (const word of line.words) {
+          const span = document.createElement('span');
+          span.textContent = `${word.text} `;
+          paragraph.append(span);
+          words.push({ span, box: word.box, text: word.text });
+        }
+      }
+      element.append(paragraph);
+    }
+    rootOf().append(element);
+    layers.push({ source, key, text, element, words, size: '' });
+  };
+  const activate = (live: boolean): void => {
+    active = live;
+    for (const layer of layers) {
+      if (live) layer.element.dataset.active = '';
+      else delete layer.element.dataset.active;
+      layer.size = '';
+    }
+    place();
+  };
+
+  let toast: { show(key: MessageKey, count?: number, ms?: number): void; hide(): void } | null = null;
+  const say = (key: MessageKey, count?: number, ms = TOAST_MS): void => {
+    toast ??= makeToast();
+    toast.show(key, count, ms);
+  };
+  const makeToast = (): NonNullable<typeof toast> => {
+    const holder = document.createElement('meng-root');
+    holder.dataset.mengRoot = 'toast';
+    const shadow = holder.attachShadow({ mode: 'closed' });
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`.t { position: fixed; z-index: 2147483647; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; max-width: min(520px, calc(100vw - 32px));
+      padding: 10px 14px; border: 1px solid ${PAGE_STYLE.border}; border-radius: ${PAGE_STYLE.radius}; background: ${PAGE_STYLE.background}; color: ${PAGE_STYLE.foreground};
+      font: 13px/18px ${PAGE_STYLE.font}; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14); pointer-events: none; }
+      .t[hidden] { display: none; }`);
+    shadow.adoptedStyleSheets = [sheet];
+    const box = document.createElement('div');
+    box.className = 't';
+    box.setAttribute('role', 'status');
+    box.hidden = true;
+    shadow.append(box);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // The reader acting on the page, a double click on a word included, has read the notice.
+    addEventListener('mousedown', (event) => { if (event.isTrusted && !box.hidden && scanning === false) box.hidden = true; }, true);
+    return {
+      show(key, count, ms) {
+        if (!holder.isConnected) document.documentElement.append(holder);
+        box.textContent = translator(host.locale())(key, count === undefined ? undefined : { count });
+        box.hidden = false;
+        if (timer !== null) clearTimeout(timer);
+        timer = ms === undefined ? null : setTimeout(() => { box.hidden = true; }, ms);
+      },
+      hide() {
+        box.hidden = true;
+      },
+    };
+  };
+
+  const fresh = (element: Element): boolean => {
+    const layer = layers.find((one) => one.source === element);
+    if (layer !== undefined && layer.element.dataset.active === '' && layer.key === keyOf(element)) return false;
+    return !read.has(element) || read.get(element) !== keyOf(element);
+  };
+  return {
+    fresh: (element) => !scanning && fresh(element),
+    async scan(src) {
+      if (scanning) return;
+      const sources = src === undefined
+        ? onScreen().filter(fresh)
+        : [...document.querySelectorAll('img')].filter((image) => (image.currentSrc || image.src) === src).slice(0, 1);
+      if (sources.length === 0) {
+        say(src === undefined ? 'ocr.none' : 'ocr.frame');
+        return;
+      }
+      scanning = true;
+      toast?.hide();
+      try {
+        const targets: OcrTarget[] = sources.map((source) => {
+          const rect = source.getBoundingClientRect();
+          return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+        });
+        try {
+          await host.ask({ type: 'ocr_capture' });
+        } catch {
+          say('ocr.blocked', undefined, LONG_TOAST_MS);
+          return;
+        }
+        say('ocr.reading');
+        let texts: OcrText[];
+        try {
+          texts = await host.ask<OcrText[]>({ type: 'ocr_read', width: innerWidth, targets });
+        } catch {
+          say('ocr.failed');
+          return;
+        }
+        let count = 0;
+        sources.forEach((source, at) => {
+          const key = keyOf(source);
+          read.set(source, key);
+          const text = uncovered(source, texts[at] ?? []);
+          count += text.flat().reduce((sum, line) => sum + line.words.length, 0);
+          lay(source, key, text, true);
+        });
+        activate(true);
+        say(count === 0 ? 'ocr.none' : 'ocr.done', count, count === 0 ? TOAST_MS : LONG_TOAST_MS);
+      } finally {
+        scanning = false;
+      }
+    },
+    restore(kept) {
+      const images = [...document.querySelectorAll('img')];
+      const styled = [...document.querySelectorAll('[style*="url("]')];
+      for (const [key, { lookups, text }] of Object.entries(kept)) {
+        for (const id of lookups) known.set(id, key);
+        const source = images.find((image) => (image.currentSrc || image.src) === key) ?? styled.find((element) => keyOf(element) === key);
+        if (source !== undefined && !layers.some((layer) => layer.source === source)) lay(source, key, text, false);
+      }
+      activate(active);
+    },
+    patch(capture, range) {
+      const element = range.startContainer.parentElement?.closest(`${ROOT} > div`);
+      const layer = layers.find((one) => one.element === element);
+      if (layer === undefined) return capture;
+      const own = indexText(layer.element);
+      const start = offsetOf(own, range.startContainer, range.startOffset) ?? 0;
+      const end = offsetOf(own, range.endContainer, range.endOffset) ?? start;
+      let pageBefore = '';
+      let pageAfter = '';
+      if (layer.source.isConnected && layer.source.parentNode !== null) {
+        const all = host.index();
+        const at = offsetOf(all, layer.source.parentNode, [...layer.source.parentNode.childNodes].indexOf(layer.source as ChildNode)) ?? 0;
+        pageBefore = all.text.slice(Math.max(0, at - LIMITS.neighbor), at);
+        pageAfter = all.text.slice(at, at + LIMITS.neighbor);
+      }
+      const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+      return {
+        ...capture,
+        context: {
+          ...capture.context,
+          before: squash(`${pageBefore}\n${own.text.slice(0, start)}`).slice(-LIMITS.neighbor),
+          after: squash(`${own.text.slice(end)}\n${pageAfter}`).slice(0, LIMITS.neighbor),
+        },
+      };
+    },
+    kept(lookupId, range) {
+      const element = range.startContainer.parentElement?.closest(`${ROOT} > div`);
+      const layer = layers.find((one) => one.element === element);
+      if (layer === undefined) return;
+      known.set(lookupId, layer.key ?? '');
+      if (layer.key !== null) host.ask({ type: 'ocr_keep', page: host.page(), layer: layer.key, lookupId, text: layer.text }).catch(() => {});
+    },
+    lookups: () => [...known.keys()],
+    off() {
+      toast?.hide();
+      if (active) activate(false);
+    },
+    clear() {
+      toast?.hide();
+      for (const layer of [...layers]) drop(layer);
+      known.clear();
+      active = false;
+    },
+  };
+}

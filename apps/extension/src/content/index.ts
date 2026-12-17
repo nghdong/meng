@@ -1,9 +1,15 @@
 import type { ClientLookupEvent, PageMarks } from '@meng/client';
 import type { ContentRequest, ExtensionPrefs, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
+import { DEFAULT_LOCALE } from '@meng/ui/i18n';
 import { runSurface } from './page.ts';
 import { createPacer } from './redraw.ts';
+import type { Layers } from './layers.ts';
+import { ROOT, onScreen } from './images.ts';
 import { bringsText, textSurface } from './surface.ts';
+import type { Capture } from '@meng/domain';
+import { pageKeyOf } from '@meng/domain';
+import type { OcrLayers, ShortcutNotice } from '../protocol.ts';
 
 /** Chrome cuts an old content script off when the extension is updated or reloaded: `chrome.runtime.id` goes away and every call throws "Extension context
  *  invalidated". The script stays on the page until it reloads, so its calls fail with `EXTENSION_RELOADED`, which the card turns into "reload the page". */
@@ -22,9 +28,33 @@ let snapToWord = true;
 let changed = (_records: MutationRecord[]): void => {};
 const surface = textSurface(() => document.body, () => ({ kind: 'web', url: location.href, title: document.title }), { snapToWord: () => snapToWord, changed: (records) => changed(records) });
 
+/** `layers.js` loads on the first Alt+M on images, or on a page with a lookup made in an image: never on page load otherwise. */
+let layers: Layers | null = null;
+let loading: Promise<Layers> | null = null;
+let locale = DEFAULT_LOCALE;
+const loadLayers = (): Promise<Layers> => (loading ??= (import(/* @vite-ignore */ chrome.runtime.getURL('layers.js')) as Promise<typeof import('./layers.ts')>).then((module) => {
+  layers = module.createLayers({ ask, locale: () => locale, page: () => pageKeyOf(surface.pageRef()), index: () => surface.index() });
+  return layers;
+}));
+const inLayer = (range: Range): boolean => range.startContainer.parentElement?.closest(ROOT) !== null && range.startContainer.parentElement?.closest(ROOT) !== undefined;
+const top = window.top === window;
+
 if (document.body !== null && document.contentType.startsWith('text/html')) {
   void runSurface({
-    surface,
+    surface: {
+      ...surface,
+      captureSelection: (range): Capture | null => {
+        const capture = surface.captureSelection(range);
+        return capture !== null && layers !== null && inLayer(range) ? layers.patch(capture, range) : capture;
+      },
+    },
+    images: top ? {
+      wants: () => onScreen().some((element) => layers?.fresh(element) ?? true),
+      scan: () => { void loadLayers().then((loaded) => loaded.scan(), () => {}); },
+      kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
+      off: () => layers?.off(),
+      lookups: () => layers?.lookups() ?? [],
+    } : undefined,
     regions: {
       all: () => {
         const index = surface.index();
@@ -42,11 +72,20 @@ if (document.body !== null && document.contentType.startsWith('text/html')) {
       prefs: async () => {
         const prefs = await ask<ExtensionPrefs>({ type: 'prefs' });
         snapToWord = prefs.snapToWord;
+        locale = prefs.locale;
         return prefs;
       },
       listen: (listener) => chrome.runtime.onMessage.addListener((message, _sender, respond) => {
         const typed = message as { type?: string; prefs?: ExtensionPrefs };
-        if (typed.type === 'prefs_changed' && typed.prefs !== undefined) snapToWord = typed.prefs.snapToWord;
+        if (typed.type === 'prefs_changed' && typed.prefs !== undefined) {
+          snapToWord = typed.prefs.snapToWord;
+          locale = typed.prefs.locale;
+        }
+        const image = message as ShortcutNotice;
+        if (top && image.type === 'ocr_image') {
+          void loadLayers().then((loaded) => loaded.scan(image.frame === 0 ? image.src : ''), () => {});
+          return false;
+        }
         return listener(message, respond);
       }),
       // After the extension reloads, an old content script can still redraw, but its `sendMessage` throws at call time.
@@ -70,10 +109,21 @@ if (document.body !== null && document.contentType.startsWith('text/html')) {
     request: (request) => ask(request),
   }).then((channel) => {
     let href = location.href;
+    // The text of images where the user looked something up comes back over those images, once the page has its marks.
+    const restore = (): void => {
+      if (!top || !channel.hasMarks()) return;
+      const page = pageKeyOf(surface.pageRef());
+      ask<OcrLayers>({ type: 'ocr_layers', page }).then(async (kept) => {
+        if (Object.keys(kept).length === 0 || pageKeyOf(surface.pageRef()) !== page) return;
+        (await loadLayers()).restore(kept);
+      }).catch(() => {});
+    };
+    requestIdleCallback(restore, { timeout: 3_000 });
     const moved = (): void => {
       if (location.href === href) return;
       href = location.href;
-      void channel.refresh().catch(() => {});
+      layers?.clear();
+      void channel.refresh().then(restore, () => {});
     };
     window.addEventListener('popstate', moved);
     setInterval(moved, 1000);

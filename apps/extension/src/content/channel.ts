@@ -1,6 +1,6 @@
 import type { PageMarks } from '@meng/client';
 import type { PageKey, PageRef } from '@meng/domain';
-import type { BackgroundNotice, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, SurfaceNotice } from '../protocol.ts';
+import type { BackgroundNotice, ExtensionPrefs, LookupSnapshot, PageState, PanelRequest, ShortcutNotice, SurfaceNotice } from '../protocol.ts';
 
 export interface Link {
   marks(page: PageRef): Promise<PageMarks>;
@@ -15,6 +15,8 @@ export interface View {
   focus(lookupId: PageState['places'][number]['lookupId'], occurrence: number): void;
   lookUpHere(lookupId: PageState['places'][number]['lookupId'], occurrence: number): void;
   lastLookup(): LookupSnapshot | null;
+  /** Chrome's Alt+M shortcut fired while the user was in this frame. */
+  altM(): void;
 }
 export interface Surroundings { top: boolean; tabId: number | null; pageKey: (page: PageRef) => PageKey }
 
@@ -48,7 +50,7 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
     if (around.top && JSON.stringify(view.state().places) !== before) link.notify({ type: 'page_state_changed' });
   };
   link.listen((message, respond) => {
-    const typed = message as BackgroundNotice | PanelRequest | { type?: unknown };
+    const typed = message as BackgroundNotice | PanelRequest | ShortcutNotice | { type?: unknown };
     switch (typed.type) {
       case 'marks_changed': {
         const { pages } = typed as Extract<BackgroundNotice, { type: 'marks_changed' }>;
@@ -77,6 +79,11 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
         const last = view.lastLookup();
         if (last === null || (around.tabId !== null && around.tabId !== request.tabId)) return false;
         respond(last);
+        return false;
+      }
+      case 'alt_m': {
+        const { tabId } = typed as Extract<ShortcutNotice, { type: 'alt_m' }>;
+        if (tabId === undefined || around.tabId === null || around.tabId === tabId) view.altM();
         return false;
       }
       default:

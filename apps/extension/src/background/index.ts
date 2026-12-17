@@ -3,11 +3,14 @@ import type { RemoteConfig } from '@meng/domain';
 import { DICTIONARY_SOURCES } from '@meng/domain';
 import { anthropicAdapter, googleAdapter } from '@meng/providers';
 import { openIdbStore } from '@meng/store-idb';
+import { translator } from '@meng/ui/i18n';
+import type { ExtensionPrefs } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
-import { KEYS, appendErrorLog, countMTip, extensionPrefsOf, putReportOpening, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
+import { KEYS, appendErrorLog, countMTip, extensionPrefsOf, forgetOcrLayers, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer } from '../storage.ts';
 import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
+import { createOcr } from './ocr.ts';
 import { openQuick } from './quick.ts';
 
 const BUNDLED: RemoteConfig = {
@@ -26,7 +29,12 @@ const meng = createMeng({
   version: __MENG_VERSION__,
   config: BUNDLED,
 });
+const ocr = createOcr();
 const hub = createHub(meng, {
+  ocr,
+  keepOcr: writeOcrLayer,
+  ocrLayers: readOcrLayers,
+  forgetOcr: forgetOcrLayers,
   tabIds: async () => (await chrome.tabs.query({})).flatMap((tab) => (tab.id === undefined ? [] : [tab.id])),
   toTab: (tabId, notice) => { chrome.tabs.sendMessage(tabId, notice).catch(() => {}); },
   toPages: (notice) => { chrome.runtime.sendMessage(notice).catch(() => {}); },
@@ -58,6 +66,7 @@ const ours = { id: chrome.runtime.id, root: chrome.runtime.getURL('') };
 /** Every listener registers synchronously on the worker's first run, because Chrome wakes the worker only for events that had a listener then. */
 chrome.runtime.onMessage.addListener((message, sender, respond) => hub.message(message, senderOf(sender, ours), respond));
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === 'ocr' && port.sender?.url === chrome.runtime.getURL('ocr.html')) ocr.connect(port);
   if (port.name !== 'lookup') return;
   hub.connect({
     onMessage: (listener) => port.onMessage.addListener(listener),
@@ -65,9 +74,28 @@ chrome.runtime.onConnect.addListener((port) => {
     post: (event) => port.postMessage(event),
   });
 });
+/** The menu item on images, titled in the interface language. Chrome keeps menu items across restarts, so they are made again only on install and update. */
+const MENU = 'ocr';
+const menuTitle = (prefs: ExtensionPrefs): string => translator(prefs.locale)('ocr.menu');
+chrome.runtime.onInstalled.addListener(() => {
+  void readExtensionPrefs().then((prefs) => {
+    chrome.contextMenus.removeAll(() => chrome.contextMenus.create({ id: MENU, title: menuTitle(prefs), contexts: ['image'] }, () => void chrome.runtime.lastError));
+  });
+});
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== MENU || tab?.id === undefined || info.srcUrl === undefined) return;
+  chrome.tabs.sendMessage(tab.id, { type: 'ocr_image', src: info.srcUrl, frame: info.frameId ?? 0 }, { frameId: 0 }).catch(() => {});
+});
+/** Chrome's Alt+M. Synchronous up to the side panel, which needs the shortcut's user gesture. */
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === 'look-up' && tab?.id !== undefined) ocr.command(tab.id);
+});
 chrome.storage.onChanged.addListener((changes, area) => {
   const changed = changes[KEYS.extension];
-  if (area === 'local' && changed !== undefined) hub.prefsChanged(extensionPrefsOf(changed.newValue as never));
+  if (area !== 'local' || changed === undefined) return;
+  const prefs = extensionPrefsOf(changed.newValue as never);
+  hub.prefsChanged(prefs);
+  chrome.contextMenus.update(MENU, { title: menuTitle(prefs) }, () => void chrome.runtime.lastError);
 });
 chrome.commands.onCommand.addListener((command) => { if (command === QUICK_COMMAND) void openQuick().catch(() => {}); });
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});

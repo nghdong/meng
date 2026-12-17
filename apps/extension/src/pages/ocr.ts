@@ -1,0 +1,60 @@
+import type { Worker } from 'tesseract.js';
+import { createWorker } from 'tesseract.js';
+import type { OcrTarget, OcrText } from '../protocol.ts';
+import type { ReadBlock } from './ocr-read.ts';
+import { cropOf, ocrTextOf } from './ocr-read.ts';
+
+/** The offscreen document that reads text in images. Tesseract, its worker, its WebAssembly core and the English model all ship inside the extension
+ *  (`ocr/`), so nothing is fetched and no picture leaves the device. */
+const OCR_IDLE_MS = 60_000;
+const at = (file: string): string => chrome.runtime.getURL(`ocr/${file}`);
+let worker: Promise<Worker> | null = null;
+let idle: ReturnType<typeof setTimeout> | null = null;
+const port = chrome.runtime.connect({ name: 'ocr' });
+
+const reader = (): Promise<Worker> => (worker ??= createWorker('eng', 1, {
+  workerPath: at('worker.min.js'), corePath: at('tesseract-core-simd-lstm.js'), langPath: chrome.runtime.getURL('ocr'),
+  workerBlobURL: false, gzip: true, cacheMethod: 'none',
+}));
+
+const pictureOf = async (image: string): Promise<ImageBitmap> => createImageBitmap(await (await fetch(image)).blob());
+async function readAll(image: string, width: number, targets: OcrTarget[]): Promise<OcrText[]> {
+  const picture = await pictureOf(image);
+  const scale = picture.width / width;
+  const tesseract = await reader();
+  const texts: OcrText[] = [];
+  for (const target of targets) {
+    const crop = cropOf(target, scale, picture);
+    if (crop === null) {
+      texts.push([]);
+      continue;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(crop.width * crop.zoom);
+    canvas.height = Math.round(crop.height * crop.zoom);
+    const context = canvas.getContext('2d')!;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(picture, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
+    const { data } = await tesseract.recognize(canvas, {}, { text: false, blocks: true });
+    texts.push(ocrTextOf((data.blocks ?? []) as unknown as ReadBlock[], crop));
+  }
+  picture.close();
+  return texts;
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+port.onMessage.addListener((message: { id: number; image: string; width: number; targets: OcrTarget[] }) => {
+  if (idle !== null) clearTimeout(idle);
+  queue = queue.then(() => readAll(message.image, message.width, message.targets)).then(
+    (text) => port.postMessage({ id: message.id, text }),
+    (error: unknown) => port.postMessage({ id: message.id, error: error instanceof Error ? error.message : String(error) }),
+  ).finally(() => {
+    if (idle !== null) clearTimeout(idle);
+    idle = setTimeout(() => {
+      const closing = worker;
+      worker = null;
+      void closing?.then((one) => one.terminate()).catch(() => {});
+      port.postMessage({ type: 'idle' });
+    }, OCR_IDLE_MS);
+  });
+});
