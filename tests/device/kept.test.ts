@@ -60,6 +60,7 @@ describe('Test 36: the devices of an account hold only its newest lookups', () =
   test(`a guest who signs in with more than ${KEPT} lookups on the device keeps ${KEPT}`, HANG, async () => {
     const live = server();
     const guest = phone(live, 'kept-b', true);
+    assert.equal((await guest.config()).lookupsKept, KEPT, 'GET /v1/config publishes the cap');
     const sources = ['ran', 'walked', 'jumped'].map(capture);
     for (const source of sources) await lookUp(guest, source);
     assert.deepEqual(await held(guest), ids(sources));

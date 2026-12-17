@@ -21,6 +21,7 @@ import { readByokKeys, readDevicePrefs, writeByokKeys, writeDevicePrefs, writeEx
 import { call, codeOf, logError, openReport, usePrefs, useTranslate } from './call.ts';
 import { SUPPORT_URL } from './report-state.ts';
 import { SignInCard, useSignIn } from './sign-in.tsx';
+import { lostAtSignIn } from './sign-in-state.ts';
 import type { Hero, KeyProvider } from './options-state.ts';
 import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, heroOf, isKeyProvider, maskOf, moveFirst, showsKeyTile, unsentOf } from './options-state.ts';
 import './styles.css';
@@ -198,7 +199,8 @@ function Options() {
         onMoveFirst={(provider) => void saveOrder(moveFirst(keys, provider), saved).then(reload)} onRemove={(provider) => void removeKey(provider)}
         onRetry={() => { setMe('loading'); void reload(); }}
         speaking={signing.state.kind === 'idle' ? null : (
-          <SignInCard t={t} state={signing.state} hero library={device.backendUrl} onRetry={signIn} onDismiss={signing.dismiss}
+          <SignInCard t={t} state={signing.state} hero library={device.backendUrl} onRetry={signIn} onProceed={signing.proceed} onDismiss={signing.dismiss}
+            onExport={() => { signing.dismiss(); setOpen('advanced'); }}
             extra={t('signIn.doneDaily', { daily: numberOf(t, quota?.personalPerDay ?? 1000) })}
             onChangeServer={() => { signing.dismiss(); setOpen('advanced'); }} onOpenOptions={() => { signing.dismiss(); setOpen('account'); }} />
         )} />
@@ -208,7 +210,7 @@ function Options() {
           : pending.syncedAt === null ? t('options.account.userSubNever', { email: email ?? t('options.account.you') })
           : t('options.account.userSub', { email: email ?? t('options.account.you'), time: timeOf(t, pending.syncedAt) })}
         badge={pending.session === 'expired' ? <span className="rounded-full bg-red-deep px-2 py-0.5 text-xs font-bold text-white">{t('options.account.needSignIn')}</span> : null}>
-        <AccountBody t={t} pending={pending} email={email} quota={quota} offerSignIn={!heroSignsIn(hero)} onSignIn={signIn} onSignOut={() => signOut()} onSynced={reload}
+        <AccountBody t={t} pending={pending} email={email} quota={quota} kept={config?.lookupsKept ?? 0} offerSignIn={!heroSignsIn(hero)} onSignIn={signIn} onSignOut={() => signOut()} onSynced={reload}
           library={device.backendUrl} />
       </Fold>
       <Fold id="lookup" icon={<MousePointer2 />} title={t('options.lookup')} open={open === 'lookup'} onToggle={(next) => { setOpen(next ? 'lookup' : null); setForm(null); }}
@@ -565,8 +567,8 @@ function HelpBody({ t }: { t: Translate }) {
   );
 }
 
-function AccountBody({ t, pending, email, quota, offerSignIn, library, onSignIn, onSignOut, onSynced }: {
-  t: Translate; pending: PendingSummary; email: string | null; quota: RemoteConfig['quota']; offerSignIn: boolean; library: string;
+function AccountBody({ t, pending, email, quota, kept, offerSignIn, library, onSignIn, onSignOut, onSynced }: {
+  t: Translate; pending: PendingSummary; email: string | null; quota: RemoteConfig['quota']; kept: number; offerSignIn: boolean; library: string;
   onSignIn(): void; onSignOut(): void; onSynced(): Promise<void>;
 }) {
   const [sync, setSync] = useState<'idle' | 'busy' | 'done' | 'offline'>('idle');
@@ -577,6 +579,8 @@ function AccountBody({ t, pending, email, quota, offerSignIn, library, onSignIn,
       await onSynced();
     }, () => setSync('offline'));
   };
+  const drafts = pending.drafts.open + pending.drafts.ready;
+  const lost = lostAtSignIn(pending.session, drafts, kept);
   if (pending.session === 'none') {
     const perks = [
       t('options.account.perk1', { daily: numberOf(t, quota?.personalPerDay ?? 1000), trial: numberOf(t, quota?.guestLifetime ?? 30) }),
@@ -588,6 +592,11 @@ function AccountBody({ t, pending, email, quota, offerSignIn, library, onSignIn,
         <ul className="grid gap-2">
           {perks.map((perk) => <li key={perk} className="flex items-start gap-2.5 text-[15px] leading-5.5"><Check className="mt-0.5 size-[18px] shrink-0 text-jade" aria-hidden />{perk}</li>)}
         </ul>
+        {lost > 0 && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-[#f2d77a] bg-[#fff3c4] px-3.5 py-3 text-sm" data-meng-cap-note>
+            <CircleAlert className="mt-0.5 shrink-0" aria-hidden />{t('signIn.capNote', { kept, n: drafts, lost })}
+          </div>
+        )}
         <Button variant="secondary" className="justify-self-start" onClick={onSignIn} {...(offerSignIn ? { 'data-meng-sign-in': '' } : {})}>{t('action.signInGoogle')}</Button>
       </>
     );

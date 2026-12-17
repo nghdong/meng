@@ -484,6 +484,7 @@ const remoteConfig = object<RemoteConfig>({
     guestLifetime: num, anonymousPoolPerDay: num, personalPerDay: num, projectPerMonth: num,
     weights: object<QuotaConfig['weights']>({ word: num, passage: num }),
   })),
+  lookupsKept: optional(num),
 });
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const reportImage = object<ReportImage>({

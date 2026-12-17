@@ -1,5 +1,6 @@
 import type { ClientLookupEvent, Meng } from '@meng/client';
 import type { MengError } from '@meng/domain';
+import { lostAtSignIn } from '../pages/sign-in-state.ts';
 import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, OptionsSection, PageCall, PopupTab, ReportOpening, ReportSurface, Reply } from '../protocol.ts';
 
 export interface HubChrome {
@@ -46,6 +47,15 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   /** One sign-in window at a time: a second click, from any surface, waits for the sign-in already open. */
   let signing: ReturnType<Meng['account']['signIn']> | null = null;
   const signIn = (): ReturnType<Meng['account']['signIn']> => (signing ??= meng.account.signIn().finally(() => { signing = null; }));
+  /** The popup has no room to ask, so a guest whose account would erase some of the device's lookups is sent to Options, which asks. */
+  const signInFromPage = async (): Promise<Awaited<ReturnType<Meng['account']['signIn']>> | { status: 'in_options' }> => {
+    const [pending, config] = await Promise.all([meng.pending(), meng.config().catch(() => null)]);
+    if (lostAtSignIn(pending.session, pending.drafts.open + pending.drafts.ready, config?.lookupsKept) > 0) {
+      chrome.openOptions('account');
+      return { status: 'in_options' };
+    }
+    return signIn();
+  };
   const answer = (run: () => Promise<unknown>, respond: (reply: Reply<unknown>) => void): true => {
     run().then((value) => respond({ ok: true, value: value ?? null }), (error: unknown) => respond({ ok: false, error: mengErrorOf(error) }));
     return true;
@@ -61,7 +71,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         if (sender.tabId !== null) chrome.openPanel(sender.tabId);
         respond({ ok: true, value: null });
         return false;
-      case 'sign_in': return answer(signIn, respond);
+      case 'sign_in': return answer(signInFromPage, respond);
       case 'open_options':
         chrome.openOptions(request.section);
         respond({ ok: true, value: null });

@@ -110,9 +110,9 @@ The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup
 
 ## Turn on the lookup cap
 
-`MENG_LOOKUPS_KEPT` in [`compose.yaml`](compose.yaml) is 0, which keeps every lookup. Once it is set to N, each account's next lookup erases every lookup past its N newest (up to 500 a write), on the server and, at their next sync, on every device. That cannot be undone except by a restore, so:
+`MENG_LOOKUPS_KEPT` in [`compose.yaml`](compose.yaml) is 0, which keeps every lookup. The planned value is 200 (Đông, 17/12/2026: about 100 users in the first months). Once it is set to N, each account's next lookup erases every lookup past its N newest (up to 500 a write), on the server and, at their next sync, on every device. That cannot be undone except by a restore, so:
 
-1. Announce the date to users, and tell them they can export their data from the Data page first. A guest who signs in after that date keeps only N of the lookups on the device.
+1. Announce the date to users, and tell them they can export their data from the Data page first. A guest whose device holds more than N lookups is asked before signing in, and offered an export, by any extension that reads `lookupsKept` from `/v1/config`; an older extension does not ask and keeps the N newest.
 2. Take a backup: `sudo /opt/meng/backup.sh cap` (its own kind, so later deploys do not push it out).
 3. Set N in `compose.yaml`, copy it to `/opt/meng/compose.yaml`, and restart the `meng` service.
 

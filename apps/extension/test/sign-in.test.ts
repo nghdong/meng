@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BRING_MS, STEP_MS, type SignIn, pace } from '../src/pages/sign-in-state.ts';
+import { BRING_MS, STEP_MS, type SignIn, lostAtSignIn, pace } from '../src/pages/sign-in-state.ts';
 
 const opening: SignIn = { kind: 'opening', since: 0, brought: 12 };
 const google: SignIn = { kind: 'google', since: 0, brought: 12 };
@@ -38,4 +38,17 @@ test('an error, a cancel, a fresh start or a change inside the same step shows a
   assert.deepEqual(pace(opening, 0, { kind: 'idle' }, 10).wait, 0);
   const counted: SignIn = { ...opening, brought: 30 };
   assert.deepEqual(pace(opening, 0, counted, 10), { next: counted, wait: 0 });
+});
+
+test('a guest loses at sign-in only the lookups past what the account keeps', () => {
+  assert.equal(lostAtSignIn('none', 250, 200), 50);
+  assert.equal(lostAtSignIn('none', 200, 200), 0);
+  assert.equal(lostAtSignIn('none', 250, 0), 0, '0 keeps every lookup');
+  assert.equal(lostAtSignIn('none', 250, undefined), 0, 'a server older than the cap');
+  assert.equal(lostAtSignIn('expired', 250, 200), 0, 'the drafts of an expired session already belong to the account');
+});
+
+test('asking first does not start the pace of the steps', () => {
+  const confirm: SignIn = { kind: 'confirm', brought: 250, kept: 200 };
+  assert.deepEqual(pace(confirm, 0, opening, 0), { next: opening, wait: 0 });
 });

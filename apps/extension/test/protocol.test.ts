@@ -260,3 +260,28 @@ test('Test 31: the panel gets the last lookup of its tab from whichever frame ma
   assert.equal(await ask({ type: 'last_lookup', tabId: 3 }), undefined, 'the viewer of tab 2 does not answer for tab 3');
   assert.equal((await ask({ type: 'last_lookup', tabId: 2 }) as LookupSnapshot).url, 'pdf:f00d');
 });
+
+test('the popup\'s sign-in goes to Options when the account would erase some of the guest\'s lookups, and signs in at once otherwise', async () => {
+  const run = async (session: 'none' | 'active', drafts: number, kept: number | undefined) => {
+    const opened: Array<string | null> = [];
+    let signIns = 0;
+    const meng = {
+      ...fakeMeng().meng,
+      pending: async () => ({ session, drafts: { open: 0, ready: drafts, rejected: 0 } }),
+      config: async () => (kept === undefined ? {} : { lookupsKept: kept }),
+      account: { signIn: async () => { signIns++; return { status: 'signed_in' }; } },
+    } as unknown as Meng;
+    const hub = createHub(meng, {
+      tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {},
+      update: () => {}, logError: async () => {}, openReport: async () => {},
+    }, async () => FIRST);
+    const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
+    const reply = await new Promise<Reply<unknown>>((resolve) => { hub.message({ type: 'sign_in' }, content, resolve); });
+    return { value: valueOf<{ status: string }>(reply).status, opened, signIns };
+  };
+  assert.deepEqual(await run('none', 201, 200), { value: 'in_options', opened: ['account'], signIns: 0 });
+  assert.deepEqual(await run('none', 200, 200), { value: 'signed_in', opened: [], signIns: 1 });
+  assert.deepEqual(await run('none', 500, 0), { value: 'signed_in', opened: [], signIns: 1 }, '0 keeps every lookup');
+  assert.deepEqual(await run('none', 500, undefined), { value: 'signed_in', opened: [], signIns: 1 }, 'a server older than the cap');
+  assert.deepEqual(await run('active', 500, 200), { value: 'signed_in', opened: [], signIns: 1 }, 'drafts of a signed-in account are not a guest\'s');
+});

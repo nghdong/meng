@@ -144,7 +144,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Channel> {
       case 'sign_in':
         popup.signIn('waiting');
         send({ type: 'sign_in' }).then((result) => {
-          if ((result as { status?: unknown } | null)?.status === 'refused') return popup.signIn({ failed: 'refused' });
+          const status = (result as { status?: unknown } | null)?.status;
+          if (status === 'refused' || status === 'in_options') return popup.signIn({ failed: status });
           popup.signIn('done');
           act('again');
         }, (error: unknown) => popup.signIn({ failed: typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : 'sign_in_failed' }));

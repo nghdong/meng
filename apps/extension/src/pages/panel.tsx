@@ -370,7 +370,7 @@ function Panel() {
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-5 *:flex-none" data-meng-panel-body>
           {showPdfHint && <PdfHint t={t} bird={birdFree} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
-          <SignInCard t={t} state={signIn.state} library={library} onRetry={signIn.start} onDismiss={signIn.dismiss} onChangeServer={openOptions('advanced')} onOpenOptions={openOptions('account')} />
+          <SignInCard t={t} state={signIn.state} library={library} onRetry={signIn.start} onProceed={signIn.proceed} onExport={openOptions('advanced')} onDismiss={signIn.dismiss} onChangeServer={openOptions('advanced')} onOpenOptions={openOptions('account')} />
           {error !== null && <Trouble t={t} code={error} onRetry={retry} />}
           {loaded && state === null && error === null && pdfTab !== null && (
             <Chat data="pdf-tab">

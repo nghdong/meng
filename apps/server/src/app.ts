@@ -297,6 +297,7 @@ export function createApp(deps: ServerDeps): App {
         const remote: RemoteConfig = {
           api: { version: 1, features: FEATURES }, server: { version: SERVER_VERSION }, minClient: { extension: config.minExtension },
           payers: { project: config.project !== null }, dictionary: config.dictionary, contracts: CURRENT, quota: config.project?.quota ?? null,
+          lookupsKept: config.lookupsKept,
         };
         return json('GET /v1/config', remote);
       },
