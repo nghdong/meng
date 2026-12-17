@@ -308,7 +308,7 @@ export function createApp(deps: ServerDeps): App {
       method: 'GET', path: '/v1/config', access: 'public', bucket: () => 'anonymous',
       async serve() {
         const remote: RemoteConfig = {
-          api: { version: 1, features: FEATURES }, server: { version: SERVER_VERSION }, minClient: { extension: config.minExtension },
+          api: { version: 1, features: FEATURES }, server: { version: config.version }, minClient: { extension: config.minExtension },
           payers: { project: config.project !== null }, dictionary: config.dictionary, contracts: CURRENT, quota: config.project?.quota ?? null,
           lookupsKept: config.lookupsKept,
         };
@@ -592,7 +592,6 @@ const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/draf
 
 type Env = { Bindings: { peer: string } };
 export type Ctx = Context<Env>;
-const SERVER_VERSION = '0.1.0';
 /** The names in `RemoteConfig.api.features`. */
 export const FEATURES = ['reports'];
 function lookupDepsOf({ config, store, clock, providers }: ServerDeps): LookupDeps {

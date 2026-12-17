@@ -18,6 +18,11 @@ describe('parseConfig', () => {
     assert.equal(parseConfig(env({ MENG_TRUSTED_PROXY_HOPS: '0' })).trustedProxyHops, 0);
   });
 
+  test('the server reports the release of its image, and dev without one', () => {
+    assert.equal(parseConfig(env()).version, 'dev');
+    assert.equal(parseConfig(env({ MENG_VERSION: '0.3.0' })).version, '0.3.0');
+  });
+
   test('the model defaults to Haiku 5.5', () => {
     assert.equal(parseConfig(env()).project?.model, 'claude-haiku-5-5');
   });
