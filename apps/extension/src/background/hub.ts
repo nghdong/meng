@@ -2,7 +2,8 @@ import type { ClientLookupEvent, Meng, PageMarks } from '@meng/client';
 import type { LookupId, MengError, PageKey, PageRef } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
-import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, WordLookups, WordLookupsRequest } from '../protocol.ts';
+import { wordEraseKey } from '../protocol.ts';
 import { pageAddress } from '../content/address.ts';
 import type { OcrPort } from './ocr.ts';
 
@@ -120,6 +121,38 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
     const [held, loaded] = await Promise.all([page === null ? null : marks.read(page).catch(() => null), prefs()]);
     return { frameId: sender.frameId ?? 0, page, marks: held, prefs: loaded };
   };
+  /** The lookups of a word on a page, hidden ones too, found through `history` (the search narrows, the fold decides). */
+  const lookupsOfWord = async ({ page, mode, text }: WordLookupsRequest): Promise<LookupId[]> => {
+    const ids: LookupId[] = [];
+    let cursor: string | null = null;
+    do {
+      const found: Awaited<ReturnType<Meng['history']>> = await meng.history({ cursor, limit: HISTORY_PAGE, mode, hidden: 'include', search: text, page: pageKeyOf(page) });
+      for (const item of found.items) if (foldWord(item.text) === foldWord(text)) ids.push(item.id);
+      cursor = found.next;
+    } while (cursor !== null);
+    return ids;
+  };
+  const erasing = new Map<string, Promise<WordLookups>>();
+  const eraseWord = (request: WordLookupsRequest): Promise<WordLookups> => {
+    const key = wordEraseKey(pageKeyOf(request.page), request.mode, request.text);
+    const running = erasing.get(key);
+    if (running !== undefined) return running;
+    const run = (async () => {
+      const ids = await lookupsOfWord(request);
+      chrome.toPages({ type: 'erase_progress', key, done: 0, total: ids.length });
+      for (const [at, id] of ids.entries()) {
+        await meng.discard(id);
+        if ((at + 1) % ERASE_PROGRESS_EVERY === 0 || at + 1 === ids.length) chrome.toPages({ type: 'erase_progress', key, done: at + 1, total: ids.length });
+      }
+      // A saved lookup leaves the page once the server has the erase and the replica the tombstone: send it now rather than at the next sync.
+      await meng.sync().catch(() => {});
+      return { count: ids.length };
+    })().finally(() => erasing.delete(key));
+    erasing.set(key, run);
+    return run;
+  };
+  const wordLookups = (request: WordLookupsRequest): Promise<WordLookups> =>
+    request.erase ? eraseWord(request) : lookupsOfWord(request).then((ids) => ({ count: ids.length }));
   let logging: Promise<void> = Promise.resolve();
   const content = (request: ContentRequest, sender: Sender, respond: (reply: Reply<unknown>) => void): boolean => {
     switch (request.type) {
@@ -204,6 +237,11 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         respond({ ok: false, error: { code: 'forbidden', message: 'a content script cannot call Meng' } });
         return false;
       }
+      if (typed.type === 'word_lookups') {
+        if (sender.page) return answer(() => wordLookups(message as WordLookupsRequest), respond);
+        respond({ ok: false, error: { code: 'forbidden', message: 'only a page of the extension erases a word' } });
+        return false;
+      }
       if (CONTENT_REQUESTS.has(typed.type)) return content(message as ContentRequest, sender, respond);
       return false;
     },
@@ -226,6 +264,10 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   };
 }
 
+/** The side panel hears how an erase goes after this many lookups, and at the end. */
+const ERASE_PROGRESS_EVERY = 10;
+const HISTORY_PAGE = 100;
+const foldWord = (text: string): string => text.trim().toLowerCase();
 /** One image is read for each Alt+M or image menu click: the one under the pointer, or the one clicked. */
 export const OCR_TARGETS = 1;
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
