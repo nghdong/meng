@@ -569,6 +569,10 @@ function reportReadsOn(sql: Sql): ReportReads {
         images: images.map((image) => ({ type: image.type as ReportImageType, name: image.name, bytes: new Uint8Array(image.data) })),
       };
     },
+    reportImage(id, index) {
+      const image = sql.get<{ type: string; name: string; data: Uint8Array }>('SELECT type, name, data FROM report_images WHERE report_id = ? AND position = ?', id, index);
+      return image === undefined ? null : { type: image.type as ReportImageType, name: image.name, bytes: new Uint8Array(image.data) };
+    },
   };
 }
 function reportCursorOf(cursor: string | null): [number, string] {

@@ -130,6 +130,14 @@ export function dayTitle(t: Translate, at: Timestamp, now = Date.now()): string 
   return capital(new Date(at).toLocaleDateString(tag, { weekday: 'long', day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) }));
 }
 
+/** "3 minutes ago", "in 2 hours", down to "just now". */
+export function agoText(t: Translate, at: Timestamp, now: number = Date.now()): string {
+  const format = new Intl.RelativeTimeFormat(LOCALE_TAGS[t.locale], { numeric: 'auto' });
+  const seconds = Math.round((at - now) / 1000);
+  const steps: Array<[Intl.RelativeTimeFormatUnit, number]> = [['day', 86_400], ['hour', 3_600], ['minute', 60]];
+  for (const [unit, size] of steps) if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
+  return t('admin.user.justNow');
+}
 export const timeText = (t: Translate, at: Timestamp): string => new Date(at).toLocaleTimeString(LOCALE_TAGS[t.locale], { hour: '2-digit', minute: '2-digit' });
 export const dayKey = (at: Timestamp): string => new Date(at).toDateString();
 

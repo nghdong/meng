@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
-import type { MengError, Page, Principal, ReportDetail, ReportDraft, ReportId, ReportImageType, ReportKind, ReportReceipt, Timestamp } from '@meng/domain';
-import { REPORT_LIMITS, reportImageTypeOf } from '@meng/domain';
+import type { AdminReport, AdminReportDetail, MengError, Page, Principal, ReportDetail, ReportDraft, ReportId, ReportImageType, ReportKind, ReportReceipt, Timestamp } from '@meng/domain';
+import { ADMIN_EXCERPT, REPORT_LIMITS, reportImageTypeOf } from '@meng/domain';
 
 /** `sender`: who may delete the report, see `senderOf`. */
 export interface StoredReport {
@@ -22,13 +22,28 @@ export interface ReportsTx {
   /** Deletes the oldest reports until the rest weigh at most `keep`, and returns how many it deleted. */
   trim(keep: number): number;
 }
-/** The operator's view, through `meng reports`. Newest first; the cursor is the last row's id. */
+/** The operator's view, through `meng reports` and the admin page. Newest first; the cursor is the last row's id. */
 export interface ReportReads {
   reports(cursor: string | null, limit: number): Page<ReportSummary>;
   report(id: ReportId): StoredReport | null;
+  /** One image of a report, by its place among them from 0, so the admin page reads one image without the others. */
+  reportImage(id: ReportId, index: number): StoredImage | null;
 }
 
 export const senderOf = (principal: Principal): string => (principal.kind === 'guest' ? `g:${principal.guest}` : `u:${principal.user}`);
+/** The sender's id stays on the server: the admin page learns only whether an account or a guest sent the report. */
+const fromOf = (sender: string): AdminReport['from'] => (sender.startsWith('u:') ? 'user' : 'guest');
+export function adminReportOf(row: ReportSummary): AdminReport {
+  const excerpt = Array.from(row.message).slice(0, ADMIN_EXCERPT).join('');
+  return { id: row.id, at: row.at, kind: row.kind, from: fromOf(row.sender), excerpt, replyTo: row.replyTo, images: row.images };
+}
+export function adminReportDetailOf(report: StoredReport): AdminReportDetail {
+  return {
+    id: report.id, at: report.at, keptUntil: (report.at + REPORT_LIMITS.keepDays * 86_400_000) as Timestamp, kind: report.kind, from: fromOf(report.sender),
+    message: report.message, replyTo: report.replyTo, details: report.details,
+    images: report.images.map(({ type, name, bytes }) => ({ type, name, bytes: bytes.length })),
+  };
+}
 export const keptSince = (now: Timestamp): Timestamp => (now - REPORT_LIMITS.keepDays * 86_400_000) as Timestamp;
 
 /** Purges expired reports first. Checks that every image is the type it claims, by its first bytes.

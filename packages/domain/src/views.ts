@@ -2,6 +2,7 @@ import type {
   ChangeResult, ClientId, ContractId, DictionaryEntry, DictionarySourceId, Digest, DraftResult, Entity, EntityFamily, ErrorCode, GrantId, IgnoreRule,
   ImportEntity, LemmaKey, Lookup, LookupId, MengError, Open, ProviderId, QuotaConfig, Rev, Timestamp, TokenUsage, UserId, Word, WordKey, WordStatus,
 } from './model.ts';
+import type { ReportDetail, ReportId, ReportImageType, ReportKind } from './report.ts';
 
 type Brand<T, B extends string> = T & { readonly __brand: B };
 export type SyncCursor = Brand<string, 'SyncCursor'>;
@@ -114,6 +115,18 @@ export interface AdminUser {
   user: UserId; email: string | null; joinedAt: Timestamp; lastActiveAt: Timestamp | null; devices: { extension: number; web: number };
   lookups: number; ownKey: number; units: number; costMicroUsd: number; usedToday: number; saved: number; bytes: number; series: number[];
 }
+export interface AdminReportsQuery { cursor: string | null; limit: number }
+/** A report on the admin page. `from` says whether an account or a guest sent it, never which account, because a sender who turned the attached
+ *  information off chose not to say. `excerpt`: the start of the message, at most `ADMIN_EXCERPT` code points; `images`: how many it holds. */
+export interface AdminReport { id: ReportId; at: Timestamp; kind: Open<ReportKind>; from: Open<'user' | 'guest'>; excerpt: string; replyTo: string | null; images: number }
+/** The whole report, with each image's type, name and weight; `GET /v1/admin/reports/{id}/images/{index}` carries the bytes of one. */
+export interface AdminReportDetail {
+  id: ReportId; at: Timestamp; keptUntil: Timestamp; kind: Open<ReportKind>; from: Open<'user' | 'guest'>; message: string; replyTo: string | null;
+  details: ReportDetail[]; images: Array<{ type: Open<ReportImageType>; name: string; bytes: number }>;
+}
+/** `data`: the image's bytes in base64. */
+export interface AdminReportImage { type: Open<ReportImageType>; name: string; data: string }
+export const ADMIN_EXCERPT = 240;
 /** `api.features`: names of parts added to /v1 after its first release. A client calls a new part only when the server lists it here.
  *  `payers.project`: the instance has a project key, so quota lookups exist. When it is false the client offers only BYOK, and `quota` is null. */
 export interface RemoteConfig {

@@ -6,7 +6,7 @@ import type { Clock, LookupDeps, Store } from '@meng/core';
 import { createVault, pullPage, runLookup } from '@meng/core';
 import { closeStale, recordGuestUsage } from '@meng/core/billing';
 import { quotaKeyOf } from '@meng/core/accounts';
-import { fileReport, keptSince, senderOf, withdrawReport } from '@meng/core/reports';
+import { adminReportDetailOf, adminReportOf, fileReport, keptSince, senderOf, withdrawReport } from '@meng/core/reports';
 import type { ReportSummary, StoredReport } from '@meng/core/reports';
 import type { ActivityReads } from '@meng/core/activity';
 import { ActivityCounter, dayPeriod, daysOf, monthPeriod, periodsOf, weekPeriod } from '@meng/core/activity';
@@ -329,6 +329,32 @@ export function createApp(deps: ServerDeps): App {
         const { range, cursor, limit } = body as Routes['GET /v1/admin/users']['request'];
         const now = clock.now();
         return json('GET /v1/admin/users', store.read.adminUsers(adminWindow(range, now), { cursor, limit, liveSince: (now - GRANT_IDLE_MS) as Timestamp, now }));
+      },
+    },
+    'GET /v1/admin/reports': {
+      method: 'GET', path: '/v1/admin/reports', access: 'session', takes: 'user', admin: true, bucket: read,
+      async serve({ body }) {
+        const { cursor, limit } = body as Routes['GET /v1/admin/reports']['request'];
+        const { items, next } = store.read.reports(cursor, limit);
+        return json('GET /v1/admin/reports', { items: items.map(adminReportOf), next });
+      },
+    },
+    'GET /v1/admin/reports/{id}': {
+      method: 'GET', path: '/v1/admin/reports/:id', access: 'session', takes: 'user', admin: true, bucket: read,
+      async serve({ body }) {
+        const { id } = body as Routes['GET /v1/admin/reports/{id}']['request'];
+        const report = store.read.report(id);
+        if (report === null) throw error('not_found', 'no such report: it may have been deleted or have expired');
+        return json('GET /v1/admin/reports/{id}', adminReportDetailOf(report));
+      },
+    },
+    'GET /v1/admin/reports/{id}/images/{index}': {
+      method: 'GET', path: '/v1/admin/reports/:id/images/:index', access: 'session', takes: 'user', admin: true, bucket: read,
+      async serve({ body }) {
+        const { id, index } = body as Routes['GET /v1/admin/reports/{id}/images/{index}']['request'];
+        const image = store.read.reportImage(id, index);
+        if (image === null) throw error('not_found', 'no such image');
+        return json('GET /v1/admin/reports/{id}/images/{index}', { type: image.type, name: image.name, data: Buffer.from(image.bytes).toString('base64') });
       },
     },
     'POST /oauth/token': {

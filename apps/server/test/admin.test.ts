@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { AdminOverview, AdminUser, Page, Timestamp } from '@meng/domain';
+import type { AdminOverview, AdminReport, AdminReportDetail, AdminReportImage, AdminUser, Page, ReportDraft, Timestamp } from '@meng/domain';
+import { ADMIN_EXCERPT, REPORT_LIMITS } from '@meng/domain';
 import { adminWindow } from '@meng/core/admin';
 import { parseConfig } from '@meng/server';
 import type { Lane } from './kit.ts';
@@ -119,5 +120,90 @@ describe('Test 37: the admin page', () => {
     assert.deepEqual(adminWindow('day', now), { range: 'day', from: Date.UTC(2026, 11, 17), to: Date.UTC(2026, 11, 18), bucketMs: HOUR_MS, buckets: 24, firstDay: '2026-12-17', lastDay: '2026-12-17' });
     assert.deepEqual(adminWindow('week', now), { range: 'week', from: Date.UTC(2026, 11, 11), to: Date.UTC(2026, 11, 18), bucketMs: DAY_MS, buckets: 7, firstDay: '2026-12-11', lastDay: '2026-12-17' });
     assert.equal(adminWindow('month', now).firstDay, '2026-11-18');
+  });
+});
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9]);
+const bug: ReportDraft = {
+  kind: 'bug', message: 'Bấm M thì popup không hiện', replyTo: 'ban@vidu.com',
+  details: [{ key: 'meng', value: '0.4.0 (Chrome Web Store)' }, { key: 'errors', value: '2026-11-22 10:02Z  popup  provider_unavailable' }],
+  images: [{ type: 'image/png', name: 'anh-1.png', data: PNG.toString('base64') }, { type: 'image/jpeg', name: 'anh 2.jpg', data: JPEG.toString('base64') }],
+};
+const idea: ReportDraft = { kind: 'idea', message: '🦆'.repeat(ADMIN_EXCERPT + 60), replyTo: null, details: [], images: [] };
+
+async function withReports(): Promise<{ lane: Lane; admin: string; bob: string; alice: string; guestId: string; bugId: string; ideaId: string }> {
+  const { lane, admin, bob } = await seeded();
+  const guest = await guestToken(lane);
+  const filed = await json(await lane.send('POST', '/v1/reports', { token: guest, body: bug }));
+  const alice = await signIn(lane, 'alice');
+  lane.now += 60_000;
+  const later = await json(await lane.send('POST', '/v1/reports', { token: alice.access, body: idea }));
+  const guestId = lane.store.read.reports(null, 10).items.find((row) => row.kind === 'bug')!.sender;
+  return { lane, admin, bob, alice: alice.access, guestId, bugId: String(filed.body.id), ideaId: String(later.body.id) };
+}
+
+describe('Test 37: the reports on the admin page', () => {
+  test('only the admin reads the reports; anyone else gets not_found, even for a malformed path', async () => {
+    const { lane, admin, bob, alice, bugId } = await withReports();
+    const paths = ['/v1/admin/reports', `/v1/admin/reports/${bugId}`, `/v1/admin/reports/${bugId}/images/0`, '/v1/admin/reports?cursor=x', '/v1/admin/reports/nope', `/v1/admin/reports/${bugId}/images/9`];
+    for (const options of [{ cookie: bob }, { token: alice }, { token: await guestToken(lane) }, {}]) {
+      for (const path of paths) {
+        const { status, body } = await json(await lane.send('GET', path, options));
+        const session = 'cookie' in options || 'token' in options;
+        assert.equal(status, session ? 404 : 401, `${path} answered ${status}`);
+        assert.equal((body.error as { code: string }).code, session ? 'not_found' : 'unauthenticated');
+      }
+    }
+    for (const path of paths.slice(0, 3)) {
+      const answered = await lane.send('GET', path, { cookie: admin });
+      assert.equal(answered.status, 200, path);
+      assert.equal(answered.headers.get('cache-control'), 'no-store', 'a report holds what a person wrote, so no cache keeps it');
+    }
+  });
+
+  test('the list is newest first, says only whether an account or a guest sent each, cuts the message, and pages', async () => {
+    const { lane, admin, guestId, bugId, ideaId } = await withReports();
+    const response = await lane.send('GET', '/v1/admin/reports', { cookie: admin });
+    const text = await response.text();
+    assert.ok(!text.includes(guestId.slice(2)), 'the guest id stays on the server');
+    for (const id of lane.store.read.reports(null, 10).items.map((row) => row.sender.slice(2))) assert.ok(!text.includes(id), 'no sender id reaches the admin');
+    const { items, next } = JSON.parse(text) as Page<AdminReport>;
+    assert.equal(next, null);
+    assert.deepEqual(items.map(({ id, kind, from, images, replyTo }) => ({ id, kind, from, images, replyTo })), [
+      { id: ideaId, kind: 'idea', from: 'user', images: 0, replyTo: null },
+      { id: bugId, kind: 'bug', from: 'guest', images: 2, replyTo: 'ban@vidu.com' },
+    ]);
+    assert.equal(Array.from(items[0].excerpt).length, ADMIN_EXCERPT, 'the excerpt counts code points, so a duck is never cut in half');
+    assert.equal(items[1].excerpt, bug.message);
+    assert.equal(items[1].at, T0 + HOUR_MS);
+
+    const first = (await json(await lane.send('GET', '/v1/admin/reports?limit=1', { cookie: admin }))).body as unknown as Page<AdminReport>;
+    assert.deepEqual(first.items.map((item) => item.id), [ideaId]);
+    assert.notEqual(first.next, null);
+    const second = (await json(await lane.send('GET', `/v1/admin/reports?limit=1&cursor=${encodeURIComponent(first.next!)}`, { cookie: admin }))).body as unknown as Page<AdminReport>;
+    assert.deepEqual(second.items.map((item) => item.id), [bugId]);
+    assert.equal((await lane.send('GET', '/v1/admin/reports?cursor=x', { cookie: admin })).status, 422);
+  });
+
+  test('a report opens whole with the weight of each image, and each image comes alone as it was sent', async () => {
+    const { lane, admin, bugId } = await withReports();
+    const detail = (await json(await lane.send('GET', `/v1/admin/reports/${bugId}`, { cookie: admin }))).body as unknown as AdminReportDetail;
+    assert.deepEqual(detail, {
+      id: bugId, at: T0 + HOUR_MS, keptUntil: T0 + HOUR_MS + REPORT_LIMITS.keepDays * DAY_MS, kind: 'bug', from: 'guest', message: bug.message, replyTo: 'ban@vidu.com',
+      details: bug.details, images: [{ type: 'image/png', name: 'anh-1.png', bytes: PNG.length }, { type: 'image/jpeg', name: 'anh 2.jpg', bytes: JPEG.length }],
+    });
+    const second = (await json(await lane.send('GET', `/v1/admin/reports/${bugId}/images/1`, { cookie: admin }))).body as unknown as AdminReportImage;
+    assert.deepEqual([second.type, second.name, Buffer.from(second.data, 'base64')], ['image/jpeg', 'anh 2.jpg', JPEG]);
+    assert.equal((await lane.send('GET', `/v1/admin/reports/${bugId}/images/2`, { cookie: admin })).status, 404, 'past the last image');
+    assert.equal((await lane.send('GET', `/v1/admin/reports/${bugId}/images/x`, { cookie: admin })).status, 422);
+    assert.equal((await lane.send('GET', '/v1/admin/reports/M-ZZZZZZ', { cookie: admin })).status, 404);
+    assert.equal((await lane.send('GET', '/v1/admin/reports/nope', { cookie: admin })).status, 422);
+
+    const { status } = await lane.send('DELETE', `/v1/reports/${bugId}`, { token: await guestToken(lane) });
+    assert.equal(status, 404, 'another guest cannot delete it');
+    lane.now += (REPORT_LIMITS.keepDays + 1) * DAY_MS;
+    lane.store.write((tx) => tx.reports.purge((lane.now - REPORT_LIMITS.keepDays * DAY_MS) as Timestamp));
+    assert.equal((await lane.send('GET', `/v1/admin/reports/${bugId}`, { cookie: admin })).status, 404, 'an expired report is gone for the admin too');
   });
 });
