@@ -1,5 +1,5 @@
 import { PAGE_STYLE } from '@meng/ui/themes';
-import { mount } from './float.ts';
+import { floatOf, mount } from './float.ts';
 import { ours } from './images.ts';
 
 /** What Meng shows on one image: reading it, its text ready to pick (`fresh`: just read, so its bar opens by itself for a moment), or a red dot on an image it
@@ -29,6 +29,8 @@ export interface ReadingHost {
   read(image: Element): void;
   /** Whether the reader has words of this image picked: its frame stays bright. */
   picking(image: Element): boolean;
+  /** The page drew something over a framed image, such as its lightbox, or took it away: what else Meng shows on that image hides with the frame. */
+  covered(image: Element, covered: boolean): void;
 }
 export interface ReadingUi {
   set(image: Element, mark: Mark | null): void;
@@ -36,7 +38,8 @@ export interface ReadingUi {
   images(): Element[];
   /** A note at the pointer, or at the top right of the window with no pointer on the page, until `ms` pass, a press elsewhere, or Esc. */
   chip(at: { x: number; y: number } | null, title: string, text: string, button: { label: string; run(): void } | null, ms: number): void;
-  /** Takes away the note and the dots: what Esc closes once no frame is open. The answer is whether anything was shown. */
+  /** Takes away the note and the dots: what Esc closes once no frame is open. The answer is whether the note was shown: a dot alone, such as the one of an
+   *  image under the pointer, leaves that Esc to the page, whose lightbox it may close. */
   quiet(): boolean;
   /** The red M at the pointer that answers Alt+M at once, whatever comes next. The pointer is taken to rest there until it moves. */
   ack(x: number, y: number): void;
@@ -111,7 +114,10 @@ button:focus-visible { outline: 2px solid ${PAGE_STYLE.foreground}; outline-offs
  *  a click on Meng's bar as one. */
 const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu'];
 
-interface Item { image: Element; mark: Mark; ring: HTMLDivElement | null; tab: HTMLDivElement | null; label: HTMLButtonElement | null; openUntil: number; over: boolean; leaving: ReturnType<typeof setTimeout> | null }
+interface Item {
+  image: Element; mark: Mark; ring: HTMLDivElement | null; tab: HTMLDivElement | null; label: HTMLButtonElement | null; openUntil: number; over: boolean;
+  leaving: ReturnType<typeof setTimeout> | null; covered: boolean;
+}
 
 /** The reading frames, red dots and notes Meng draws over images, in a closed shadow root of their own: a ring around each image Meng reads, with one red M
  *  inside its top right corner, which opens into the count of words and Xong only under the pointer (Đông, 18/12/2026: show little, more on the way). */
@@ -123,7 +129,19 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(SHEET);
   root.adoptedStyleSheets = [sheet];
-  for (const type of STOPPED) root.addEventListener(type, (event) => event.stopPropagation());
+  const actions = new WeakMap<Element, () => void>();
+  // Meng's own presses stop at the window, before any listener of the page, even one that listens while the press goes down: a click runs its button here.
+  for (const type of STOPPED) {
+    addEventListener(type, (event) => {
+      if (event.target !== holder) return;
+      event.stopImmediatePropagation();
+      if (type !== 'click' || !event.isTrusted) return;
+      const { clientX, clientY, detail } = event as MouseEvent;
+      const at = detail === 0 ? root.activeElement : root.elementsFromPoint(clientX, clientY).find((element) => element.closest('button') !== null)?.closest('button');
+      const run = at === null || at === undefined ? undefined : actions.get(at.closest('button') ?? at);
+      run?.();
+    }, true);
+  }
   const items = new Map<Element, Item>();
   let chip: { element: HTMLDivElement; at: { x: number; y: number } | null; timer: ReturnType<typeof setTimeout> } | null = null;
   /** The note sits beside the pointer, inside the window, which shrinks when the side panel opens. */
@@ -144,6 +162,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
     item.label?.remove();
     if (item.leaving !== null) clearTimeout(item.leaving);
     items.delete(item.image);
+    if (item.covered) host.covered(item.image, false);
   };
   const hover = (item: Item, over: boolean): void => {
     if (item.leaving !== null) clearTimeout(item.leaving);
@@ -171,7 +190,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       kc.textContent = key;
       made.append(' ', kc);
     }
-    made.addEventListener('click', run);
+    actions.set(made, run);
     return made;
   };
   /** Builds the parts of one item for its mark, then places it. */
@@ -248,7 +267,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
         label.classList.add('min');
         if (!rest) hover(item, false);
       });
-      label.addEventListener('click', () => host.read(item.image));
+      actions.set(label, () => host.read(item.image));
       item.label = label;
       root.append(label);
     }
@@ -280,8 +299,13 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
   const place = (item: Item): void => {
     const rect = item.image.isConnected ? item.image.getBoundingClientRect() : null;
     const box = rect === null ? null : { left: Math.max(rect.left, 0), top: Math.max(rect.top, 0), right: Math.min(rect.right, innerWidth), bottom: Math.min(rect.bottom, innerHeight) };
-    const shown = rect !== null && box !== null && box.right - box.left >= TAB + PIN && box.bottom - box.top >= TAB + PIN
-      && !coveredAt(item.image, Math.max(box.left, box.right - PIN - TAB / 2), box.top + PIN + TAB / 2);
+    const fits = rect !== null && box !== null && box.right - box.left >= TAB + PIN && box.bottom - box.top >= TAB + PIN;
+    const covered = fits && coveredAt(item.image, Math.max(box.left, box.right - PIN - TAB / 2), box.top + PIN + TAB / 2);
+    const shown = fits && !covered;
+    if (covered !== item.covered && item.mark.kind !== 'dot') {
+      item.covered = covered;
+      host.covered(item.image, covered);
+    }
     for (const part of [item.ring, item.tab, item.label]) if (part !== null) part.hidden = !shown;
     if (!shown || rect === null || box === null) return;
     if (item.ring !== null) {
@@ -296,12 +320,29 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       Object.assign(item.label.style, { left: `${box.right - PIN}px`, top: `${top}px` });
     }
   };
+  /** A dialog the holder went into closed: the frames of the other images would close with it. */
+  const rehome = (): void => {
+    if (holder.parentElement === document.documentElement || floatOf(holder) !== null) return;
+    show([...items.keys()].find((image) => floatOf(image) !== null) ?? null);
+  };
+  /** Dots run out and bars close on time, and the page may cover an image with no event Meng hears: checked twice a second, only while something shows. */
+  let ticking: ReturnType<typeof setInterval> | null = null;
+  const tick = (): void => {
+    if (items.size > 0 || chip !== null) {
+      ticking ??= setInterval(later, 500);
+    } else if (ticking !== null) {
+      clearInterval(ticking);
+      ticking = null;
+    }
+  };
   let placing = false;
   const later = (): void => {
+    tick();
     if (placing || items.size === 0) return;
     placing = true;
     requestAnimationFrame(() => {
       placing = false;
+      rehome();
       const now = Date.now();
       for (const item of [...items.values()]) {
         const gone = item.mark.kind === 'dot' && !item.over && (item.mark.until === 'hover' ? !within(item) && item.leaving === null : now >= item.mark.until);
@@ -326,7 +367,6 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
     pointer = null;
     later();
   });
-  setInterval(later, 500);
 
   const hideChip = (): boolean => {
     if (chip === null) return false;
@@ -345,12 +385,13 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
         return;
       }
       show(image);
-      const next: Item = item ?? { image, mark, ring: null, tab: null, label: null, openUntil: 0, over: false, leaving: null };
+      const next: Item = item ?? { image, mark, ring: null, tab: null, label: null, openUntil: 0, over: false, leaving: null, covered: false };
       next.mark = mark;
       if (mark.kind === 'ready' && mark.fresh) next.openUntil = Date.now() + FRESH_MS;
       if (mark.kind === 'reading') next.openUntil = 0;
       items.set(image, next);
       draw(next);
+      tick();
     },
     get: (image) => items.get(image)?.mark ?? null,
     images: () => [...items.keys()],
@@ -369,7 +410,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
         const go = document.createElement('button');
         go.type = 'button';
         go.textContent = action.label;
-        go.addEventListener('click', () => {
+        actions.set(go, () => {
           hideChip();
           action.run();
         });
@@ -380,11 +421,12 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       root.append(element);
       chip = { element, at, timer: setTimeout(hideChip, ms) };
       placeChip();
+      tick();
     },
     quiet() {
       const dots = [...items.values()].filter((item) => item.mark.kind === 'dot');
       for (const item of dots) remove(item);
-      return hideChip() || dots.length > 0;
+      return hideChip();
     },
     ack(x, y) {
       pointer = { x, y };

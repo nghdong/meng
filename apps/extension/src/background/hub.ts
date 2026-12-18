@@ -3,7 +3,7 @@ import type { LookupId, MengError, PageKey, PageRef } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
 import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, WordLookups, WordLookupsRequest } from '../protocol.ts';
-import { wordEraseKey } from '../protocol.ts';
+import { OCR_TARGETS, wordEraseKey } from '../protocol.ts';
 import { pageAddress } from '../content/address.ts';
 import type { OcrPort } from './ocr.ts';
 
@@ -270,8 +270,6 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
 const ERASE_PROGRESS_EVERY = 10;
 const HISTORY_PAGE = 100;
 const foldWord = (text: string): string => text.trim().toLowerCase();
-/** One image is read for each Alt+M or image menu click: the one under the pointer, or the one clicked. */
-export const OCR_TARGETS = 1;
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
 const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'video_prefs', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_tip_shown', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {

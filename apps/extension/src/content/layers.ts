@@ -4,6 +4,7 @@ import type { Locale, MessageKey } from '@meng/ui/i18n';
 import { altShortcut, translator } from '@meng/ui/i18n';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, OcrBox, OcrLayers, OcrTarget, OcrText } from '../protocol.ts';
+import { OCR_TARGETS } from '../protocol.ts';
 import type { TextIndex } from './surface.ts';
 import { indexText, offsetOf } from './surface.ts';
 import type { Elsewhere } from './marks.ts';
@@ -59,8 +60,8 @@ export interface Layers {
   /** A lookup was made in a layer: kept on this device with the text of that image. */
   kept(lookupId: LookupId, range: Range): void;
   lookups(): LookupId[];
-  /** Esc with no card open closes one layer of Meng's, from the inside out: a read in progress or the open frames, whose images let the pointer through again,
-   *  then the note and the red dots. The answer is whether there was one, so the page does not get that Esc too. */
+  /** Esc with no card open closes one layer of Meng's, from the inside out: a read in progress or the open frames the page does not cover, whose images let
+   *  the pointer through again, then the note and the red dots. The answer is whether there was one besides dots, so the page does not get that Esc too. */
   off(): boolean;
   /** The page moved to another address: its layers go. */
   clear(): void;
@@ -78,10 +79,32 @@ const DOTS_MS = 7_000;
 const NOTHING_MS = 4_000;
 /** An image this big on screen gets a red dot: smaller ones are icons and avatars. Meng still reads a smaller one under the pointer. */
 const DOT_MIN = { width: 120, height: 60 };
-const DOTS_MOST = 12;
+const DOTS_MOST = OCR_TARGETS;
 const FONT = 'Arial, Helvetica, sans-serif';
+/** A picture or a read that has not answered by then failed: Meng says so and takes the next Alt+M, rather than wait forever. */
+const CAPTURE_MS = 10_000;
+const READ_MS = 120_000;
+const within = <T>(promise: Promise<T>, ms: number): Promise<T> => new Promise<T>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('no answer')), ms);
+  promise.then((value) => {
+    clearTimeout(timer);
+    resolve(value);
+  }, (error: unknown) => {
+    clearTimeout(timer);
+    reject(error instanceof Error ? error : new Error(String(error)));
+  });
+});
 /** Resolves once the page has painted what changed before it. */
 const painted = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+/** Resolves once the width of the window has not changed for a moment, or after about a second. */
+const still = async (): Promise<void> => {
+  let last = -1;
+  for (let step = 0; step < 8 && innerWidth !== last; step++) {
+    last = innerWidth;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  }
+  await painted();
+};
 
 interface Layer {
   source: Element; key: string | null; text: OcrText; element: HTMLDivElement; words: Array<{ span: HTMLSpanElement; box: OcrBox; text: string }>; size: string;
@@ -89,6 +112,8 @@ interface Layer {
   live: boolean;
   /** The part of the image read, null for text kept from an earlier visit. */
   seen: Seen | null;
+  /** The page draws something over its image, such as a lightbox: the layer hides, as its frame does. */
+  covered: boolean;
 }
 
 /** Whether the page's own text is drawn at a point, in the elements under the point down to the image. */
@@ -153,14 +178,6 @@ export function createLayers(host: LayerHost): Layers {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(SHEET);
     root.adoptedStyleSheets = [sheet];
-    root.addEventListener('mousedown', (event) => pick(event as MouseEvent));
-    // Inside an open frame the image is Meng's: the page sees no press on it, so a site does not close its lightbox, follow a link or drag the picture.
-    for (const type of ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'dragstart']) {
-      root.addEventListener(type, (event) => {
-        if (type === 'dragstart') event.preventDefault();
-        event.stopPropagation();
-      });
-    }
     host.adopt(root);
     document.body.append(holder);
     return root;
@@ -169,6 +186,7 @@ export function createLayers(host: LayerHost): Layers {
    *  above the page. */
   const home = (): void => {
     rootOf();
+    // The dialog the layers went into may have closed since, and taken the layers of the other images with it.
     const floating = layers.find((layer) => layer.live && floatOf(layer.source) !== null);
     holder!.style.position = floating === undefined ? 'absolute' : 'fixed';
     mount(holder!, floating?.source ?? document.body, document.body);
@@ -179,11 +197,12 @@ export function createLayers(host: LayerHost): Layers {
   const place = (): void => {
     if (layers.length === 0) return;
     rootOf();
+    if (holder!.parentElement !== document.body && floatOf(holder) === null) home();
     const origin = holder!.getBoundingClientRect();
     const rects = layers.map((layer) => (layer.source.isConnected ? layer.source.getBoundingClientRect() : null));
     layers.forEach((layer, at) => {
       const rect = rects[at];
-      const shown = rect !== null && rect !== undefined && rect.width > 0 && rect.height > 0;
+      const shown = rect !== null && rect !== undefined && rect.width > 0 && rect.height > 0 && !layer.covered;
       layer.element.style.display = shown ? 'block' : 'none';
       if (!shown) return;
       layer.element.style.left = `${rect.left - origin.left}px`;
@@ -219,6 +238,8 @@ export function createLayers(host: LayerHost): Layers {
   document.addEventListener('scroll', later, { capture: true, passive: true });
   addEventListener('load', later, { capture: true, passive: true });
 
+  /** The framed images the page draws something over. */
+  const hidden = new WeakSet<Element>();
   const ui = createReadingUi({
     texts: () => ({
       busy: t('ocr.busy'), stop: t('ocr.stop'), words: (count) => t('ocr.words', { count }), partial: t('ocr.partial'), finish: t('ocr.finish'),
@@ -231,6 +252,13 @@ export function createLayers(host: LayerHost): Layers {
       void readImages([image], 'click', undefined, layer?.seen ?? null);
     },
     picking: (image) => chosen !== null && chosen.layer.source === image,
+    covered: (image, covered) => {
+      if (covered) hidden.add(image);
+      else hidden.delete(image);
+      for (const layer of layers) if (layer.source === image) layer.covered = covered;
+      bird.cover(image, covered);
+      later();
+    },
   });
 
   const drop = (layer: Layer): void => {
@@ -260,7 +288,7 @@ export function createLayers(host: LayerHost): Layers {
       element.append(paragraph);
     }
     rootOf().append(element);
-    const layer: Layer = { source, key, text, element, words, size: '', live, seen };
+    const layer: Layer = { source, key, text, element, words, size: '', live, seen, covered: hidden.has(source) };
     layers.push(layer);
     host.changed();
     return layer;
@@ -359,8 +387,10 @@ export function createLayers(host: LayerHost): Layers {
   /** A press in an open layer: a double click on a word picks it, a triple click its paragraph, a drag the words it crosses, from the word nearest to where it
    *  began, even between words, since the whole image is Meng's. */
   function pick(event: MouseEvent): void {
-    if (!event.isTrusted || event.button !== 0 || !(event.target instanceof HTMLElement)) return;
-    const target = event.target;
+    if (!event.isTrusted || event.button !== 0 || root === null) return;
+    // Seen from the window, the press is on the holder: the closed root tells which of its elements is under the pointer.
+    const target = root.elementsFromPoint(event.clientX, event.clientY).find((element): element is HTMLElement => element instanceof HTMLElement && layers.some((one) => one.live && one.element.contains(element)));
+    if (target === undefined) return;
     const layer = layers.find((one) => one.live && one.element.contains(target));
     if (layer === undefined || layer.words.length === 0) return;
     event.preventDefault();
@@ -386,6 +416,28 @@ export function createLayers(host: LayerHost): Layers {
     choose({ layer: dragging.layer, from: Math.min(dragging.at, at), to: Math.max(dragging.at, at) });
   }, { capture: true, passive: true });
   addEventListener('mouseup', () => { dragging = null; }, true);
+  /** Inside an open frame, and on an image being read, the image is Meng's: the page hears no press on it, so a site does not open or close its lightbox,
+   *  follow a link or drag the picture. The press stops at the window, before the listeners of the page down the tree, even those that listen on the way down. */
+  const guard = (event: Event): void => {
+    if (!event.isTrusted) return;
+    if (holder !== null && event.target === holder) {
+      event.stopImmediatePropagation();
+      if (event.type === 'dragstart') event.preventDefault();
+      if (event.type === 'mousedown') pick(event as MouseEvent);
+      return;
+    }
+    if (reading.size === 0 || !(event instanceof MouseEvent)) return;
+    const { clientX: x, clientY: y } = event;
+    const busy = [...reading.keys()].some((image) => {
+      if (ui.get(image) === null) return false;
+      const rect = image.getBoundingClientRect();
+      return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom && !hidden.has(image);
+    });
+    if (!busy) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  };
+  for (const type of ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'dragstart']) addEventListener(type, guard, true);
 
   /** The layer that holds the text of the picture an image shows now, open or not. A canvas or a video has no address to tell its next picture by. */
   const heldFor = (element: Element): Layer | undefined => layers.find((one) => one.source === element && one.key !== null && one.key === keyOf(element));
@@ -443,12 +495,23 @@ export function createLayers(host: LayerHost): Layers {
     const first = sources[0]!;
     try {
       await painted();
-      const targets: OcrTarget[] = sources.map((source) => {
-        const rect = source.getBoundingClientRect();
-        return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+      const measure = (): { width: number; targets: OcrTarget[] } => ({
+        width: innerWidth,
+        targets: sources.map((source) => {
+          const rect = source.getBoundingClientRect();
+          return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+        }),
       });
+      let shot = measure();
       try {
-        await host.ask(by === 'key' ? { type: 'ocr_capture' } : { type: 'ocr_capture', by: 'click' });
+        await within(host.ask(by === 'key' ? { type: 'ocr_capture' } : { type: 'ocr_capture', by: 'click' }), CAPTURE_MS);
+        // The side panel that opens with the same Alt+M narrows the page while it is pictured, and the boxes measured before no longer fit the picture: once
+        // the page is still, it is measured and pictured again, which Chrome allows now that Alt+M opened the page to Meng.
+        if (innerWidth !== shot.width) {
+          await still();
+          shot = measure();
+          await within(host.ask({ type: 'ocr_capture', by: 'click' }), CAPTURE_MS);
+        }
       } catch {
         ui.veil(false);
         // Chrome lets a click take a picture only once Alt+M or the image menu opened the page to Meng.
@@ -468,7 +531,7 @@ export function createLayers(host: LayerHost): Layers {
       tell(first, 'reading', teach ? [t('ocr.reading'), t('ocr.private')] : []);
       let texts: OcrText[];
       try {
-        texts = await host.ask<OcrText[]>({ type: 'ocr_read', width: innerWidth, targets });
+        texts = await within(host.ask<OcrText[]>({ type: 'ocr_read', width: shot.width, targets: shot.targets }), READ_MS);
       } catch {
         for (const source of sources) stop(source);
         tell(first, 'failed', [t('ocr.failed')], BIRD_MS);
@@ -481,9 +544,15 @@ export function createLayers(host: LayerHost): Layers {
         const ask = asks.get(source)!;
         if (reading.get(source) === ask) reading.delete(source);
         if (ask.stopped || !source.isConnected) return;
-        const now = seenOf(targets[index]!, innerHeight);
+        const now = seenOf(shot.targets[index]!, innerHeight);
+        const given = texts[index];
+        // No answer for this image is not an answer that it has no text.
+        if (given === undefined) {
+          ui.set(source, null);
+          return;
+        }
         const before = seen === null ? undefined : heldFor(source);
-        const text = uncovered(source, texts[index] ?? []);
+        const text = uncovered(source, given);
         const merged = before === undefined ? text : mergeRead(before.text, text, now);
         const count = merged.flat().reduce((sum, line) => sum + line.words.length, 0);
         if (count === 0) {
@@ -538,10 +607,12 @@ export function createLayers(host: LayerHost): Layers {
   };
 
   /** Once Alt+M was pressed on the page, an image Meng can read shows its red dot while the pointer is on it, and so does a big image that comes up over the
-   *  page, as a lightbox does. */
+   *  page, as a lightbox does. The pointer is looked under only when it enters another element. */
   let hovering = false;
+  let under: EventTarget | null = null;
   addEventListener('mousemove', (event) => {
-    if (!armed || hovering || !event.isTrusted || event.buttons !== 0) return;
+    if (!armed || hovering || !event.isTrusted || event.buttons !== 0 || event.target === under) return;
+    under = event.target;
     hovering = true;
     const { clientX, clientY } = event;
     requestAnimationFrame(() => {
@@ -553,8 +624,9 @@ export function createLayers(host: LayerHost): Layers {
     });
   }, { capture: true, passive: true });
   const offered = new WeakSet<Element>();
-  /** Once a second: what shows now of an open image read in part, and a big image newly over the page. */
-  setInterval(() => {
+  /** What shows now of an open image read in part, and a big image newly over the page: looked at a moment after the reader scrolls, clicks or presses a key,
+   *  and again once a lightbox had time to open, rather than on a timer. */
+  const look = (): void => {
     later();
     for (const layer of layers) {
       if (!layer.live || layer.seen === null || !partial(layer.seen) || ui.get(layer.source)?.kind !== 'ready') continue;
@@ -569,7 +641,15 @@ export function createLayers(host: LayerHost): Layers {
     if (rect.width * rect.height < innerWidth * innerHeight * 0.2) return;
     offered.add(middle);
     ui.set(middle, { kind: 'dot', until: Date.now() + DOTS_MS });
-  }, 1_000);
+  };
+  const looks: Array<ReturnType<typeof setTimeout>> = [];
+  const soon = (...after: number[]): void => {
+    if (!armed && !layers.some((layer) => layer.live && layer.seen !== null && partial(layer.seen))) return;
+    for (const timer of looks.splice(0)) clearTimeout(timer);
+    for (const ms of after) looks.push(setTimeout(look, ms));
+  };
+  document.addEventListener('scroll', () => soon(250), { capture: true, passive: true });
+  for (const type of ['click', 'keyup']) addEventListener(type, (event) => { if (event.isTrusted) soon(350, 1_200); }, { capture: true, passive: true });
   /** Whether an image shows over the page, in a dialog, full screen or in a box fixed to the window. */
   const over = (element: Element): boolean => {
     if (floatOf(element) !== null) return true;
@@ -682,8 +762,9 @@ export function createLayers(host: LayerHost): Layers {
     lookups: () => [...known.keys()],
     off() {
       toast?.hide();
-      const busy = [...reading.keys()];
-      const open = layers.filter((layer) => layer.live);
+      // A frame the page covers, as with its lightbox, is not the one the reader sees: that Esc is the page's.
+      const busy = [...reading.keys()].filter((image) => !hidden.has(image));
+      const open = layers.filter((layer) => layer.live && !hidden.has(layer.source));
       if (busy.length > 0 || open.length > 0) {
         for (const image of busy) stop(image);
         for (const layer of open) setLive(layer, false);

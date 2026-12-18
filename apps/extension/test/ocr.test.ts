@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LookupId, PageKey } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
-import { OCR_TARGETS, createHub, senderOf } from '../src/background/hub.ts';
-import { GRANT_MS, createOcr, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
+import { createHub, senderOf } from '../src/background/hub.ts';
+import { CONNECT_MS, GRANT_MS, createOcr, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
 import { joined, mergeRead, partial, seenOf, unseen } from '../src/content/partial.ts';
 import { lettersOf } from '../src/content/images.ts';
-import { INTENT_MS } from '../src/protocol.ts';
+import { INTENT_MS, OCR_TARGETS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
 import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
 import type { OcrTarget, Reply } from '../src/protocol.ts';
@@ -198,6 +198,54 @@ test('Test 39: an Alt+M with no word from the page opens the side panel and asks
     ocr.command(3);
     assert.equal(opened.length, 2, 'an Alt+M the page spoke for in time opens no side panel');
     assert.deepEqual(sent.slice(before), [{ tabId: 3, message: { type: 'alt_m', tabId: 3 }, frameId: 0 }]);
+  } finally {
+    (globalThis as { chrome?: unknown }).chrome = saved;
+  }
+});
+
+test('Test 39: a reader document left from before the service worker stopped is used once it connects again, and replaced when it does not', async () => {
+  const made: string[] = [];
+  const saved = (globalThis as { chrome?: unknown }).chrome;
+  const fakePort = () => {
+    const listeners: Array<(message: unknown) => void> = [];
+    return {
+      posted: [] as Array<{ id: number }>,
+      onMessage: { addListener: (listener: (message: unknown) => void) => listeners.push(listener) },
+      onDisconnect: { addListener: () => {} },
+      postMessage(message: { id: number }) {
+        this.posted.push(message);
+        queueMicrotask(() => { for (const listener of listeners) listener({ id: message.id, text: [] }); });
+      },
+    };
+  };
+  let ocr: ReturnType<typeof createOcr>;
+  let reconnects = true;
+  (globalThis as { chrome?: unknown }).chrome = {
+    offscreen: {
+      Reason: { WORKERS: 'WORKERS' },
+      hasDocument: async () => true,
+      closeDocument: async () => { made.push('closed'); },
+      createDocument: async () => {
+        made.push('created');
+        setTimeout(() => ocr.connect(fakePort() as unknown as chrome.runtime.Port), 0);
+      },
+    },
+    tabs: { get: async () => ({ active: true, windowId: 1 }), captureVisibleTab: async () => 'data:image/png;base64,' },
+  };
+  try {
+    const top = { tabId: 3, frameId: 0, windowId: 1, page: false, tab: null } as Sender;
+    ocr = createOcr();
+    setTimeout(() => { if (reconnects) ocr.connect(fakePort() as unknown as chrome.runtime.Port); }, 10);
+    ocr.menu(3);
+    await ocr.capture(top);
+    assert.deepEqual(await ocr.read(top, 1200, [{ x: 0, y: 0, width: 100, height: 50 }]), []);
+    assert.deepEqual(made, [], 'the document that connected again is used');
+    reconnects = false;
+    ocr = createOcr();
+    ocr.menu(3);
+    await ocr.capture(top);
+    assert.deepEqual(await ocr.read(top, 1200, [{ x: 0, y: 0, width: 100, height: 50 }]), []);
+    assert.deepEqual(made, ['closed', 'created'], `one silent past ${CONNECT_MS} ms is replaced`);
   } finally {
     (globalThis as { chrome?: unknown }).chrome = saved;
   }

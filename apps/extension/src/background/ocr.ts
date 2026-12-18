@@ -9,6 +9,8 @@ export interface Intent { tabId: number; frameId: number; page: boolean; panel: 
 export const LATE_MS = 400;
 /** A picture of the tab must follow its own Alt+M or image menu click by less than this. */
 export const GRANT_MS = 10_000;
+/** How long a reader document that outlived the service worker may take to connect to the new one. */
+export const CONNECT_MS = 2_000;
 /** Each Alt+M and each image menu click allow one picture of that tab, taken soon after. */
 export const granted = (grant: { tabId: number; at: number } | null, tabId: number, now: number): boolean =>
   grant !== null && grant.tabId === tabId && now - grant.at >= 0 && now - grant.at < GRANT_MS;
@@ -52,9 +54,17 @@ export function createOcr(): OcrPort & { command(tabId: number): void; menu(tabI
     if (port !== null) return Promise.resolve(port);
     opening ??= (async () => {
       const ready = new Promise<chrome.runtime.Port>((resolve) => connected.push(resolve));
+      const create = (): Promise<void> => chrome.offscreen.createDocument({ url: 'ocr.html', reasons: [chrome.offscreen.Reason.WORKERS], justification: 'Reads the text of images on this device, with Tesseract in a worker.' });
       if (!(await chrome.offscreen.hasDocument())) {
-        await chrome.offscreen.createDocument({ url: 'ocr.html', reasons: [chrome.offscreen.Reason.WORKERS], justification: 'Reads the text of images on this device, with Tesseract in a worker.' });
+        await create();
+        return ready;
       }
+      // A reader left from before this service worker started connects again by itself; one that does not by now is stuck, and a new one takes its place.
+      const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), CONNECT_MS));
+      const found = await Promise.race([ready, late]);
+      if (found !== null) return found;
+      await chrome.offscreen.closeDocument().catch(() => {});
+      await create();
       return ready;
     })().finally(() => { opening = null; });
     return opening;

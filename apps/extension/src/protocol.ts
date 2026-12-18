@@ -83,6 +83,8 @@ export type OcrBox = [number, number, number, number];
 export type OcrText = Array<Array<{ box: OcrBox; words: Array<{ text: string; box: OcrBox }> }>>;
 /** An element to read, in CSS pixels of the viewport at the moment of the capture. */
 export interface OcrTarget { x: number; y: number; width: number; height: number }
+/** The most images read from one picture of the tab: the one under the pointer, or the ones "read all" names, which shows at most this many red dots. */
+export const OCR_TARGETS = 12;
 /** The text read in images of a page, by image address, and the lookups made in each, with when the last of them was made. Kept on this device only, in
  *  `chrome.storage.local`. */
 export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText; at?: number }>;
