@@ -93,6 +93,9 @@ const requests = {
   'GET /v1/config': null,
   'GET /v1/admin/overview': { range: 'week' },
   'GET /v1/admin/users': { range: 'month', cursor: '500', limit: 50 },
+  'GET /v1/admin/reports': { cursor: '1766066400000:M-7K2Q9X', limit: 50 },
+  'GET /v1/admin/reports/{id}': { id: 'M-7K2Q9X' as ReportId },
+  'GET /v1/admin/reports/{id}/images/{index}': { id: 'M-7K2Q9X' as ReportId, index: 2 },
   'POST /oauth/token': { grant_type: 'authorization_code', code: 'c', code_verifier: 'v' },
   'POST /oauth/revoke': null,
 } satisfies { [R in RouteName]: Routes[R]['request'] };
@@ -449,5 +452,21 @@ describe('export file', () => {
     assert.deepEqual(await once(`${header}${encodeExportLines([word])}`), [word]);
     await assert.rejects(once('{"format":2,"exportedAt":1,"complete":true}\n'), { code: 'invalid_request', message: /line 1/ });
     await assert.rejects(once(`${header}\nnot json\n`), { code: 'invalid_request', message: /line 3/ });
+  });
+});
+
+describe('the reports of the admin page', () => {
+  test('the place of an image is a digit below the number of images a report holds', () => {
+    const image = (index: string) => () => parseRequest('GET /v1/admin/reports/{id}/images/{index}', { params: { id: 'M-7K2Q9X', index }, query: new URLSearchParams(), body: null });
+    assert.deepEqual(image('0')(), { id: 'M-7K2Q9X', index: 0 });
+    for (const index of ['3', 'x', '-1', '01', '1.0', '']) rejects('invalid_request', image(index));
+    rejects('invalid_request', () => parseRequest('GET /v1/admin/reports/{id}', { params: { id: 'm-7k2q9x' }, query: new URLSearchParams(), body: null }));
+  });
+  test('a report of a kind or a sender this client does not know still reads', () => {
+    const row = { id: 'M-7K2Q9X', at, kind: 'praise', from: 'school', excerpt: '', replyTo: null, images: 0 };
+    assert.deepEqual(readResponse('GET /v1/admin/reports', 200, { items: [row], next: null }), { ok: true, value: { items: [row], next: null } });
+    const detail = { ...row, keptUntil: at, message: '', details: [{ key: 'brand_new', value: 'x' }], images: [{ type: 'image/avif', name: 'a.avif', bytes: 3 }] };
+    delete (detail as Partial<typeof detail>).excerpt;
+    assert.deepEqual(readResponse('GET /v1/admin/reports/{id}', 200, detail), { ok: true, value: detail });
   });
 });

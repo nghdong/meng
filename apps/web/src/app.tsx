@@ -40,7 +40,7 @@ const MENU: Array<{ route: Route; label: MessageKey; icon: typeof Sparkles }> = 
   { route: { screen: 'data' }, label: 'web.nav.data', icon: Database },
 ];
 /** Shown only to an account that /v1/me calls an admin. */
-const ADMIN_MENU: (typeof MENU)[number] = { route: { screen: 'admin' }, label: 'nav.admin', icon: ChartColumn };
+const ADMIN_MENU: (typeof MENU)[number] = { route: { screen: 'admin', tab: 'numbers' }, label: 'nav.admin', icon: ChartColumn };
 
 export function App({ meng }: { meng: MengLibrary }) {
   const [session, setSession] = useState<Session>({ kind: 'loading' });
@@ -77,7 +77,7 @@ export function App({ meng }: { meng: MengLibrary }) {
               {route.screen === 'ai' && <AiScreen />}
               {route.screen === 'sessions' && <SessionsScreen />}
               {route.screen === 'data' && <DataScreen />}
-              {route.screen === 'admin' && <AdminScreen />}
+              {route.screen === 'admin' && <AdminScreen view={route} />}
             </main>
           </WebContext>
         )}

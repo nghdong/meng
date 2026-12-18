@@ -1,5 +1,5 @@
 import type {
-  AdminOverview, AdminRange, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView,
+  AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportsQuery, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView,
   IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig,
   ReportDraft, ReportId, ReportReceipt, TextQuoteAnchor, Timestamp, WordKey, WordStatus,
 } from '@meng/domain';
@@ -28,6 +28,11 @@ export interface MengLibrary extends LibraryReads {
   admin: {
     overview(range: AdminRange): Promise<AdminOverview>;
     users(query: AdminUsersQuery): Promise<Page<AdminUser>>;
+    reports(query: AdminReportsQuery): Promise<Page<AdminReport>>;
+    /** `null` once the report is gone: its sender deleted it, or it expired. */
+    report(id: ReportId): Promise<AdminReportDetail | null>;
+    /** One image of a report, by its place from 0, as a Blob of its type to show with `URL.createObjectURL`. */
+    reportImage(id: ReportId, index: number): Promise<Blob>;
   };
 }
 export type ChangeOutcome = ChangeResult | { id: ChangeId; status: 'queued' };

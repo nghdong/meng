@@ -1,15 +1,18 @@
 import { parseArgs } from 'node:util';
+import { deflateSync } from 'node:zlib';
 import type { Store } from '@meng/core';
 import { quotaKeyOf } from '@meng/core/accounts';
-import type { Answer, DictionaryEntry, Entity, IgnoreRule, LemmaKey, Lookup, LookupId, PageRef, Rev, Timestamp, UserId, Word, WordKey } from '@meng/domain';
-import { WORD_STATUSES, captureOf, deriveKeys, lemmaKey, newLookupId } from '@meng/domain';
+import type { StoredReport } from '@meng/core/reports';
+import type { Answer, DictionaryEntry, Entity, IgnoreRule, LemmaKey, Lookup, LookupId, PageRef, ReportDetail, ReportId, Rev, Timestamp, UserId, Word, WordKey } from '@meng/domain';
+import { REPORT_LIMITS, WORD_STATUSES, captureOf, deriveKeys, lemmaKey, newLookupId } from '@meng/domain';
 import { openSqliteStore } from '@meng/store-sqlite';
 
-/** Usage: `bun tests/reads/seed.ts --db <file> --lookups 50000 [--lemmas 8000] [--big 50000] [--answered 0.95] [--page <url> --on-page 500]`.
+/** Usage: `bun tests/reads/seed.ts --db <file> --lookups 50000 [--lemmas 8000] [--big 50000] [--answered 0.95] [--page <url> --on-page 500] [--reports 24 [--long]]`.
  *  Seeds the vault of the Google identity 'tester', the account the fake Google signs in to by default.
  *  `--big N`: N of the `--lookups` lookups belong to the word 'big'.
  *  `--answered F`: the share of lookups that have an answer.
- *  `--page <url> --on-page N`: the first N lookups are on the web page `url`. */
+ *  `--page <url> --on-page N`: the first N lookups are on the web page `url`.
+ *  `--reports N`: N reports for the admin page, from the last few days, half of them with screenshots; `--long` makes them as long as `REPORT_LIMITS` allows. */
 
 export const TESTER = { provider: 'google', subject: 'tester' } as const;
 export function testerOf(store: Store): UserId {
@@ -127,10 +130,108 @@ export function seedVault(file: string, shape: VaultShape): UserId {
   }
 }
 
+/** A small PNG that looks like a screenshot of an article: a bar, lines of text and a red mark, in the colors of `tone`. */
+export function screenshotPng(width: number, height: number, tone: number): Uint8Array {
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  const paint = (x0: number, y0: number, w: number, h: number, rgb: [number, number, number]) => {
+    for (let y = Math.max(0, y0); y < Math.min(height, y0 + h); y++) {
+      for (let x = Math.max(0, x0); x < Math.min(width, x0 + w); x++) rows.set(rgb, y * (width * 3 + 1) + 1 + x * 3);
+    }
+  };
+  paint(0, 0, width, height, [250, 247, 242]);
+  paint(0, 0, width, 36, [40 + tone * 20, 44, 52]);
+  for (let line = 0; line * 22 + 64 < height - 20; line++) paint(32, 64 + line * 22, width - 64 - ((line * 37 + tone * 53) % 160), 10, [205, 200, 192]);
+  paint(120 + tone * 40, 108, 90, 14, [200, 35, 40]);
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return new Uint8Array(Buffer.concat([signature, chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]));
+}
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+const APP: ReportDetail[] = [
+  { key: 'meng', value: '0.4.0 (Chrome Web Store)' }, { key: 'browser', value: 'Chrome 158 · macOS' }, { key: 'interface', value: 'Tiếng Việt · 1512×982' },
+];
+const SAMPLES: Array<Pick<StoredReport, 'kind' | 'message' | 'replyTo' | 'details'> & { shots: number; user: boolean }> = [
+  {
+    kind: 'bug', user: false, shots: 1, replyTo: null, message: 'Bôi đen chữ trong khung chat của Google Meet thì không thấy chấm M. Tải lại trang thì lại được.',
+    details: [{ key: 'opened_from', value: 'panel' }, ...APP, { key: 'account', value: 'Khách' }, { key: 'lookup_with', value: 'Lượt của Meng: 12 / 30' }, { key: 'errors', value: 'Không có lỗi nào trong 24 giờ qua' }],
+  },
+  {
+    kind: 'answer', user: true, shots: 0, replyTo: 'hocsinh.lop11@example.test', message: 'Chữ "bank" ở câu này là bờ sông, Meng lại giải thích là ngân hàng.',
+    details: [
+      { key: 'opened_from', value: 'panel' }, ...APP, { key: 'account', value: 'Tài khoản' }, { key: 'lookup_with', value: 'Lượt của Meng hôm nay: 41 / 1000' },
+      { key: 'word', value: 'bank' }, { key: 'word_sentence', value: 'They had a picnic on the bank of the river.' }, { key: 'meng_said', value: '**ngân hàng**: nơi gửi và vay tiền' },
+    ],
+  },
+  { kind: 'idea', user: true, shots: 0, replyTo: 'co.giao.anh@example.test', message: 'Cho mình xuất danh sách từ ra Anki được không? Lớp mình đang ôn bằng Anki.', details: [] },
+  {
+    kind: 'bug', user: true, shots: 3, replyTo: null,
+    message: 'Mở file PDF bài giảng thì trang 3 bị trắng.\nCác trang khác vẫn đọc và tra được.\n\nMình gửi kèm 3 ảnh chụp.',
+    details: [
+      { key: 'opened_from', value: 'pdf' }, ...APP, { key: 'account', value: 'Tài khoản' }, { key: 'sync', value: 'Lần cuối 09:12Z · 0 thay đổi chờ · 0 lượt tra chờ' },
+      { key: 'errors', value: '2026-12-18 08:59Z  Meng PDF  internal\n2026-12-18 09:01Z  Meng PDF  internal' },
+      { key: 'selected', value: 'photosynthesis' }, { key: 'snapped', value: 'photosynthesis' }, { key: 'sentence', value: 'Plants make food by photosynthesis.' },
+      { key: 'anchor', value: '…make food by ⟦photosynthesis⟧. They need…' }, { key: 'html', value: '<div class="textLayer"><span>Plants make food by </span><span>photosynthesis</span>' },
+      { key: 'looked_up_at', value: '2026-12-18 09:00Z' }, { key: 'page', value: 'PDF' },
+    ],
+  },
+  {
+    kind: 'bug', user: false, shots: 0, replyTo: 'ban.doc@example.test', message: '',
+    details: [{ key: 'opened_from', value: 'popup' }, ...APP, { key: 'account', value: 'Khách' }, { key: 'errors', value: '2026-12-18 07:40Z  popup  provider_unavailable' }],
+  },
+];
+
+/** Reports for the admin page, newest a few minutes ago. With `long`, each is as long as `REPORT_LIMITS` lets it be, with a word that cannot break. */
+export function seedReports(store: Store, count: number, long: boolean, now: number = Date.now()): void {
+  const next = random(0x4e90);
+  const letters = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const shots = [0, 1, 2].map((tone) => screenshotPng(640, 400, tone));
+  for (let start = 0; start < count; start += 200) {
+    store.write((tx) => {
+      for (let i = start; i < Math.min(count, start + 200); i++) {
+        const sample = SAMPLES[i % SAMPLES.length]!;
+        const id = `M-${Array.from({ length: 6 }, () => letters[Math.floor(next() * letters.length)]).join('')}` as ReportId;
+        if (tx.reports.has(id)) continue;
+        const word = 'Siêuđộtphákhôngthểngắtdòng'.repeat(12);
+        const message = long ? `${word} **${filler(10, next)}**\n${'Một câu rất dài để kiểm tra trang quản trị. '.repeat(120)}`.slice(0, REPORT_LIMITS.message) : sample.message;
+        const details = long && i < 3
+          ? Array.from({ length: REPORT_LIMITS.details }, (_, n) => ({ key: n === 0 ? 'html' : `field_${n}`, value: `${word}${'<span class="x">chữ</span>'.repeat(200)}`.slice(0, REPORT_LIMITS.detailValue) }))
+          : sample.details;
+        const images = Array.from({ length: long ? REPORT_LIMITS.images : sample.shots }, (_, n) => ({
+          type: 'image/png' as const, name: long ? `${'anh-chup-man-hinh-rat-dai-'.repeat(8)}${n + 1}.png`.slice(0, REPORT_LIMITS.imageName) : `anh-chup-${n + 1}.png`, bytes: shots[n % shots.length]!,
+        }));
+        const bytes = 256 + JSON.stringify([sample.kind, message, sample.replyTo, details]).length + images.reduce((sum, image) => sum + image.bytes.length, 0);
+        const at = (now - 4 * 60_000 - i * 3 * 3_600_000 - Math.floor(next() * 3_600_000)) as Timestamp;
+        tx.reports.add({ id, at, sender: sample.user ? 'u:seed' : `g:seed-${i}`, kind: sample.kind, message, replyTo: sample.replyTo, details, images }, bytes);
+      }
+    });
+  }
+}
+
 if (import.meta.main) {
   const { values } = parseArgs({ options: {
     db: { type: 'string' }, lookups: { type: 'string', default: '50000' }, lemmas: { type: 'string' }, big: { type: 'string', default: '0' }, answered: { type: 'string', default: '0.95' },
-    page: { type: 'string' }, 'on-page': { type: 'string', default: '0' },
+    page: { type: 'string' }, 'on-page': { type: 'string', default: '0' }, reports: { type: 'string', default: '0' }, long: { type: 'boolean', default: false },
   } });
   if (values.db === undefined) throw new Error('usage: bun tests/reads/seed.ts --db <file> --lookups 50000 [--lemmas 8000] [--big 50000] [--answered 0.95]');
   const lookups = Number(values.lookups);
@@ -141,5 +242,10 @@ if (import.meta.main) {
   const answered = Number(values.answered);
   const onPage = values.page === undefined ? undefined : { url: values.page, lookups: Number(values['on-page']) };
   const user = seedVault(values.db, { lookups, lemmas, big, answered, ...(onPage === undefined ? {} : { onPage }) });
+  const reports = Number(values.reports);
+  if (reports > 0) {
+    const store = openSqliteStore(values.db);
+    try { seedReports(store, reports, values.long); } finally { store.close(); }
+  }
   console.log(JSON.stringify({ db: values.db, user, lookups, lemmas, big, answered, onPage, ms: Math.round(performance.now() - started) }));
 }

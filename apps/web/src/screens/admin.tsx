@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Globe, Puzzle, RefreshCw } from 'lucide-react';
+import { ChartColumn, Globe, MessageSquareWarning, Puzzle, RefreshCw } from 'lucide-react';
 import type { AdminBucket, AdminOverview, AdminRange, AdminUser, Timestamp } from '@meng/domain';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { Button } from '@meng/ui/components/button';
 import { Spinner } from '@meng/ui/components/spinner';
-import { ErrorNote, PagedFooter } from '../show.tsx';
+import { ErrorNote, PagedFooter, agoText } from '../show.tsx';
 import { useT } from '../locale.tsx';
 import { useFail, usePaged, useWeb } from '../use.ts';
+import type { AdminView } from '../route.ts';
+import { hrefOf } from '../route.ts';
+import { AdminReports } from './admin-reports.tsx';
 
 const RANGES: Array<{ range: AdminRange; label: MessageKey }> = [
   { range: 'day', label: 'admin.range.day' }, { range: 'week', label: 'admin.range.week' }, { range: 'month', label: 'admin.range.month' },
@@ -17,7 +20,35 @@ const DAY_MS = 86_400_000;
 const USERS = 'bg-red-deep';
 const GUESTS = 'bg-[#d9a21b]';
 
-export function AdminScreen() {
+/** Two tabs: the numbers of the instance, and the reports people sent from the extension. */
+export function AdminScreen({ view }: { view: AdminView }) {
+  const t = useT();
+  return (
+    <section data-meng-screen="admin" data-meng-admin-tab={view.tab} className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3">
+        <h1 className="text-xl font-extrabold">{t('admin.title')}</h1>
+        <nav className="flex gap-1" aria-label={t('admin.tabsLabel')}>
+          {TABS.map(({ tab, label, icon: Icon }) => (
+            <a
+              key={tab} href={hrefOf(tab === 'numbers' ? { screen: 'admin', tab } : { screen: 'admin', tab, report: null })}
+              aria-current={view.tab === tab ? 'page' : undefined} data-meng-admin-nav={tab}
+              className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-bold whitespace-nowrap text-ink-soft transition-colors pointer-coarse:h-11 hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink"
+            >
+              <Icon className="size-4" aria-hidden />{t(label)}
+            </a>
+          ))}
+        </nav>
+      </div>
+      {view.tab === 'numbers' ? <Numbers /> : <AdminReports open={view.report} />}
+    </section>
+  );
+}
+const TABS: Array<{ tab: AdminView['tab']; label: MessageKey; icon: typeof ChartColumn }> = [
+  { tab: 'numbers', label: 'admin.tab.numbers', icon: ChartColumn },
+  { tab: 'reports', label: 'admin.tab.reports', icon: MessageSquareWarning },
+];
+
+function Numbers() {
   const { meng } = useWeb();
   const t = useT();
   const fail = useFail();
@@ -39,15 +70,12 @@ export function AdminScreen() {
   const shown = overview?.range === range ? overview : null;
 
   return (
-    <section data-meng-screen="admin" className="flex flex-col gap-6">
+    <>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-extrabold">{t('admin.title')}</h1>
-          <p className="text-sm text-ink-soft">
-            {t('admin.subtitle')}
-            {shown !== null && <> · {t('admin.updated', { time: clock(t, shown.now) })}</>}
-          </p>
-        </div>
+        <p className="text-sm text-ink-soft">
+          {t('admin.subtitle')}
+          {shown !== null && <> · {t('admin.updated', { time: clock(t, shown.now) })}</>}
+        </p>
         <div className="flex items-center gap-2">
           <Segmented value={range} onChange={setRange} />
           <Button variant="ghost" size="icon" aria-label={t('admin.refresh')} title={t('admin.refresh')} onClick={() => setTurn((value) => value + 1)} data-meng-refresh>
@@ -67,7 +95,7 @@ export function AdminScreen() {
       <p className="text-xs text-ink-muted" data-meng-admin-note>
         {t('admin.note', { start: clock(t, (Math.floor(Date.now() / DAY_MS) * DAY_MS) as Timestamp) })} {t('admin.noteOwnKey')}
       </p>
-    </section>
+    </>
   );
 }
 
@@ -339,13 +367,7 @@ function tipText(t: Translate, n: (value: number) => string, overview: AdminOver
     t('admin.tip.guests', { lookups: n(bucket.lookups.guests), people: n(bucket.people.guests) }),
   ].join('. ');
 }
-function ago(t: Translate, at: Timestamp, now: Timestamp | undefined): string {
-  const format = new Intl.RelativeTimeFormat(tag(t), { numeric: 'auto' });
-  const seconds = Math.round((at - (now ?? Date.now())) / 1000);
-  const steps: Array<[Intl.RelativeTimeFormatUnit, number]> = [['day', 86_400], ['hour', 3_600], ['minute', 60]];
-  for (const [unit, size] of steps) if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
-  return t('admin.user.justNow');
-}
+const ago = (t: Translate, at: Timestamp, now: Timestamp | undefined): string => agoText(t, at, now);
 /** The top of the scale: 1, 2 or 5 times a power of ten, so the middle line falls on a round number. */
 function niceTop(max: number): number {
   if (max <= 2) return 2;
