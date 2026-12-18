@@ -247,8 +247,8 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
     const prefs = host.prefs();
     const track = host.track();
     const state = host.state();
-    const head = el('div', 'head', el('span', 'badge', icon('m', 16)), el('span', 'name', t('video.button')), toggle(t('videoPanel.switch'), prefs.on, () => host.save({ on: !prefs.on })));
-    if (!prefs.on) return [head, note(t('videoPanel.original'))];
+    const head = el('div', 'head', el('span', 'badge', icon('m', 16)), el('span', 'name', t('video.button')), toggle(t('videoPanel.switch'), prefs.meng, () => host.save({ meng: !prefs.meng })));
+    if (!prefs.meng) return [head, note(t('videoPanel.original'))];
     const dots = el('span', 'dots');
     VIDEO_SIZES.forEach((_, at) => dots.append(el('span', at <= prefs.size ? 'on' : '')));
     const step = (by: -1 | 1): HTMLButtonElement => {
@@ -325,7 +325,7 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
     return [title(t('videoPanel.zone.about'), back('main')), sources, ...(flag === null ? [] : [flag]), note(t('videoPanel.about.note'))];
   };
   const reportLines = (sentence: PanelSentence): Array<{ key: string; label: string; value: string }> => [
-    { key: 'video', label: t('videoPanel.report.fact.video'), value: `youtu.be/${host.videoId}` },
+    { key: 'video', label: t('videoPanel.report.fact.video'), value: `https://www.youtube.com/watch?v=${host.videoId}&t=${Math.floor(sentence.from / 1000)}s` },
     { key: 'time', label: t('videoPanel.report.fact.time'), value: t('videoPanel.report.timeRange', { from: clock(sentence.from), to: clock(sentence.to) }) },
     { key: 'english', label: t('videoPanel.report.fact.english'), value: sentence.english },
     { key: 'vietnamese', label: t('videoPanel.report.fact.vietnamese'), value: sentence.vietnamese },
@@ -340,8 +340,7 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
     const details = [
       { key: 'surface', value: 'youtube_subtitles' },
       { key: 'problem', value: kind },
-      ...reportLines(mine.sentence).filter((line) => line.key !== 'video').map(({ key, value }) => ({ key, value })),
-      { key: 'video', value: `https://www.youtube.com/watch?v=${host.videoId}&t=${Math.floor(mine.sentence.from / 1000)}s` },
+      ...reportLines(mine.sentence).map(({ key, value }) => ({ key, value })),
       { key: 'meng', value: chrome.runtime.getManifest().version },
     ];
     host.ask<ReportReceipt>({ type: 'video_report', message: t('videoPanel.report.message', { kind: t(`videoPanel.report.kind.${kind}`) }), details }).then((receipt) => {

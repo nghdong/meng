@@ -68,9 +68,17 @@ export interface Surfaced extends Channel {
   places(): Array<{ lookupId: string; text: string; meaning: string | null; range: Range }>;
   /** Opens the card of a looked-up place, as a hover would, and keeps it open until a click elsewhere. False when the place is not drawn. */
   openPlace(lookupId: string): boolean;
-  /** The host's text moved under a still pointer: the card follows its word, and the place under the pointer is read again. */
+  /** The host's text moved under a still pointer: the card follows its word. The pointer did not move, so the card stays open. */
   moved(): void;
 }
+
+/** Whether two places sit on one line of text: their boxes overlap by more than half the height of the shorter. */
+export const sameLine = (a: Pick<Range, 'getBoundingClientRect'>, b: Pick<Range, 'getBoundingClientRect'>): boolean => {
+  const one = a.getBoundingClientRect();
+  const two = b.getBoundingClientRect();
+  const overlap = Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top);
+  return overlap > Math.min(one.height, two.height) / 2;
+};
 
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
 const typing = (target: EventTarget | null): boolean =>
@@ -471,8 +479,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopClosing();
       return;
     }
-    // From one card of a looked-up place to the next place, the card follows at once: only the first card waits for the pointer to rest.
-    if (hit !== null && shown !== null && shown.capture === null && !quiet()) {
+    // From one card of a looked-up place to the next place on the same line, the card follows at once: only the first card waits for the pointer to rest.
+    // A place on another line keeps the wait, because the pointer crosses those lines on its way to the card.
+    if (hit !== null && shown !== null && shown.capture === null && !quiet() && sameLine(shown.anchor, hit.range)) {
       stopOpening();
       stopClosing();
       shown = { capture: null, lookupId: hit.mark.lookupId, anchor: hit.range, range: hit.range };
@@ -539,10 +548,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       lightUp();
       return true;
     },
-    moved: () => {
-      popup.follow();
-      check(null);
-    },
+    moved: () => popup.follow(),
     lookUpNow: (): boolean => {
       const now = read();
       if (now === null) return false;

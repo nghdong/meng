@@ -17,22 +17,23 @@ export type VideoBackground = 'dark' | 'soft' | 'none';
 /** The four steps of the subtitle's size (Nhỏ, Vừa, Lớn, Rất lớn), as shares of the size YouTube itself gives captions on a player of that size. */
 export const VIDEO_SIZES = [0.65, 0.78, 0.9, 1] as const;
 /** Meng's subtitles on YouTube. They show when the video's own captions are on (its CC button or the C key): Meng never turns captions on or off itself
- *  (Đông, 18/12/2026). `on`: Meng's subtitles in place of YouTube's own captions. `size`: an index into `VIDEO_SIZES`. `hoverPause`: a pointer that rests on the
+ *  (Đông, 18/12/2026). `meng`: Meng's subtitles in place of YouTube's own captions. It is not named `on`, which meant
+ *  "subtitles turned on with M" before (off by default), so a stored `on: false` from then is not read as the reader choosing YouTube's captions. `size`: an index into `VIDEO_SIZES`. `hoverPause`: a pointer that rests on the
  *  subtitle pauses the video; off, the video plays on and the sentence under the pointer stays put. `replay`: closing a lookup's card plays its sentence again. */
-export interface VideoPrefs { on: boolean; vietnamese: VietnameseMode; view: VideoView; size: number; hoverPause: boolean; background: VideoBackground; replay: boolean }
+export interface VideoPrefs { meng: boolean; vietnamese: VietnameseMode; view: VideoView; size: number; hoverPause: boolean; background: VideoBackground; replay: boolean }
 /** The Vietnamese shows only while the video is paused, so the ear and the eye stay on the English. A sentence shows whole: Meng is for learners, who read the
  *  sentence to follow it (Đông, 18/12/2026). The size is "Vừa": a whole sentence at film size was too big (Đông, 18/12/2026). */
-export const DEFAULT_VIDEO_PREFS: VideoPrefs = { on: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true };
+export const DEFAULT_VIDEO_PREFS: VideoPrefs = { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true };
 const VIETNAMESE_MODES: readonly unknown[] = ['paused', 'always', 'off'] satisfies VietnameseMode[];
 const VIDEO_VIEWS: readonly unknown[] = ['sentence', 'short'] satisfies VideoView[];
 const VIDEO_BACKGROUNDS: readonly unknown[] = ['dark', 'soft', 'none'] satisfies VideoBackground[];
 /** The one reading of `VideoPrefs`, on both sides of a message: prefs stored by an older version lack a field, and a newer one may write a value this one does not
  *  know. Each falls back to its default. */
 export const videoPrefsOf = (stored: unknown): VideoPrefs => {
-  const { on, vietnamese, view, size, hoverPause, background, replay } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
+  const { meng, vietnamese, view, size, hoverPause, background, replay } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
   const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
   return {
-    on: flag(on, DEFAULT_VIDEO_PREFS.on),
+    meng: flag(meng, DEFAULT_VIDEO_PREFS.meng),
     vietnamese: VIETNAMESE_MODES.includes(vietnamese) ? vietnamese as VietnameseMode : DEFAULT_VIDEO_PREFS.vietnamese,
     view: VIDEO_VIEWS.includes(view) ? view as VideoView : DEFAULT_VIDEO_PREFS.view,
     size: typeof size === 'number' && Number.isInteger(size) && size >= 0 && size < VIDEO_SIZES.length ? size : DEFAULT_VIDEO_PREFS.size,

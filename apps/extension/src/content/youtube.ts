@@ -28,7 +28,7 @@ const MORE = 'meng-yt-more';
 const DARK = 'rgba(8, 8, 8, .78)';
 /** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size. */
 const PAGE_CSS = `
-#movie_player.meng-yt-on .ytp-caption-window-container { display: none !important; }
+#movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
 .meng-yt-box { position: absolute; left: 50%; bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content; max-width: 94%;
@@ -538,6 +538,10 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   /** Whether the video's own captions are on, by its CC button: Meng's subtitles show only then. */
   const ccOn = (): boolean => ccButton()?.getAttribute('aria-pressed') === 'true';
   let cc = ccOn();
+  /** Meng is pressing CC off and on itself: the watcher does not read those presses as the reader's. */
+  let pressing = false;
+  /** The videos whose CC Meng pressed once already: it presses at most once a video, so a player that never asks again cannot make CC blink. */
+  const pressedFor = new Set<string>();
   let panel: Panel | null = null;
   let panelOpen = false;
   let loadingPanel: Promise<Panel> | null = null;
@@ -653,10 +657,24 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     if (!live()) return null;
     if (heard !== null && heard !== '') return heard;
     const switcher = ccButton();
-    if (switcher === null || !ccOn()) return null;
-    switcher.click();
-    await sleep(150);
-    if (!ccOn()) switcher.click();
+    if (switcher === null || !ccOn() || pressedFor.has(id)) return null;
+    pressedFor.add(id);
+    pressing = true;
+    player.classList.add('meng-yt-quiet');
+    try {
+      switcher.click();
+      await sleep(150);
+      if (!ccOn()) switcher.click();
+      await until(() => ccOn() || null, 1000, 50);
+    } finally {
+      pressing = false;
+      player.classList.remove('meng-yt-quiet');
+    }
+    // The reader may have pressed CC in the meantime: their last press counts.
+    if (ccOn() !== cc) {
+      cc = ccOn();
+      apply();
+    }
     const found = await until(() => (live() ? requests.get(id) : ''), 6000, 100);
     return found === null || found === '' ? null : found;
   };
@@ -757,7 +775,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   /** Meng's subtitles show while the video's own captions are on and the reader has not chosen YouTube's original captions in the panel. */
   const apply = (): void => {
-    const wanted = prefs.on && cc;
+    const wanted = prefs.meng && cc;
     if (wanted && (state === 'off' || state === 'none')) void enable();
     else if (!wanted && state !== 'off') disable();
     measure();
@@ -773,6 +791,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   // The CC button says whether the captions are on: YouTube sets its `aria-pressed` for the button, the C key and its own menu alike. It is drawn again at times,
   // so the whole row of controls is watched.
   const ccWatch = new MutationObserver(() => {
+    if (pressing) return;
     const now = ccOn();
     if (now === cc) return;
     cc = now;

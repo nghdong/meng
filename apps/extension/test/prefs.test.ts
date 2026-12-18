@@ -7,14 +7,14 @@ import { DEFAULT_EXTENSION_PREFS, DEFAULT_VIDEO_PREFS, M_TIPS, PDF_HINTS, byokOf
 import { videoPrefsOf as videoPrefsOfMessage } from '../src/protocol.ts';
 
 test('Meng has one look: a UI style stored by an older version is dropped when read, and Options names no style', () => {
-  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
+  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
   assert.deepEqual(extensionPrefsOf({ uiStyle: 'neon' } as Partial<typeof DEFAULT_EXTENSION_PREFS>), DEFAULT_EXTENSION_PREFS, 'written by a newer version');
   for (const messages of Object.values(MESSAGES)) assert.deepEqual(Object.keys(messages).filter((key) => key.startsWith('style.') || key.startsWith('options.style')), []);
 });
 
 test('the "underline every place" switch is gone: a value stored by an older version is dropped when read', () => {
   const stored = { underlineAll: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>;
-  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
+  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
 });
 
 test('the interface language is Vietnamese on a new device, the stored choice is kept, and an unknown one falls back', () => {
@@ -59,11 +59,13 @@ test('the popup pins Explanation on a new device, keeps a stored pin or no pin, 
 });
 
 test('Meng\'s subtitles on YouTube follow the video\'s captions, show whole sentences at the "Vừa" size, with the Vietnamese only while paused; a stored choice is kept and an unknown one falls back', () => {
-  assert.deepEqual(DEFAULT_EXTENSION_PREFS.video, { on: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true });
+  assert.deepEqual(DEFAULT_EXTENSION_PREFS.video, { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true });
   assert.deepEqual(extensionPrefsOf({ snapToWord: true }).video, DEFAULT_VIDEO_PREFS, 'prefs stored before the subtitles existed');
-  assert.deepEqual(extensionPrefsOf({ video: { on: false, vietnamese: 'always' } as never }).video, { ...DEFAULT_VIDEO_PREFS, on: false, vietnamese: 'always' }, 'stored before the view existed');
+  assert.deepEqual(extensionPrefsOf({ video: { on: false, vietnamese: 'always' } as never }).video, { ...DEFAULT_VIDEO_PREFS, vietnamese: 'always' },
+    'stored when M turned the subtitles on: `on: false` meant "not pressed yet", not "YouTube\'s captions", so Meng\'s subtitles are on');
+  assert.equal(extensionPrefsOf({ video: { ...DEFAULT_VIDEO_PREFS, meng: false } }).video.meng, false, 'the reader chose YouTube\'s own captions');
   assert.deepEqual(extensionPrefsOf({ video: { ...DEFAULT_VIDEO_PREFS, vietnamese: 'off', view: 'short', size: 3, hoverPause: false, background: 'none', replay: false } }).video,
-    { on: true, vietnamese: 'off', view: 'short', size: 3, hoverPause: false, background: 'none', replay: false });
+    { meng: true, vietnamese: 'off', view: 'short', size: 3, hoverPause: false, background: 'none', replay: false });
   assert.deepEqual(videoPrefsOf({ on: 'yes', vietnamese: 'karaoke', view: 'karaoke', size: 9, hoverPause: 1, background: 'blur', replay: 'no', extra: 1 }), DEFAULT_VIDEO_PREFS, 'sent by a page, or written by a newer version');
   assert.deepEqual(videoPrefsOf({ size: 1.5 }).size, DEFAULT_VIDEO_PREFS.size, 'a size between two steps');
   assert.deepEqual(videoPrefsOf(null), DEFAULT_VIDEO_PREFS);
