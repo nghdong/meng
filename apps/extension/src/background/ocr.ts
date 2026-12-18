@@ -68,21 +68,25 @@ export function createOcr(): OcrPort & { command(tabId: number): void; menu(tabI
     intend(sender, panel) {
       if (sender.tabId === null) return;
       intent = { tabId: sender.tabId, frameId: sender.frameId ?? 0, page: sender.page, panel, at: Date.now() };
-      // The panel is already open; what is left is the page's part, unless that part was the panel.
+      // The panel is already open and the top frame already asked; what is left is the part of a frame below it, unless that part was the panel.
       if (early !== null && early.tabId === sender.tabId && Date.now() - early.at < LATE_MS) {
         early = null;
         const late = intent;
         intent = null;
-        if (!panel) forward(late.tabId, late);
+        if (!panel && late.frameId !== 0 && !late.page) forward(late.tabId, late);
       }
     },
     command(tabId) {
       const fresh = freshIntent(intent, tabId, Date.now());
       intent = null;
-      // With no word from the page (a page Meng does not run on, or the page's message still on its way), Alt+M opens the side panel as it always did.
+      // With no word from the page (a page Meng does not run on, the keyboard in the side panel, or the page's message still on its way), Alt+M opens the
+      // side panel as it always did, and the top frame answers from where the pointer rests: it reads the image there or shows the images it can read.
       if (fresh === null || fresh.panel) chrome.sidePanel.open({ tabId }).catch(() => {});
       early = fresh === null ? { tabId, at: Date.now() } : null;
-      if (fresh !== null) forward(tabId, fresh);
+      if (fresh !== null) return forward(tabId, fresh);
+      grant = { tabId, at: Date.now() };
+      const notice: ShortcutNotice = { type: 'alt_m', tabId, blind: true };
+      chrome.tabs.sendMessage(tabId, notice, { frameId: 0 }).catch(() => {});
     },
     menu(tabId) {
       grant = { tabId, at: Date.now() };

@@ -1,0 +1,406 @@
+import { PAGE_STYLE } from '@meng/ui/themes';
+import { mount } from './float.ts';
+import { ours } from './images.ts';
+
+/** What Meng shows on one image: reading it, its text ready to pick (`fresh`: just read, so its bar opens by itself for a moment), or a red dot on an image it
+ *  can read, until a time or while the pointer is on the image. `rest` marks an image read only in part whose other part now shows: a red dot to read the rest
+ *  sits at the edge of the part read, a fraction of the image's height. */
+export type Mark =
+  | { kind: 'reading' }
+  | { kind: 'ready'; count: number; partial: boolean; fresh: boolean; rest?: number }
+  | { kind: 'dot'; until: number | 'hover' };
+
+export interface ReadingTexts {
+  busy: string;
+  stop: string;
+  words(count: number): string;
+  partial: string;
+  finish: string;
+  readThis: string;
+  readRest: string;
+}
+export interface ReadingHost {
+  texts(): ReadingTexts;
+  /** Thôi on an image being read. */
+  stop(image: Element): void;
+  /** Xong on a reading frame. */
+  done(image: Element): void;
+  /** A click on an image's red dot. */
+  read(image: Element): void;
+  /** Whether the reader has words of this image picked: its frame stays bright. */
+  picking(image: Element): boolean;
+}
+export interface ReadingUi {
+  set(image: Element, mark: Mark | null): void;
+  get(image: Element): Mark | null;
+  images(): Element[];
+  /** A note at the pointer, or at the top right of the window with no pointer on the page, until `ms` pass, a press elsewhere, or Esc. */
+  chip(at: { x: number; y: number } | null, title: string, text: string, button: { label: string; run(): void } | null, ms: number): void;
+  /** Takes away the note and the dots: what Esc closes once no frame is open. The answer is whether anything was shown. */
+  quiet(): boolean;
+  /** The red M at the pointer that answers Alt+M at once, whatever comes next. The pointer is taken to rest there until it moves. */
+  ack(x: number, y: number): void;
+  /** Hides everything for a moment, or shows it again: nothing of Meng's may be in a picture of the tab. */
+  veil(hidden: boolean): void;
+  /** Takes everything away, as when the page moves to another address. */
+  clear(): void;
+}
+
+/** The bar of a frame stays open this long after its image is read, and closes this long after the pointer leaves it. */
+export const FRESH_MS = 2_600;
+const LEAVE_MS = 380;
+/** The M sits this far inside the top right corner of the image, the bar's edge 5 px from it: text in images starts at the top left, and the chim Lạc stands
+ *  at the bottom left. Nothing of a frame sits outside its image, so no text of the page is covered. */
+const PIN = 5;
+const TAB = 30;
+const CHIP = { width: 292, height: 150, gap: 14 };
+
+const SHEET = `
+:host { all: initial; }
+* { box-sizing: border-box; }
+button { all: unset; box-sizing: border-box; cursor: pointer; }
+button:focus-visible { outline: 2px solid ${PAGE_STYLE.foreground}; outline-offset: 2px; }
+.ring { position: fixed; pointer-events: none; border-radius: 5px; box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(20, 20, 22, 0.62), 0 10px 30px rgba(20, 20, 22, 0.2);
+  animation: meng-in 180ms ease-out; transition: box-shadow 220ms ease-out; }
+.ring.rest { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.92), 0 0 0 2px rgba(20, 20, 22, 0.3), 0 0 0 rgba(20, 20, 22, 0); }
+.tab, .label { position: fixed; translate: -100% 0; display: flex; flex-direction: row-reverse; align-items: center; height: ${TAB}px; border: 1px solid ${PAGE_STYLE.border};
+  border-radius: ${PAGE_STYLE.controlRadius}; background: ${PAGE_STYLE.background}; box-shadow: ${PAGE_STYLE.shadow}; color: ${PAGE_STYLE.foreground};
+  font: 500 13px/1 ${PAGE_STYLE.font}; white-space: nowrap; animation: meng-in 180ms ease-out; }
+.tab { gap: 8px; padding: 0 5px 0 10px; }
+.label { gap: 7px; padding: 0 9px 0 11px; font-weight: 700; transition: background-color 160ms ease-out; }
+.label:hover { background: ${PAGE_STYLE.hover}; }
+.tab.min, .label.min, .label.min:hover { width: ${TAB}px; padding: 0; gap: 0; justify-content: center; border-color: transparent; background: none; box-shadow: none; }
+.tab.min > :not(.m), .label.min > :not(.dot) { display: none; }
+.m { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: ${PAGE_STYLE.primary}; color: ${PAGE_STYLE.primaryForeground};
+  font: 800 10px/1 ${PAGE_STYLE.font}; }
+.tab.min .m { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); }
+.tab.busy .m { animation: meng-busy 1s ease-in-out infinite; }
+.tab b { font-weight: 700; }
+.tab .mu { color: ${PAGE_STYLE.faintForeground}; font-weight: 500; }
+.x { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: 6px; background: ${PAGE_STYLE.muted};
+  font: 700 12px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
+.x:hover { background: ${PAGE_STYLE.mutedHover}; }
+.kc { padding: 0 4px; border: 1px solid ${PAGE_STYLE.border}; border-radius: 4px; background: #fff; font: 600 10px/13px ${PAGE_STYLE.font}; }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(20, 20, 22, 0.12); }
+.label.min .dot { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); animation: meng-pulse 1.1s ease-out 2; }
+.chip { position: fixed; width: ${CHIP.width}px; padding: 10px 12px 11px; border: 1px solid ${PAGE_STYLE.border}; border-radius: 10px; background: ${PAGE_STYLE.background};
+  box-shadow: ${PAGE_STYLE.shadow}; color: ${PAGE_STYLE.foreground}; font: 13.5px/19px ${PAGE_STYLE.font}; animation: meng-up 180ms ease-out; }
+.chip b { display: block; font-weight: 700; }
+.chip span { color: ${PAGE_STYLE.mutedForeground}; }
+.chip button { display: inline-flex; align-items: center; height: 28px; margin-top: 8px; padding: 0 11px; border-radius: ${PAGE_STYLE.controlRadius}; background: ${PAGE_STYLE.muted};
+  font: 700 13px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
+.chip button:hover { background: ${PAGE_STYLE.mutedHover}; }
+.ack { position: fixed; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff;
+  pointer-events: none; animation: meng-ackout 800ms ease-out forwards; }
+.ack::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid ${PAGE_STYLE.primary}; animation: meng-ring 650ms ease-out forwards; }
+[hidden] { display: none !important; }
+@keyframes meng-in { from { opacity: 0; } }
+@keyframes meng-up { from { opacity: 0; translate: 0 4px; } }
+@keyframes meng-busy { 50% { opacity: 0.5; } }
+@keyframes meng-pulse { from { box-shadow: 0 0 0 1.5px #fff, 0 0 0 2px rgba(198, 42, 26, 0.55); } to { box-shadow: 0 0 0 1.5px #fff, 0 0 0 10px rgba(198, 42, 26, 0); } }
+@keyframes meng-ring { to { inset: -18px; opacity: 0; } }
+@keyframes meng-ackout { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ring, .tab, .label, .label .dot, .tab .m, .chip { animation: none !important; }
+  .ring { transition: none; }
+  .ack { animation: meng-ackout 800ms steps(1, end) forwards; }
+  .ack::after { animation: none; inset: -9px; opacity: 0.45; }
+}`;
+
+/** The page sees none of these presses: inside its frame an image is Meng's, and a site that closes its lightbox on a click outside the picture must not see
+ *  a click on Meng's bar as one. */
+const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu'];
+
+interface Item { image: Element; mark: Mark; ring: HTMLDivElement | null; tab: HTMLDivElement | null; label: HTMLButtonElement | null; openUntil: number; over: boolean; leaving: ReturnType<typeof setTimeout> | null }
+
+/** The reading frames, red dots and notes Meng draws over images, in a closed shadow root of their own: a ring around each image Meng reads, with one red M
+ *  inside its top right corner, which opens into the count of words and Xong only under the pointer (Đông, 18/12/2026: show little, more on the way). */
+export function createReadingUi(host: ReadingHost): ReadingUi {
+  const holder = document.createElement('meng-root');
+  holder.dataset.mengRoot = 'reading';
+  holder.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483647; display: block;';
+  const root = holder.attachShadow({ mode: 'closed' });
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(SHEET);
+  root.adoptedStyleSheets = [sheet];
+  for (const type of STOPPED) root.addEventListener(type, (event) => event.stopPropagation());
+  const items = new Map<Element, Item>();
+  let chip: { element: HTMLDivElement; at: { x: number; y: number } | null; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** The note sits beside the pointer, inside the window, which shrinks when the side panel opens. */
+  const placeChip = (): void => {
+    if (chip === null) return;
+    const { at, element } = chip;
+    const width = document.documentElement.clientWidth || innerWidth;
+    const x = at === null ? width - CHIP.width - 16 : Math.min(Math.max(at.x + CHIP.gap, 8), width - CHIP.width - 8);
+    const y = at === null ? 16 : Math.min(Math.max(at.y + CHIP.gap + 4, 8), innerHeight - CHIP.height);
+    Object.assign(element.style, { left: `${Math.max(8, x)}px`, top: `${y}px` });
+  };
+  let pointer: { x: number; y: number } | null = null;
+
+  const show = (near: Element | null): void => mount(holder, near);
+  const remove = (item: Item): void => {
+    item.ring?.remove();
+    item.tab?.remove();
+    item.label?.remove();
+    if (item.leaving !== null) clearTimeout(item.leaving);
+    items.delete(item.image);
+  };
+  const hover = (item: Item, over: boolean): void => {
+    if (item.leaving !== null) clearTimeout(item.leaving);
+    item.leaving = null;
+    if (over) {
+      item.over = true;
+      draw(item);
+      return;
+    }
+    item.leaving = setTimeout(() => {
+      item.leaving = null;
+      item.over = false;
+      if (item.mark.kind === 'dot' && item.mark.until === 'hover' && !within(item)) remove(item);
+      else draw(item);
+    }, LEAVE_MS);
+  };
+  const button = (text: string, run: () => void, key?: string): HTMLButtonElement => {
+    const made = document.createElement('button');
+    made.className = 'x';
+    made.type = 'button';
+    made.append(text);
+    if (key !== undefined) {
+      const kc = document.createElement('span');
+      kc.className = 'kc';
+      kc.textContent = key;
+      made.append(' ', kc);
+    }
+    made.addEventListener('click', run);
+    return made;
+  };
+  /** Builds the parts of one item for its mark, then places it. */
+  const draw = (item: Item): void => {
+    const { mark, image } = item;
+    const t = host.texts();
+    const framed = mark.kind !== 'dot';
+    if (framed && item.ring === null) {
+      item.ring = document.createElement('div');
+      item.ring.className = 'ring';
+      root.prepend(item.ring);
+    }
+    if (!framed) {
+      item.ring?.remove();
+      item.ring = null;
+    }
+    if (framed) {
+      const rest = mark.kind === 'ready' ? mark.rest : undefined;
+      if (rest === undefined) {
+        item.label?.remove();
+        item.label = null;
+      } else {
+        dotOf(item, true);
+      }
+      if (item.tab === null) {
+        item.tab = document.createElement('div');
+        item.tab.addEventListener('mouseenter', () => hover(item, true));
+        item.tab.addEventListener('mouseleave', () => hover(item, false));
+        root.append(item.tab);
+      }
+      const open = item.over || Date.now() < item.openUntil;
+      item.tab.className = `tab${open ? '' : ' min'}${mark.kind === 'reading' ? ' busy' : ''}`;
+      const m = document.createElement('span');
+      m.className = 'm';
+      m.textContent = 'M';
+      const parts: Node[] = [m];
+      if (mark.kind === 'reading') {
+        const busy = document.createElement('span');
+        busy.textContent = t.busy;
+        parts.push(button(t.stop, () => host.stop(image)), busy);
+      } else {
+        const count = document.createElement('span');
+        const words = document.createElement('b');
+        words.textContent = t.words(mark.count);
+        count.append(words);
+        if (mark.partial) {
+          const note = document.createElement('span');
+          note.className = 'mu';
+          note.textContent = ` · ${t.partial}`;
+          count.append(note);
+        }
+        parts.push(button(t.finish, () => host.done(image), 'Esc'), count);
+      }
+      item.tab.replaceChildren(...parts);
+      item.tab.setAttribute('aria-label', mark.kind === 'reading' ? t.busy : t.words(mark.count));
+    } else {
+      item.tab?.remove();
+      item.tab = null;
+      dotOf(item, false);
+    }
+    place(item);
+  };
+  /** The red dot of an image not read yet, or of the part of one not read yet (`rest`), which opens into its words under the pointer. */
+  const dotOf = (item: Item, rest: boolean): void => {
+    const t = host.texts();
+    if (item.label === null) {
+      const label = document.createElement('button');
+      label.type = 'button';
+      label.addEventListener('mouseenter', () => {
+        label.classList.remove('min');
+        if (!rest) hover(item, true);
+      });
+      label.addEventListener('mouseleave', () => {
+        label.classList.add('min');
+        if (!rest) hover(item, false);
+      });
+      label.addEventListener('click', () => host.read(item.image));
+      item.label = label;
+      root.append(label);
+    }
+    const text = rest ? t.readRest : t.readThis;
+    item.label.className = `label${!rest && item.over ? '' : ' min'}`;
+    item.label.setAttribute('aria-label', text);
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    const words = document.createElement('span');
+    words.textContent = text;
+    item.label.replaceChildren(dot, words);
+  };
+
+  /** Whether the page draws something else over the image at a point: its menu, its dialog, its lightbox. What belongs to the image's own card, such as a
+   *  caption or a gradient laid on it, shares an ancestor with the image a few levels up, below `<body>`. */
+  const coveredAt = (image: Element, x: number, y: number): boolean => {
+    const top = document.elementsFromPoint(x, y).find((element) => !ours(element));
+    if (top === undefined || top === image || image.contains(top) || top.contains(image)) return false;
+    let near: Element | null = image.parentElement;
+    for (let up = 0; up < 3 && near !== null && near !== document.body; up++, near = near.parentElement) if (near.contains(top)) return false;
+    return true;
+  };
+  const within = (item: Item): boolean => {
+    if (pointer === null || !item.image.isConnected) return false;
+    const rect = item.image.getBoundingClientRect();
+    return pointer.x >= rect.left && pointer.x <= rect.right && pointer.y >= rect.top && pointer.y <= rect.bottom;
+  };
+  /** Each part goes on its image's box, cut to the window: the M stays in the corner that shows. */
+  const place = (item: Item): void => {
+    const rect = item.image.isConnected ? item.image.getBoundingClientRect() : null;
+    const box = rect === null ? null : { left: Math.max(rect.left, 0), top: Math.max(rect.top, 0), right: Math.min(rect.right, innerWidth), bottom: Math.min(rect.bottom, innerHeight) };
+    const shown = rect !== null && box !== null && box.right - box.left >= TAB + PIN && box.bottom - box.top >= TAB + PIN
+      && !coveredAt(item.image, Math.max(box.left, box.right - PIN - TAB / 2), box.top + PIN + TAB / 2);
+    for (const part of [item.ring, item.tab, item.label]) if (part !== null) part.hidden = !shown;
+    if (!shown || rect === null || box === null) return;
+    if (item.ring !== null) {
+      Object.assign(item.ring.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+      item.ring.classList.toggle('rest', item.mark.kind === 'ready' && !item.over && !within(item) && Date.now() >= item.openUntil && !host.picking(item.image));
+    }
+    const pin = item.tab ?? item.label;
+    if (pin !== null) Object.assign(pin.style, { left: `${box.right - PIN}px`, top: `${box.top + PIN}px` });
+    if (item.tab !== null && item.label !== null && item.mark.kind === 'ready' && item.mark.rest !== undefined) {
+      const edge = rect.top + item.mark.rest * rect.height - TAB / 2;
+      const top = Math.min(Math.max(edge, box.top + PIN + TAB + 8), box.bottom - PIN - TAB);
+      Object.assign(item.label.style, { left: `${box.right - PIN}px`, top: `${top}px` });
+    }
+  };
+  let placing = false;
+  const later = (): void => {
+    if (placing || items.size === 0) return;
+    placing = true;
+    requestAnimationFrame(() => {
+      placing = false;
+      const now = Date.now();
+      for (const item of [...items.values()]) {
+        const gone = item.mark.kind === 'dot' && !item.over && (item.mark.until === 'hover' ? !within(item) && item.leaving === null : now >= item.mark.until);
+        if (!item.image.isConnected || gone) remove(item);
+        else if (item.mark.kind === 'ready' && item.openUntil !== 0 && now >= item.openUntil && !item.over) {
+          item.openUntil = 0;
+          draw(item);
+        } else place(item);
+      }
+    });
+  };
+  addEventListener('resize', () => {
+    placeChip();
+    later();
+  }, { passive: true });
+  document.addEventListener('scroll', later, { capture: true, passive: true });
+  addEventListener('mousemove', (event) => {
+    pointer = { x: event.clientX, y: event.clientY };
+    later();
+  }, { capture: true, passive: true });
+  document.documentElement.addEventListener('mouseleave', () => {
+    pointer = null;
+    later();
+  });
+  setInterval(later, 500);
+
+  const hideChip = (): boolean => {
+    if (chip === null) return false;
+    clearTimeout(chip.timer);
+    chip.element.remove();
+    chip = null;
+    return true;
+  };
+  addEventListener('mousedown', (event) => { if (event.isTrusted && event.target !== holder) hideChip(); }, true);
+
+  return {
+    set(image, mark) {
+      const item = items.get(image);
+      if (mark === null) {
+        if (item !== undefined) remove(item);
+        return;
+      }
+      show(image);
+      const next: Item = item ?? { image, mark, ring: null, tab: null, label: null, openUntil: 0, over: false, leaving: null };
+      next.mark = mark;
+      if (mark.kind === 'ready' && mark.fresh) next.openUntil = Date.now() + FRESH_MS;
+      if (mark.kind === 'reading') next.openUntil = 0;
+      items.set(image, next);
+      draw(next);
+    },
+    get: (image) => items.get(image)?.mark ?? null,
+    images: () => [...items.keys()],
+    chip(at, title, text, action, ms) {
+      hideChip();
+      show(null);
+      const element = document.createElement('div');
+      element.className = 'chip';
+      element.setAttribute('role', 'status');
+      const bold = document.createElement('b');
+      bold.textContent = title;
+      const rest = document.createElement('span');
+      rest.textContent = text;
+      element.append(bold, rest);
+      if (action !== null) {
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.textContent = action.label;
+        go.addEventListener('click', () => {
+          hideChip();
+          action.run();
+        });
+        const line = document.createElement('div');
+        line.append(go);
+        element.append(line);
+      }
+      root.append(element);
+      chip = { element, at, timer: setTimeout(hideChip, ms) };
+      placeChip();
+    },
+    quiet() {
+      const dots = [...items.values()].filter((item) => item.mark.kind === 'dot');
+      for (const item of dots) remove(item);
+      return hideChip() || dots.length > 0;
+    },
+    ack(x, y) {
+      pointer = { x, y };
+      show(null);
+      const ack = document.createElement('div');
+      ack.className = 'ack';
+      Object.assign(ack.style, { left: `${x}px`, top: `${y}px` });
+      root.append(ack);
+      setTimeout(() => ack.remove(), 820);
+    },
+    veil(hidden) {
+      holder.style.visibility = hidden ? 'hidden' : 'visible';
+    },
+    clear() {
+      for (const item of [...items.values()]) remove(item);
+      hideChip();
+    },
+  };
+}

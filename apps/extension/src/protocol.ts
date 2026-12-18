@@ -6,8 +6,9 @@ import type { Locale } from '@meng/ui/i18n';
 export type PopupTab = 'explanation' | 'translation' | 'dictionary';
 /** `pinned`: the tab that stands first and opens by itself on every lookup and hover card; null shows only the word and its meaning.
  *  `mTipsLeft`: how many more times the tooltip beside the bloomed M shows; at 0 the M blooms without it.
- *  `pdfHintsLeft`: how many more times the side panel opens with the hint under its "Meng PDF" button; any answer to the hint, or opening the reader from the panel, sets it to 0. */
-export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; video: VideoPrefs }
+ *  `pdfHintsLeft`: how many more times the side panel opens with the hint under its "Meng PDF" button; any answer to the hint, or opening the reader from the panel, sets it to 0.
+ *  `ocrTipsLeft`: how many more reads of an image the chim Lạc tells how to pick its words and that the image stays on this device; at 0 it only says how many it read. */
+export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; ocrTipsLeft: number; video: VideoPrefs }
 /** When the Vietnamese of a sentence shows under Meng's subtitles on a video: only while the video is paused, always, or never. */
 export type VietnameseMode = 'paused' | 'always' | 'off';
 /** How Meng's subtitles show a sentence: whole, with the part being said bright, for a learner; or a part of at most two lines at a time, as film subtitles do. */
@@ -68,6 +69,7 @@ export type ContentRequest =
   | { type: 'relay'; to: 'top' | 'all' | number; message: unknown }
   | { type: 'open_quick' }
   | { type: 'alt_intent'; panel: boolean }
+  | { type: 'ocr_tip_shown' }
   /** `click`: the user double-clicked a word of an image on the top frame, which Chrome allows to picture only once Alt+M or the image menu opened the tab. */
   | { type: 'ocr_capture'; by?: 'click' }
   | { type: 'ocr_read'; width: number; targets: OcrTarget[] }
@@ -88,7 +90,9 @@ export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText; at?
  *  "Read the text in this image" menu, with the image's address and the frame that holds it. */
 /** An Alt+M intent older than this is not the one of the shortcut that just fired. A page refreshes its intent while Alt is held. */
 export const INTENT_MS = 3_000;
-export type ShortcutNotice = { type: 'alt_m'; tabId?: number } | { type: 'ocr_image'; src: string; frame: number };
+/** `blind`: no frame said what Alt+M would do, as when the keyboard is in the side panel: the background opened the side panel and asks the top frame to
+ *  answer from where the pointer rests on the page. */
+export type ShortcutNotice = { type: 'alt_m'; tabId?: number; blind?: boolean } | { type: 'ocr_image'; src: string; frame: number };
 
 /** What a frame below the top learns from the background when it loads: its own frame id, the page of its tab (the top frame's URL and title, which a frame
  *  from another origin cannot read), that page's marks, and the prefs. `page` and `marks` are null when Chrome does not show Meng the tab's URL. */
