@@ -10,7 +10,26 @@ const OCR_IDLE_MS = 60_000;
 const at = (file: string): string => chrome.runtime.getURL(`ocr/${file}`);
 let worker: Promise<Worker> | null = null;
 let idle: ReturnType<typeof setTimeout> | null = null;
-const port = chrome.runtime.connect({ name: 'ocr' });
+let resting = false;
+/** The background drops its end of the port each time Chrome stops its service worker, about 30 s after its last event, while this document lives on. So the
+ *  document connects again at once, which starts the service worker again: it would otherwise wait for a port that never comes, and every read after it would hang. */
+let port = connect();
+function connect(): chrome.runtime.Port {
+  const made = chrome.runtime.connect({ name: 'ocr' });
+  made.onMessage.addListener(onRead);
+  made.onDisconnect.addListener(() => {
+    if (port !== made) return;
+    port = connect();
+    // Idle while nobody listened: the background closes this document only once it hears so.
+    if (resting) post({ type: 'idle' });
+  });
+  return made;
+}
+const post = (message: unknown): void => {
+  try {
+    port.postMessage(message);
+  } catch {}
+};
 
 /** Tesseract's library starts in single-block mode, which reads a slide or a page of columns as one block: a line ran across all the columns, and a headline
  *  outside the block was lost. Automatic layout finds the columns and blocks first, as Tesseract's own command line does. */
@@ -48,18 +67,20 @@ async function readAll(image: string, width: number, targets: OcrTarget[]): Prom
 }
 
 let queue: Promise<unknown> = Promise.resolve();
-port.onMessage.addListener((message: { id: number; image: string; width: number; targets: OcrTarget[] }) => {
+function onRead(message: { id: number; image: string; width: number; targets: OcrTarget[] }): void {
   if (idle !== null) clearTimeout(idle);
+  resting = false;
   queue = queue.then(() => readAll(message.image, message.width, message.targets)).then(
-    (text) => port.postMessage({ id: message.id, text }),
-    (error: unknown) => port.postMessage({ id: message.id, error: error instanceof Error ? error.message : String(error) }),
+    (text) => post({ id: message.id, text }),
+    (error: unknown) => post({ id: message.id, error: error instanceof Error ? error.message : String(error) }),
   ).finally(() => {
     if (idle !== null) clearTimeout(idle);
     idle = setTimeout(() => {
       const closing = worker;
       worker = null;
       void closing?.then((one) => one.terminate()).catch(() => {});
-      port.postMessage({ type: 'idle' });
+      resting = true;
+      post({ type: 'idle' });
     }, OCR_IDLE_MS);
   });
-});
+}

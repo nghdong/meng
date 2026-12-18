@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LookupId, PageKey } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
-import { OCR_TARGETS, createHub, senderOf } from '../src/background/hub.ts';
-import { GRANT_MS, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
+import { createHub, senderOf } from '../src/background/hub.ts';
+import { CONNECT_MS, GRANT_MS, createOcr, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
+import { joined, mergeRead, partial, seenOf, unseen } from '../src/content/partial.ts';
 import { lettersOf } from '../src/content/images.ts';
-import { INTENT_MS } from '../src/protocol.ts';
+import { INTENT_MS, OCR_TARGETS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
 import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
 import type { OcrTarget, Reply } from '../src/protocol.ts';
@@ -110,7 +111,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
     account: { signOut: async () => ({ status }) },
   } as never;
   const hub = createHub(meng, {
-    tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {},
+    tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
     ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async (_sender, click) => { captures.push(click === true); }, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
     keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; },
@@ -118,7 +119,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
       pruned.push(pages);
       if (pages !== 'all') assert.deepEqual(await alive(pages[0]!), ['l1']);
     },
-  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } }));
+  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const frame = senderOf({ id: 'meng', frameId: 7, tab: { id: 3, windowId: 9 }, url: 'https://story.example/a.html' }, ours);
   assert.deepEqual(frame, { tabId: 3, page: false, frameId: 7, windowId: 9, tab: null });
@@ -153,4 +154,99 @@ test('Test 39: a word picked in an image leaves out the punctuation Tesseract re
   assert.equal(cut('“Hello!”'), 'Hello');
   assert.equal(cut('2025.'), '2025');
   assert.equal(cut('—'), '—', 'a word with no letter keeps its text');
+});
+
+test('Test 39: an image read in part keeps the text of the part off screen when its rest is read, and shows when its rest is worth reading', () => {
+  assert.deepEqual(seenOf({ y: -100, height: 400 }, 800), [0.25, 1], 'its top a quarter above the window');
+  assert.deepEqual(seenOf({ y: 600, height: 400 }, 800), [0, 0.5], 'its bottom half below the window');
+  assert.equal(partial([0, 1]), false);
+  assert.equal(partial([0.25, 1]), true);
+  assert.equal(unseen([0.25, 1], [0, 1]), 0.25, 'its top now shows: the dot sits at the edge of the part read');
+  assert.equal(unseen([0, 0.5], [0.1, 1]), 0.5);
+  assert.equal(unseen([0, 0.5], [0, 0.55]), null, 'a sliver more is not worth a dot');
+  assert.deepEqual(joined([0.25, 1], [0, 0.6]), [0, 1]);
+  const box = (top: number): [number, number, number, number] => [0.1, top, 0.2, 0.04];
+  const line = (text: string, top: number) => [{ box: box(top), words: [{ text, box: box(top) }] }];
+  const before = [line('Measure', 0.8)];
+  const after = [line('Legacy', 0.1), line('Measure', 0.8)];
+  assert.deepEqual(mergeRead(before, after, [0, 1]).map((lines) => lines[0]!.words[0]!.text), ['Legacy', 'Measure'], 'the new read replaces the part it covers');
+  assert.deepEqual(mergeRead(before, [line('Legacy', 0.1)], [0, 0.5]).map((lines) => lines[0]!.words[0]!.text), ['Legacy', 'Measure'], 'the part not read again stays, in order down the image');
+});
+
+test('Test 39: an Alt+M with no word from the page opens the side panel and asks the top frame to answer, and a late word from it is not acted on twice', () => {
+  const sent: Array<{ tabId: number; message: unknown; frameId: number | undefined }> = [];
+  const opened: number[] = [];
+  const saved = (globalThis as { chrome?: unknown }).chrome;
+  (globalThis as { chrome?: unknown }).chrome = {
+    sidePanel: { open: ({ tabId }: { tabId: number }) => { opened.push(tabId); return Promise.resolve(); } },
+    tabs: { sendMessage: (tabId: number, message: unknown, options?: { frameId?: number }) => { sent.push({ tabId, message, frameId: options?.frameId }); return Promise.resolve(); } },
+    runtime: { sendMessage: () => Promise.resolve() },
+  };
+  try {
+    const ocr = createOcr();
+    const top = { tabId: 3, frameId: 0, windowId: 1, page: false, tab: null } as Sender;
+    ocr.command(3);
+    assert.deepEqual(opened, [3]);
+    assert.deepEqual(sent, [{ tabId: 3, message: { type: 'alt_m', tabId: 3, blind: true }, frameId: 0 }], 'the top frame answers from where the pointer rests');
+    ocr.intend(top, false);
+    assert.equal(sent.length, 1, 'the top frame was asked already');
+    ocr.command(3);
+    ocr.intend({ ...top, frameId: 4 }, false);
+    assert.deepEqual(sent.at(-1), { tabId: 3, message: { type: 'alt_m', tabId: 3 }, frameId: 4 }, 'a frame below the top with a selection still gets its Alt+M');
+    ocr.intend(top, false);
+    const before = sent.length;
+    ocr.command(3);
+    assert.equal(opened.length, 2, 'an Alt+M the page spoke for in time opens no side panel');
+    assert.deepEqual(sent.slice(before), [{ tabId: 3, message: { type: 'alt_m', tabId: 3 }, frameId: 0 }]);
+  } finally {
+    (globalThis as { chrome?: unknown }).chrome = saved;
+  }
+});
+
+test('Test 39: a reader document left from before the service worker stopped is used once it connects again, and replaced when it does not', async () => {
+  const made: string[] = [];
+  const saved = (globalThis as { chrome?: unknown }).chrome;
+  const fakePort = () => {
+    const listeners: Array<(message: unknown) => void> = [];
+    return {
+      posted: [] as Array<{ id: number }>,
+      onMessage: { addListener: (listener: (message: unknown) => void) => listeners.push(listener) },
+      onDisconnect: { addListener: () => {} },
+      postMessage(message: { id: number }) {
+        this.posted.push(message);
+        queueMicrotask(() => { for (const listener of listeners) listener({ id: message.id, text: [] }); });
+      },
+    };
+  };
+  let ocr: ReturnType<typeof createOcr>;
+  let reconnects = true;
+  (globalThis as { chrome?: unknown }).chrome = {
+    offscreen: {
+      Reason: { WORKERS: 'WORKERS' },
+      hasDocument: async () => true,
+      closeDocument: async () => { made.push('closed'); },
+      createDocument: async () => {
+        made.push('created');
+        setTimeout(() => ocr.connect(fakePort() as unknown as chrome.runtime.Port), 0);
+      },
+    },
+    tabs: { get: async () => ({ active: true, windowId: 1 }), captureVisibleTab: async () => 'data:image/png;base64,' },
+  };
+  try {
+    const top = { tabId: 3, frameId: 0, windowId: 1, page: false, tab: null } as Sender;
+    ocr = createOcr();
+    setTimeout(() => { if (reconnects) ocr.connect(fakePort() as unknown as chrome.runtime.Port); }, 10);
+    ocr.menu(3);
+    await ocr.capture(top);
+    assert.deepEqual(await ocr.read(top, 1200, [{ x: 0, y: 0, width: 100, height: 50 }]), []);
+    assert.deepEqual(made, [], 'the document that connected again is used');
+    reconnects = false;
+    ocr = createOcr();
+    ocr.menu(3);
+    await ocr.capture(top);
+    assert.deepEqual(await ocr.read(top, 1200, [{ x: 0, y: 0, width: 100, height: 50 }]), []);
+    assert.deepEqual(made, ['closed', 'created'], `one silent past ${CONNECT_MS} ms is replaced`);
+  } finally {
+    (globalThis as { chrome?: unknown }).chrome = saved;
+  }
 });
