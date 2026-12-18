@@ -343,7 +343,7 @@ export function createApp(deps: ServerDeps): App {
       method: 'GET', path: '/v1/admin/reports/:id', access: 'session', takes: 'user', admin: true, bucket: read,
       async serve({ body }) {
         const { id } = body as Routes['GET /v1/admin/reports/{id}']['request'];
-        const report = store.read.report(id);
+        const report = store.read.reportOutline(id);
         if (report === null) throw error('not_found', 'no such report: it may have been deleted or have expired');
         return json('GET /v1/admin/reports/{id}', adminReportDetailOf(report));
       },
@@ -922,7 +922,7 @@ const shown = (text: string): string => text.replace(/[\u0000-\u0008\u000b-\u001
 function printReports(rows: ReportSummary[]): void {
   console.log(['id', 'at_utc', 'kind', 'sender', 'reply_to', 'images', 'message'].join('\t'));
   for (const row of rows) {
-    const message = shown(row.message.replace(/\s+/g, ' ').slice(0, 80));
+    const message = shown(row.excerpt.replace(/\s+/g, ' ').slice(0, 80));
     console.log([row.id, new Date(row.at).toISOString().slice(0, 16), row.kind, row.sender.slice(0, 1) === 'u' ? 'user' : 'guest', shown(row.replyTo ?? '-'), row.images, message].join('\t'));
   }
   if (rows.length === 0) console.log('no reports');

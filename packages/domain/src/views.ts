@@ -116,12 +116,12 @@ export interface AdminUser {
   lookups: number; ownKey: number; units: number; costMicroUsd: number; usedToday: number; saved: number; bytes: number; series: number[];
 }
 export interface AdminReportsQuery { cursor: string | null; limit: number }
-/** A report on the admin page. `from` says whether an account or a guest sent it, never which account, because a sender who turned the attached
- *  information off chose not to say. `excerpt`: the start of the message, at most `ADMIN_EXCERPT` code points; `images`: how many it holds. */
-export interface AdminReport { id: ReportId; at: Timestamp; kind: Open<ReportKind>; from: Open<'user' | 'guest'>; excerpt: string; replyTo: string | null; images: number }
+/** A report on the admin page. `from` says whether an account or a guest sent it, never which account, and is null when the sender left
+ *  "Tài khoản" out of the attached information. `excerpt`: the start of the message, at most `ADMIN_EXCERPT` code points; `images`: how many it holds. */
+export interface AdminReport { id: ReportId; at: Timestamp; kind: Open<ReportKind>; from: Open<'user' | 'guest'> | null; excerpt: string; replyTo: string | null; images: number }
 /** The whole report, with each image's type, name and weight; `GET /v1/admin/reports/{id}/images/{index}` carries the bytes of one. */
 export interface AdminReportDetail {
-  id: ReportId; at: Timestamp; keptUntil: Timestamp; kind: Open<ReportKind>; from: Open<'user' | 'guest'>; message: string; replyTo: string | null;
+  id: ReportId; at: Timestamp; keptUntil: Timestamp; kind: Open<ReportKind>; from: Open<'user' | 'guest'> | null; message: string; replyTo: string | null;
   details: ReportDetail[]; images: Array<{ type: Open<ReportImageType>; name: string; bytes: number }>;
 }
 /** `data`: the image's bytes in base64. */

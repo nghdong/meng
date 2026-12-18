@@ -127,7 +127,7 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9]);
 const bug: ReportDraft = {
   kind: 'bug', message: 'Bấm M thì popup không hiện', replyTo: 'ban@vidu.com',
-  details: [{ key: 'meng', value: '0.4.0 (Chrome Web Store)' }, { key: 'errors', value: '2026-11-22 10:02Z  popup  provider_unavailable' }],
+  details: [{ key: 'meng', value: '0.4.0 (Chrome Web Store)' }, { key: 'account', value: 'Khách' }, { key: 'errors', value: '2026-11-22 10:02Z  popup  provider_unavailable' }],
   images: [{ type: 'image/png', name: 'anh-1.png', data: PNG.toString('base64') }, { type: 'image/jpeg', name: 'anh 2.jpg', data: JPEG.toString('base64') }],
 };
 const idea: ReportDraft = { kind: 'idea', message: '🦆'.repeat(ADMIN_EXCERPT + 60), replyTo: null, details: [], images: [] };
@@ -162,7 +162,7 @@ describe('Test 37: the reports on the admin page', () => {
     }
   });
 
-  test('the list is newest first, says only whether an account or a guest sent each, cuts the message, and pages', async () => {
+  test('the list is newest first, says whether an account or a guest sent each only when the sender said so, cuts the message, and pages', async () => {
     const { lane, admin, guestId, bugId, ideaId } = await withReports();
     const response = await lane.send('GET', '/v1/admin/reports', { cookie: admin });
     const text = await response.text();
@@ -171,7 +171,7 @@ describe('Test 37: the reports on the admin page', () => {
     const { items, next } = JSON.parse(text) as Page<AdminReport>;
     assert.equal(next, null);
     assert.deepEqual(items.map(({ id, kind, from, images, replyTo }) => ({ id, kind, from, images, replyTo })), [
-      { id: ideaId, kind: 'idea', from: 'user', images: 0, replyTo: null },
+      { id: ideaId, kind: 'idea', from: null, images: 0, replyTo: null },
       { id: bugId, kind: 'bug', from: 'guest', images: 2, replyTo: 'ban@vidu.com' },
     ]);
     assert.equal(Array.from(items[0].excerpt).length, ADMIN_EXCERPT, 'the excerpt counts code points, so a duck is never cut in half');
@@ -184,6 +184,8 @@ describe('Test 37: the reports on the admin page', () => {
     const second = (await json(await lane.send('GET', `/v1/admin/reports?limit=1&cursor=${encodeURIComponent(first.next!)}`, { cookie: admin }))).body as unknown as Page<AdminReport>;
     assert.deepEqual(second.items.map((item) => item.id), [bugId]);
     assert.equal((await lane.send('GET', '/v1/admin/reports?cursor=x', { cookie: admin })).status, 422);
+    const ideaDetail = (await json(await lane.send('GET', `/v1/admin/reports/${ideaId}`, { cookie: admin }))).body as unknown as AdminReportDetail;
+    assert.equal(ideaDetail.from, null, 'a sender who attached nothing is neither an account nor a guest to the admin');
   });
 
   test('a report opens whole with the weight of each image, and each image comes alone as it was sent', async () => {
@@ -205,5 +207,22 @@ describe('Test 37: the reports on the admin page', () => {
     lane.now += (REPORT_LIMITS.keepDays + 1) * DAY_MS;
     lane.store.write((tx) => tx.reports.purge((lane.now - REPORT_LIMITS.keepDays * DAY_MS) as Timestamp));
     assert.equal((await lane.send('GET', `/v1/admin/reports/${bugId}`, { cookie: admin })).status, 404, 'an expired report is gone for the admin too');
+  });
+});
+
+describe('Test 37: what a report holds reaches the admin as data, never as markup', () => {
+  test('an HTML file sent as a GIF is refused; a GIF that carries HTML comes back only as base64 inside JSON', async () => {
+    const lane = openLane({ MENG_ADMIN_EMAILS: 'alice@example.com' });
+    const admin = await webSignIn(lane, 'alice');
+    const token = await guestToken(lane);
+    const html = Buffer.from('<html><script>alert(1)</script></html>');
+    const disguised = { ...bug, images: [{ type: 'image/gif' as const, name: 'cat.gif', data: html.toString('base64') }] };
+    assert.equal((await json(await lane.send('POST', '/v1/reports', { token, body: disguised }))).status, 422, 'its first bytes are not a GIF');
+    const polyglot = Buffer.concat([Buffer.from('GIF89a'), html]);
+    const sent = await json(await lane.send('POST', '/v1/reports', { token, body: { ...bug, images: [{ type: 'image/gif', name: '<img src=x onerror=alert(1)>.gif', data: polyglot.toString('base64') }] } }));
+    const response = await lane.send('GET', `/v1/admin/reports/${String(sent.body.id)}/images/0`, { cookie: admin });
+    assert.equal(response.headers.get('content-type'), 'application/json');
+    const image = (await response.json()) as AdminReportImage;
+    assert.deepEqual([image.type, image.name, Buffer.from(image.data, 'base64')], ['image/gif', '<img src=x onerror=alert(1)>.gif', polyglot]);
   });
 });

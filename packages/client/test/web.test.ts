@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
-import type { ChangeId, LemmaKey } from '@meng/domain';
+import type { ChangeId, LemmaKey, ReportId } from '@meng/domain';
 import { createWebMeng } from '@meng/client/web';
 
 type Fetch = typeof globalThis.fetch;
@@ -79,4 +79,16 @@ test('sign-in leaves for the web authorize route, and sign-out revokes the cooki
   await web.account.revokeGrant('g1' as never);
   assert.equal(sent[1].url, 'http://localhost:8787/v1/grants/g1');
   assert.equal(sent[1].init.method, 'DELETE');
+});
+
+test('an image of a report becomes a Blob of an image type only, so the tab that opens it cannot run it as a page', async () => {
+  const data = Buffer.concat([Buffer.from('GIF89a'), Buffer.from('<script>alert(1)</script>')]);
+  const gif = fake(() => json(200, { type: 'image/gif', name: 'a.gif', data: data.toString('base64') }));
+  const blob = await meng(gif.fetch).admin.reportImage('M-7K2Q9X' as ReportId, 1);
+  assert.equal(gif.sent[0].url, 'http://localhost:8787/v1/admin/reports/M-7K2Q9X/images/1');
+  assert.deepEqual([blob.type, Buffer.from(await blob.arrayBuffer())], ['image/gif', data]);
+  for (const type of ['text/html', 'image/svg+xml', 'application/xhtml+xml']) {
+    const other = fake(() => json(200, { type, name: 'a.html', data: data.toString('base64') }));
+    assert.equal((await meng(other.fetch).admin.reportImage('M-7K2Q9X' as ReportId, 0)).type, 'application/octet-stream', type);
+  }
 });

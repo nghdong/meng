@@ -222,7 +222,7 @@ const vi = {
   'admin.reports.details': 'Thông tin gửi kèm',
   'admin.reports.noDetails': 'Người gửi đã tắt phần gửi kèm thông tin.',
   'admin.reports.mailSubject': 'Meng: về báo lỗi {code}',
-  'admin.reports.note': 'Báo lỗi tự xoá sau {days} ngày. Trang này chỉ cho biết người gửi dùng tài khoản hay là khách, không cho biết tài khoản nào.',
+  'admin.reports.note': 'Báo lỗi tự xoá sau {days} ngày. Trang này chỉ cho biết người gửi dùng tài khoản hay là khách, khi họ để bật mục "Tài khoản" lúc gửi, và không bao giờ cho biết tài khoản nào.',
 
   'word.empty': 'Từ này không còn lượt tra nào chưa ẩn.',
 
@@ -1102,7 +1102,7 @@ const en: Record<MessageKey, string> = {
   'admin.reports.details': 'Attached details',
   'admin.reports.noDetails': 'The sender turned the attached details off.',
   'admin.reports.mailSubject': 'Meng: about your report {code}',
-  'admin.reports.note': 'Reports delete themselves after {days} days. This page tells only whether an account or a guest sent each one, never which account.',
+  'admin.reports.note': 'Reports delete themselves after {days} days. This page tells whether an account or a guest sent each one only when the sender left “Account” on, and never which account.',
 
   'word.empty': 'This word has no lookups left that are not hidden.',
 

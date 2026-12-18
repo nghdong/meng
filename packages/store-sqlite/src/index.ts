@@ -9,13 +9,14 @@ import type { LedgerTx } from '@meng/core/billing';
 import type { ActivityReads, ActivityRow, ActivityTx, LedgerPeople } from '@meng/core/activity';
 import type { AdminReads, AdminWindow, LedgerTotals } from '@meng/core/admin';
 import type { ReportReads, ReportSummary, ReportsTx, StoredReport } from '@meng/core/reports';
+import { SENDER_DETAIL } from '@meng/core/reports';
 import type {
   ChangeBody, ChangeId, ClientId, ContractId, Digest, DictionaryEntry, Entity, EntityFamily, ErasedLookup, GrantId, GuestId, IgnoreRule, ImportEntity,
   LedgerEntry, LedgerPrincipal, LemmaKey, LibraryReads, LoggedChange, Lookup, LookupFacts, LookupId, LookupKeys, LookupQuery, MengError, PageKey, PayerSource, PlaceKey, QuotaKey,
   RecallCandidate, ReportId, ReportImageType, ReportKind, Rev, SpotKey, Timestamp, TokenUsage, UserId, VaultHead, Word, WordKey, WordStats, WordSummary,
 } from '@meng/domain';
 import {
-  KEYS_VERSION, LIFETIME, LIMITS, captureOf, deriveKeys, entityBytes, entityStamp, foldSearch, ignoreRulePage, includesFolded, keepsStatus, lookupCursor, moveDigest,
+  ADMIN_EXCERPT, KEYS_VERSION, LIFETIME, LIMITS, captureOf, deriveKeys, entityBytes, entityStamp, foldSearch, ignoreRulePage, includesFolded, keepsStatus, lookupCursor, moveDigest,
   pageLimit, refOf, revOf, takePage, toImportEntity, wordOrDefault, wordPage,
 } from '@meng/domain';
 import { INCLUDES, LIBRARY_SQL } from './library-sql.ts';
@@ -549,25 +550,38 @@ function invalidCursor(cursor: string): never {
   throw invalid;
 }
 function reportReadsOn(sql: Sql): ReportReads {
+  const images = (id: ReportId) => sql.all<{ type: string; name: string; bytes: number }>(
+    'SELECT type, name, length(data) AS bytes FROM report_images WHERE report_id = ? ORDER BY position', id);
+  const head = (id: ReportId) => sql.get<ReportRow>(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = ?`, id);
   return {
     reports(cursor, limit) {
       const take = pageLimit(limit, BATCH_PAGE);
       const [at, id] = reportCursorOf(cursor);
-      const rows = sql.all<ReportRow & { images: number }>(
-        `SELECT ${REPORT_COLUMNS}, (SELECT COUNT(*) FROM report_images WHERE report_id = reports.id) AS images FROM reports
-         WHERE (at, id) < (?, ?) ORDER BY at DESC, id DESC LIMIT ?`, at, id, take);
-      const items = rows.map((row): ReportSummary => ({ ...summaryOf(row), images: row.images, bytes: row.bytes }));
+      const rows = sql.all<SummaryRow>(
+        `SELECT id, at, sender, kind, substr(message, 1, ?) AS excerpt, reply_to, bytes,
+           EXISTS (SELECT 1 FROM json_each(reports.details) WHERE json_extract(json_each.value, '$.key') = ?) AS named,
+           (SELECT COUNT(*) FROM report_images WHERE report_id = reports.id) AS images
+         FROM reports WHERE (at, id) < (?, ?) ORDER BY at DESC, id DESC LIMIT ?`, ADMIN_EXCERPT, SENDER_DETAIL, at, id, take);
+      const items = rows.map((row): ReportSummary => ({
+        id: row.id as ReportId, at: row.at as Timestamp, sender: row.sender, kind: row.kind as ReportKind, excerpt: row.excerpt, named: row.named === 1,
+        replyTo: row.reply_to, images: row.images, bytes: row.bytes,
+      }));
       const last = items.at(-1);
       return { items, next: items.length === take && last !== undefined ? `${last.at}:${last.id}` : null };
     },
     report(id) {
-      const row = sql.get<ReportRow>(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = ?`, id);
+      const row = head(id);
       if (row === undefined) return null;
-      const images = sql.all<{ type: string; name: string; data: Uint8Array }>('SELECT type, name, data FROM report_images WHERE report_id = ? ORDER BY position', id);
+      const all = sql.all<{ type: string; name: string; data: Uint8Array }>('SELECT type, name, data FROM report_images WHERE report_id = ? ORDER BY position', id);
       return {
-        ...summaryOf(row), details: JSON.parse(row.details) as StoredReport['details'],
-        images: images.map((image) => ({ type: image.type as ReportImageType, name: image.name, bytes: new Uint8Array(image.data) })),
+        ...reportOf(row),
+        images: all.map((image) => ({ type: image.type as ReportImageType, name: image.name, bytes: new Uint8Array(image.data) })),
       };
+    },
+    reportOutline(id) {
+      const row = head(id);
+      if (row === undefined) return null;
+      return { ...reportOf(row), images: images(id).map((image) => ({ type: image.type as ReportImageType, name: image.name, bytes: image.bytes })) };
     },
     reportImage(id, index) {
       const image = sql.get<{ type: string; name: string; data: Uint8Array }>('SELECT type, name, data FROM report_images WHERE report_id = ? AND position = ?', id, index);
@@ -584,9 +598,11 @@ function reportCursorOf(cursor: string | null): [number, string] {
   }
   return [Number(match[1]), match[2] as string];
 }
-const summaryOf = (row: ReportRow) => ({
+const reportOf = (row: ReportRow) => ({
   id: row.id as ReportId, at: row.at as Timestamp, sender: row.sender, kind: row.kind as ReportKind, message: row.message, replyTo: row.reply_to,
+  details: JSON.parse(row.details) as StoredReport['details'],
 });
+interface SummaryRow { id: string; at: number; sender: string; kind: string; excerpt: string; reply_to: string | null; bytes: number; named: number; images: number }
 
 const dayOf = (at: Timestamp): string => new Date(at).toISOString().slice(0, 10);
 const monthOf = (at: Timestamp): string => new Date(at).toISOString().slice(0, 7);

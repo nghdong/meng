@@ -58,7 +58,7 @@ export function AdminReports({ open }: { open: ReportId | null }) {
   );
 }
 
-function ReportRow({ report, open }: { report: AdminReport; open: boolean }) {
+export function ReportRow({ report, open }: { report: AdminReport; open: boolean }) {
   const t = useT();
   return (
     <a
@@ -74,7 +74,7 @@ function ReportRow({ report, open }: { report: AdminReport; open: boolean }) {
         {report.excerpt === '' ? t('admin.reports.noMessage') : report.excerpt}
       </span>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
-        <span>{fromText(t, report.from)}</span>
+        {report.from !== null && <span>{fromText(t, report.from)}</span>}
         {report.images > 0 && <span className="flex items-center gap-1"><ImageIcon className="size-3" aria-hidden />{t('admin.reports.images', { count: numberText(t, report.images) })}</span>}
         {report.replyTo !== null && <span className="flex items-center gap-1"><Mail className="size-3" aria-hidden />{t('admin.reports.wantsReply')}</span>}
       </span>
@@ -121,7 +121,7 @@ function ReportView({ id }: { id: ReportId }) {
   );
 }
 
-function ReportBody({ report }: { report: AdminReportDetail }) {
+export function ReportBody({ report }: { report: AdminReportDetail }) {
   const t = useT();
   return (
     <>
@@ -133,7 +133,7 @@ function ReportBody({ report }: { report: AdminReportDetail }) {
           <span className="ml-auto"><CopyButton text={reportText(t, report)} label={t('admin.reports.copy')} /></span>
         </div>
         <p className="text-sm text-ink-soft">
-          {dateText(t, report.at)} · {fromText(t, report.from)} · {t('admin.reports.keptUntil', { day: dayText(t, report.keptUntil) })}
+          {[dateText(t, report.at), report.from === null ? null : fromText(t, report.from), t('admin.reports.keptUntil', { day: dayText(t, report.keptUntil) })].filter((part) => part !== null).join(' · ')}
         </p>
         {report.replyTo === null
           ? <p className="text-sm text-ink-muted">{t('admin.reports.noReply')}</p>
@@ -265,5 +265,6 @@ function reportText(t: Translate, report: AdminReportDetail): string {
   for (const { key, value } of report.details) rows.push([t.maybe(`report.field.${key}`) ?? key, value]);
   const width = Math.max(...rows.map(([label]) => label.length)) + 2;
   const lines = rows.map(([label, value]) => `${label.padEnd(width)}${value.replace(/\n/g, `\n${' '.repeat(width)}`)}`);
-  return [`${report.id} · ${new Date(report.at).toISOString().slice(0, 16).replace('T', ' ')} UTC · ${fromText(t, report.from)}`, '', ...lines].join('\n');
+  const head = [report.id, `${new Date(report.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`, ...(report.from === null ? [] : [fromText(t, report.from)])];
+  return [head.join(' · '), '', ...lines].join('\n');
 }

@@ -517,10 +517,10 @@ const adminOverview = object<AdminOverview>({
   budget: nullable(budget), personalPerDay: nullable(num),
 });
 const adminReport = object<AdminReport>({
-  id: str<ReportId>(), at: timestamp, kind: openString, from: openString, excerpt: openString, replyTo: nullable(openString), images: num,
+  id: str<ReportId>(), at: timestamp, kind: openString, from: nullable(openString), excerpt: openString, replyTo: nullable(openString), images: num,
 });
 const adminReportDetail = object<AdminReportDetail>({
-  id: str<ReportId>(), at: timestamp, keptUntil: timestamp, kind: openString, from: openString, message: openString, replyTo: nullable(openString),
+  id: str<ReportId>(), at: timestamp, keptUntil: timestamp, kind: openString, from: nullable(openString), message: openString, replyTo: nullable(openString),
   details: array(object<ReportDetail>({ key: openString, value: openString })),
   images: array(object<AdminReportDetail['images'][number]>({ type: openString, name: openString, bytes: num })),
 });

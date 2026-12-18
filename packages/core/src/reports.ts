@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { AdminReport, AdminReportDetail, MengError, Page, Principal, ReportDetail, ReportDraft, ReportId, ReportImageType, ReportKind, ReportReceipt, Timestamp } from '@meng/domain';
-import { ADMIN_EXCERPT, REPORT_LIMITS, reportImageTypeOf } from '@meng/domain';
+import { REPORT_LIMITS, reportImageTypeOf } from '@meng/domain';
 
 /** `sender`: who may delete the report, see `senderOf`. */
 export interface StoredReport {
@@ -8,7 +8,15 @@ export interface StoredReport {
   images: StoredImage[];
 }
 export interface StoredImage { type: ReportImageType; name: string; bytes: Uint8Array }
-export interface ReportSummary { id: ReportId; at: Timestamp; sender: string; kind: ReportKind; message: string; replyTo: string | null; images: number; bytes: number }
+/** `excerpt`: the first `ADMIN_EXCERPT` code points of the message. `named`: the sender attached who they are (a `SENDER_DETAIL` line). */
+export interface ReportSummary {
+  id: ReportId; at: Timestamp; sender: string; kind: ReportKind; excerpt: string; named: boolean; replyTo: string | null; images: number; bytes: number;
+}
+/** A report without the bytes of its images, each image with its weight instead. */
+export interface ReportOutline extends Omit<StoredReport, 'images'> { images: Array<{ type: ReportImageType; name: string; bytes: number }> }
+/** The detail the report page sends when "Tài khoản" is ticked under the attached information: whether an account or a guest wrote. Without it
+ *  the sender chose not to say, so the admin page does not say either. */
+export const SENDER_DETAIL = 'account';
 
 export interface ReportsTx {
   has(id: ReportId): boolean;
@@ -26,22 +34,23 @@ export interface ReportsTx {
 export interface ReportReads {
   reports(cursor: string | null, limit: number): Page<ReportSummary>;
   report(id: ReportId): StoredReport | null;
+  /** The report as the admin page opens it, without reading the bytes of its images. */
+  reportOutline(id: ReportId): ReportOutline | null;
   /** One image of a report, by its place among them from 0, so the admin page reads one image without the others. */
   reportImage(id: ReportId, index: number): StoredImage | null;
 }
 
 export const senderOf = (principal: Principal): string => (principal.kind === 'guest' ? `g:${principal.guest}` : `u:${principal.user}`);
-/** The sender's id stays on the server: the admin page learns only whether an account or a guest sent the report. */
-const fromOf = (sender: string): AdminReport['from'] => (sender.startsWith('u:') ? 'user' : 'guest');
+/** The sender's id stays on the server: the admin page learns only whether an account or a guest sent the report, and only when the sender said so. */
+const fromOf = (sender: string, named: boolean): AdminReport['from'] => (!named ? null : sender.startsWith('u:') ? 'user' : 'guest');
 export function adminReportOf(row: ReportSummary): AdminReport {
-  const excerpt = Array.from(row.message).slice(0, ADMIN_EXCERPT).join('');
-  return { id: row.id, at: row.at, kind: row.kind, from: fromOf(row.sender), excerpt, replyTo: row.replyTo, images: row.images };
+  return { id: row.id, at: row.at, kind: row.kind, from: fromOf(row.sender, row.named), excerpt: row.excerpt, replyTo: row.replyTo, images: row.images };
 }
-export function adminReportDetailOf(report: StoredReport): AdminReportDetail {
+export function adminReportDetailOf(report: ReportOutline): AdminReportDetail {
   return {
-    id: report.id, at: report.at, keptUntil: (report.at + REPORT_LIMITS.keepDays * 86_400_000) as Timestamp, kind: report.kind, from: fromOf(report.sender),
-    message: report.message, replyTo: report.replyTo, details: report.details,
-    images: report.images.map(({ type, name, bytes }) => ({ type, name, bytes: bytes.length })),
+    id: report.id, at: report.at, keptUntil: (report.at + REPORT_LIMITS.keepDays * 86_400_000) as Timestamp, kind: report.kind,
+    from: fromOf(report.sender, report.details.some((detail) => detail.key === SENDER_DETAIL)), message: report.message, replyTo: report.replyTo,
+    details: report.details, images: report.images,
   };
 }
 export const keptSince = (now: Timestamp): Timestamp => (now - REPORT_LIMITS.keepDays * 86_400_000) as Timestamp;
