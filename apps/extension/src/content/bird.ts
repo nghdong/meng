@@ -1,0 +1,161 @@
+import happySvg from '@meng/ui/assets/mascot/chim-lac-happy.svg?raw';
+import normalSvg from '@meng/ui/assets/mascot/chim-lac-normal.svg?raw';
+import thinkSvg from '@meng/ui/assets/mascot/chim-lac-think.svg?raw';
+import { PAGE_STYLE } from '@meng/ui/themes';
+
+/** What the bird says about one image: reading it, done, nothing found, a failure, or how to start. */
+export type BirdMood = 'reading' | 'done' | 'none' | 'failed' | 'hint';
+export interface Bird {
+  /** Shows the bird on the image with its words, for `ms`, or until hidden while `reading`. A press anywhere sends away a bird that is not reading. */
+  show(image: Element, mood: BirdMood, lines: readonly string[], ms?: number): void;
+  hide(): void;
+}
+
+const POSE: Record<BirdMood, string> = { reading: thinkSvg, done: happySvg, none: normalSvg, failed: normalSvg, hint: thinkSvg };
+const SIZE = 68;
+const INSET = 12;
+/** An image shorter than this has no room for the bird inside it: the bird stands under it. */
+const ROOMY = 150;
+const LEAVE_MS = 200;
+
+/** The style blocks of the mascot files go to the shadow root's own sheet, so neither the page's CSP on inline styles nor its own rules reach them. Drawn
+ *  inline, the files' media queries would read the page's width: the `data-size="m"` rules give the outline the size 68 pixels need. */
+function poseOf(source: string): { svg: SVGElement; css: string } {
+  const parsed = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement as unknown as SVGElement;
+  const css = [...parsed.querySelectorAll('style')].map((style) => style.textContent ?? '').join('\n');
+  for (const extra of parsed.querySelectorAll('style, metadata, title')) extra.remove();
+  parsed.removeAttribute('role');
+  parsed.removeAttribute('aria-label');
+  parsed.setAttribute('aria-hidden', 'true');
+  parsed.setAttribute('data-size', 'm');
+  parsed.setAttribute('width', String(SIZE));
+  parsed.setAttribute('height', String(SIZE));
+  return { svg: parsed, css };
+}
+
+const SHEET = `
+:host { all: initial; }
+.veil { position: fixed; z-index: 2147482999; box-sizing: border-box; pointer-events: none; overflow: hidden; border-radius: 4px;
+  background: rgba(20, 20, 22, 0.14); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55); animation: meng-fade 180ms ease-out; }
+.veil::after { content: ''; position: absolute; left: 0; right: 0; top: -18%; height: 18%; border-bottom: 2px solid rgba(255, 255, 255, 0.7);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.16)); animation: meng-scan 1.8s ease-in-out infinite; }
+.bird { position: fixed; z-index: 2147483000; translate: 0 -100%; display: flex; align-items: flex-end; gap: 6px; pointer-events: none; font: 14px/20px ${PAGE_STYLE.font};
+  animation: meng-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1.25); transform-origin: 30px 100%; }
+.bird.leaving { opacity: 0; transform: translateY(8px); transition: opacity ${LEAVE_MS}ms ease-in, transform ${LEAVE_MS}ms ease-in; }
+.bird svg { flex: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25)); }
+.bird.reading svg { animation: meng-bob 1.4s ease-in-out infinite; }
+.bird.done svg { animation: meng-hop 600ms ease-out 1; }
+.say { position: relative; box-sizing: border-box; max-width: 300px; margin-bottom: 14px; padding: 9px 13px; border: 1px solid ${PAGE_STYLE.border};
+  border-radius: ${PAGE_STYLE.radius}; background: ${PAGE_STYLE.background}; color: ${PAGE_STYLE.foreground}; box-shadow: ${PAGE_STYLE.shadow}; }
+.say::before { content: ''; position: absolute; left: -6px; bottom: 12px; width: 10px; height: 10px; background: ${PAGE_STYLE.background};
+  border-left: 1px solid ${PAGE_STYLE.border}; border-bottom: 1px solid ${PAGE_STYLE.border}; transform: rotate(45deg); }
+.say p { margin: 0; }
+.say p + p { margin-top: 2px; color: ${PAGE_STYLE.mutedForeground}; font-size: 12px; line-height: 17px; }
+.dots::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: meng-dots 1.2s steps(4, end) infinite; }
+@keyframes meng-fade { from { opacity: 0; } }
+@keyframes meng-scan { to { top: 100%; } }
+@keyframes meng-in { from { opacity: 0; transform: translateY(14px) scale(0.85); } }
+@keyframes meng-bob { 50% { transform: translateY(-4px) rotate(-3deg); } }
+@keyframes meng-hop { 30% { transform: translateY(-12px); } 60% { transform: none; } 80% { transform: translateY(-4px); } }
+@keyframes meng-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+@media (prefers-reduced-motion: reduce) {
+  .veil, .veil::after, .bird, .bird svg, .dots::after { animation: none !important; }
+  .veil::after { display: none; }
+  .dots::after { content: '...'; }
+  .bird.leaving { transition: none; }
+}`;
+
+/** The chim Lạc on an image while Meng reads it and right after, in its own closed shadow root: its words are not the page's, nor the text read in images. It
+ *  takes no click and goes by itself; it never stands in the picture Meng reads, since it comes only once that picture is taken. */
+export function createBird(): Bird {
+  let holder: HTMLElement | null = null;
+  let root: ShadowRoot | null = null;
+  const poses = new Map<string, { svg: SVGElement; css: string }>();
+  let shown: { image: Element; mood: BirdMood; bird: HTMLDivElement; veil: HTMLDivElement | null; timer: ReturnType<typeof setTimeout> | null } | null = null;
+
+  const pose = (mood: BirdMood): SVGElement => {
+    const source = POSE[mood];
+    let made = poses.get(source);
+    if (made === undefined) {
+      made = poseOf(source);
+      poses.set(source, made);
+    }
+    return made.svg.cloneNode(true) as SVGElement;
+  };
+  const rootOf = (): ShadowRoot => {
+    if (holder === null || root === null) {
+      holder = document.createElement('meng-root');
+      holder.dataset.mengRoot = 'bird';
+      holder.setAttribute('aria-hidden', 'true');
+      root = holder.attachShadow({ mode: 'closed' });
+      for (const mood of Object.keys(POSE) as BirdMood[]) pose(mood);
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`${[...new Set([...poses.values()].map((one) => one.css))].join('\n')}\n${SHEET}`);
+      root.adoptedStyleSheets = [sheet];
+    }
+    if (!holder.isConnected) document.documentElement.append(holder);
+    return root;
+  };
+  const place = (): void => {
+    if (shown === null) return;
+    const rect = shown.image.getBoundingClientRect();
+    if (shown.veil !== null) Object.assign(shown.veil.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    const left = Math.min(Math.max(rect.left, 0) + INSET, innerWidth - SIZE - INSET);
+    const roomy = rect.height >= ROOMY;
+    const bottom = roomy ? Math.min(rect.bottom, innerHeight) - INSET : rect.bottom + SIZE + 24;
+    const y = Math.min(Math.max(bottom, Math.max(rect.top, 0) + SIZE + INSET), innerHeight - INSET);
+    Object.assign(shown.bird.style, { left: `${left}px`, top: `${y}px` });
+  };
+  let placing = false;
+  const later = (): void => {
+    if (placing || shown === null) return;
+    placing = true;
+    requestAnimationFrame(() => {
+      placing = false;
+      place();
+    });
+  };
+  addEventListener('scroll', later, { capture: true, passive: true });
+  addEventListener('resize', later, { passive: true });
+
+  const hide = (): void => {
+    if (shown === null) return;
+    const { bird, veil, timer } = shown;
+    shown = null;
+    if (timer !== null) clearTimeout(timer);
+    veil?.remove();
+    bird.classList.add('leaving');
+    setTimeout(() => bird.remove(), LEAVE_MS);
+  };
+  addEventListener('mousedown', (event) => { if (event.isTrusted && shown !== null && shown.mood !== 'reading') hide(); }, true);
+
+  return {
+    show(image, mood, lines, ms) {
+      if (shown !== null) {
+        if (shown.timer !== null) clearTimeout(shown.timer);
+        shown.veil?.remove();
+        shown.bird.remove();
+        shown = null;
+      }
+      const into = rootOf();
+      const veil = mood === 'reading' ? document.createElement('div') : null;
+      if (veil !== null) veil.className = 'veil';
+      const bird = document.createElement('div');
+      bird.className = `bird ${mood}`;
+      const say = document.createElement('div');
+      say.className = 'say';
+      lines.forEach((line, at) => {
+        const text = document.createElement('p');
+        text.textContent = line;
+        if (at === 0 && mood === 'reading') text.className = 'dots';
+        say.append(text);
+      });
+      bird.append(pose(mood), say);
+      if (veil !== null) into.append(veil);
+      into.append(bird);
+      shown = { image, mood, bird, veil, timer: ms === undefined ? null : setTimeout(hide, ms) };
+      place();
+    },
+    hide,
+  };
+}

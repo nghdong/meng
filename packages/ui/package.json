@@ -10,7 +10,8 @@
     "./i18n": "./src/i18n.ts",
     "./lib/*": "./src/lib/*.ts",
     "./components/*": "./src/components/*.tsx",
-    "./hooks/*": "./src/hooks/*.ts"
+    "./hooks/*": "./src/hooks/*.ts",
+    "./assets/*": "./src/assets/*"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
