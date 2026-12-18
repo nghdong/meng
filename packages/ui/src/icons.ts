@@ -1,5 +1,5 @@
 import type { IconNode } from 'lucide';
-import { BookOpen, Check, Hourglass, Languages, Lightbulb, PanelRight, Pin, RotateCcw, RotateCw, SkipBack, SkipForward, Trash, TriangleAlert } from 'lucide';
+import { BookOpen, Check, ChevronRight, Hourglass, Languages, Lightbulb, PanelRight, Pin, RotateCcw, RotateCw, SkipBack, SkipForward, Trash, TriangleAlert, X } from 'lucide';
 
 /** Every Lucide icon in Meng: 2.5px strokes, 16px inside a control, 20px on its own, in the colour of the text beside it. */
 export const ICON = { stroke: 2.5, size: 16, large: 20 } as const;
@@ -72,6 +72,7 @@ export const PAGE_ICONS = {
   ai: AI_WAIT_NODE.map(({ d }) => ['path', { d }] as IconNode[number]),
   explanation: Lightbulb, translation: Languages, dictionary: BookOpen, pin: Pin,
   details: PanelRight, again: RotateCw, discard: Trash, key: KEY, limit: Hourglass, error: TriangleAlert, check: Check,
+  next: ChevronRight, close: X,
 } as const satisfies Record<string, IconNode>;
 /** The three small buttons over Meng's subtitles on a video. Apart from `PAGE_ICONS`, so the content script of every other page does not carry them. */
 export const VIDEO_ICONS = { previous: SkipBack, replay: RotateCcw, next: SkipForward } as const satisfies Record<string, IconNode>;

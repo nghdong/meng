@@ -1,9 +1,11 @@
 // Builds the two static pages of apps/landing from the files in src/:
 //   index.tpl.html + parts/ -> index.html      (the landing)
 //   chim-lac.tpl.html       -> chim-lac.html   (the chim Lạc story, served at /chim-lac)
-// Run `bun apps/landing/src/build.mjs` after changing anything in src/. `--check` writes nothing and fails when a built page is stale.
+//   co-gi-moi.tpl.html      -> co-gi-moi.html  (what is new, served at /co-gi-moi), from @meng/ui/whats-new as the extension's side panel (news.mjs)
+// Run `bun apps/landing/src/build.mjs` after changing anything in src/, in packages/ui/src/whats-new.ts or in the news texts of MESSAGES. `--check` writes nothing and fails when a built page is stale.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { LANDING, STORE, newsParts, readManifest } from './news.mjs';
 
 const SRC = fileURLToPath(new URL('./', import.meta.url));
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -15,7 +17,7 @@ function fill(html, marks) {
     if (!html.includes(mark)) throw new Error(`placeholder missing: ${mark}`);
     html = html.split(mark).join(text);
   }
-  const left = html.match(/<!--(P:|MQ|KQ|ICONS|BAND)[^>]*-->|\{\{[A-Z0-9]+\}\}/);
+  const left = html.match(/<!--(P:|MQ|KQ|ICONS|BAND|NEWS)[^>]*-->|\{\{[A-Z0-9]+\}\}/);
   if (left) throw new Error(`unfilled placeholder: ${left[0]}`);
   return html;
 }
@@ -30,10 +32,19 @@ function marquee(keys, vi, hiddenFrom) {
   return out.trim();
 }
 
+const news = newsParts(readManifest(ROOT));
+/** The English of the news texts and the keys of this machine, for news.js; `<` is escaped so no text can close the script. */
+const newsData = (en) => `window.MENG_NEWS_EN = ${JSON.stringify(en)};\nwindow.MENG_KEYS = ${JSON.stringify(news.keys)};`.replace(/</g, '\\u003c');
+
 function landing() {
   const marks = {
     '<!--ICONS-->': read(`${SRC}parts/icons.svg`).trim(),
-    '<!--MQ-->': marquee(['mq1', 'mq2', 'mq3', 'mq4', 'mq5', 'mq6', 'mq7'], ['Đã có trên Chrome Web Store', '0 đồng', 'Không quảng cáo', 'Không cần đăng ký', 'Giải thích bằng tiếng Việt', 'PDF cũng tra', 'Không phải gà con'], 1),
+    '<!--MQ-->': marquee(['wn.marquee', 'mq1', 'mq2', 'mq3', 'mq4', 'mq5', 'mq6', 'mq7'], [LANDING.vi['wn.marquee'], 'Đã có trên Chrome Web Store', '0 đồng', 'Không quảng cáo', 'Không cần đăng ký', 'Giải thích bằng tiếng Việt', 'PDF cũng tra', 'Không phải gà con'], 1),
+    '<!--NEWS-->': news.places,
+    '<!--NEWSNAV-->': news.nav,
+    '<!--NEWSMENU-->': news.menu,
+    '<!--NEWSCSS-->': `<style>${news.css.trim()}</style>`,
+    '<!--NEWSDATA-->': `<script>${newsData(news.homeEn)}</script>`,
     '<!--MQ2-->': marquee(['bq1', 'bq2', 'bq3', 'bq4', 'bq5'], ['0 đồng', 'Không gói Pro', 'Không “dùng thử 7 ngày”', 'Không quảng cáo', 'Không bắt đăng ký'], 0),
     '<!--KQ-->': marquee(['kq1', 'kq2', 'kq3', 'kq4', 'kq5'], ['Không cần key vẫn dùng được', 'Key giống mật khẩu Wi-Fi', 'Key nằm trên máy bạn', 'Gọi thẳng, không qua server Meng', 'Không tính lượt'], 0),
     '<!--BAND-->': band('l-band'),
@@ -90,8 +101,19 @@ function story() {
   });
 }
 
+function whatsNew() {
+  return fill(read(`${SRC}co-gi-moi.tpl.html`), {
+    '<!--ICONS-->': read(`${SRC}parts/icons.svg`).trim(),
+    '{{DEMOCSS}}': news.css.trim(),
+    '{{HERO}}': news.hero,
+    '{{RELEASES}}': news.page,
+    '{{STORE}}': STORE,
+    '{{DATA}}': newsData(news.pageEn),
+  });
+}
+
 export function build() {
-  return { 'index.html': landing(), 'chim-lac.html': story() };
+  return { 'index.html': landing(), 'chim-lac.html': story(), 'co-gi-moi.html': whatsNew() };
 }
 
 if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {

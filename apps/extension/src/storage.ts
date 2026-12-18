@@ -10,10 +10,12 @@ import { viewKey, viewOf } from './pages/pdf/view.ts';
 import type { LookupId, PageKey } from '@meng/domain';
 import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening, VideoPrefs } from './protocol.ts';
 import { DEFAULT_VIDEO_PREFS, videoPrefsOf } from './protocol.ts';
+import type { NewsState } from './news.ts';
+import { newsOf } from './news.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', news: 'news', newsView: 'newsView' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -199,3 +201,26 @@ export const forgetOcrLayers = (): Promise<void> => ocrQueue(async () => {
   const all = await chrome.storage.local.get(null);
   await chrome.storage.local.remove([KEYS.ocrPages, ...Object.keys(all).filter((key) => key.startsWith('ocr:'))]);
 });
+
+/** What Meng told the reader is new (`news.ts`). Only the background writes it, one change at a time, so a hint counted in one tab is not lost to another. */
+export const readNews = async (): Promise<NewsState> => newsOf(await read<unknown>(KEYS.news));
+let newsWriting: Promise<unknown> = Promise.resolve();
+export const changeNews = (change: (state: NewsState, now: number) => NewsState): Promise<NewsState> => {
+  const run = newsWriting.then(async () => {
+    const before = await readNews();
+    const after = change(before, Date.now());
+    if (after !== before) await chrome.storage.local.set({ [KEYS.news]: after });
+    return after;
+  });
+  newsWriting = run.catch(() => {});
+  return run;
+};
+/** "Xem" on the card opens the side panel on "Có gì mới". A panel that opens within `NEWS_VIEW_MS` of the click starts there; one already open hears `show_news`. */
+export const NEWS_VIEW_MS = 10_000;
+export const askNewsView = async (): Promise<void> => { await chrome.storage.session.set({ [KEYS.newsView]: Date.now() }); };
+export const takeNewsView = async (now = Date.now()): Promise<boolean> => {
+  const at = (await chrome.storage.session.get(KEYS.newsView))[KEYS.newsView] as number | undefined;
+  if (at === undefined) return false;
+  await chrome.storage.session.remove(KEYS.newsView);
+  return now - at < NEWS_VIEW_MS;
+};

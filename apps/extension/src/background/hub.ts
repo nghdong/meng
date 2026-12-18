@@ -6,6 +6,10 @@ import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, F
 import { wordEraseKey } from '../protocol.ts';
 import { pageAddress } from '../content/address.ts';
 import type { OcrPort } from './ocr.ts';
+import type { NewsState } from '../news.ts';
+import { lineFor, panelOpened, quiet, seen, used } from '../news.ts';
+import type { FeatureId } from '@meng/ui/whats-new';
+import { FEATURES } from '@meng/ui/whats-new';
 
 export interface HubChrome {
   /** `chrome.tabs.query({})` returns ids without the `tabs` permission. */
@@ -38,6 +42,12 @@ export interface HubChrome {
   pruneOcr(pages: PageKey[] | 'all', alive: (page: PageKey) => Promise<LookupId[]>): Promise<void>;
   /** After sign-out: the text read in images of the pages of that account goes too. */
   forgetOcr(): Promise<void>;
+  /** One change to what Meng told the reader is new (`changeNews`). */
+  news(change: (state: NewsState, now: number) => NewsState): Promise<NewsState>;
+  /** Whether the side panel is open in the window. */
+  panelOpen(windowId: number | null): Promise<boolean>;
+  /** Asks the side panel to show "Có gì mới", open now or about to open. */
+  showNews(): Promise<void>;
 }
 /** `frameId`, `windowId` and `tab` come from a content script. `tab` is the tab's URL and title, which Chrome shows Meng on the pages its content script matches. */
 export interface Sender { tabId: number | null; page: boolean; frameId?: number | null; windowId?: number | null; tab?: { url: string; title: string } | null }
@@ -56,6 +66,8 @@ export interface Hub {
   message(message: unknown, sender: Sender, respond: (reply: Reply<unknown>) => void): boolean;
   connect(port: LookupPort): void;
   prefsChanged(prefs: ExtensionPrefs): void;
+  /** A thing used outside a message, such as the quick lookup shortcut. */
+  used(feature: FeatureId): void;
 }
 
 /** How long one read of a page's marks serves the next requests for that page. Every frame of a tab asks for the marks of the tab's page as it starts
@@ -154,6 +166,8 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   const wordLookups = (request: WordLookupsRequest): Promise<WordLookups> =>
     request.erase ? eraseWord(request) : lookupsOfWord(request).then((ids) => ({ count: ids.length }));
   let logging: Promise<void> = Promise.resolve();
+  /** The first use of a thing on this device: its "Đã thử", and no more hints or tips about it. */
+  const markUsed = (feature: FeatureId): void => { void chrome.news((state, now) => used(state, feature, now)).catch(() => {}); };
   const content = (request: ContentRequest, sender: Sender, respond: (reply: Reply<unknown>) => void): boolean => {
     switch (request.type) {
       case 'page_marks':
@@ -172,7 +186,9 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
       case 'discard': return answer(() => meng.discard(request.id), respond);
       case 'pin': return answer(() => chrome.savePin(request.tab), respond);
       case 'm_tip_shown': return answer(() => chrome.countMTip(), respond);
-      case 'video_prefs': return answer(() => chrome.saveVideo(typeof request.patch === 'object' && request.patch !== null ? request.patch : {}), respond);
+      case 'video_prefs':
+        if (typeof request.patch === 'object' && request.patch !== null && request.patch.on === true) markUsed('youtube');
+        return answer(() => chrome.saveVideo(typeof request.patch === 'object' && request.patch !== null ? request.patch : {}), respond);
       case 'update':
         chrome.update();
         respond({ ok: true, value: null });
@@ -194,6 +210,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
       }
       case 'open_quick':
         chrome.openQuick();
+        markUsed('quick');
         respond({ ok: true, value: null });
         return false;
       case 'alt_intent':
@@ -202,7 +219,33 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         return false;
       case 'ocr_capture': return answer(() => chrome.ocr.capture(sender, request.by === 'click'), respond);
       case 'ocr_read':
+        markUsed('image');
         return answer(() => chrome.ocr.read(sender, Number(request.width), Array.isArray(request.targets) ? request.targets.slice(0, OCR_TARGETS) : []), respond);
+      case 'news_line':
+        return answer(async () => {
+          const open = await chrome.panelOpen(sender.windowId ?? null);
+          let line: ReturnType<typeof lineFor>['line'] = null;
+          await chrome.news((state, now) => {
+            const next = lineFor(state, now, open);
+            line = next.line;
+            return next.state;
+          });
+          return line;
+        }, respond);
+      case 'news_quiet': return answer(() => chrome.news(quiet).then(() => null), respond);
+      case 'open_news':
+        if (sender.tabId !== null) chrome.openPanel(sender.tabId);
+        return answer(async () => {
+          await chrome.showNews();
+          await chrome.news(seen);
+          return null;
+        }, respond);
+      case 'news_seen': return answer(() => chrome.news(seen).then(() => null), respond);
+      case 'news_panel': return answer(() => chrome.news(panelOpened).then(() => null), respond);
+      case 'news_used':
+        if (Object.hasOwn(FEATURES, request.feature)) markUsed(request.feature);
+        respond({ ok: true, value: null });
+        return false;
       case 'ocr_keep': return answer(() => chrome.keepOcr(request.page, String(request.layer), request.lookupId, request.text), respond);
       case 'ocr_layers':
         return answer(async () => {
@@ -261,6 +304,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
       });
     },
     prefsChanged: (next) => broadcast({ type: 'prefs_changed', prefs: next }),
+    used: markUsed,
   };
 }
 
@@ -271,7 +315,7 @@ const foldWord = (text: string): string => text.trim().toLowerCase();
 /** One image is read for each Alt+M or image menu click: the one under the pointer, or the one clicked. */
 export const OCR_TARGETS = 1;
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'video_prefs', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'video_prefs', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay', 'news_line', 'news_quiet', 'open_news', 'news_seen', 'news_panel', 'news_used'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;

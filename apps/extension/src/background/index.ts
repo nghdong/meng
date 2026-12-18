@@ -6,12 +6,14 @@ import { openIdbStore } from '@meng/store-idb';
 import { translator } from '@meng/ui/i18n';
 import type { ExtensionPrefs } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
-import { KEYS, appendErrorLog, countMTip, extensionPrefsOf, forgetOcrLayers, pruneOcrPages, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
+import { KEYS, appendErrorLog, askNewsView, changeNews, readNews, countMTip, extensionPrefsOf, forgetOcrLayers, pruneOcrPages, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
 import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
 import { createOcr } from './ocr.ts';
 import { openQuick } from './quick.ts';
+import { afterInstall } from '../news.ts';
+import { paintDot } from './dot.ts';
 
 const BUNDLED: RemoteConfig = {
   api: { version: 1, features: [] }, server: { version: 'bundled' }, minClient: { extension: '0.0.0' }, payers: { project: true },
@@ -63,6 +65,12 @@ const hub = createHub(meng, {
   },
   relay: (tabId, frameId, message) => chrome.tabs.sendMessage(tabId, message, frameId === null ? {} : { frameId }).catch(() => undefined),
   openQuick: () => { void openQuick().catch(() => {}); },
+  news: changeNews,
+  panelOpen: async (windowId) => (await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.SIDE_PANEL], ...(windowId === null ? {} : { windowIds: [windowId] }) }).catch(() => [])).length > 0,
+  showNews: async () => {
+    await askNewsView();
+    chrome.runtime.sendMessage({ type: 'show_news' }).catch(() => {});
+  },
 }, readExtensionPrefs);
 
 const ours = { id: chrome.runtime.id, root: chrome.runtime.getURL('') };
@@ -82,7 +90,8 @@ const MENU = 'ocr';
 /** Where the content script runs: elsewhere the menu could not read the image. */
 const MENU_PAGES = chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? [];
 const menuTitle = (prefs: ExtensionPrefs): string => translator(prefs.locale)('ocr.menu');
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'install' || reason === 'update') void changeNews((state, now) => afterInstall(state, reason, now)).catch(() => {});
   void readExtensionPrefs().then((prefs) => {
     chrome.contextMenus.removeAll(() => chrome.contextMenus.create({ id: MENU, title: menuTitle(prefs), contexts: ['image'], documentUrlPatterns: MENU_PAGES }, () => void chrome.runtime.lastError));
   });
@@ -97,13 +106,20 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'look-up' && tab?.id !== undefined) ocr.command(tab.id);
 });
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[KEYS.news] !== undefined) void readNews().then(({ dot }) => paintDot(dot)).catch(() => {});
   const changed = changes[KEYS.extension];
   if (area !== 'local' || changed === undefined) return;
   const prefs = extensionPrefsOf(changed.newValue as never);
   hub.prefsChanged(prefs);
   chrome.contextMenus.update(MENU, { title: menuTitle(prefs) }, () => void chrome.runtime.lastError);
 });
-chrome.commands.onCommand.addListener((command) => { if (command === QUICK_COMMAND) void openQuick().catch(() => {}); });
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== QUICK_COMMAND) return;
+  void openQuick().catch(() => {});
+  hub.used('quick');
+});
+/** Chrome forgets an icon set at run time when it restarts, so the worker paints the dot again each time it starts. */
+void readNews().then(({ dot }) => { if (dot) return paintDot(true); }).catch(() => {});
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === 'sync') meng.sync().catch(() => {}); });
 void chrome.alarms.get('sync').then((alarm) => { if (alarm === undefined) return chrome.alarms.create('sync', { periodInMinutes: 30 }); });
