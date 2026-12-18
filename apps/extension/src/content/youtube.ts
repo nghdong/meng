@@ -3,6 +3,7 @@ import { translator } from '@meng/ui/i18n';
 import { VIDEO_ICONS, iconSvg } from '@meng/ui/icons';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
+import { videoPrefsOf } from '../protocol.ts';
 import type { CaptionEvent, Sentence, Timed, TrackList, Unit } from './captions.ts';
 import { captionsUrl, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
 import type { Guest } from './host.ts';
@@ -179,7 +180,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const { signal } = stop;
   let locale: Locale = first.locale;
   let t = translator(locale);
-  let prefs = first.video;
+  // Read again here: a background of an older build, still running after an update, sends prefs without the fields this script knows.
+  let prefs = videoPrefsOf(first.video);
   let state: State = 'off';
   let track: Track | null = null;
   let shown = -1;
@@ -734,7 +736,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       },
     },
     prefs: (next) => {
-      prefs = next.video;
+      prefs = videoPrefsOf(next.video);
       if (next.locale !== locale) {
         locale = next.locale;
         t = translator(locale);

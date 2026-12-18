@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { DEFAULT_LOCALE, MESSAGES } from '@meng/ui/i18n';
 import { DEFAULT_EXTENSION_PREFS, DEFAULT_VIDEO_PREFS, M_TIPS, PDF_HINTS, byokOf, extensionPrefsOf, videoPrefsOf } from '../src/storage.ts';
+import { videoPrefsOf as videoPrefsOfMessage } from '../src/protocol.ts';
 
 test('Meng has one look: a UI style stored by an older version is dropped when read, and Options names no style', () => {
   assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } });
@@ -62,4 +65,13 @@ test('Meng\'s subtitles on YouTube are off until asked for, show whole sentences
   assert.deepEqual(extensionPrefsOf({ video: { on: true, vietnamese: 'off', view: 'short' } }).video, { on: true, vietnamese: 'off', view: 'short' });
   assert.deepEqual(videoPrefsOf({ on: 'yes', vietnamese: 'karaoke', view: 'karaoke', extra: 1 }), DEFAULT_VIDEO_PREFS, 'sent by a page, or written by a newer version');
   assert.deepEqual(videoPrefsOf(null), DEFAULT_VIDEO_PREFS);
+});
+
+test('the YouTube script reads the video prefs it is sent through the same parse as storage, so prefs from an earlier build show whole sentences', () => {
+  assert.equal(videoPrefsOf, videoPrefsOfMessage, 'one parse path');
+  assert.deepEqual(videoPrefsOfMessage({ on: true, vietnamese: 'paused' }), { on: true, vietnamese: 'paused', view: 'sentence' }, 'sent by a background of an earlier 0.4.0 build');
+  const script = readFileSync(join(import.meta.dirname, '../src/content/youtube.ts'), 'utf8');
+  assert.match(script, /let prefs = videoPrefsOf\(first\.video\);/, 'the prefs read at start');
+  assert.match(script, /prefs = videoPrefsOf\(next\.video\);/, 'the prefs sent on a change');
+  assert.doesNotMatch(script, /=\s*\w+\.video;/, 'no video prefs taken as sent');
 });
