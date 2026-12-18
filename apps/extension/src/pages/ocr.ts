@@ -1,5 +1,5 @@
 import type { Worker } from 'tesseract.js';
-import { createWorker } from 'tesseract.js';
+import { PSM, createWorker } from 'tesseract.js';
 import type { OcrTarget, OcrText } from '../protocol.ts';
 import type { ReadBlock } from './ocr-read.ts';
 import { cropOf, ocrTextOf } from './ocr-read.ts';
@@ -12,9 +12,14 @@ let worker: Promise<Worker> | null = null;
 let idle: ReturnType<typeof setTimeout> | null = null;
 const port = chrome.runtime.connect({ name: 'ocr' });
 
+/** Tesseract's library starts in single-block mode, which reads a slide or a page of columns as one block: a line ran across all the columns, and a headline
+ *  outside the block was lost. Automatic layout finds the columns and blocks first, as Tesseract's own command line does. */
 const reader = (): Promise<Worker> => (worker ??= createWorker('eng', 1, {
   workerPath: at('worker.min.js'), corePath: at('tesseract-core-simd-lstm.js'), langPath: chrome.runtime.getURL('ocr'),
   workerBlobURL: false, gzip: true, cacheMethod: 'none',
+}).then(async (made) => {
+  await made.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
+  return made;
 }));
 
 const pictureOf = async (image: string): Promise<ImageBitmap> => createImageBitmap(await (await fetch(image)).blob());

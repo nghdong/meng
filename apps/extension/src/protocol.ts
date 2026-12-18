@@ -51,7 +51,8 @@ export type ContentRequest =
   | { type: 'relay'; to: 'top' | 'all' | number; message: unknown }
   | { type: 'open_quick' }
   | { type: 'alt_intent'; panel: boolean }
-  | { type: 'ocr_capture' }
+  /** `click`: the user double-clicked a word of an image on the top frame, which Chrome allows to picture only once Alt+M or the image menu opened the tab. */
+  | { type: 'ocr_capture'; by?: 'click' }
   | { type: 'ocr_read'; width: number; targets: OcrTarget[] }
   | { type: 'ocr_keep'; page: PageKey; layer: string; lookupId: LookupId; text: OcrText }
   | { type: 'ocr_layers'; page: PageKey };

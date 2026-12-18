@@ -7,6 +7,9 @@ export interface ReadBlock { paragraphs: Array<{ lines: Array<{ bbox: Bbox; word
  *  average under `LINE_CONFIDENCE`. Measured on screenshots of news sites, charts and memes (16/12/2026): real words scored 82 to 96. */
 export const WORD_CONFIDENCE = 50;
 export const LINE_CONFIDENCE = 65;
+/** A word read this surely is kept in a line that icons, arrows or rules beside it pull under `LINE_CONFIDENCE`. Measured on slides (18/12/2026): such words
+ *  scored 93 to 96, the noise around them under 75. */
+export const SURE_WORD = 90;
 /** Smaller images hold no text worth reading, and a crop is enlarged up to `MAX_ZOOM` times, to at most `ZOOM_TO` pixels on its longer side: Tesseract reads small
  *  print better once enlarged. */
 export const MIN_TARGET = { width: 48, height: 24 } as const;
@@ -38,8 +41,9 @@ export function ocrTextOf(blocks: readonly ReadBlock[], crop: Crop): OcrText {
   return blocks.flatMap((block) => block.paragraphs).map((paragraph) => paragraph.lines.flatMap((line) => {
     if (line.words.length === 0) return [];
     const mean = line.words.reduce((sum, word) => sum + word.confidence, 0) / line.words.length;
-    const words = line.words.filter((word) => word.confidence >= WORD_CONFIDENCE && letter.test(word.text)).map((word) => ({ text: word.text.trim(), box: boxOf(word.bbox) }))
+    const least = mean < LINE_CONFIDENCE ? SURE_WORD : WORD_CONFIDENCE;
+    const words = line.words.filter((word) => word.confidence >= least && letter.test(word.text)).map((word) => ({ text: word.text.trim(), box: boxOf(word.bbox) }))
       .filter((word) => word.text !== '');
-    return mean < LINE_CONFIDENCE || words.length === 0 ? [] : [{ box: boxOf(line.bbox), words }];
+    return words.length === 0 ? [] : [{ box: boxOf(line.bbox), words }];
   })).filter((lines) => lines.length > 0);
 }

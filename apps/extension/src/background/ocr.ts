@@ -12,14 +12,19 @@ export const GRANT_MS = 10_000;
 /** Each Alt+M and each image menu click allow one picture of that tab, taken soon after. */
 export const granted = (grant: { tabId: number; at: number } | null, tabId: number, now: number): boolean =>
   grant !== null && grant.tabId === tabId && now - grant.at >= 0 && now - grant.at < GRANT_MS;
+/** A double click on a word of an image (`click`) is a picture of its own, asked by the top frame of a web page, where text of images is read; Chrome still
+ *  refuses it unless Alt+M or the image menu granted `activeTab` on that page. Anything else needs its own Alt+M or menu click (`granted`). */
+export const mayCapture = (grant: { tabId: number; at: number } | null, sender: { tabId: number; frameId?: number | null; page: boolean }, click: boolean, now: number): boolean =>
+  click ? sender.frameId === 0 && !sender.page : granted(grant, sender.tabId, now);
 export const freshIntent = (intent: Intent | null, tabId: number, now: number): Intent | null =>
   intent !== null && intent.tabId === tabId && now - intent.at >= 0 && now - intent.at < INTENT_MS ? intent : null;
 
 export interface OcrPort {
   intend(sender: Sender, panel: boolean): void;
-  /** Takes a picture of the visible part of the sender's tab. Chrome allows it only with `activeTab`, which the Alt+M shortcut and the image menu grant; Meng
-   *  takes one picture for each of them, and only while the sender's tab is the one shown. */
-  capture(sender: Sender): Promise<void>;
+  /** Takes a picture of the visible part of the sender's tab. Chrome allows it only with `activeTab`, which the Alt+M shortcut and the image menu grant until
+   *  the tab moves to another page; Meng takes one picture for each of them, or for a double click on an image of the top frame (`click`), and only while the
+   *  sender's tab is the one shown. */
+  capture(sender: Sender, click?: boolean): Promise<void>;
   /** Reads the text of each target in the last picture of the sender's tab, on this device, in the offscreen document. */
   read(sender: Sender, width: number, targets: OcrTarget[]): Promise<OcrText[]>;
 }
@@ -101,11 +106,11 @@ export function createOcr(): OcrPort & { command(tabId: number): void; menu(tabI
         failAll({ code: 'ocr_failed', message: 'the reader closed' });
       });
     },
-    async capture(sender) {
+    async capture(sender, click = false) {
       if (sender.tabId === null || sender.windowId === null) throw { code: 'ocr_blocked', message: 'no tab to capture' };
       shots.delete(sender.tabId);
-      const allowed = granted(grant, sender.tabId, Date.now());
-      grant = null;
+      const allowed = mayCapture(grant, { tabId: sender.tabId, frameId: sender.frameId, page: sender.page }, click, Date.now());
+      if (!click) grant = null;
       if (!allowed) throw { code: 'ocr_blocked', message: 'no Alt+M or image menu click for this picture' };
       // Chrome pictures the window's tab on show, which may not be the sender's.
       const tab = await chrome.tabs.get(sender.tabId).catch(() => null);

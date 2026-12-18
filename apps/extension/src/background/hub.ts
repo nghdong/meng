@@ -200,7 +200,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         chrome.ocr.intend(sender, request.panel === true);
         respond({ ok: true, value: null });
         return false;
-      case 'ocr_capture': return answer(() => chrome.ocr.capture(sender), respond);
+      case 'ocr_capture': return answer(() => chrome.ocr.capture(sender, request.by === 'click'), respond);
       case 'ocr_read':
         return answer(() => chrome.ocr.read(sender, Number(request.width), Array.isArray(request.targets) ? request.targets.slice(0, OCR_TARGETS) : []), respond);
       case 'ocr_keep': return answer(() => chrome.keepOcr(request.page, String(request.layer), request.lookupId, request.text), respond);

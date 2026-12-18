@@ -1,7 +1,7 @@
 import type { Capture, LookupId, PageKey } from '@meng/domain';
 import { LIMITS } from '@meng/domain';
 import type { Locale, MessageKey } from '@meng/ui/i18n';
-import { translator } from '@meng/ui/i18n';
+import { altShortcut, translator } from '@meng/ui/i18n';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, OcrBox, OcrLayers, OcrTarget, OcrText } from '../protocol.ts';
 import type { TextIndex } from './surface.ts';
@@ -28,10 +28,12 @@ export interface LayerHost {
   changed(): void;
 }
 export interface Layers {
-  /** Whether Alt+M would read this image: it has no live layer, or it shows another picture since. */
+  /** Whether Alt+M or a double click would act on this image: it has no live layer, or it shows another picture since. */
   fresh(element: Element): boolean;
-  /** Reads one image, given as the element under the pointer (Alt+M) or as its address (the image menu), and lays its text over it. */
-  scan(source: Element | string): Promise<void>;
+  /** Reads one image, given as the element under the pointer (Alt+M, a double click) or as its address (the image menu), and lays its text over it. An image
+   *  whose text Meng already holds, from this visit or an earlier one, is not read again: its layer only comes back to life. With `at`, the point of a double
+   *  click, the word there is picked once the text is in place; the answer is whether one was. */
+  scan(source: Element | string, at?: { x: number; y: number }): Promise<boolean>;
   /** The words the reader picked in a layer with a double or triple click or a drag, or null. */
   selected(): Range | null;
   /** Draws the marks that fall in the layers. */
@@ -43,7 +45,7 @@ export interface Layers {
   /** A lookup was made in a layer: kept on this device with the text of that image. */
   kept(lookupId: LookupId, range: Range): void;
   lookups(): LookupId[];
-  /** Esc: the layers let the pointer through again. */
+  /** Esc with nothing else open: the layers let the pointer through again, until the next Alt+M or double click on an image. */
   off(): void;
   /** The page moved to another address: its layers go. */
   clear(): void;
@@ -83,7 +85,12 @@ function uncovered(source: Element, text: OcrText): OcrText {
 
 const measure = document.createElement('canvas').getContext('2d');
 const CHOSEN = 'meng-chosen';
-const SHEET = `span { all: initial; } span.${CHOSEN} { background: rgba(45, 120, 230, 0.32); } ${markCss(PAGE_STYLE, (name) => `span.${name}`)}`;
+const FLASH = 'meng-flash';
+const FLASH_MS = 1_200;
+/** The words of an image light up for a moment once they can be picked: the layer itself is invisible. */
+const SHEET = `span { all: initial; } span.${CHOSEN} { background: rgba(45, 120, 230, 0.32); } ${markCss(PAGE_STYLE, (name) => `span.${name}`)}
+  span.${FLASH} { animation: meng-flash ${FLASH_MS}ms ease-out; } @keyframes meng-flash { from { background: rgba(255, 196, 0, 0.45); } to { background: transparent; } }
+  @media (prefers-reduced-motion: reduce) { span.${FLASH} { animation-timing-function: steps(1, end); } }`;
 const MARK_CLASSES = [CHOSEN, 'meng-mark', 'meng-pending', 'meng-mark-hot', 'meng-pending-hot', 'meng-focus'];
 
 export function createLayers(host: LayerHost): Layers {
@@ -202,6 +209,26 @@ export function createLayers(host: LayerHost): Layers {
     toast ??= makeToast();
     toast.show(key, count, ms);
   };
+  const flash = (layer: Layer | undefined): void => {
+    if (layer === undefined) return;
+    for (const { span } of layer.words) span.classList.add(FLASH);
+    setTimeout(() => { for (const { span } of layer.words) span.classList.remove(FLASH); }, FLASH_MS);
+  };
+  /** The word of a layer under a point, with a little slack around each box, or -1. */
+  const wordAt = (layer: Layer, x: number, y: number): number => {
+    const SLACK = 3;
+    return layer.words.findIndex(({ span }) => {
+      const box = span.getBoundingClientRect();
+      return x >= box.left - SLACK && x <= box.right + SLACK && y >= box.top - SLACK && y <= box.bottom + SLACK;
+    });
+  };
+  const pickAt = (layer: Layer | undefined, at: { x: number; y: number } | undefined): boolean => {
+    if (layer === undefined || at === undefined) return false;
+    const word = wordAt(layer, at.x, at.y);
+    if (word === -1) return false;
+    choose({ layer, from: word, to: word });
+    return true;
+  };
   const makeToast = (): NonNullable<typeof toast> => {
     const holder = document.createElement('meng-root');
     holder.dataset.mengRoot = 'toast';
@@ -223,7 +250,7 @@ export function createLayers(host: LayerHost): Layers {
     return {
       show(key, count, ms) {
         if (!holder.isConnected) document.documentElement.append(holder);
-        box.textContent = translator(host.locale())(key, count === undefined ? undefined : { count });
+        box.textContent = translator(host.locale())(key, { key: altShortcut('M'), ...(count === undefined ? {} : { count }) });
         box.hidden = false;
         if (timer !== null) clearTimeout(timer);
         timer = ms === undefined ? null : setTimeout(() => { box.hidden = true; }, ms);
@@ -282,22 +309,32 @@ export function createLayers(host: LayerHost): Layers {
   }, { capture: true, passive: true });
   addEventListener('mouseup', () => { dragging = null; }, true);
 
-  const fresh = (element: Element): boolean => {
-    const layer = layers.find((one) => one.source === element);
-    if (layer !== undefined && layer.element.dataset.active === '' && layer.key === keyOf(element)) return false;
-    return !read.has(element) || read.get(element) !== keyOf(element);
-  };
+  /** The layer that holds the text of the picture an image shows now, live or not. A canvas or a video has no address to tell its next picture by. */
+  const heldFor = (element: Element): Layer | undefined => layers.find((one) => one.source === element && one.key !== null && one.key === keyOf(element));
+  const fresh = (element: Element): boolean => !layers.some((one) => one.source === element && one.element.dataset.active === '' && one.key === keyOf(element));
   const layerOf = (range: Range): Layer | undefined => layers.find((one) => one.element.contains(range.startContainer));
   return {
     fresh: (element) => !scanning && fresh(element),
-    async scan(given) {
-      if (scanning) return;
+    async scan(given, at) {
+      if (scanning) return false;
       const sources = typeof given !== 'string'
         ? (fresh(given) ? [given] : [])
         : [...document.querySelectorAll('img')].filter((image) => (image.currentSrc || image.src) === given).slice(0, 1);
       if (sources.length === 0) {
         if (typeof given === 'string') say('ocr.frame');
-        return;
+        return false;
+      }
+      // Esc, a reload or another visit left the text of this picture in place: it needs no new picture of the tab.
+      const held = heldFor(sources[0]!);
+      if (held !== undefined) {
+        activate(true);
+        if (at === undefined) flash(held);
+        return pickAt(held, at);
+      }
+      const key = keyOf(sources[0]!);
+      if (key !== null && read.get(sources[0]!) === key) {
+        say('ocr.none');
+        return false;
       }
       scanning = true;
       toast?.hide();
@@ -307,10 +344,11 @@ export function createLayers(host: LayerHost): Layers {
           return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
         });
         try {
-          await host.ask({ type: 'ocr_capture' });
+          await host.ask(at === undefined ? { type: 'ocr_capture' } : { type: 'ocr_capture', by: 'click' });
         } catch {
-          say('ocr.blocked', undefined, LONG_TOAST_MS);
-          return;
+          // Chrome lets a double click take a picture only once Alt+M or the image menu opened the page to Meng.
+          say(at === undefined ? 'ocr.blocked' : 'ocr.hint', undefined, LONG_TOAST_MS);
+          return false;
         }
         say('ocr.reading');
         let texts: OcrText[];
@@ -318,18 +356,19 @@ export function createLayers(host: LayerHost): Layers {
           texts = await host.ask<OcrText[]>({ type: 'ocr_read', width: innerWidth, targets });
         } catch {
           say('ocr.failed');
-          return;
+          return false;
         }
         let count = 0;
-        sources.forEach((source, at) => {
-          const key = keyOf(source);
-          read.set(source, key);
-          const text = uncovered(source, texts[at] ?? []);
+        sources.forEach((source, index) => {
+          read.set(source, keyOf(source));
+          const text = uncovered(source, texts[index] ?? []);
           count += text.flat().reduce((sum, line) => sum + line.words.length, 0);
-          lay(source, key, text, true);
+          lay(source, keyOf(source), text, true);
         });
         activate(true);
+        flash(heldFor(sources[0]!));
         say(count === 0 ? 'ocr.none' : 'ocr.done', count, count === 0 ? TOAST_MS : LONG_TOAST_MS);
+        return pickAt(heldFor(sources[0]!), at);
       } finally {
         scanning = false;
       }
