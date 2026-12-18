@@ -461,10 +461,12 @@ export function createPopup(handlers: PopupHandlers) {
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
 
   /** A page in fullscreen shows only what lies inside its fullscreen element, so the card and the M go in there with it. A video or a frame in fullscreen draws no
-   *  children, and there they stay on the page. */
+   *  children, and there they stay on the page. A host that draws text of its own marks the element that holds it with `data-meng-home` (the player under Meng's
+   *  subtitles): in fullscreen the card goes in there, beside that text, whatever element the site put in fullscreen around it. */
   const home = (): Element => {
     const full = document.fullscreenElement;
-    return full === null || /^(VIDEO|IFRAME|IMG|CANVAS|EMBED|OBJECT)$/.test(full.tagName) ? document.documentElement : full;
+    if (full === null || /^(VIDEO|IFRAME|IMG|CANVAS|EMBED|OBJECT)$/.test(full.tagName)) return document.documentElement;
+    return full.matches('[data-meng-home]') ? full : full.querySelector('[data-meng-home]') ?? full;
   };
   const attach = (element: HTMLElement): void => { if (element.parentNode !== home()) home().append(element); };
   const placeCard = (): void => {

@@ -7,14 +7,14 @@ import { DEFAULT_EXTENSION_PREFS, DEFAULT_VIDEO_PREFS, M_TIPS, PDF_HINTS, byokOf
 import { videoPrefsOf as videoPrefsOfMessage } from '../src/protocol.ts';
 
 test('Meng has one look: a UI style stored by an older version is dropped when read, and Options names no style', () => {
-  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } });
+  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
   assert.deepEqual(extensionPrefsOf({ uiStyle: 'neon' } as Partial<typeof DEFAULT_EXTENSION_PREFS>), DEFAULT_EXTENSION_PREFS, 'written by a newer version');
   for (const messages of Object.values(MESSAGES)) assert.deepEqual(Object.keys(messages).filter((key) => key.startsWith('style.') || key.startsWith('options.style')), []);
 });
 
 test('the "underline every place" switch is gone: a value stored by an older version is dropped when read', () => {
   const stored = { underlineAll: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>;
-  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } });
+  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
 });
 
 test('the interface language is Vietnamese on a new device, the stored choice is kept, and an unknown one falls back', () => {
@@ -58,18 +58,20 @@ test('the popup pins Explanation on a new device, keeps a stored pin or no pin, 
   assert.equal(extensionPrefsOf({ pinned: 'examples' as never }).pinned, 'explanation', 'written by a newer version');
 });
 
-test('Meng\'s subtitles on YouTube are off until asked for, show whole sentences, with the Vietnamese only while paused; a stored choice is kept and an unknown one falls back', () => {
-  assert.deepEqual(DEFAULT_EXTENSION_PREFS.video, { on: false, vietnamese: 'paused', view: 'sentence' });
+test('Meng\'s subtitles on YouTube follow the video\'s captions, show whole sentences at the "Vừa" size, with the Vietnamese only while paused; a stored choice is kept and an unknown one falls back', () => {
+  assert.deepEqual(DEFAULT_EXTENSION_PREFS.video, { on: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true });
   assert.deepEqual(extensionPrefsOf({ snapToWord: true }).video, DEFAULT_VIDEO_PREFS, 'prefs stored before the subtitles existed');
-  assert.deepEqual(extensionPrefsOf({ video: { on: true, vietnamese: 'always' } as never }).video, { on: true, vietnamese: 'always', view: 'sentence' }, 'stored before the view existed');
-  assert.deepEqual(extensionPrefsOf({ video: { on: true, vietnamese: 'off', view: 'short' } }).video, { on: true, vietnamese: 'off', view: 'short' });
-  assert.deepEqual(videoPrefsOf({ on: 'yes', vietnamese: 'karaoke', view: 'karaoke', extra: 1 }), DEFAULT_VIDEO_PREFS, 'sent by a page, or written by a newer version');
+  assert.deepEqual(extensionPrefsOf({ video: { on: false, vietnamese: 'always' } as never }).video, { ...DEFAULT_VIDEO_PREFS, on: false, vietnamese: 'always' }, 'stored before the view existed');
+  assert.deepEqual(extensionPrefsOf({ video: { ...DEFAULT_VIDEO_PREFS, vietnamese: 'off', view: 'short', size: 3, hoverPause: false, background: 'none', replay: false } }).video,
+    { on: true, vietnamese: 'off', view: 'short', size: 3, hoverPause: false, background: 'none', replay: false });
+  assert.deepEqual(videoPrefsOf({ on: 'yes', vietnamese: 'karaoke', view: 'karaoke', size: 9, hoverPause: 1, background: 'blur', replay: 'no', extra: 1 }), DEFAULT_VIDEO_PREFS, 'sent by a page, or written by a newer version');
+  assert.deepEqual(videoPrefsOf({ size: 1.5 }).size, DEFAULT_VIDEO_PREFS.size, 'a size between two steps');
   assert.deepEqual(videoPrefsOf(null), DEFAULT_VIDEO_PREFS);
 });
 
 test('the YouTube script reads the video prefs it is sent through the same parse as storage, so prefs from an earlier build show whole sentences', () => {
   assert.equal(videoPrefsOf, videoPrefsOfMessage, 'one parse path');
-  assert.deepEqual(videoPrefsOfMessage({ on: true, vietnamese: 'paused' }), { on: true, vietnamese: 'paused', view: 'sentence' }, 'sent by a background of an earlier 0.4.0 build');
+  assert.deepEqual(videoPrefsOfMessage({ on: true, vietnamese: 'paused' }), DEFAULT_VIDEO_PREFS, 'sent by a background of an earlier 0.4.0 build');
   const script = readFileSync(join(import.meta.dirname, '../src/content/youtube.ts'), 'utf8');
   assert.match(script, /let prefs = videoPrefsOf\(first\.video\);/, 'the prefs read at start');
   assert.match(script, /prefs = videoPrefsOf\(next\.video\);/, 'the prefs sent on a change');

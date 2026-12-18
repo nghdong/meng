@@ -2,20 +2,22 @@ import type { Locale } from '@meng/ui/i18n';
 import { translator } from '@meng/ui/i18n';
 import { VIDEO_ICONS, iconSvg } from '@meng/ui/icons';
 import { PAGE_STYLE } from '@meng/ui/themes';
-import type { BackgroundNotice, ContentRequest, ExtensionPrefs, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
-import { videoPrefsOf } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ExtensionPrefs, Reply, VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
+import { VIDEO_SIZES, videoPrefsOf } from '../protocol.ts';
 import type { CaptionEvent, Sentence, Timed, TrackList, Unit } from './captions.ts';
 import { captionsUrl, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
 import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
 import type { Surfaced } from './page.ts';
 import { TRACKS_ANSWER, TRACKS_WANTED } from './tracks.ts';
+import type { Panel, PanelHost, PanelSentence } from './video-panel.ts';
 
 /** Meng's subtitles on a YouTube watch page: the video's own captions joined back into sentences (`captions.ts`), drawn as real text inside the player, so the
  *  page's surface looks a word up, underlines it and lists it in the side panel like any other text of the page. This script is loaded on YouTube only, and does
  *  nothing outside a watch page but wait for one. It sends nothing to Meng: the captions and their translation are read from YouTube, by the page itself. */
 
-const HOVER_PAUSE_MS = 140;
+/** A pointer that rests this long on the subtitle pauses the video; one that crosses it on its way elsewhere does not (Đông, 18/12/2026). */
+const HOVER_REST_MS = 300;
 const HOVER_RESUME_MS = 280;
 const NOW = 'meng-yt-now';
 /** In the view of whole sentences: the box shows a whole sentence; a part already said; a part on another page of a long sentence; the last part of a page that is not the last. */
@@ -26,17 +28,17 @@ const MORE = 'meng-yt-more';
 const DARK = 'rgba(8, 8, 8, .78)';
 /** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size. */
 const PAGE_CSS = `
-#movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
+#movie_player.meng-yt-on .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
 .meng-yt-box { position: absolute; left: 50%; bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content; max-width: 94%;
-  box-sizing: border-box; padding: .2em .6em .28em; border-radius: .35em; background: ${DARK}; color: #fff; font: 500 1em/1.32 ${PAGE_STYLE.font}; letter-spacing: 0;
-  text-align: center; text-shadow: none; pointer-events: auto; cursor: pointer; user-select: text; -webkit-user-select: text; }
+  box-sizing: border-box; padding: .2em .6em .28em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #fff; font: 500 1em/1.32 ${PAGE_STYLE.font}; letter-spacing: 0;
+  text-align: center; text-shadow: var(--meng-yt-shadow, none); pointer-events: auto; cursor: pointer; user-select: text; -webkit-user-select: text; }
 .meng-yt-box[hidden] { display: none; }
 .meng-yt-s, .meng-yt-u { display: none; margin: 0; padding: 0; }
 .meng-yt-s.${NOW}, .meng-yt-u.${NOW}, .meng-yt-l { display: block; }
 .meng-yt-l { overflow-wrap: anywhere; text-wrap: balance; }
-.meng-yt-box.${WHOLE} { font-size: .9em; max-width: min(94%, 32em); }
+.meng-yt-box.${WHOLE} { font-size: .9em; max-width: min(86%, 38em); }
 .${WHOLE} .meng-yt-s.${NOW} { overflow-wrap: anywhere; text-wrap: pretty; }
 .${WHOLE} .meng-yt-u.${NOW}, .${WHOLE} .meng-yt-u, .${WHOLE} .meng-yt-l { display: inline; }
 .${WHOLE} .meng-yt-u { color: rgba(255, 255, 255, .56); transition: color .12s linear; }
@@ -56,7 +58,7 @@ const PAGE_CSS = `
 :is(html, #movie_player):has(> meng-root[data-meng-popup="open"]) .meng-yt-tools { display: none; }
 .meng-yt-vi { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); padding-top: .22em; width: max-content; max-width: min(var(--meng-yt-wide, 600px), 32em); display: none; }
 .meng-yt-vi-shown .meng-yt-vi { display: block; }
-.meng-yt-menu { position: absolute; right: 12px; bottom: calc(var(--meng-yt-bar, 60px) + 8px); pointer-events: auto; }
+.meng-yt-menu { position: absolute; right: 12px; bottom: calc(var(--meng-yt-bar, 60px) + 8px); pointer-events: auto; font-size: 14px; }
 .meng-yt-pill { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 90%; }
 .meng-yt-m { display: inline-flex !important; align-items: center; justify-content: center; vertical-align: top; }
 .meng-yt-m svg { display: block; width: 24px !important; height: 24px !important; padding: 0 !important; flex: none; }
@@ -75,32 +77,22 @@ button:hover { background: rgba(255, 255, 255, .22); }
 button:focus-visible { outline: 2px solid #fff; }
 `;
 const VIETNAMESE_CSS = `
-.frame { padding: .15em .6em .2em; border-radius: .35em; background: ${DARK}; color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_STYLE.font}; text-align: center; cursor: default; user-select: none; }
+.frame { padding: .15em .6em .2em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_STYLE.font}; text-align: center;
+  text-shadow: var(--meng-yt-shadow, none); cursor: default; user-select: none; }
 .text { text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .whole .text { display: block; }
 `;
 const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba(8, 8, 8, .85); color: #fff; font: 500 13px/1.4 ${PAGE_STYLE.font}; text-align: center; text-wrap: balance; }`;
-const MENU_CSS = `
-.menu { width: 268px; box-sizing: border-box; padding: 12px 14px; border-radius: ${PAGE_STYLE.radius}; background: ${PAGE_STYLE.background}; color: ${PAGE_STYLE.foreground};
-  font: 400 13px/1.45 ${PAGE_STYLE.font}; text-align: left; box-shadow: ${PAGE_STYLE.shadow}; cursor: default; }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.title { font-size: 14px; font-weight: 600; }
-.switch { all: unset; position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: ${PAGE_STYLE.faintForeground}; cursor: pointer; }
-.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
-.switch[aria-checked="true"] { background: ${PAGE_STYLE.primary}; }
-.switch[aria-checked="true"]::after { transform: translateX(14px); }
-.label { margin-top: 12px; font-size: 12px; color: ${PAGE_STYLE.mutedForeground}; }
-.seg { display: flex; margin-top: 5px; padding: 2px; border-radius: ${PAGE_STYLE.controlRadius}; background: ${PAGE_STYLE.muted}; }
-.seg button { all: unset; flex: 1; padding: 4px 6px; border-radius: 6px; font-size: 12.5px; text-align: center; color: ${PAGE_STYLE.mutedForeground}; cursor: pointer; }
-.seg button[aria-pressed="true"] { background: ${PAGE_STYLE.background}; color: ${PAGE_STYLE.foreground}; font-weight: 600; box-shadow: 0 1px 2px rgba(16, 16, 20, .14); }
-.note { margin-top: 8px; font-size: 11.5px; line-height: 1.4; color: ${PAGE_STYLE.faintForeground}; }
-button:focus-visible { outline: 2px solid ${PAGE_STYLE.focusRing}; outline-offset: 1px; }
-`;
 const WORD = /[\p{L}\p{M}\p{N}'’-]/u;
 /** Past this length a lookup is a passage, at a passage's price (`deriveKeys`): of a longer chain of words joined by hyphens, a click takes the one link under the pointer. */
 const WORD_MAX = 40;
 const MODES: readonly VietnameseMode[] = ['paused', 'always', 'off'];
 const VIEWS: readonly VideoView[] = ['sentence', 'short'];
+const BACKGROUNDS: Record<VideoBackground, { fill: string; shadow: string }> = {
+  dark: { fill: DARK, shadow: 'none' },
+  soft: { fill: 'rgba(8, 8, 8, .42)', shadow: '0 0 3px rgba(0, 0, 0, .6)' },
+  none: { fill: 'transparent', shadow: '0 0 4px #000, 0 1px 3px #000, 0 0 1px #000' },
+};
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
 /** Reads until there is a value or `ms` have passed. */
@@ -135,8 +127,15 @@ const send = (request: ContentRequest): void => {
     void (chrome.runtime.sendMessage(request) as Promise<unknown>).catch(() => {});
   } catch {}
 };
+/** A request whose answer the panel waits for. A background that does not answer, or an extension reloaded under the page, fails it. */
+const ask = async <T>(request: ContentRequest): Promise<T> => {
+  const reply = await (chrome.runtime.sendMessage(request) as Promise<Reply<T> | undefined>);
+  if (reply === undefined || !reply.ok) throw new Error(reply === undefined ? 'no answer' : reply.error.code);
+  return reply.value;
+};
 
-/** The player's own requests for captions, by video: the newest address of each. Watched from the first time Meng's subtitles are wanted in this tab. */
+/** The player's own requests for captions, by video: the newest address of each. Watched from the first watch page of this tab. The player asks only while its CC
+ *  is on, and Meng waits for that: it never presses CC itself, since the reader alone decides whether a video shows captions (Đông, 18/12/2026). */
 const requests = new Map<string, string>();
 let watching = false;
 function watchRequests(): void {
@@ -202,7 +201,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   vietnameseFrame.append(vietnameseLine);
   vietnamese.root.append(vietnameseFrame);
   const pill = shadowed('meng-yt-pill', PILL_CSS);
-  const menu = shadowed('meng-yt-menu', MENU_CSS);
+  const menu = shadowed('meng-yt-menu', '');
   // The lookup card opens over this box, on the picture, not over the line under the word.
   box.dataset.mengClear = '';
   box.hidden = true;
@@ -210,8 +209,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   layer.append(box);
   player.append(layer);
 
-  const button = make('button', 'ytp-button meng-yt-m');
-  button.type = 'button';
+  const mButton = make('button', 'ytp-button meng-yt-m');
+  mButton.type = 'button';
   const SVG = 'http://www.w3.org/2000/svg';
   const glyph = document.createElementNS(SVG, 'svg');
   glyph.setAttribute('viewBox', '0 0 24 24');
@@ -222,16 +221,28 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   letter.setAttribute('d', 'M8.2 15.6V8.4l3.8 4.5 3.8-4.5v7.2');
   letter.setAttribute('class', 'meng-yt-g');
   glyph.append(frame, letter);
-  button.append(glyph);
+  mButton.append(glyph);
+  mButton.setAttribute('aria-haspopup', 'dialog');
+  mButton.setAttribute('aria-expanded', 'false');
   const beside = player.querySelector('.ytp-subtitles-button') ?? player.querySelector('.ytp-settings-button');
-  if (beside?.parentElement) beside.parentElement.insertBefore(button, beside);
-  else player.querySelector('.ytp-right-controls')?.prepend(button);
+  if (beside?.parentElement) beside.parentElement.insertBefore(mButton, beside);
+  else player.querySelector('.ytp-right-controls')?.prepend(mButton);
+  // In fullscreen the lookup card goes inside the player, next to the subtitle, whatever element YouTube put in fullscreen (`popup.ts`).
+  player.dataset.mengHome = '';
 
+  /** The size YouTube gives its own captions on a player this big (4.4% of its height, measured on YouTube, 18/12/2026), times the step the reader chose. */
   const measure = (): void => {
     const { clientWidth: width, clientHeight: height } = player;
-    layer.style.setProperty('--meng-yt-size', `${Math.max(13, Math.min(height * 0.05, (width * 0.9) / 21, 44)).toFixed(1)}px`);
-    layer.style.setProperty('--meng-yt-bar', `${player.querySelector('.ytp-chrome-bottom')?.clientHeight ?? 48}px`);
+    const film = Math.min(height * 0.05, (width * 0.9) / 21, 44);
+    const bar = player.querySelector('.ytp-chrome-bottom')?.clientHeight ?? 48;
+    layer.style.setProperty('--meng-yt-size', `${Math.max(11, film * (VIDEO_SIZES[prefs.size] ?? 1)).toFixed(1)}px`);
+    layer.style.setProperty('--meng-yt-bar', `${bar}px`);
     layer.style.setProperty('--meng-yt-wide', `${Math.round(width * 0.94)}px`);
+    layer.style.setProperty('--meng-yt-room', `${Math.max(120, height - bar - 20)}px`);
+    layer.style.setProperty('--meng-yt-panel-max', `${Math.max(220, width - 24)}px`);
+    const { fill, shadow } = BACKGROUNDS[prefs.background];
+    layer.style.setProperty('--meng-yt-bg', fill);
+    layer.style.setProperty('--meng-yt-shadow', shadow);
   };
 
   const ad = (): boolean => player.classList.contains('ad-showing');
@@ -245,7 +256,6 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   let lookedUp: number | null = null;
   let entering: ReturnType<typeof setTimeout> | null = null;
   let leaving: ReturnType<typeof setTimeout> | null = null;
-  let menuOpen = false;
   let pillTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** The units of the sentence that unit `index` is part of, which lie together. */
@@ -281,6 +291,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     const whole = visible && video.paused;
     vietnameseFrame.classList.toggle('whole', whole);
     layer.style.setProperty('--meng-yt-slot', !slot ? '0em' : whole ? `max(2.5em, ${vietnamese.host.offsetHeight}px - .1em)` : '2.5em');
+    // The subtitle may have moved under a still pointer: an open card follows its word.
+    if (surface.cardOpen()) surface.moved();
   };
   const sized = new ResizeObserver(() => {
     measure();
@@ -307,6 +319,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   const sync = (): void => {
     if (track === null) return;
+    // With the hover pause off, the sentence under the pointer stays while the video plays on, and catches up once the pointer leaves.
+    if (inside && !prefs.hoverPause && shown !== -1 && !video.paused) return;
     const time = video.currentTime * 1000;
     let index = unitAt(track.units, time);
     // A video paused in the silence after a sentence keeps the sentence on screen, to be read and looked up.
@@ -353,7 +367,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       leaving = setTimeout(settle, 500);
       return;
     }
-    if (lookedUp !== null && track?.sentences[lookedUp] !== undefined) video.currentTime = track.sentences[lookedUp]!.from / 1000;
+    if (prefs.replay && lookedUp !== null && track?.sentences[lookedUp] !== undefined) video.currentTime = track.sentences[lookedUp]!.from / 1000;
     lookedUp = null;
     play();
   };
@@ -407,10 +421,13 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
         else CSS.highlights.set('meng-yt-word', new Highlight(word));
       });
     }
+    // Each move starts the wait again: only a pointer that rests pauses the video.
+    if (entering !== null) clearTimeout(entering);
+    entering = null;
+    if (prefs.hoverPause && !released && !video.paused && !ad()) entering = setTimeout(() => { if (inside) pause(); }, HOVER_REST_MS);
     if (inside) return;
     inside = true;
     if (leaving !== null) clearTimeout(leaving);
-    if (!released && !video.paused && !ad()) entering = setTimeout(() => { if (inside) pause(); }, HOVER_PAUSE_MS);
     reflect();
   }, { signal });
   box.addEventListener('mouseleave', () => {
@@ -420,6 +437,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     released = false;
     if (entering !== null) clearTimeout(entering);
     leaving = setTimeout(settle, HOVER_RESUME_MS);
+    sync();
     reflect();
   }, { signal });
   // The player takes a click as play or pause and a double click as fullscreen. On the subtitle a click is a lookup, and a drag selects a phrase for the M dot.
@@ -459,14 +477,14 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const STEPS: Partial<Record<string, -1 | 0 | 1>> = { KeyA: -1, KeyS: 0, KeyD: 1 };
   window.addEventListener('keydown', (event) => {
     if (!event.isTrusted || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    if (event.key === 'Escape' && menuOpen) closeMenu();
+    if (event.key === 'Escape' && panelOpen) closePanel();
     const step = STEPS[event.code];
     if (step === undefined || state !== 'on' || event.repeat || typing(event) || ad()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     go(step);
   }, { capture: true, signal });
-  window.addEventListener('mousedown', (event) => { if (menuOpen && event.target !== menu.host && event.target !== button && !button.contains(event.target as Node)) closeMenu(); }, { capture: true, signal });
+  window.addEventListener('mousedown', (event) => { if (panelOpen && event.target !== menu.host && event.target !== mButton && !mButton.contains(event.target as Node)) closePanel(); }, { capture: true, signal });
 
   video.addEventListener('play', () => {
     if (expecting === 'play') expecting = null;
@@ -501,76 +519,118 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   const setState = (next: State): void => {
     state = next;
-    button.classList.toggle('meng-yt-m-on', next === 'on');
-    button.classList.toggle('meng-yt-m-busy', next === 'preparing');
-    button.classList.toggle('meng-yt-m-none', next === 'none');
-    button.title = t(next === 'none' ? 'video.button.none' : 'video.button');
-    button.setAttribute('aria-label', button.title);
-    button.setAttribute('aria-pressed', String(next === 'on'));
+    mButton.classList.toggle('meng-yt-m-on', next === 'on');
+    mButton.classList.toggle('meng-yt-m-busy', next === 'preparing');
+    mButton.classList.toggle('meng-yt-m-none', next === 'none');
+    mButton.title = t(next === 'none' ? 'video.button.none' : 'video.button');
+    mButton.setAttribute('aria-label', mButton.title);
     player.classList.toggle('meng-yt-on', next === 'on');
     layer.dataset.mengVideo = next;
     if (next !== 'on') show(-1);
     if (next === 'failed') say(t('video.failed'), 7000);
     else if (next === 'preparing') pillTimer = setTimeout(() => { if (state === 'preparing') say(t('video.preparing'), null); }, 700);
     else say(null, null);
-    if (menuOpen) drawMenu();
+    drawPanel();
   };
 
-  const drawMenu = (): void => {
-    const card = make('div', 'menu');
-    const head = make('div', 'row');
-    const toggle = make('button', 'switch');
-    toggle.type = 'button';
-    toggle.setAttribute('role', 'switch');
-    toggle.setAttribute('aria-checked', String(prefs.on));
-    toggle.setAttribute('aria-label', t('video.button'));
-    toggle.addEventListener('click', (event) => { if (event.isTrusted) save({ on: !prefs.on }); });
-    head.append(make('span', 'title', t('video.button')), toggle);
-    card.append(head);
-    if (state === 'none') card.append(make('div', 'note', t('video.button.none')));
-    if (track !== null) {
-      card.append(make('div', 'label', t('video.menu.view')));
-      const views = make('div', 'seg');
-      for (const view of VIEWS) {
-        const one = make('button', '', t(`video.view.${view}`));
-        one.type = 'button';
-        one.setAttribute('aria-pressed', String(prefs.view === view));
-        one.addEventListener('click', (event) => { if (event.isTrusted) save({ view }); });
-        views.append(one);
-      }
-      card.append(views);
-    }
-    if (track !== null && track.translation !== null) {
-      card.append(make('div', 'label', t('video.menu.vietnamese')));
-      const modes = make('div', 'seg');
-      for (const mode of MODES) {
-        const one = make('button', '', t(`video.vietnamese.${mode}`));
-        one.type = 'button';
-        one.setAttribute('aria-pressed', String(prefs.vietnamese === mode));
-        one.addEventListener('click', (event) => { if (event.isTrusted) save({ vietnamese: mode }); });
-        modes.append(one);
-      }
-      card.append(modes, make('div', 'note', t(track.written ? 'video.menu.source.written' : 'video.menu.source')));
-    }
-    if (track?.heard === true) card.append(make('div', 'note', t('video.menu.heard')));
-    if (track !== null) card.append(make('div', 'note', t('video.menu.keys')));
-    menu.root.replaceChildren(card);
+  // ---- The settings panel: `video-panel.js`, loaded on the first press of M ----
+  const ccButton = (): HTMLElement | null => player.querySelector<HTMLElement>('.ytp-subtitles-button');
+  /** Whether the video's own captions are on, by its CC button: Meng's subtitles show only then. */
+  const ccOn = (): boolean => ccButton()?.getAttribute('aria-pressed') === 'true';
+  let cc = ccOn();
+  let panel: Panel | null = null;
+  let panelOpen = false;
+  let loadingPanel: Promise<Panel> | null = null;
+  const sentenceNow = (): number => {
+    if (track === null) return -1;
+    if (shown !== -1) return track.units[shown]!.sentence;
+    const time = video.currentTime * 1000;
+    return track.sentences.findLastIndex((sentence) => sentence.from <= time);
   };
-  const closeMenu = (): void => {
-    menuOpen = false;
+  const sentenceAt = (index: number): PanelSentence | null => {
+    const sentence = track?.sentences[index];
+    if (track === null || sentence === undefined) return null;
+    const units = track.units.filter((unit) => unit.sentence === index);
+    return {
+      index, from: sentence.from, to: sentence.to,
+      english: units.flatMap((unit) => unit.lines).join(' ').replace(/\s+/g, ' ').trim(),
+      vietnamese: [...new Set(units.map((unit) => unit.vietnamese ?? ''))].join(' ').trim(),
+    };
+  };
+  /** The places looked up in this video, in the order they are said, each with the unit it lies in. */
+  const placesInVideo = (): Array<{ lookupId: string; text: string; meaning: string | null; from: number; unit: number }> => {
+    if (track === null) return [];
+    const found: Array<{ lookupId: string; text: string; meaning: string | null; from: number; unit: number }> = [];
+    for (const place of surface.places()) {
+      if (!english.contains(place.range.startContainer)) continue;
+      const holder = (place.range.startContainer instanceof Element ? place.range.startContainer : place.range.startContainer.parentElement)?.closest('.meng-yt-u');
+      const unit = track.units.findIndex((one) => one.element === holder);
+      if (unit !== -1) found.push({ lookupId: place.lookupId, text: place.text, meaning: place.meaning, from: track.units[unit]!.from, unit });
+    }
+    return found.sort((a, b) => a.from - b.from);
+  };
+  const stopForReader = (): void => {
+    if (!video.paused) {
+      expecting = 'pause';
+      video.pause();
+    }
+    held = false;
+  };
+  const panelHost: PanelHost = {
+    videoId: id,
+    locale: () => locale,
+    prefs: () => prefs,
+    save: (patch) => save(patch),
+    state: () => state,
+    cc: () => cc,
+    track: () => (track === null ? null : { heard: track.heard, translated: track.translation !== null, written: track.written }),
+    places: placesInVideo,
+    jump: (lookupId) => {
+      const place = placesInVideo().find((one) => one.lookupId === lookupId);
+      if (track === null || place === undefined) return;
+      closePanel();
+      stopForReader();
+      video.currentTime = place.from / 1000;
+      show(place.unit);
+      reflect();
+      requestAnimationFrame(() => { surface.openPlace(lookupId); });
+    },
+    sentence: (index) => sentenceAt(index ?? sentenceNow()),
+    pause: stopForReader,
+    retry: () => { void enable(); },
+    ask: (request) => ask(request),
+    openOptions: () => send({ type: 'open_options', section: 'video' }),
+    say: (text, ms) => say(text, ms),
+    close: () => closePanel(),
+  };
+  const drawPanel = (): void => {
+    mButton.setAttribute('aria-expanded', String(panelOpen));
+    if (panelOpen) panel?.draw();
+  };
+  const closePanel = (): void => {
+    panelOpen = false;
     menu.host.remove();
+    panel?.reset();
+    drawPanel();
   };
-  button.addEventListener('click', (event) => {
+  const loadPanel = (): Promise<Panel> => (loadingPanel ??= (import(/* @vite-ignore */ chrome.runtime.getURL('video-panel.js')) as Promise<typeof import('./video-panel.ts')>)
+    .then((module) => (panel = module.createPanel(menu.root, panelHost))));
+  mButton.addEventListener('click', (event) => {
     event.stopPropagation();
     if (!event.isTrusted) return;
-    if (state === 'off') save({ on: true });
-    else if (state === 'failed') void enable();
-    else if (menuOpen) closeMenu();
-    else {
-      menuOpen = true;
-      drawMenu();
-      layer.append(menu.host);
+    if (panelOpen) {
+      closePanel();
+      return;
     }
+    panelOpen = true;
+    layer.append(menu.host);
+    drawPanel();
+    void loadPanel().then(drawPanel, () => {
+      // The extension was reloaded under the page, which cannot load its files any more.
+      loadingPanel = null;
+      closePanel();
+      say(t('video.failed'), 5000);
+    });
   }, { signal });
 
   const applyVietnamese = (timed: readonly Timed[]): void => {
@@ -585,27 +645,20 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     if (mine === null || mine.translation === null || mine.translated || prefs.vietnamese === 'off') return;
     void mine.translation().then((timed) => { if (track === mine) applyVietnamese(timed); }, () => {});
   };
-  /** The player asks YouTube for captions only while its own CC is on, so with none seen for this video Meng presses CC for it: on and off again when it was off (its
-   *  captions kept out of sight meanwhile), or off and on when the player asked before Meng was watching. The reader's CC ends as it was. */
+  /** The player asks YouTube for captions as its CC comes on, and Meng reads the address it used. When the player asked before Meng was watching, and the
+   *  address is gone from the buffer of past requests, Meng presses CC off and on again: the reader's CC ends on, as it was. Meng never turns captions on. */
   const playerRequest = async (live: () => boolean): Promise<string | null> => {
-    if (requests.has(id)) return requests.get(id)!;
     await until(() => !live() || !ad(), 15 * 60_000, 500);
-    const cc = await until(() => player.querySelector<HTMLElement>('.ytp-subtitles-button'), 5000);
-    if (cc === null || !live()) return null;
-    if (requests.has(id)) return requests.get(id)!;
-    const wasOn = cc.getAttribute('aria-pressed') === 'true';
-    if (wasOn) {
-      cc.click();
-      await sleep(150);
-    } else player.classList.add('meng-yt-quiet');
-    cc.click();
-    const found = await until(() => requests.get(id), 6000, 100);
-    if (!wasOn) {
-      if (cc.getAttribute('aria-pressed') === 'true') cc.click();
-      await sleep(150);
-      player.classList.remove('meng-yt-quiet');
-    }
-    return found;
+    const heard = await until(() => (live() ? requests.get(id) : ''), 3000, 100);
+    if (!live()) return null;
+    if (heard !== null && heard !== '') return heard;
+    const switcher = ccButton();
+    if (switcher === null || !ccOn()) return null;
+    switcher.click();
+    await sleep(150);
+    if (!ccOn()) switcher.click();
+    const found = await until(() => (live() ? requests.get(id) : ''), 6000, 100);
+    return found === null || found === '' ? null : found;
   };
   const read = async (address: string): Promise<CaptionEvent[]> => {
     const response = await fetch(address, { signal });
@@ -617,9 +670,16 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const enable = async (): Promise<void> => {
     const mine = ++turn;
     const live = (): boolean => mine === turn && !signal.aborted;
+    // Captions turned off and on again: the sentences made the first time are still there.
+    if (track !== null) {
+      setState('on');
+      measure();
+      follow();
+      wantVietnamese();
+      return;
+    }
     setState('preparing');
     try {
-      watchRequests();
       let list: TrackList | null = null;
       for (let tries = 0; tries < 15 && live() && list === null; tries++) {
         const answer = await askTracks();
@@ -688,30 +748,39 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       if (live()) setState('failed');
     }
   };
+  /** Hides Meng's subtitles and gives the video back. The sentences stay, for the captions turned on again. */
   const disable = (): void => {
     turn++;
     if (held) play();
     lookedUp = null;
     setState('off');
-    track = null;
-    english.replaceChildren();
-    closeMenu();
   };
+  /** Meng's subtitles show while the video's own captions are on and the reader has not chosen YouTube's original captions in the panel. */
   const apply = (): void => {
-    if (prefs.on && state === 'off') void enable();
-    else if (!prefs.on && state !== 'off') disable();
+    const wanted = prefs.on && cc;
+    if (wanted && (state === 'off' || state === 'none')) void enable();
+    else if (!wanted && state !== 'off') disable();
+    measure();
     wantVietnamese();
     reflect();
-    if (menuOpen) drawMenu();
+    drawPanel();
   };
   const save = (patch: Partial<VideoPrefs>): void => {
-    prefs = { ...prefs, ...patch };
+    prefs = videoPrefsOf({ ...prefs, ...patch });
     send({ type: 'video_prefs', patch });
     apply();
   };
+  // The CC button says whether the captions are on: YouTube sets its `aria-pressed` for the button, the C key and its own menu alike. It is drawn again at times,
+  // so the whole row of controls is watched.
+  const ccWatch = new MutationObserver(() => {
+    const now = ccOn();
+    if (now === cc) return;
+    cc = now;
+    apply();
+  });
+  ccWatch.observe(player.querySelector('.ytp-right-controls') ?? player, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed'] });
 
   setState('off');
-  measure();
   apply();
   return {
     id, player,
@@ -750,11 +819,13 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       if (held) play();
       stop.abort();
       sized.disconnect();
+      ccWatch.disconnect();
+      delete player.dataset.mengHome;
       for (const timer of [entering, leaving, pillTimer]) if (timer !== null) clearTimeout(timer);
       CSS.highlights.delete('meng-yt-word');
-      player.classList.remove('meng-yt-on', 'meng-yt-quiet');
+      player.classList.remove('meng-yt-on');
       layer.remove();
-      button.remove();
+      mButton.remove();
     },
   };
 }
@@ -772,6 +843,8 @@ async function arrive(): Promise<void> {
   current = null;
   host.guest = null;
   if (id === null) return;
+  // From the first watch page on, so the player's own request for captions, made as its CC comes on, is seen.
+  watchRequests();
   const ready = await until(() => {
     const player = document.getElementById('movie_player');
     const video = player?.querySelector('video');
