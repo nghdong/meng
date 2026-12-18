@@ -72,6 +72,11 @@ export interface Surfaced extends Channel {
   moved(): void;
 }
 
+/** A mousemove where the pointer did not move: Chrome sends one when the layout changes under a still pointer, as a subtitle that grows when the video pauses.
+ *  The person did nothing, so the card stays as it is. A scroll is different: the page moved because the person scrolled, so that move is read. */
+export const stillPointer = (last: { x: number; y: number } | null, event: Pick<MouseEvent, 'clientX' | 'clientY'>): boolean =>
+  last !== null && last.x === event.clientX && last.y === event.clientY;
+
 /** Whether two places sit on one line of text: their boxes overlap by more than half the height of the shorter. */
 export const sameLine = (a: Pick<Range, 'getBoundingClientRect'>, b: Pick<Range, 'getBoundingClientRect'>): boolean => {
   const one = a.getBoundingClientRect();
@@ -520,11 +525,16 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     hoverAt = null;
     unpoint();
   });
-  document.addEventListener('scroll', unpoint, { capture: true, passive: true });
+  /** Where the last mousemove left the pointer. A scroll forgets it: the move Chrome sends after a scroll, at the same spot, reads the page under the pointer again. */
+  let lastMove: { x: number; y: number } | null = null;
+  document.addEventListener('scroll', () => {
+    lastMove = null;
+    unpoint();
+  }, { capture: true, passive: true });
   // On the window and in the capture phase, so a page that stops the event on its way up, as a video player may, does not keep the hover card away.
   window.addEventListener('mousemove', (event) => {
-    if (!event.isTrusted) return;
-    hoverAt = { x: event.clientX, y: event.clientY };
+    if (!event.isTrusted || stillPointer(lastMove, event)) return;
+    hoverAt = lastMove = { x: event.clientX, y: event.clientY };
     if (checking) return;
     checking = true;
     const target = event.target;
