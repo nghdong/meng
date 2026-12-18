@@ -14,6 +14,21 @@ export type VietnameseMode = 'paused' | 'always' | 'off';
 export type VideoView = 'sentence' | 'short';
 /** Meng's subtitles on YouTube. `on` is set by the M button of the player and kept for every later video. */
 export interface VideoPrefs { on: boolean; vietnamese: VietnameseMode; view: VideoView }
+/** Meng's subtitles wait for the reader to ask for them once, on the player's M button. The Vietnamese shows only while the video is paused, so the ear and the eye stay
+ *  on the English. A sentence shows whole: Meng is for learners, who read the sentence to follow it (Đông, 18/12/2026). */
+export const DEFAULT_VIDEO_PREFS: VideoPrefs = { on: false, vietnamese: 'paused', view: 'sentence' };
+const VIETNAMESE_MODES: readonly unknown[] = ['paused', 'always', 'off'] satisfies VietnameseMode[];
+const VIDEO_VIEWS: readonly unknown[] = ['sentence', 'short'] satisfies VideoView[];
+/** The one reading of `VideoPrefs`, on both sides of a message: prefs stored by an older version lack a field, and a newer one may write a value this one does not
+ *  know. Each falls back to its default. */
+export const videoPrefsOf = (stored: unknown): VideoPrefs => {
+  const { on, vietnamese, view } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
+  return {
+    on: on === true,
+    vietnamese: VIETNAMESE_MODES.includes(vietnamese) ? vietnamese as VietnameseMode : DEFAULT_VIDEO_PREFS.vietnamese,
+    view: VIDEO_VIEWS.includes(view) ? view as VideoView : DEFAULT_VIDEO_PREFS.view,
+  };
+};
 
 /** A part of the options page that opens by itself when the page's URL ends with `#` and its name. */
 export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help';
