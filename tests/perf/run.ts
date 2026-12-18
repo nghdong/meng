@@ -565,7 +565,7 @@ try {
     const prefs = await worker.run(async () => (await (globalThis as unknown as Extension).chrome.storage.local.get('extensionPrefs')).extensionPrefs ?? {});
     const setPrefs = (stored: Record<string, unknown>): Promise<void> =>
       worker.run(async (value: Record<string, unknown>) => { await (globalThis as unknown as Extension).chrome.storage.local.set({ extensionPrefs: value }); }, stored);
-    await setPrefs({ ...prefs, video: { on: true, vietnamese: 'paused' } });
+    await setPrefs({ ...prefs, video: { on: true, vietnamese: 'paused', view: 'sentence' } });
     const samples: Record<string, number[]> = {};
     const add = (key: string, value: number): void => { (samples[key] ??= []).push(value); };
     const subtitled = (tab: Session): Promise<boolean> => tab.run(() => {

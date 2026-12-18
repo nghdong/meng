@@ -118,7 +118,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
       pruned.push(pages);
       if (pages !== 'all') assert.deepEqual(await alive(pages[0]!), ['l1']);
     },
-  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused' } }));
+  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const frame = senderOf({ id: 'meng', frameId: 7, tab: { id: 3, windowId: 9 }, url: 'https://story.example/a.html' }, ours);
   assert.deepEqual(frame, { tabId: 3, page: false, frameId: 7, windowId: 9, tab: null });

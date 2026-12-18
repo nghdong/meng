@@ -336,6 +336,22 @@ export function withVietnamese(sentences: readonly Sentence[], vietnamese: reado
   });
 }
 
+/** In the view of whole sentences, a sentence longer than this shows a page at a time while the video plays: about four lines of its box. Paused, it shows whole. */
+export const PAGE = 6 * LINE;
+/** The page of each unit of a sentence, from 0. A sentence of up to `PAGE` characters is one page; a longer one is cut between units into the fewest pages of about
+ *  `PAGE`, each unit going to the page its middle falls in. A unit is shorter than half a page, so no page is left empty. */
+export function pagesOf(units: readonly { lines: readonly string[] }[]): number[] {
+  const sizes = units.map((unit) => unit.lines.join(' ').length + 1);
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  const count = Math.min(units.length, Math.ceil((total - 1) / PAGE));
+  let before = 0;
+  return sizes.map((size) => {
+    const page = Math.min(count - 1, Math.floor(((before + size / 2) / total) * count));
+    before += size;
+    return Math.max(0, page);
+  });
+}
+
 /** The unit to show at `time`, as an index into `units`, or -1 in a silence. A unit shows a little before its first word, and stays until the next one when that comes
  *  within two seconds, else for 0.7 s after its last word. */
 export function unitAt(units: readonly { from: number; to: number }[], time: number): number {
