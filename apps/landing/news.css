@@ -1,0 +1,129 @@
+/* What is new in Meng: the "Chữ ở đâu, Meng tra ở đó" block of the home page and the /co-gi-moi page. Loaded after landing.css (and remix.css on the home page).
+   The pictures inside the windows are the side panel's own (`.wn-d`, from @meng/ui/whats-new), drawn bigger here. Classes of this file are wn-. */
+
+.wn-new { min-height: 22px; padding: 2px 8px; border-width: var(--stroke-sm); background: var(--red-deep); color: var(--on-red); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.wn-k { display: inline-block; padding: 0 6px; border: 1.5px solid var(--line); border-bottom-width: 3px; border-radius: 7px; background: var(--surface); color: var(--ink); font: 800 .88em/1.5 var(--font-sans); white-space: nowrap; vertical-align: .04em; }
+.wn-m { display: inline-grid; place-items: center; width: 1.45em; height: 1.45em; border-radius: 6px; background: var(--red-deep); color: var(--on-red); font: 800 .82em/1 var(--font-page); vertical-align: -.1em; }
+.wn-bigkey { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 10px 22px; border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); font: 400 20px/1 var(--font-display); text-transform: uppercase; white-space: nowrap; }
+.wn-bigkey .wn-m { font-size: 18px; text-transform: none; }
+
+/* The nav item and its sticker. */
+.wn-navnew { position: relative; }
+.wn-navnew .wn-new { position: absolute; right: -10px; top: -12px; rotate: 6deg; box-shadow: var(--shadow-1); pointer-events: none; }
+.l-menu__link .wn-new { margin-left: 8px; vertical-align: 2px; }
+
+/* The windows: one picture, drawn at the size of the stage. */
+.wn-win { position: relative; }
+.wn-stage .wn-d { height: auto; min-height: 300px; }
+.wn-stage .wn-d-web { padding: 44px 48px; font-size: clamp(19px, 2.3vw, 26px); }
+.wn-stage .wn-d-web .mdot { width: 15px; height: 15px; }
+.wn-stage .wn-d-img { padding: 9% 9%; font-size: clamp(22px, 3.4vw, 38px); }
+.wn-stage .wn-d-yt { min-height: 0; aspect-ratio: 16 / 9; }
+.wn-stage .wn-d-yt .cap { bottom: 54px; padding: 8px 14px; font-size: clamp(14px, 1.7vw, 19px); line-height: 1.4; }
+.wn-stage .wn-d-yt .bar { bottom: 40px; height: 3px; left: 14px; right: 14px; }
+.wn-stage .wn-d-yt .ctl { bottom: 8px; height: 26px; left: 16px; right: 16px; font-size: 12px; gap: 12px; }
+.wn-stage .wn-d-yt .mb { width: 24px; height: 24px; font-size: 12px; }
+.wn-stage .wn-d-q .win { left: 12%; right: 12%; top: 40px; padding: 14px; }
+.wn-stage .wn-d-q .in { height: 44px; padding: 0 12px; gap: 9px; font-size: 18px; }
+.wn-stage .wn-d-q .ty { max-width: 140px; }
+.wn-stage .wn-d-q .lens { width: 12px; height: 12px; }
+.wn-stage .wn-d-q .cr { height: 20px; }
+.wn-stage .wn-d-q .rs { margin-top: 10px; padding: 11px 14px; font-size: 15px; line-height: 21px; }
+.wn-stage .wn-d-q .rs b { font-size: 19px; line-height: 25px; }
+.wn-stage .wn-d-pdf { padding-top: 26px; gap: 18px; }
+.wn-stage .wn-d-pdf .pg { width: 34%; height: 300px; padding: 26px 22px; gap: 14px; }
+.wn-stage .wn-d-pdf .pg i { height: 8px; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes wn-type-big { 0%, 22% { max-width: 0; } 48%, 100% { max-width: 140px; } }
+  .wn-stage .wn-d-q .ty { animation-name: wn-type-big; }
+}
+
+/* The bird and what it says. */
+.wn-bird { display: flex; align-items: flex-end; gap: 12px; }
+.wn-bird img { flex: none; width: 84px; height: 84px; }
+.wn-bubble { flex: 1; min-width: 0; padding: 14px 18px; border: var(--stroke-lg) solid var(--ink); border-radius: 18px 18px 18px 4px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); font: 700 17px/1.4 var(--font-sans); text-wrap: pretty; }
+.wn-bubble small { display: inline-block; margin-top: 6px; font: 500 14px/1.4 var(--font-sans); color: var(--ink-soft); }
+
+/* ---------- Home: "Chữ ở đâu, Meng tra ở đó" ---------- */
+.wn-places { padding: 88px 0 96px; border-block: var(--stroke-lg) solid var(--ink); background: var(--yellow); }
+.wn-places .l-wrap { display: flex; flex-direction: column; gap: 32px; }
+.wn-places h2 { font-size: clamp(34px, 4.6vw, 60px); line-height: 1.1; text-wrap: balance; }
+.wn-choose { display: flex; flex-wrap: wrap; gap: 14px; }
+.wn-place { display: inline-flex; align-items: center; gap: 9px; min-height: 52px; padding: 8px 20px; border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); box-shadow: var(--shadow-2); font: 800 16px/1 var(--font-sans); white-space: nowrap; cursor: pointer; transition: translate .12s ease-out, box-shadow .12s ease-out, background-color .12s ease-out; }
+.wn-place:hover { translate: 2px 2px; box-shadow: var(--shadow-1); }
+.wn-place:active { translate: 4px 4px; box-shadow: none; }
+.wn-place[aria-pressed="true"] { background: var(--ink); color: var(--yellow); translate: 4px 4px; box-shadow: none; }
+.wn-place:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.wn-place .wn-new { border-color: var(--ink); }
+.wn-show { display: flex; flex-wrap: wrap; align-items: center; gap: 32px 48px; }
+.wn-show > .wn-win { flex: 999 1 520px; min-width: 0; }
+.wn-show__side { flex: 1 1 320px; display: flex; flex-direction: column; align-items: flex-start; gap: 20px; }
+.wn-all { align-self: flex-start; }
+@media (prefers-reduced-motion: no-preference) {
+  .wn-show:not([hidden]) { animation: wn-in .24s cubic-bezier(.23, 1, .32, 1); }
+  @keyframes wn-in { from { opacity: 0; translate: 0 8px; } }
+}
+
+/* ---------- The /co-gi-moi page ---------- */
+.wn-top { border-bottom: var(--stroke-lg) solid var(--ink); background: var(--paper); }
+.wn-top .l-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-block: 18px; }
+.wn-top__sp { flex: 1; }
+.wn-top a.wn-t { font-weight: 800; text-decoration: none; }
+.wn-top a.wn-t:hover { text-decoration: underline; }
+.wn-lang { display: inline-flex; gap: 2px; padding: 3px; border: var(--stroke-md) solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); }
+.wn-lang button { min-width: 36px; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-pill); background: none; font: 800 12px/1 var(--font-sans); cursor: pointer; }
+.wn-lang button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.wn-lang button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.wn-intro { background: var(--cream); }
+.wn-intro .l-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 40px; padding-block: 56px; }
+.wn-intro__txt { flex: 999 1 480px; display: grid; gap: 14px; justify-items: start; }
+.wn-intro h1 { font-size: clamp(40px, 6vw, 72px); line-height: 1.08; }
+.wn-intro p { max-width: 560px; font-size: 19px; line-height: 28px; color: var(--ink-soft); }
+.wn-intro img { flex: none; width: 200px; height: auto; margin-inline: auto; }
+.wn-ver { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 16px; border-radius: var(--radius-pill); background: var(--yellow); color: var(--ink); font: 800 14px/1 var(--font-sans); letter-spacing: .05em; text-transform: uppercase; }
+.wn-ver .wn-new { letter-spacing: .06em; }
+.wn-ver--old { background: var(--sunk); }
+.wn-rel { padding: 88px 0 104px; }
+.wn-hero { margin-top: 22px; font-size: clamp(34px, 5vw, 64px); line-height: 1.08; color: var(--cream); text-wrap: balance; }
+.wn-row { margin-top: 80px; }
+.wn-row .x-row__text p.wn-row__soft { color: #cbb796; font-size: 15px; line-height: 23px; }
+.wn-row__do { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; margin-top: 8px; }
+.wn-row .wn-row__note { margin: 0; font-size: 15px; line-height: 22px; }
+.wn-row .wn-k { border-color: #b9a27f; }
+.wn-practice { display: grid; gap: 22px; margin-top: 96px; padding: 32px; border: var(--stroke-lg) solid var(--cream); border-radius: var(--radius-xl); background: #3a1b0f; scroll-margin-top: 24px; }
+.wn-practice__h { font: 400 clamp(24px, 3vw, 34px)/1.15 var(--font-display); text-transform: uppercase; color: var(--cream); }
+.wn-practice__img { margin: 0; }
+.wn-practice__img img { width: 100%; height: auto; border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-md); box-shadow: 8px 8px 0 var(--yellow); }
+.wn-practice .wn-bird { max-width: 640px; }
+.wn-also { display: grid; gap: 16px; margin-top: 72px; }
+.wn-also h3 { font: 800 15px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--yellow); }
+.wn-also ul { display: flex; flex-wrap: wrap; gap: 12px; }
+.wn-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px; border: var(--stroke-sm) solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font: 700 15px/1.2 var(--font-sans); }
+.wn-chip .i { color: var(--jade); }
+.wn-rel--old { padding: 64px 0 24px; }
+.wn-rel--old + .wn-rel--old { padding-top: 24px; }
+.wn-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-top: 24px; }
+.wn-card { display: grid; align-content: start; gap: 10px; padding: 22px; }
+.wn-card__ic { display: grid; place-items: center; width: 40px; height: 40px; border: var(--stroke-sm) solid var(--ink); border-radius: 12px; background: var(--yellow); }
+.wn-card h3 { font: 800 19px/1.25 var(--font-sans); }
+.wn-card p { color: var(--ink-soft); }
+.wn-end { margin-top: 72px; border-top: var(--stroke-lg) solid var(--ink); background: var(--red-deep); color: var(--on-red); }
+.wn-end .l-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 20px 32px; padding-block: 56px; }
+.wn-end h2 { font-size: clamp(30px, 4vw, 48px); line-height: 1.1; }
+.wn-end p { flex: 1 1 260px; font-size: 18px; line-height: 26px; }
+.wn-foot { background: var(--night); color: var(--cream); }
+.wn-foot .l-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding-block: 28px; font-size: 14px; }
+.wn-foot a { color: var(--cream); }
+@media (max-width: 960px) {
+  .wn-rel .x-row, .wn-rel .x-row--flip { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .wn-rel .x-row--flip .x-row__text { order: 0; }
+  .wn-practice { padding: 20px; }
+}
+@media (max-width: 520px) {
+  .wn-stage .wn-d { min-height: 200px; }
+  .wn-stage .wn-d-pdf .pg { height: 200px; }
+  .wn-intro img { width: 140px; }
+  .wn-bigkey { min-height: 44px; padding: 8px 16px; font-size: 16px; }
+  .wn-bird img { width: 64px; height: 64px; }
+  .wn-bubble { font-size: 15px; }
+}

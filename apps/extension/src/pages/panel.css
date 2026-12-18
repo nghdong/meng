@@ -48,3 +48,11 @@ body { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   .meng-ease, .meng-head-mark { transition: none; }
 }
+
+/* The bird's line about something new rises in once, under the word list. */
+@media (prefers-reduced-motion: no-preference) {
+  .meng-news-say { animation: meng-news-in 0.22s var(--ease-out) both; }
+}
+@keyframes meng-news-in {
+  from { opacity: 0; transform: translateY(6px); }
+}

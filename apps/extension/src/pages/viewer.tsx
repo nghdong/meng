@@ -13,7 +13,7 @@ import type { Channel } from '../content/channel.ts';
 import { runSurface } from '../content/page.ts';
 import { endRect } from '../content/popup.ts';
 import { movesSelection, onSelection } from '../content/surface.ts';
-import type { ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
+import type { ContentRequest, ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
 import type { RecentFiles, RecentSource } from '@meng/store-idb';
 import { openRecentFiles } from '@meng/store-idb';
 import { readExtensionPrefs, readPdfFile, readPdfNotes, readPdfView, readPdfViews, writePdfFile, writePdfNotes, writePdfView } from '../storage.ts';
@@ -250,6 +250,8 @@ function Viewer() {
   };
   const [engine, setEngine] = useState<Engine | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  /** A file open in Meng PDF counts as trying it: "Có gì mới" marks it tried and no tip names it again. */
+  useEffect(() => { if (pdf !== null) chrome.runtime.sendMessage({ type: 'news_used', feature: 'pdf' } satisfies ContentRequest).catch(() => {}); }, [pdf]);
   const [title, setTitle] = useState('');
   /** A file locked with a password waits for the reader to type it. */
   /** Counts opens, so an open that a newer one replaced says nothing. */

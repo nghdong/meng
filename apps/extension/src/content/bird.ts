@@ -1,6 +1,7 @@
 import happySvg from '@meng/ui/assets/mascot/chim-lac-happy.svg?raw';
 import normalSvg from '@meng/ui/assets/mascot/chim-lac-normal.svg?raw';
 import thinkSvg from '@meng/ui/assets/mascot/chim-lac-think.svg?raw';
+import markSvg from '@meng/ui/assets/logos/meng-mark-small.svg?raw';
 import { PAGE_STYLE } from '@meng/ui/themes';
 
 /** What the bird says about one image: reading it, done, nothing found, a failure, or how to start. */
@@ -159,3 +160,16 @@ export function createBird(): Bird {
     hide,
   };
 }
+
+/** Meng's mark at the foot of the lookup card, beside what is new: a lighter copy of the logo's mark, drawn small. */
+let mark: SVGElement | null = null;
+export const markOf = (): SVGElement => {
+  if (mark === null) {
+    mark = new DOMParser().parseFromString(markSvg, 'image/svg+xml').documentElement as unknown as SVGElement;
+    for (const extra of mark.querySelectorAll('metadata, title, style')) extra.remove();
+    mark.removeAttribute('role');
+    mark.removeAttribute('aria-label');
+    mark.setAttribute('aria-hidden', 'true');
+  }
+  return mark.cloneNode(true) as SVGElement;
+};

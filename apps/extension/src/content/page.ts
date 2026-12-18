@@ -2,7 +2,7 @@ import type { ClientLookupEvent } from '@meng/client';
 import type { Capture } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
-import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot, Relayed } from '../protocol.ts';
+import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot, NewsLine, Relayed } from '../protocol.ts';
 import { EXTENSION_RELOADED, INTENT_MS } from '../protocol.ts';
 import type { Channel, Link } from './channel.ts';
 import { openChannel } from './channel.ts';
@@ -17,6 +17,7 @@ import { createPopup, markModel } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
 import type { Surface, TextIndex } from './surface.ts';
 import { editableAt, editingQuiet, movesSelection, onSelection, quietAt } from './surface.ts';
+import { markOf } from './bird.ts';
 
 /** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
 export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }
@@ -145,6 +146,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       if (shown?.lookupId === capture.id) card.apply(event);
       if (event.type === 'settled') {
         if (event.error !== null) logError(String(event.error.code));
+        // A lookup that ended well may end with one line on what is new; the background decides, so tabs share one count.
+        else if (shown?.lookupId === capture.id && card === popup) {
+          void send({ type: 'news_line' }).then((line) => { if (shown?.lookupId === capture.id && card === popup) popup.news(line as NewsLine | null); }, () => {});
+        }
         port.close();
         streaming.delete(capture.id);
         if (discardOnSettle.delete(capture.id)) void send({ type: 'discard', id: capture.id }).then(() => channel.refresh(), () => {});
@@ -224,6 +229,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     bubble: () => { if (offered !== null) lookUp(offered.capture, offered.anchor, false); },
     pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
     mTipShown: () => { send({ type: 'm_tip_shown' }).catch(() => {}); },
+    news: (choice) => { send({ type: choice === 'open' ? 'open_news' : 'news_quiet' }).catch(() => {}); },
+    mark: markOf,
   });
   card = popup;
   /** The top frame's second card, for the lookups of small frames (`guestHost`), made when the first one asks. */
