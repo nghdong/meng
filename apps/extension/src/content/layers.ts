@@ -8,7 +8,7 @@ import type { TextIndex } from './surface.ts';
 import { indexText, offsetOf } from './surface.ts';
 import type { Elsewhere } from './marks.ts';
 import { markCss } from './marks.ts';
-import { ROOT, foreignAt, keyOf, ours, textIn } from './images.ts';
+import { ROOT, foreignAt, keyOf, lettersOf, ours, textIn } from './images.ts';
 import type { BirdMood } from './bird.ts';
 import { createBird } from './bird.ts';
 
@@ -398,11 +398,11 @@ export function createLayers(host: LayerHost): Layers {
     },
     selected() {
       if (chosen === null || !chosen.layer.element.isConnected) return null;
-      const first = chosen.layer.words[chosen.from]!.span.firstChild!;
+      const first = chosen.layer.words[chosen.from]!.span.firstChild as Text;
       const last = chosen.layer.words[chosen.to]!.span.firstChild as Text;
       const range = document.createRange();
-      range.setStart(first, 0);
-      range.setEnd(last, last.length);
+      range.setStart(first, lettersOf(first.data).start);
+      range.setEnd(last, lettersOf(last.data).end);
       return range;
     },
     paint(sets) {
