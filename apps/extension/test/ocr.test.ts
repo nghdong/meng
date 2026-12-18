@@ -4,6 +4,7 @@ import type { LookupId, PageKey } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
 import { OCR_TARGETS, createHub, senderOf } from '../src/background/hub.ts';
 import { GRANT_MS, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
+import { lettersOf } from '../src/content/images.ts';
 import { INTENT_MS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
 import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
@@ -142,4 +143,14 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   change({ pages: ['https://story.example/a.html' as PageKey] });
   await send({ type: 'ocr_layers', page: 'https://story.example/b.html' }, frame);
   assert.deepEqual(pruned, ['all', ['https://story.example/a.html'], ['https://story.example/b.html']], 'on start, on a change of marks, and before a page reads its kept text');
+});
+
+test('Test 39: a word picked in an image leaves out the punctuation Tesseract read around it', () => {
+  const cut = (text: string) => text.slice(lettersOf(text).start, lettersOf(text).end);
+  assert.equal(cut('steps,'), 'steps');
+  assert.equal(cut('(today.'), 'today');
+  assert.equal(cut("don't"), "don't");
+  assert.equal(cut('“Hello!”'), 'Hello');
+  assert.equal(cut('2025.'), '2025');
+  assert.equal(cut('—'), '—', 'a word with no letter keeps its text');
 });

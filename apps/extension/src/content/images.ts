@@ -9,6 +9,14 @@ export function keyOf(element: Element): string | null {
   return urlOf(getComputedStyle(element).backgroundImage);
 }
 const visible = (rect: DOMRect): boolean => rect.width >= MIN.width && rect.height >= MIN.height && rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth;
+/** Where the letters of a word read in an image start and end: Tesseract keeps the punctuation around a word ("steps," or "(today"), which a selection
+ *  of page text leaves out. A word with no letter or digit keeps its whole text. */
+export function lettersOf(text: string): { start: number; end: number } {
+  const start = text.search(/[\p{L}\p{N}]/u);
+  if (start === -1) return { start: 0, end: text.length };
+  const tail = [...text.matchAll(/[\p{L}\p{N}]/gu)].at(-1)!;
+  return { start, end: tail.index + tail[0].length };
+}
 export const ours = (element: Element): boolean => element.closest(`${ROOT},meng-root`) !== null;
 
 /** Whether the element draws text of the page's own at a point: a text node with letters, among its children, whose box holds the point. */
