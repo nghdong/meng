@@ -144,6 +144,43 @@ test('a translation that joins two sentences shows under both, and a long one is
   assert.deepEqual(withVietnamese([long!], []).flatMap((sentence) => sentence.units.map((unit) => unit.vietnamese)), long!.units.map(() => null));
 });
 
+test('a written track keeps the cues its writer made: a unit starts where a cue starts, at the cue\'s own time, and breaks a line where the cue does', () => {
+  const cues: Array<[number, number, string]> = [
+    [4000, 9500, 'When the harbour froze that winter,\nthe fishermen of the northern villages'],
+    [9500, 12_600, 'pulled their boats up onto the beach'],
+    [12_600, 15_800, 'and waited for the ice to break.'],
+    [16_200, 19_000, 'Nobody could say how long it would last.'],
+  ];
+  const sentences = sentencesOf(wordsOf(written(cues)));
+  assert.equal(sentences.length, 2);
+  const [first] = sentences;
+  assert.deepEqual(first!.units.map((unit) => unit.from), [4000, 9500], 'each unit starts on a cue, never at a time guessed inside one');
+  assert.deepEqual(first!.units[0]!.lines, ['When the harbour froze that winter,', 'the fishermen of the northern villages']);
+  assert.deepEqual(first!.units[1]!.lines, ['pulled their boats up onto the beach', 'and waited for the ice to break.']);
+  // A cue too long for one unit is still cut inside, at a clause.
+  const [long] = sentencesOf(wordsOf(written([[0, 9000, 'When the rain finally came, it fell for nine days without a break, and the river rose over the old stone wall.']])));
+  assert.ok(long!.units.length >= 2);
+});
+
+test('a written translation is dealt out at its own cues, so no word is cut in two, and its translator\'s credit before the talk is left out', () => {
+  const cues: Array<[number, number, string]> = [
+    [8000, 13_500, 'The committee spent three long years\nwriting the report on rural schools,'],
+    [13_500, 17_000, 'and almost nobody in the capital read it.'],
+  ];
+  const sentences = sentencesOf(wordsOf(written(cues)));
+  assert.equal(sentences[0]!.units.length, 2);
+  const vietnamese = timedSentences(wordsOf(written([
+    [0, 6000, 'Người dịch: Trần Văn A\nNgười duyệt: Lê Thị B'],
+    [8000, 13_500, 'Ủy ban đã mất ba năm dài để viết bản\nbáo cáo về các trường học nông thôn'],
+    [13_500, 17_000, 'vậy mà gần như không ai ở thủ đô đọc nó.'],
+  ])));
+  const [joined] = withVietnamese(sentences, vietnamese);
+  assert.deepEqual(joined!.units.map((unit) => unit.vietnamese), [
+    'Ủy ban đã mất ba năm dài để viết bản báo cáo về các trường học nông thôn',
+    'vậy mà gần như không ai ở thủ đô đọc nó.',
+  ]);
+});
+
 test('the unit on screen: from a little before its first word until the next one, and nothing in a long silence', () => {
   const units = [{ from: 1000, to: 3000 }, { from: 3200, to: 5000 }, { from: 12_000, to: 13_000 }];
   assert.equal(unitAt(units, 500), -1);

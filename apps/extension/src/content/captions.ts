@@ -5,9 +5,12 @@
 /** One event of the `json3` captions. A track heard by a machine has one `segs` entry per word, with the word's offset in the event; a written track has one
  *  entry per cue. An `aAppend` event only ends a line. */
 export interface CaptionEvent { tStartMs?: number; dDurationMs?: number; aAppend?: number; segs?: Array<{ utf8?: string; tOffsetMs?: number }> }
-/** `opens`: a speaker mark stood before the word, so it starts a sentence whatever the punctuation says. */
-export interface Word { text: string; from: number; to: number; opens: boolean }
-export interface Timed { from: number; to: number; text: string }
+/** `opens`: a speaker mark stood before the word, so it starts a sentence whatever the punctuation says. `cue`: the word starts a caption cue, and `line` a line of
+ *  one. In a written track the cues and their lines are where the person who wrote them broke the text, and a cue's start is the one time in it that is exact. In a
+ *  machine-heard track every word is both. */
+export interface Word { text: string; from: number; to: number; opens: boolean; cue: boolean; line: boolean }
+/** A translated sentence. `words` are its words with their times, by which a long one is dealt out over the units of its sentence. */
+export interface Timed { from: number; to: number; text: string; words?: readonly Word[] }
 /** What shows at one time: at most two lines of about `LINE` characters. `vietnamese` is the translation of its sentence, or of its part of a long one. */
 export interface Unit { from: number; to: number; lines: string[]; vietnamese: string | null }
 /** A sentence, or two short ones said in one breath. Its text is one block of the page, so a lookup's context is the whole sentence. */
@@ -38,11 +41,13 @@ export function wordsOf(events: readonly CaptionEvent[]): Word[] {
       const whole = segs[s]!.text;
       const span = until - segs[s]!.at;
       let lineAt = 0;
+      let first = true;
       for (const line of whole.split('\n')) {
         const said = line.replace(NOISE, (noise) => ' '.repeat(noise.length));
         const dash = DASH_AT_START.exec(said)?.[0].length ?? 0;
         if (dash > 0) opens = true;
         const tokens = [...said.slice(dash).matchAll(/\S+/g)];
+        let lineStart = true;
         for (const token of tokens) {
           let text = token[0];
           if (text.startsWith('>>')) {
@@ -59,11 +64,13 @@ export function wordsOf(events: readonly CaptionEvent[]): Word[] {
           const alone = whole.trim() === token[0];
           const at = lineAt + dash + token.index;
           words.push({
-            text, opens, alone,
+            text, opens, alone, cue: first, line: lineStart,
             from: alone ? segs[s]!.at : Math.round(segs[s]!.at + span * (at / whole.length)),
             to: alone ? until : Math.round(segs[s]!.at + span * ((at + token[0].length) / whole.length)),
           });
           opens = false;
+          first = false;
+          lineStart = false;
         }
         lineAt += line.length + 1;
       }
@@ -152,11 +159,14 @@ const PREPOSITIONS = new Set(['to', 'of', 'in', 'on', 'at', 'for', 'with', 'from
 /** Words that belong with the word after them: a line does not end on one. */
 const LEADING = new Set(['a', 'an', 'the', 'my', 'your', 'his', 'her', 'our', 'their', 'its', 'this', 'these', 'those', 'is', 'are', 'was', 'were', 'be', 'been', 'am', "i'm", 'very', 'not', ...CONJUNCTIONS, ...PREPOSITIONS]);
 const bare = (word: Word): string => word.text.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}']+$/gu, '');
-/** How well the text breaks before word `at`: after a clause's punctuation, before a word that opens a clause, at a pause, and not between a word and the one it leads. */
+/** How well the text breaks before word `at`: where the track's own cue or line starts, after a clause's punctuation, before a word that opens a clause, at a pause,
+ *  and not between a word and the one it leads. A cue's start weighs most: a unit that starts there starts at the cue's own time, where one that starts inside a cue
+ *  has a time guessed from its place in the cue, and shows early or late. */
 function breakScore(words: readonly Word[], at: number): number {
   const before = words[at - 1]!;
   const word = bare(words[at]!);
-  return (END.test(before.text) ? 4 : CLAUSE_END.test(before.text) ? 3 : 0)
+  return (words[at]!.cue ? 5 : words[at]!.line ? 2 : 0)
+    + (END.test(before.text) ? 4 : CLAUSE_END.test(before.text) ? 3 : 0)
     + (CONJUNCTIONS.has(word) ? 2 : PREPOSITIONS.has(word) ? 1 : 0)
     + Math.min(2, Math.max(0, pause(words, at)) / 300)
     - (LEADING.has(bare(before)) && !CLAUSE_END.test(before.text) && !END.test(before.text) ? 3 : 0);
@@ -194,12 +204,17 @@ function unitsOf(words: readonly Word[], from: number, to: number, sums: readonl
     let end = to;
     if (rest > UNIT) {
       const target = rest / Math.ceil(rest / (UNIT - 8));
+      // Where a cue of a written track can end the unit, it does: the next unit then starts at its cue's own time. Only a cue too long for one unit is cut inside.
+      const atCue = (at: number, left: number): boolean => words[at]!.cue && left >= 16 && rest - left >= 12;
+      let cues = false;
+      for (let at = start + 1; at < to && sums[at]! - sums[start]! - 1 <= UNIT; at++) if (atCue(at, sums[at]! - sums[start]! - 1)) cues = true;
       let bestScore = -Infinity;
       end = start + 1;
       for (let at = start + 1; at < to; at++) {
         const left = sums[at]! - sums[start]! - 1;
         if (left > UNIT) break;
-        const score = left < 16 || rest - left < 12 ? -100 + left : breakScore(words, at) - 4 * (Math.abs(left - target) / target);
+        if (cues && !atCue(at, left)) continue;
+        const score = !cues && (left < 16 || rest - left < 12) ? -100 + left : breakScore(words, at) - 4 * (Math.abs(left - target) / target);
         if (score > bestScore) {
           bestScore = score;
           end = at;
@@ -230,13 +245,15 @@ export function sentencesOf(words: readonly Word[], guide: readonly number[] | n
   return blocks.map(([from, to]) => ({ from: words[from]!.from, to: words[to - 1]!.to, units: unitsOf(words, from, to, sums) }));
 }
 
+/** Silence this long between two words of a translation parts them even with no full stop: a translator's credit line before the talk ends with none. */
+const APART = 1200;
 /** A translated track as sentences. Its words carry times spread over the original's lines, good to about half a second. */
 export function timedSentences(words: readonly Word[]): Timed[] {
   const out: Timed[] = [];
   let from = 0;
   for (let at = 0; at < words.length; at++) {
-    if (at + 1 < words.length && !END.test(words[at]!.text)) continue;
-    out.push({ from: words[from]!.from, to: words[at]!.to, text: textOf(words, from, at + 1) });
+    if (at + 1 < words.length && !END.test(words[at]!.text) && words[at + 1]!.from - words[at]!.to < APART) continue;
+    out.push({ from: words[from]!.from, to: words[at]!.to, text: textOf(words, from, at + 1), words: words.slice(from, at + 1) });
     from = at + 1;
   }
   return out;
@@ -245,17 +262,16 @@ export function timedSentences(words: readonly Word[]): Timed[] {
 const overlap = (a: { from: number; to: number }, b: { from: number; to: number }): number => Math.min(a.to, b.to) - Math.max(a.from, b.from);
 /** A translation this long takes more than two lines under the subtitle, so a long sentence's translation is dealt out over its units. */
 const MOST_VIETNAMESE = 110;
-/** Cuts `text` into `shares.length` parts of about those shares, after a comma where one is near, else at a space. Null when a part would be a scrap. */
-function dealt(text: string, shares: readonly number[]): string[] | null {
+/** Cuts `text` into parts at about the places `ideals` (offsets into it, in order), after a comma where one is near, else at a space. An ideal that is `exact` is
+ *  a space where the translation's own cue starts, and the cut is made right there. Null when a part would be a scrap. */
+function dealt(text: string, ideals: ReadonlyArray<{ at: number; exact: boolean }>): string[] | null {
   const parts: string[] = [];
   let from = 0;
-  let sum = 0;
-  for (const share of shares.slice(0, -1)) {
-    sum += share;
-    const ideal = Math.round(text.length * sum);
-    const reach = Math.round(text.length * 0.12);
-    let cut = -1;
-    for (let at = Math.max(from + 1, ideal - reach); at <= Math.min(text.length - 1, ideal + reach); at++) {
+  const reach = Math.round(text.length * 0.12);
+  for (const { at: ideal, exact } of ideals) {
+    const fixed = exact && ideal > from && text[ideal] === ' ';
+    let cut = fixed ? ideal : -1;
+    for (let at = Math.max(from + 1, ideal - reach); !fixed && at <= Math.min(text.length - 1, ideal + reach); at++) {
       if (text[at] !== ' ') continue;
       const comma = /[,;:]/.test(text[at - 1]!);
       const better = cut === -1 || (comma && !/[,;:]/.test(text[cut - 1]!)) || (comma === /[,;:]/.test(text[cut - 1]!) && Math.abs(at - ideal) < Math.abs(cut - ideal));
@@ -268,30 +284,54 @@ function dealt(text: string, shares: readonly number[]): string[] | null {
   if (text.length - from < 12) return null;
   return [...parts, text.slice(from)];
 }
-/** Gives each sentence the translation of the same stretch of the video. A translated sentence goes to the sentence it overlaps most. A sentence left with none (the
- *  translation joined it to its neighbour) shows the one it lies under. */
+/** Where a written translation is cut to follow units that start at the times `starts`: before its first word that starts at or after each, by the word's time, and
+ *  right at the word when it starts a cue. Null for YouTube's translation, where every word is a cue of its own with a time spread evenly over its line, which
+ *  says no more than the units' share of the time. */
+function byTime(words: readonly Word[], starts: readonly number[]): Array<{ at: number; exact: boolean }> | null {
+  if (words.length < 2 || words.every((word) => word.cue)) return null;
+  const offsets = lengths(words);
+  return starts.map((start) => {
+    // A word that starts its cue up to a few tenths of a second before the unit belongs to it: the two tracks' cues are timed by hand, each a little apart.
+    const at = words.findIndex((word, order) => order > 0 && word.from >= start - (word.cue ? 300 : 0));
+    const order = at === -1 ? words.length - 1 : at;
+    return { at: offsets[order]! - 1, exact: words[order]!.cue };
+  });
+}
+/** Gives each sentence the translation of the same stretch of the video. A translated sentence goes to the sentence it overlaps most; one wholly before the first
+ *  sentence or after the last (a translator's credit) goes nowhere. A sentence left with none (the translation joined it to its neighbour) shows the one it lies under.
+ *  A long translation is dealt out over the sentence's units by the times of its words, so each part is said with its unit and a word is not cut in two. */
 export function withVietnamese(sentences: readonly Sentence[], vietnamese: readonly Timed[]): Sentence[] {
-  const given: string[][] = sentences.map(() => []);
+  const given: Timed[][] = sentences.map(() => []);
   let at = 0;
   for (const one of vietnamese) {
+    if (sentences.length === 0 || one.to <= sentences[0]!.from || one.from >= sentences.at(-1)!.to) continue;
     while (at + 1 < sentences.length && sentences[at]!.to <= one.from) at++;
     let best = at;
     for (let next = at; next < sentences.length && sentences[next]!.from < one.to; next++) if (overlap(sentences[next]!, one) > overlap(sentences[best]!, one)) best = next;
-    if (sentences.length > 0 && overlap(sentences[best]!, one) > -1500) given[best]!.push(one.text);
+    if (overlap(sentences[best]!, one) > -1500) given[best]!.push(one);
   }
   let under = 0;
   return sentences.map((sentence, index) => {
-    let text = given[index]!.join(' ');
-    if (text === '') {
+    let pieces = given[index]!;
+    if (pieces.length === 0) {
       while (under + 1 < vietnamese.length && vietnamese[under]!.to <= sentence.from) under++;
       const cover = vietnamese[under];
-      if (cover !== undefined && overlap(cover, sentence) * 2.5 >= sentence.to - sentence.from) text = cover.text;
+      if (cover !== undefined && overlap(cover, sentence) * 2.5 >= sentence.to - sentence.from) pieces = [cover];
     }
+    const text = pieces.map((one) => one.text).join(' ');
     if (text === '') return { ...sentence, units: sentence.units.map((unit) => ({ ...unit, vietnamese: null })) };
-    const whole = sentence.to - sentence.from || 1;
-    const parts = sentence.units.length > 1 && text.length > MOST_VIETNAMESE
-      ? dealt(text, sentence.units.map((unit, order) => ((sentence.units[order + 1]?.from ?? sentence.to) - (order === 0 ? sentence.from : unit.from)) / whole))
-      : null;
+    let parts: string[] | null = null;
+    if (sentence.units.length > 1 && text.length > MOST_VIETNAMESE) {
+      const starts = sentence.units.slice(1).map((unit) => unit.from);
+      const words = pieces.every((one) => one.words !== undefined && one.words.length > 0) ? pieces.flatMap((one) => one.words!) : [];
+      const timed = byTime(words, starts);
+      parts = timed === null ? null : dealt(text, timed);
+      if (parts === null) {
+        // With no word times, or a part too short to stand: cut by each unit's share of the sentence's time, at a comma where one is near.
+        const whole = sentence.to - sentence.from || 1;
+        parts = dealt(text, starts.map((start) => ({ at: Math.round(text.length * ((start - sentence.from) / whole)), exact: false })));
+      }
+    }
     return { ...sentence, units: sentence.units.map((unit, order) => ({ ...unit, vietnamese: parts?.[order] ?? text })) };
   });
 }
