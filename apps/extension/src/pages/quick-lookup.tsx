@@ -338,7 +338,7 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
               <Bubble>{auto === true ? t('quick.emptyAuto') : withParts(t('quick.empty'), { paste: <Kbd>{paste}</Kbd> })}</Bubble>
               <Bubble>{withParts(t('quick.emptyType'), { enter })}</Bubble>
             </Said>
-            {auto === false && <Reply onClick={() => ask({ type: 'open_options', section: 'lookup' })} hook="data-meng-quick-offer">{t('quick.offer', { paste })}</Reply>}
+            {auto === false && <Reply onClick={() => ask({ type: 'open_options', section: 'quick' })} hook="data-meng-quick-offer">{t('quick.offer', { paste })}</Reply>}
           </Chat>
         )}
         {main !== null && (
@@ -459,7 +459,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
       )}
       {view.backup !== null && (
         <p className="flex flex-wrap items-center gap-x-1.5 pt-1 text-xs text-ink-muted" data-meng-backup>
-          <KeyRound className="size-3.5 flex-none text-amber" aria-hidden />{t('popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })}
+          <KeyRound className="size-3.5 flex-none text-amber" aria-hidden />{t(view.backup.from === view.backup.to ? 'popup.fallbackSame' : 'popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })}
           <button type="button" className="font-bold text-red-deep underline underline-offset-2" onClick={() => onAct('open_keys')}>{t('popup.fixKey')}</button>
         </p>
       )}

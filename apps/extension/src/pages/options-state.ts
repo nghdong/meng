@@ -1,4 +1,5 @@
 import type { PendingSummary } from '@meng/client';
+import type { ByokChoice } from '@meng/client/extension';
 import type { FundView, Me, ProviderId } from '@meng/domain';
 import type { MascotPose } from '@meng/ui/components/mascot';
 
@@ -12,14 +13,30 @@ export const KEY_PAGES: Record<KeyProvider, string> = {
   anthropic: 'https://console.anthropic.com/settings/keys',
 };
 
+/** A key the person saved, by the `id` of its `ByokChoice`, in the order Meng tries them. */
+export interface SavedKey { id: string; provider: KeyProvider; key: string }
+export const savedKeysOf = (byok: readonly ByokChoice[], held: Partial<Record<string, string>>): SavedKey[] =>
+  byok.flatMap((choice) => {
+    const key = held[choice.id];
+    return isKeyProvider(choice.provider) && key !== undefined && key !== '' ? [{ id: choice.id, provider: choice.provider, key }] : [];
+  });
+/** The id of a new key: its provider's name while that is free, as a key saved when there was one per provider, else the first free numbered one. */
+export const newKeyId = (provider: KeyProvider, taken: ReadonlySet<string>): string => {
+  if (!taken.has(provider)) return provider;
+  let n = 2;
+  while (taken.has(`${provider}-${n}`)) n++;
+  return `${provider}-${n}`;
+};
+
 /** What the status card says, from the most urgent down: a key that fails, an ended session, keys in use, then the free lookups. */
 export type HeroKind = 'fault' | 'expired' | 'own' | 'none' | 'unknown' | 'out' | 'trial_out' | 'guest' | 'user';
 
 /** `me`: null while it is not known, because the server did not answer or the session ended. */
 export interface HeroInput {
   session: PendingSummary['session'];
-  keys: readonly KeyProvider[];
-  faults: ReadonlySet<KeyProvider>;
+  keys: ReadonlyArray<Pick<SavedKey, 'id' | 'provider'>>;
+  /** The ids of the keys that fail. */
+  faults: ReadonlySet<string>;
   me: Me | null;
 }
 export interface Hero {
@@ -40,7 +57,7 @@ export function heroOf({ session, keys, faults, me }: HeroInput): Hero {
   const owner = session === 'none' ? 'guest' : 'personal';
   const fund = me?.funds.find((one) => one.owner === owner) ?? null;
   const left = fund === null ? null : Math.max(0, fund.limit - fund.used);
-  const fault = keys.find((key) => faults.has(key)) ?? null;
+  const fault = keys.find((key) => faults.has(key.id))?.provider ?? null;
   const kind: HeroKind = fault !== null ? 'fault'
     : session === 'expired' ? 'expired'
     : keys.length > 0 ? 'own'
@@ -55,14 +72,14 @@ export function heroOf({ session, keys, faults, me }: HeroInput): Hero {
  * Whether the status card shows the own-AI tile beside the free one. A newcomer with free lookups left sees only the free tile and a
  * one-line way in: the tile comes back once keys exist, or when the free lookups cannot serve them (used up, or none on this server).
  */
-export const showsKeyTile = (hero: Hero, keys: readonly KeyProvider[]): boolean =>
+export const showsKeyTile = (hero: Hero, keys: readonly unknown[]): boolean =>
   keys.length > 0 || hero.kind === 'none' || hero.kind === 'out' || hero.kind === 'trial_out';
 
 /** What a key of each vendor starts with, so a newcomer can tell they copied the right string. */
 export const KEY_SHAPES: Record<KeyProvider, string> = { google: 'AIzaSy…', anthropic: 'sk-ant-…' };
 
 /** The keys move as a list: `first` goes to the front, and the order of the others stays. */
-export const moveFirst = (keys: readonly KeyProvider[], first: KeyProvider): KeyProvider[] => [first, ...keys.filter((key) => key !== first)];
+export const moveFirst = <T>(keys: readonly T[], first: T): T[] => [first, ...keys.filter((key) => key !== first)];
 
 /** Lookups on this device that have not reached the account yet. */
 export const unsentOf = (summary: Pick<PendingSummary, 'drafts'>): number => summary.drafts.open + summary.drafts.ready;

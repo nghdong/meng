@@ -585,7 +585,7 @@ export function createPopup(handlers: PopupHandlers) {
       key.dataset.mengBackup = '';
       key.setAttribute('aria-label', t('popup.fallbackIcon'));
       key.append(icon('key'), make('span', 'dot'));
-      const pop = make('span', 'kpop', `${t('popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })} `);
+      const pop = make('span', 'kpop', `${t(view.backup.from === view.backup.to ? 'popup.fallbackSame' : 'popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })} `);
       const fix = make('button', 'link', t('popup.fixKey'));
       fix.addEventListener('click', trusted(() => handlers.action('open_keys')));
       pop.append(fix);

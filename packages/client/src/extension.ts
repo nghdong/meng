@@ -288,7 +288,7 @@ async function explainerFor(deps: LookupDeps, prefs: DevicePrefs, keys: LookupKe
   const usable: ByokKey[] = [];
   for (const choice of prefs.byok) {
     const adapter = deps.providers[choice.provider];
-    const apiKey = await deps.prefs.byokKey(choice.provider);
+    const apiKey = await deps.prefs.byokKey(choice.id);
     if (adapter !== undefined && apiKey !== null && apiKey !== '') usable.push({ adapter, apiKey, model: choice.model ?? adapter.defaultModel });
   }
   return usable.length === 0 ? { kind: 'unusable', code: 'key_rejected' } : { kind: 'byok', keys: usable };
@@ -1153,11 +1153,12 @@ export interface AuthDriver {
 
 /** `byok`: the user's own keys, in the order they are tried. Empty: lookups use the Meng quota. */
 export interface DevicePrefs { backendUrl: string; byok: ByokChoice[]; aiForWords: boolean; reportUsage: boolean }
-export interface ByokChoice { provider: ProviderId; model: string | null }
+/** `id` names the saved key, so one provider can hold several. A key saved when there was one per provider has its provider's id as its `id`. */
+export interface ByokChoice { id: string; provider: ProviderId; model: string | null }
 interface ByokKey { adapter: ProviderAdapter; apiKey: string; model: string }
 export interface PrefsDriver {
   read(): Promise<DevicePrefs>;
-  byokKey(provider: ProviderId): Promise<string | null>;
+  byokKey(id: string): Promise<string | null>;
   config: { read(): Promise<RemoteConfig | null>; write(config: RemoteConfig | null): Promise<void> };
 }
 export interface DictionaryPort { lookup(word: WordKey, signal?: AbortSignal): Promise<Omit<DictionaryEntry, 'rev'> | null> }

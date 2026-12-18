@@ -114,7 +114,7 @@ export function gatedDictionary(port: DictionaryPort, steps: Steps): DictionaryP
   return { lookup: (word, signal) => steps.step('dictionary.lookup', () => port.lookup(word, signal), { subject: word, faults: DICTIONARY_FAULTS }) };
 }
 
-export const GUEST_PREFS: DevicePrefs = { backendUrl: 'http://127.0.0.1:9', byok: [{ provider: 'anthropic', model: null }], aiForWords: true, reportUsage: true };
+export const GUEST_PREFS: DevicePrefs = { backendUrl: 'http://127.0.0.1:9', byok: [{ id: 'anthropic', provider: 'anthropic', model: null }], aiForWords: true, reportUsage: true };
 export const QUOTA_PREFS: DevicePrefs = { ...GUEST_PREFS, byok: [] };
 export function prefsDriver(prefs: () => DevicePrefs, key: string | null, config: { value: RemoteConfig | null } = { value: null }): PrefsDriver {
   return {
