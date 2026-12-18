@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import type { LookupId, PageKey } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
 import { OCR_TARGETS, createHub, senderOf } from '../src/background/hub.ts';
-import { GRANT_MS, freshIntent, granted } from '../src/background/ocr.ts';
+import { GRANT_MS, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
 import { INTENT_MS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
-import { LINE_CONFIDENCE, MAX_ZOOM, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
+import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
 import type { OcrTarget, Reply } from '../src/protocol.ts';
 import { OCR_DAYS, OCR_GRACE_MS, OCR_LAYERS, OCR_PAGES, OCR_WORDS, cappedText, keepOcrLayer, ocrPagesAfter, pruneOcrLayers } from '../src/storage.ts';
 
@@ -36,6 +36,13 @@ test('Test 39: Tesseract\'s words become fractions of the image box, and noise i
   const [left, top, width, height] = text[0]![0]!.words[0]!.box;
   assert.deepEqual([left, top, width, height], [0, 0.025, 0.05, 0.05], 'the zoom is undone');
   assert.ok(LINE_CONFIDENCE > WORD_CONFIDENCE);
+});
+
+test('Test 39: a word read surely stays in a line that icons beside it pull under the line confidence', () => {
+  const crop = cropOf({ x: 0, y: 0, width: 400, height: 200 }, 1, { width: 1200, height: 800 })!;
+  const line = { bbox: { x0: 0, y0: 0, x1: 400, y1: 30 }, words: [word('@', 10, 0), word('Oo', 5, 40), word('queue.', SURE_WORD + 6, 80), word('xq', 70, 160)] };
+  const text = ocrTextOf([{ paragraphs: [{ lines: [line] }] }], crop);
+  assert.deepEqual(text[0]![0]!.words.map((one) => one.text), ['queue.'], `in a line under ${LINE_CONFIDENCE}, only words of ${SURE_WORD} or more`);
 });
 
 test('Test 39: an Alt+M shortcut uses only the fresh intent of its own tab', () => {
@@ -81,11 +88,17 @@ test('Test 39: each picture of a tab needs its own Alt+M or menu click, on that 
   assert.equal(granted({ tabId: 3, at: 1_000 }, 4, 1_500), false, 'another tab');
   assert.equal(granted({ tabId: 3, at: 1_000 }, 3, 1_000 + GRANT_MS), false, 'too old');
   assert.equal(granted(null, 3, 1_500), false);
+  const top = { tabId: 3, frameId: 0, page: false };
+  assert.equal(mayCapture(null, top, true, 1_500), true, 'a double click on an image of the top frame');
+  assert.equal(mayCapture(null, { ...top, frameId: 2 }, true, 1_500), false, 'a frame below the top reads no image');
+  assert.equal(mayCapture(null, { ...top, page: true }, true, 1_500), false, 'an extension page');
+  assert.equal(mayCapture(null, top, false, 1_500), false, 'with no click, Alt+M or the menu must come first');
 });
 
 test('Test 39: the background takes the sender\'s frame and window, caps the images read, and forgets the text of images only on a real sign-out', async () => {
   const intents: Array<[Sender, boolean]> = [];
   const reads: OcrTarget[][] = [];
+  const captures: boolean[] = [];
   let forgot = 0;
   let status = 'leftovers';
   const pruned: Array<PageKey[] | 'all'> = [];
@@ -98,7 +111,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   const hub = createHub(meng, {
     tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
-    ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async () => {}, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
+    ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async (_sender, click) => { captures.push(click === true); }, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
     keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; },
     pruneOcr: async (pages, alive) => {
       pruned.push(pages);
@@ -113,6 +126,10 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   });
   await send({ type: 'alt_intent', panel: true }, frame);
   assert.deepEqual(intents, [[frame, true]]);
+  await send({ type: 'ocr_capture' }, frame);
+  await send({ type: 'ocr_capture', by: 'click' }, frame);
+  await send({ type: 'ocr_capture', by: 'anything' }, frame);
+  assert.deepEqual(captures, [false, true, false], 'only `by: click` asks for a picture of a double click');
   const many = Array.from({ length: 20 }, (_, at) => ({ x: at, y: 0, width: 100, height: 50 }));
   assert.deepEqual(await send({ type: 'ocr_read', width: 1200, targets: many }, frame), { ok: true, value: [] });
   assert.equal(reads[0]!.length, OCR_TARGETS);

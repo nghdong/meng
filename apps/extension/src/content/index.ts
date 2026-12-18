@@ -82,7 +82,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
         const image = imageAt(x, y);
         return image !== null && (layers?.fresh(image) ?? true) ? image : null;
       },
-      scan: (image) => { void loadLayers(surface).then((loaded) => loaded.scan(image), () => {}); },
+      scan: (image, at) => loadLayers(surface).then((loaded) => loaded.scan(image, at), () => false),
       selected: () => layers?.selected() ?? null,
       paint: (sets) => layers?.paint(sets),
       kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
