@@ -2,9 +2,9 @@ import type { Locale } from '@meng/ui/i18n';
 import { translator } from '@meng/ui/i18n';
 import { VIDEO_ICONS, iconSvg } from '@meng/ui/icons';
 import { PAGE_STYLE } from '@meng/ui/themes';
-import type { BackgroundNotice, ContentRequest, ExtensionPrefs, VideoPrefs, VietnameseMode } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ExtensionPrefs, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
 import type { CaptionEvent, Sentence, Timed, TrackList, Unit } from './captions.ts';
-import { captionsUrl, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
+import { captionsUrl, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
 import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
 import type { Surfaced } from './page.ts';
@@ -17,6 +17,11 @@ import { TRACKS_ANSWER, TRACKS_WANTED } from './tracks.ts';
 const HOVER_PAUSE_MS = 140;
 const HOVER_RESUME_MS = 280;
 const NOW = 'meng-yt-now';
+/** In the view of whole sentences: the box shows a whole sentence; a part already said; a part on another page of a long sentence; the last part of a page that is not the last. */
+const WHOLE = 'meng-yt-whole';
+const SAID = 'meng-yt-said';
+const AWAY = 'meng-yt-away';
+const MORE = 'meng-yt-more';
 const DARK = 'rgba(8, 8, 8, .78)';
 /** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size. */
 const PAGE_CSS = `
@@ -30,6 +35,16 @@ const PAGE_CSS = `
 .meng-yt-s, .meng-yt-u { display: none; margin: 0; padding: 0; }
 .meng-yt-s.${NOW}, .meng-yt-u.${NOW}, .meng-yt-l { display: block; }
 .meng-yt-l { overflow-wrap: anywhere; text-wrap: balance; }
+.meng-yt-box.${WHOLE} { font-size: .9em; max-width: min(94%, 32em); }
+.${WHOLE} .meng-yt-s.${NOW} { overflow-wrap: anywhere; text-wrap: pretty; }
+.${WHOLE} .meng-yt-u.${NOW}, .${WHOLE} .meng-yt-u, .${WHOLE} .meng-yt-l { display: inline; }
+.${WHOLE} .meng-yt-u { color: rgba(255, 255, 255, .56); transition: color .12s linear; }
+.${WHOLE} .meng-yt-u.${SAID} { color: rgba(255, 255, 255, .76); }
+.${WHOLE} .meng-yt-u.${NOW} { color: #fff; }
+.${WHOLE} .meng-yt-u.${AWAY} { display: none; }
+.${WHOLE}.meng-yt-held .meng-yt-u.${AWAY} { display: inline; }
+.${WHOLE}:not(.meng-yt-held) .meng-yt-u.${MORE}::after { content: '…'; }
+@media (prefers-reduced-motion: reduce) { .${WHOLE} .meng-yt-u { transition: none; } }
 .meng-yt-en ::selection { background: rgba(255, 210, 63, .55); color: #fff; }
 .meng-yt-en::highlight(meng-yt-word), .meng-yt-en *::highlight(meng-yt-word) { background-color: rgba(255, 255, 255, .22); }
 .meng-yt-en::highlight(meng-mark), .meng-yt-en *::highlight(meng-mark) { text-decoration: underline wavy #ff8f7d 1.5px; text-underline-offset: .2em; }
@@ -84,6 +99,7 @@ const WORD = /[\p{L}\p{M}\p{N}'’-]/u;
 /** Past this length a lookup is a passage, at a passage's price (`deriveKeys`): of a longer chain of words joined by hyphens, a click takes the one link under the pointer. */
 const WORD_MAX = 40;
 const MODES: readonly VietnameseMode[] = ['paused', 'always', 'off'];
+const VIEWS: readonly VideoView[] = ['sentence', 'short'];
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
 /** Reads until there is a value or `ms` have passed. */
@@ -155,7 +171,7 @@ const askTracks = (): Promise<TrackList | null> => new Promise((done) => {
 
 type State = 'off' | 'preparing' | 'on' | 'failed' | 'none';
 /** `written`: the Vietnamese is the video's own written track, not YouTube's translation. */
-interface Track { sentences: Sentence[]; units: Array<Unit & { sentence: number; element: HTMLElement }>; heard: boolean; translation: (() => Promise<Timed[]>) | null; translated: boolean; written: boolean }
+interface Track { sentences: Sentence[]; units: Array<Unit & { sentence: number; page: number; element: HTMLElement }>; heard: boolean; translation: (() => Promise<Timed[]>) | null; translated: boolean; written: boolean }
 interface Open { id: string; player: HTMLElement; guest: Guest; prefs(next: ExtensionPrefs): void; close(): void }
 
 function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HTMLVideoElement, first: ExtensionPrefs): Open {
@@ -230,13 +246,34 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   let menuOpen = false;
   let pillTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /** The units of the sentence that unit `index` is part of, which lie together. */
+  const around = (index: number): Track['units'] => {
+    const units = track?.units ?? [];
+    const sentence = units[index]?.sentence;
+    let from = index;
+    while (from > 0 && units[from - 1]!.sentence === sentence) from--;
+    let to = index;
+    while (to < units.length && units[to]!.sentence === sentence) to++;
+    return units.slice(from, to);
+  };
+  /** The translation under unit `index`: its own part in the short view; in the view of whole sentences, the whole sentence's, or its page's while a long one plays.
+   *  A sentence's units hold either the same whole translation or each its own part of it (`withVietnamese`), so the distinct ones, in order, make up the text. */
+  const vietnameseOf = (index: number): string => {
+    const unit = track?.units[index];
+    if (unit === undefined || unit.vietnamese === null) return '';
+    if (prefs.view !== 'sentence') return unit.vietnamese;
+    const whole = inside || video.paused;
+    return [...new Set(around(index).filter((one) => whole || one.page === unit.page).map((one) => one.vietnamese ?? ''))].join(' ').trim();
+  };
   const reflect = (): void => {
     const unit = shown === -1 ? null : track?.units[shown] ?? null;
     const slot = track !== null && track.translation !== null && prefs.vietnamese !== 'off';
     const visible = slot && unit !== null && unit.vietnamese !== null && (prefs.vietnamese === 'always' || video.paused);
     box.classList.toggle('meng-yt-held', inside || video.paused);
+    box.classList.toggle(WHOLE, prefs.view === 'sentence');
     box.classList.toggle('meng-yt-vi-shown', visible);
-    if (vietnameseLine.textContent !== (unit?.vietnamese ?? '')) vietnameseLine.textContent = unit?.vietnamese ?? '';
+    const said = shown === -1 ? '' : vietnameseOf(shown);
+    if (vietnameseLine.textContent !== said) vietnameseLine.textContent = said;
     // A Vietnamese line longer than two lines is cut while the video plays, so the subtitle keeps its height. Paused, it shows whole, and the subtitle moves up
     // by what it needs over the two lines kept for it, so it never runs under the player's controls.
     const whole = visible && video.paused;
@@ -256,6 +293,11 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     if (before !== null && before.sentence !== next?.sentence) before.element.parentElement?.classList.remove(NOW);
     next?.element.classList.add(NOW);
     next?.element.parentElement?.classList.add(NOW);
+    // The parts already said dim less than the parts to come; the other pages of a long sentence wait until the video stops.
+    if (next !== null) for (const one of around(index)) {
+      one.element.classList.toggle(SAID, one.from < next.from);
+      one.element.classList.toggle(AWAY, one.page !== next.page);
+    }
     shown = index;
     box.hidden = index === -1;
     CSS.highlights.delete('meng-yt-word');
@@ -267,6 +309,11 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     let index = unitAt(track.units, time);
     // A video paused in the silence after a sentence keeps the sentence on screen, to be read and looked up.
     if (index === -1 && video.paused && shown !== -1 && time >= track.units[shown]!.from - 200 && time < track.units[shown]!.to + 3000) index = shown;
+    // A whole sentence stays through a long pause inside it.
+    if (index === -1 && prefs.view === 'sentence' && shown !== -1) {
+      const sentence = track.sentences[track.units[shown]!.sentence]!;
+      if (time >= sentence.from && time < sentence.to) index = shown;
+    }
     show(index);
   };
   let looping = false;
@@ -479,6 +526,18 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     head.append(make('span', 'title', t('video.button')), toggle);
     card.append(head);
     if (state === 'none') card.append(make('div', 'note', t('video.button.none')));
+    if (track !== null) {
+      card.append(make('div', 'label', t('video.menu.view')));
+      const views = make('div', 'seg');
+      for (const view of VIEWS) {
+        const one = make('button', '', t(`video.view.${view}`));
+        one.type = 'button';
+        one.setAttribute('aria-pressed', String(prefs.view === view));
+        one.addEventListener('click', (event) => { if (event.isTrusted) save({ view }); });
+        views.append(one);
+      }
+      card.append(views);
+    }
     if (track !== null && track.translation !== null) {
       card.append(make('div', 'label', t('video.menu.vietnamese')));
       const modes = make('div', 'seg');
@@ -602,13 +661,15 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       const units: Track['units'] = [];
       sentences.forEach((sentence, at) => {
         const block = make('div', 'meng-yt-s');
-        for (const unit of sentence.units) {
+        const pages = pagesOf(sentence.units);
+        sentence.units.forEach((unit, order) => {
           const element = make('span', 'meng-yt-u');
           // The space after each line keeps its last word apart from the next line's first in the page's text.
           for (const line of unit.lines) element.append(make('span', 'meng-yt-l', `${line} `));
+          if (order + 1 < pages.length && pages[order + 1] !== pages[order]) element.classList.add(MORE);
           block.append(element);
-          units.push({ ...unit, sentence: at, element });
-        }
+          units.push({ ...unit, sentence: at, page: pages[order]!, element });
+        });
         fragment.append(block);
       });
       english.replaceChildren(fragment);

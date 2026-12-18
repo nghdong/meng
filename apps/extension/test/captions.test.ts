@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CaptionEvent, Sentence } from '../src/content/captions.ts';
 import { pageAddress } from '../src/content/address.ts';
-import { LINE, captionsUrl, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
+import { LINE, PAGE, captionsUrl, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
 
 /** A machine-heard track the way YouTube sends it: lines of `perLine` words, one `segs` entry per word with its offset, and an `aAppend` event after each line.
  *  A `|` in `text` is a silence of `pauseMs`. Each word takes 300 ms. */
@@ -192,6 +192,22 @@ test('the unit on screen: from a little before its first word until the next one
   assert.equal(unitAt(units, 11_900), 2);
   assert.equal(unitAt(units, 13_800), -1);
   assert.equal(unitAt([], 0), -1);
+});
+
+test('a whole sentence is one page; a longer one is cut between units into pages of about equal length, none empty', () => {
+  const unit = (length: number): { lines: string[] } => ({ lines: ['x'.repeat(Math.ceil(length / 2) - 1), 'y'.repeat(Math.floor(length / 2))] });
+  assert.deepEqual(pagesOf([unit(40)]), [0]);
+  assert.deepEqual(pagesOf([unit(80), unit(80), unit(80)]), [0, 0, 0], 'up to PAGE characters, the sentence shows whole while it plays');
+  assert.ok(3 * 81 - 1 <= PAGE);
+  assert.deepEqual(pagesOf([unit(80), unit(80), unit(80), unit(30)]), [0, 0, 1, 1]);
+  assert.deepEqual(pagesOf([unit(84), unit(84), unit(84), unit(84)]), [0, 0, 1, 1]);
+  const long = pagesOf(Array.from({ length: 9 }, () => unit(70)));
+  assert.deepEqual(long, [0, 0, 0, 1, 1, 1, 2, 2, 2]);
+  const sentence = sentencesOf(wordsOf(heard(`${'and then we wandered slowly along the beautiful river for a while, '.repeat(4)}until night.`, 6))).at(0)!;
+  const pages = pagesOf(sentence.units);
+  assert.ok(pages.at(-1)! >= 1, 'a sentence of fifty words takes more than one page');
+  assert.deepEqual(pages, [...pages].sort((a, b) => a - b), 'pages follow the order of the units');
+  assert.deepEqual([...new Set(pages)], Array.from({ length: pages.at(-1)! + 1 }, (_, at) => at), 'no page is empty');
 });
 
 const ORIGIN = 'https://www.youtube.com';

@@ -10,8 +10,10 @@ export type PopupTab = 'explanation' | 'translation' | 'dictionary';
 export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; video: VideoPrefs }
 /** When the Vietnamese of a sentence shows under Meng's subtitles on a video: only while the video is paused, always, or never. */
 export type VietnameseMode = 'paused' | 'always' | 'off';
+/** How Meng's subtitles show a sentence: whole, with the part being said bright, for a learner; or a part of at most two lines at a time, as film subtitles do. */
+export type VideoView = 'sentence' | 'short';
 /** Meng's subtitles on YouTube. `on` is set by the M button of the player and kept for every later video. */
-export interface VideoPrefs { on: boolean; vietnamese: VietnameseMode }
+export interface VideoPrefs { on: boolean; vietnamese: VietnameseMode; view: VideoView }
 
 /** A part of the options page that opens by itself when the page's URL ends with `#` and its name. */
 export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help';

@@ -8,21 +8,27 @@ import { inReadingOrder, notesKey, notesOf } from './pages/pdf/notes.ts';
 import type { PdfView } from './pages/pdf/view.ts';
 import { viewKey, viewOf } from './pages/pdf/view.ts';
 import type { LookupId, PageKey } from '@meng/domain';
-import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening, VideoPrefs, VietnameseMode } from './protocol.ts';
+import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening, VideoPrefs, VideoView, VietnameseMode } from './protocol.ts';
 
 export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
 export const PDF_HINTS = 3;
-/** Meng's subtitles wait for the reader to ask for them once, on the player's M button. The Vietnamese shows only while the video is paused, so the ear and the eye stay on the English. */
-export const DEFAULT_VIDEO_PREFS: VideoPrefs = { on: false, vietnamese: 'paused' };
+/** Meng's subtitles wait for the reader to ask for them once, on the player's M button. The Vietnamese shows only while the video is paused, so the ear and the eye stay
+ *  on the English. A sentence shows whole: Meng is for learners, who read the sentence to follow it (Đông, 18/12/2026). */
+export const DEFAULT_VIDEO_PREFS: VideoPrefs = { on: false, vietnamese: 'paused', view: 'sentence' };
 export const DEFAULT_EXTENSION_PREFS: ExtensionPrefs = { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: M_TIPS, pdfHintsLeft: PDF_HINTS, video: DEFAULT_VIDEO_PREFS };
 const POPUP_TABS: readonly unknown[] = ['explanation', 'translation', 'dictionary'] satisfies PopupTab[];
 const VIETNAMESE_MODES: readonly unknown[] = ['paused', 'always', 'off'] satisfies VietnameseMode[];
+const VIDEO_VIEWS: readonly unknown[] = ['sentence', 'short'] satisfies VideoView[];
 export const videoPrefsOf = (stored: unknown): VideoPrefs => {
-  const { on, vietnamese } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
-  return { on: on === true, vietnamese: VIETNAMESE_MODES.includes(vietnamese) ? vietnamese as VietnameseMode : DEFAULT_VIDEO_PREFS.vietnamese };
+  const { on, vietnamese, view } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
+  return {
+    on: on === true,
+    vietnamese: VIETNAMESE_MODES.includes(vietnamese) ? vietnamese as VietnameseMode : DEFAULT_VIDEO_PREFS.vietnamese,
+    view: VIDEO_VIEWS.includes(view) ? view as VideoView : DEFAULT_VIDEO_PREFS.view,
+  };
 };
 export const defaultDevicePrefs = (): DevicePrefs => ({ backendUrl: __MENG_BACKEND__, byok: [], aiForWords: true, reportUsage: true });
 export const NO_SECRETS: DeviceSecrets = { origin: '', grant: null, guestToken: null };
