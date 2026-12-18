@@ -28,7 +28,7 @@ Every screen of the extension and the webapp is the Product surface of the Meng 
 - Text and headings are Allo (`font-sans`, `font-heading`). Dela Gothic One belongs to the landing page only. What the content script draws on someone else's page uses the system font (`PAGE_STYLE`).
 - Icons are Lucide at 16px and a 2.5px stroke: wrap a page's root in `IconProvider` (`@meng/ui/components/icon-provider`). The content script draws them with `iconSvg` of `@meng/ui/icons`.
 - While the AI answers, show `AiWait` (`@meng/ui/components/ai-wait`), or `aiWait` with `AI_WAIT_CSS` in a shadow root. A wait on anything else is not the sparkle.
-- The chim Lạc (`Mascot`, five poses) appears only on empty, waiting and offline screens, one per screen, never on someone else's page. `Logo` draws the bird with "Meng", or the bird alone with `mark`.
+- The chim Lạc (`Mascot`, five poses) appears only on empty, waiting and offline screens, one per screen, never on someone else's page, save one exception: while Meng reads text in an image and right after, the bird stands on that image (`createBird`, Đông 18/12/2026). `Logo` draws the bird with "Meng", or the bird alone with `mark`.
 - AI names: Gemini and Claude come first, "của Google" and "của Anthropic" (`provider.google.by`, `provider.anthropic.by`) second.
 
 ## Motion

@@ -11,7 +11,8 @@ const POSES = {
 
 export type MascotPose = keyof typeof POSES
 
-/** The chim Lạc, only where something needs saying: empty, a long wait, offline, a milestone. One per screen, never on someone else's page.
+/** The chim Lạc, only where something needs saying: empty, a long wait, offline, a milestone. One per screen, never on someone else's page,
+ *  save the bird that stands on an image while Meng reads it (`createBird` in the extension).
  *  A pose with a face needs 56px; below that use `Logo` with `mark`. */
 function Mascot({ pose = "normal", size = 96, className }: { pose?: MascotPose; size?: number; className?: string }) {
   return <img data-slot="mascot" data-pose={pose} src={POSES[pose]} width={size} height={size} alt="" className={cn("shrink-0 select-none", className)} draggable={false} />

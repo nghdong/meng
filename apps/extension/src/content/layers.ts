@@ -9,6 +9,8 @@ import { indexText, offsetOf } from './surface.ts';
 import type { Elsewhere } from './marks.ts';
 import { markCss } from './marks.ts';
 import { ROOT, foreignAt, keyOf, ours, textIn } from './images.ts';
+import type { BirdMood } from './bird.ts';
+import { createBird } from './bird.ts';
 
 /** The text Meng read in images, laid over each image as invisible text the reader selects like any other: a double click or a drag, the M dot, the card.
  *  Built as its own file (`layers.js`), which `content.js` loads only on the first Alt+M on an image, or on a page that has a lookup made in an image.
@@ -52,7 +54,8 @@ export interface Layers {
 }
 
 const TOAST_MS = 5_000;
-const LONG_TOAST_MS = 9_000;
+const BIRD_MS = 4_000;
+const HINT_MS = 8_000;
 const FONT = 'Arial, Helvetica, sans-serif';
 
 interface Layer { source: Element; key: string | null; text: OcrText; element: HTMLDivElement; words: Array<{ span: HTMLSpanElement; box: OcrBox; text: string }>; size: string }
@@ -214,6 +217,14 @@ export function createLayers(host: LayerHost): Layers {
     for (const { span } of layer.words) span.classList.add(FLASH);
     setTimeout(() => { for (const { span } of layer.words) span.classList.remove(FLASH); }, FLASH_MS);
   };
+  const bird = createBird();
+  /** The bird says it on the image: the reader is looking there, not at the foot of the window. */
+  const tell = (image: Element, mood: BirdMood, key: MessageKey, count?: number): void => {
+    const t = translator(host.locale());
+    const lines = [t(key, { key: altShortcut('M'), ...(count === undefined ? {} : { count }) })];
+    if (mood === 'reading') lines.push(t('ocr.private'));
+    bird.show(image, mood, lines, mood === 'reading' ? undefined : mood === 'hint' ? HINT_MS : BIRD_MS);
+  };
   /** The word of a layer under a point, with a little slack around each box, or -1. */
   const wordAt = (layer: Layer, x: number, y: number): number => {
     const SLACK = 3;
@@ -236,7 +247,7 @@ export function createLayers(host: LayerHost): Layers {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`.t { position: fixed; z-index: 2147483647; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; max-width: min(520px, calc(100vw - 32px));
       padding: 10px 14px; border: 1px solid ${PAGE_STYLE.border}; border-radius: ${PAGE_STYLE.radius}; background: ${PAGE_STYLE.background}; color: ${PAGE_STYLE.foreground};
-      font: 13px/18px ${PAGE_STYLE.font}; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14); pointer-events: none; }
+      font: 14px/20px ${PAGE_STYLE.font}; box-shadow: ${PAGE_STYLE.shadow}; pointer-events: none; }
       .t[hidden] { display: none; }`);
     shadow.adoptedStyleSheets = [sheet];
     const box = document.createElement('div');
@@ -333,11 +344,12 @@ export function createLayers(host: LayerHost): Layers {
       }
       const key = keyOf(sources[0]!);
       if (key !== null && read.get(sources[0]!) === key) {
-        say('ocr.none');
+        tell(sources[0]!, 'none', 'ocr.none');
         return false;
       }
       scanning = true;
       toast?.hide();
+      bird.hide();
       try {
         const targets: OcrTarget[] = sources.map((source) => {
           const rect = source.getBoundingClientRect();
@@ -347,15 +359,16 @@ export function createLayers(host: LayerHost): Layers {
           await host.ask(at === undefined ? { type: 'ocr_capture' } : { type: 'ocr_capture', by: 'click' });
         } catch {
           // Chrome lets a double click take a picture only once Alt+M or the image menu opened the page to Meng.
-          say(at === undefined ? 'ocr.blocked' : 'ocr.hint', undefined, LONG_TOAST_MS);
+          tell(sources[0]!, 'hint', at === undefined ? 'ocr.blocked' : 'ocr.hint');
           return false;
         }
-        say('ocr.reading');
+        // Only now that the picture is taken: the bird and its veil must not be read with the image.
+        tell(sources[0]!, 'reading', 'ocr.reading');
         let texts: OcrText[];
         try {
           texts = await host.ask<OcrText[]>({ type: 'ocr_read', width: innerWidth, targets });
         } catch {
-          say('ocr.failed');
+          tell(sources[0]!, 'failed', 'ocr.failed');
           return false;
         }
         let count = 0;
@@ -367,7 +380,7 @@ export function createLayers(host: LayerHost): Layers {
         });
         activate(true);
         flash(heldFor(sources[0]!));
-        say(count === 0 ? 'ocr.none' : 'ocr.done', count, count === 0 ? TOAST_MS : LONG_TOAST_MS);
+        tell(sources[0]!, count === 0 ? 'none' : 'done', count === 0 ? 'ocr.none' : 'ocr.done', count);
         return pickAt(heldFor(sources[0]!), at);
       } finally {
         scanning = false;
@@ -434,11 +447,13 @@ export function createLayers(host: LayerHost): Layers {
     lookups: () => [...known.keys()],
     off() {
       toast?.hide();
+      bird.hide();
       choose(null);
       if (active) activate(false);
     },
     clear() {
       toast?.hide();
+      bird.hide();
       choose(null);
       for (const layer of [...layers]) drop(layer);
       known.clear();
