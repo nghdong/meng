@@ -430,3 +430,12 @@ export function watchId(href: string): string | null {
   const id = url.searchParams.get('v');
   return id !== null && /^[\w-]{6,20}$/.test(id) ? id : null;
 }
+
+/** A subtitle dropped this near its own place, in % of the player, goes back to it. */
+export const SNAP = { x: 1.6, y: 2.4 } as const;
+/** Where a subtitle dragged to `x`, `y` (in % of the player, from its own place) stays: back home when dropped near it, and never lower than home, which sits
+ *  right above the player's controls. */
+export function dropAt(x: number, y: number): { x: number; y: number } {
+  if (Math.abs(x) < SNAP.x && y > -SNAP.y) return { x: 0, y: 0 };
+  return { x, y: Math.min(y, 0) };
+}
