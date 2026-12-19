@@ -15,7 +15,8 @@
  *     one, since an image shows one mark of Meng's at a time (`ReadingUi.set`).
  *  5. One way out: Esc closes the top answer or board only, the highest tier first and then the newest, and reaches the page only when Meng has none open.
  *     An invitation does not hold an Esc back: it goes with the next press, and the page's own Esc (its lightbox) must still work.
- *  6. A new feature declares its act in `ACTS` before it can join, and the pair test (`stage.test.ts`) opens every pair. */
+ *  6. A new feature declares its act in `ACTS` before it can join, and the pair test (`stage.test.ts`) opens every pair.
+ *  7. Nothing of Meng's and no menu of the host is in a picture Meng takes of the page to read an image: its words would be read as the image's. */
 
 export const TIERS = ['ink', 'invite', 'answer', 'board'] as const;
 export type Tier = typeof TIERS[number];
@@ -70,6 +71,11 @@ export interface Stage {
   escape(): boolean;
   /** A voice is about to speak: the others fall silent. */
   saying(name: VoiceName): void;
+  /** A surface hides what it draws while Meng takes a picture of the page, and shows it again after. */
+  veil(hide: (hidden: boolean) => void): Leave;
+  /** Meng takes a picture of the page, to read an image or a video (`true`), or has taken it (`false`). Every menu of the host closes and every surface hides
+   *  what it draws, so neither is read as the image's words (rule 7). */
+  picturing(on: boolean): void;
   /** The acts open now, the top one first, for tests and for the order of Esc. */
   open(): ActName[];
 }
@@ -95,9 +101,9 @@ export function createStage(options: StageOptions = {}): Stage {
   const opened = new Map<ActName, number>();
   let clock = 0;
   /** Each part that threw is told of once: `may` asks on every move of the pointer. */
-  const told = new WeakSet<Part>();
+  const told = new WeakSet<object>();
   /** Runs one call of a part: a part that throws counts as closed and stops nothing else. */
-  const guard = <T>(part: Part, call: () => T, fallback: T): T => {
+  const guard = <T>(part: object, call: () => T, fallback: T): T => {
     try {
       return call();
     } catch (error) {
@@ -116,6 +122,7 @@ export function createStage(options: StageOptions = {}): Stage {
   const open = (): ActName[] => [...parts.keys()].filter((name) => ACTS[name].tier !== 'ink' && isOpen(name))
     .sort((a, b) => rank(b) - rank(a) || (opened.get(b) ?? 0) - (opened.get(a) ?? 0));
   const hostOpen = (): boolean => [...hosts.values()].some((host) => guard(host, () => host.open(), false));
+  const veils = new Set<{ hide: (hidden: boolean) => void }>();
   /** Voices of a lasting state that another notice silenced, the newest last. Only the newest speaks again, and the older ones are dropped. */
   const waiting: VoiceName[] = [];
   let looking = false;
@@ -155,6 +162,17 @@ export function createStage(options: StageOptions = {}): Stage {
       return () => {
         if (hosts.get(name) === part) hosts.delete(name);
       };
+    },
+    veil(hide) {
+      const one = { hide };
+      veils.add(one);
+      return () => {
+        veils.delete(one);
+      };
+    },
+    picturing(on) {
+      if (on) for (const host of hosts.values()) shut(host);
+      for (const one of veils) guard(one, () => one.hide(on), undefined);
     },
     opening(name) {
       const act = ACTS[name];

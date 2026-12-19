@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ActName, ActSpec, Stage, VoiceName } from '../src/content/stage.ts';
+import type { ActName, ActSpec, Stage, StageOptions, VoiceName } from '../src/content/stage.ts';
 import { ACTS, TIERS, VOICES, createStage } from '../src/content/stage.ts';
 
 /** A stage with every declared act and voice joined as a plain flag, and one host menu in the seat of the player's menu, as YouTube's ⚙ menu is. */
-function rig(): { stage: Stage; shown: Set<string>; press(name: ActName): void; hostOpens(): void } {
-  const stage = createStage();
+function rig(options: StageOptions = {}): { stage: Stage; shown: Set<string>; press(name: ActName): void; hostOpens(): void } {
+  const stage = createStage(options);
   const shown = new Set<string>();
   for (const name of Object.keys(ACTS) as ActName[]) stage.join(name, { open: () => shown.has(name), close: () => { shown.delete(name); } });
   for (const name of VOICES) stage.voice(name, { open: () => shown.has(`voice:${name}`), close: () => { shown.delete(`voice:${name}`); } });
@@ -160,6 +160,25 @@ test('a voice of a lasting state that a notice silenced speaks again once the vo
 
   stage.saying('toast');
   assert.equal(runs.length, 0, 'a voice that was not speaking does not wait');
+});
+
+test('a picture of the page closes the host\'s menus and hides every surface until it is taken', () => {
+  const told: unknown[] = [];
+  const { stage, shown } = rig({ report: (error) => told.push(error) });
+  const hidden: boolean[] = [];
+  const leave = stage.veil((on) => hidden.push(on));
+  stage.veil(() => { throw new Error('reloaded'); });
+  shown.add('host');
+  shown.add('frame');
+  stage.picturing(true);
+  assert.equal(shown.has('host'), false, 'a menu of the page\'s would be read as the image\'s words');
+  assert.equal(shown.has('frame'), true, 'the stage closes no act of Meng\'s for a picture: the surface that takes it does');
+  stage.picturing(false);
+  assert.deepEqual(hidden, [true, false]);
+  assert.equal(told.length, 1, 'a veil that throws is told of once and hides the others all the same');
+  leave();
+  stage.picturing(true);
+  assert.deepEqual(hidden, [true, false]);
 });
 
 test('a surface that leaves takes its parts off the stage, and only its own', () => {

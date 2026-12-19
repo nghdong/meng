@@ -8,6 +8,7 @@ import type { PageStyle } from '@meng/ui/themes';
 import { PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
+import { ROOT } from './images.ts';
 
 export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload' | 'report';
 export interface PopupModel {
@@ -480,14 +481,16 @@ export function createPopup(handlers: PopupHandlers) {
   popup.element.dataset.mengPopup = 'closed';
   popup.sheet.replaceSync(popupCss(PAGE_STYLE));
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
-  /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or lies over that player,
-   *  as a word read from the picture of its video does, whose layer sits at the end of the page. */
+  /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or is a word read from the
+   *  picture of a video, whose layer (`ROOT`) sits at the end of the page, over that player. A word of the page's header that a scroll laid over the player is
+   *  the page's own, and keeps the page's look. */
   let dark = false;
   const dress = (anchor: Anchor): void => {
     const start = anchor.commonAncestorContainer;
     const homes = document.querySelectorAll('[data-meng-home]');
     let next = (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
-    if (!next && homes.length > 0) {
+    const root = start.getRootNode();
+    if (!next && homes.length > 0 && root instanceof ShadowRoot && root.host.localName === ROOT) {
       const word = anchor.getBoundingClientRect();
       const x = word.left + word.width / 2;
       const y = word.top + word.height / 2;

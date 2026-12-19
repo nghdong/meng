@@ -534,11 +534,15 @@ export function createLayers(host: LayerHost): Layers {
     if (scanning || sources.length === 0) return false;
     scanning = true;
     toast?.hide();
+    // Reading an image is a press of the reader's: a card or a panel open over the page closes, and is not pictured with it.
+    stage.opening('frame');
     // Alt+M on a video reads the picture on screen now: the video stops on it, and plays again when the reader plays it (Đông, 19/12/2026).
     for (const source of sources) if (source instanceof HTMLVideoElement && !source.paused) source.pause();
-    // Nothing of Meng's may be in the picture: its words would be read as the image's.
+    // Nothing of Meng's may be in the picture, nor a menu of the page's: their words would be read as the image's. A video that stopped draws its subtitle's
+    // Vietnamese line and its tools: they hide too, and the picture waits for the page to paint without them.
     bird.hide(true);
     ui.veil(true);
+    stage.picturing(true);
     const first = sources[0]!;
     try {
       await painted();
@@ -561,6 +565,7 @@ export function createLayers(host: LayerHost): Layers {
         }
       } catch {
         ui.veil(false);
+        stage.picturing(false);
         // Chrome lets a click take a picture only once Alt+M or the image menu opened the page to Meng.
         if (at !== undefined) tell(first, 'hint', [t('ocr.hint')], HINT_MS);
         else tell(first, 'failed', [t('ocr.blocked')], BIRD_MS);
@@ -569,8 +574,8 @@ export function createLayers(host: LayerHost): Layers {
       // Only now that the picture is taken: the frame, the bird and its veil must not be read with the image. The note and the other dots have done their part.
       ui.quiet();
       ui.veil(false);
+      stage.picturing(false);
       const asks = new Map(sources.map((source) => [source, { stopped: false }]));
-      stage.opening('frame');
       for (const [source, ask] of asks) {
         reading.set(source, ask);
         ui.set(source, { kind: 'reading' });
@@ -634,6 +639,7 @@ export function createLayers(host: LayerHost): Layers {
       return pickAt(on.source === first ? on : undefined, at);
     } finally {
       ui.veil(false);
+      stage.picturing(false);
       scanning = false;
     }
   };
