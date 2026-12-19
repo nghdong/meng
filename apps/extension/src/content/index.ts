@@ -37,6 +37,7 @@ const ownPage = (): PageRef => ({ kind: 'web', url: /^(https?|file):/.test(locat
 let layers: Layers | null = null;
 let loading: Promise<Layers> | null = null;
 let locale = DEFAULT_LOCALE;
+let ocrTips = 0;
 /** The closed shadow root that holds the text read in images, once `layers.js` made it. */
 let layerRoot: ShadowRoot | null = null;
 let layersChanged = (): void => {};
@@ -44,6 +45,7 @@ const loadLayers = (surface: ReturnType<typeof textSurface>): Promise<Layers> =>
   layers = module.createLayers({
     ask,
     locale: () => locale,
+    tipsLeft: () => ocrTips,
     page: () => pageKeyOf(surface.pageRef()),
     index: () => surface.index(),
     adopt: (root) => { layerRoot = root; },
@@ -82,11 +84,14 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
         const image = imageAt(x, y);
         return image !== null && (layers?.fresh(image) ?? true) ? image : null;
       },
+      under: (x, y) => imageAt(x, y),
       scan: (image, at) => loadLayers(surface).then((loaded) => loaded.scan(image, at), () => false),
+      press: (image, at) => { void loadLayers(surface).then((loaded) => loaded.press(image, at), () => {}); },
+      dragged: (image) => { void loadLayers(surface).then((loaded) => loaded.dragged(image), () => {}); },
       selected: () => layers?.selected() ?? null,
       paint: (sets) => layers?.paint(sets),
       kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
-      off: () => layers?.off(),
+      off: () => layers?.off() ?? false,
       lookups: () => layers?.lookups() ?? [],
     } : undefined,
     regions: {
@@ -115,6 +120,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
         const loaded = held ?? await ask<ExtensionPrefs>({ type: 'prefs' });
         snapToWord = loaded.snapToWord;
         locale = loaded.locale;
+        ocrTips = loaded.ocrTipsLeft;
         return loaded;
       },
       listen: (listener) => chrome.runtime.onMessage.addListener((message, _sender, respond) => {
@@ -122,6 +128,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
         if (typed.type === 'prefs_changed' && typed.prefs !== undefined) {
           snapToWord = typed.prefs.snapToWord;
           locale = typed.prefs.locale;
+          ocrTips = typed.prefs.ocrTipsLeft;
         }
         const image = message as ShortcutNotice;
         if (top && image.type === 'ocr_image') {

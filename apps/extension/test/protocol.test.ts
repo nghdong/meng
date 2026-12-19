@@ -74,8 +74,8 @@ const LOOKUP = '01900000-0000-7000-8000-000000000001' as LookupId;
 const STORY: PageRef = { kind: 'web', url: 'https://example.com/story', title: 'Story' };
 const AD: PageRef = { kind: 'web', url: 'https://ads.example.net/frame', title: 'Ad' };
 const PDF: PageRef = { kind: 'pdf', fingerprint: 'f00d', url: null, title: 'paper.pdf', pageIndex: 0 };
-const FIRST: ExtensionPrefs = { snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } };
-const CHANGED: ExtensionPrefs = { snapToWord: false, locale: 'en', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } };
+const FIRST: ExtensionPrefs = { snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } };
+const CHANGED: ExtensionPrefs = { snapToWord: false, locale: 'en', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } };
 
 async function extension() {
   const net = world();
@@ -90,7 +90,7 @@ async function extension() {
     toPages: (notice) => void net.runtime('background', notice),
     openPanel: () => {},
     openOptions: () => {},
-    savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {},
+    savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {},
     update: () => {},
     logError: async (entry) => { logged.push(entry); },
     openReport: async (opening, tabId) => { reports.push({ opening, tabId }); },
@@ -237,8 +237,8 @@ test('Test 31: only a page of the extension may send a PageCall; a content scrip
 test('Test 31: the background reads a content script from its sender, whatever id it carries: no PageCall, no change', async () => {
   let changed = 0;
   const meng = { ...fakeMeng().meng, change: async () => { changed++; } } as unknown as Meng;
-  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
-    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, ours);
   const send = (message: unknown, sender: Sender) => new Promise<Reply<unknown> | undefined>((resolve) => {
@@ -256,9 +256,9 @@ test('Test 31: the background reads a content script from its sender, whatever i
 test('Test 31: open_options passes its section to the background, so the popup\'s "Dùng key riêng" and "Sửa key" open the keys of Options', async () => {
   const opened: Array<string | null> = [];
   const hub = createHub(fakeMeng().meng, {
-    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {},
+    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => { opened.push('quick'); }, relay: async () => undefined,
-  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
+  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
   const replies: Array<Reply<unknown>> = [];
   hub.message({ type: 'open_options', section: 'keys' }, content, (reply) => replies.push(reply));
@@ -271,9 +271,9 @@ test('Test 31: open_options passes its section to the background, so the popup\'
 test('the subtitle script saves the reader\'s choice for videos through the background, which a content script cannot do by itself', async () => {
   const saved: unknown[] = [];
   const hub = createHub(fakeMeng().meng, {
-    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async (patch) => { saved.push(patch); }, update: () => {},
+    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async (patch) => { saved.push(patch); }, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
-  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
+  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://www.youtube.com/watch?v=abc' }, { id: 'meng', root: 'chrome-extension://meng/' });
   const answered = (message: unknown) => new Promise<Reply<unknown>>((resolve) => { hub.message(message, content, resolve); });
   assert.deepEqual(await answered({ type: 'video_prefs', patch: { meng: true } }), { ok: true, value: null });
@@ -286,7 +286,7 @@ test('a subtitle report reaches the report flow as a bug, capped, and only from 
   const withdrawn: unknown[] = [];
   const meng = { ...fakeMeng().meng, report: async (draft: unknown) => { sent.push(draft); return { id: 'r1', code: 'M-ABCDEF' }; }, withdrawReport: async (id: unknown) => { withdrawn.push(id); } } as unknown as Meng;
   const hub = createHub(meng, {
-    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {},
+    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
   }, async () => FIRST);
   const answered = (message: unknown, url: string) => new Promise<Reply<unknown>>((resolve) => {
@@ -345,7 +345,7 @@ test('the popup\'s sign-in goes to Options when the account would erase some of 
       account: { signIn: async () => { signIns++; return { status: 'signed_in' }; } },
     } as unknown as Meng;
     const hub = createHub(meng, {
-      ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {},
+      ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {},
       update: () => {}, logError: async () => {}, openReport: async () => {}, relay: async () => undefined, openQuick: () => {},
     }, async () => FIRST);
     const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
@@ -411,8 +411,8 @@ test('a "Bỏ" on a word counts its lookups on the page, then erases them all in
     sync: async () => { syncs++; return { pulled: 0, pushed: 0, reachable: true }; },
   } as unknown as Meng;
   const progress: unknown[] = [];
-  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: (notice) => { progress.push(notice); }, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
-    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: (notice) => { progress.push(notice); }, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const send = (message: unknown, sender: Sender) => new Promise<Reply<unknown> | undefined>((resolve) => {
     if (!hub.message(message, sender, resolve)) setTimeout(() => resolve(undefined), 0);
   });

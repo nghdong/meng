@@ -18,7 +18,9 @@ export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
 export const PDF_HINTS = 3;
-export const DEFAULT_EXTENSION_PREFS: ExtensionPrefs = { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: M_TIPS, pdfHintsLeft: PDF_HINTS, video: DEFAULT_VIDEO_PREFS };
+/** The chim Lạc tells how to pick the words of an image during the first reads only: the page is the reader's (Đông, 18/12/2026). */
+export const OCR_TIPS = 3;
+export const DEFAULT_EXTENSION_PREFS: ExtensionPrefs = { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: M_TIPS, pdfHintsLeft: PDF_HINTS, ocrTipsLeft: OCR_TIPS, video: DEFAULT_VIDEO_PREFS };
 const POPUP_TABS: readonly unknown[] = ['explanation', 'translation', 'dictionary'] satisfies PopupTab[];
 export const defaultDevicePrefs = (): DevicePrefs => ({ backendUrl: __MENG_BACKEND__, byok: [], aiForWords: true, reportUsage: true });
 export const NO_SECRETS: DeviceSecrets = { origin: '', grant: null, guestToken: null };
@@ -29,7 +31,7 @@ export const extensionPrefsOf = (stored: Partial<ExtensionPrefs> | undefined): E
   const merged = { ...DEFAULT_EXTENSION_PREFS, ...stored };
   const pinned = merged.pinned === null || POPUP_TABS.includes(merged.pinned) ? merged.pinned : DEFAULT_EXTENSION_PREFS.pinned;
   const countOf = (value: number, most: number): number => (Number.isInteger(value) ? Math.min(Math.max(value, 0), most) : most);
-  return { snapToWord: merged.snapToWord, locale: localeOf(merged.locale), pinned, mTipsLeft: countOf(merged.mTipsLeft, M_TIPS), pdfHintsLeft: countOf(merged.pdfHintsLeft, PDF_HINTS), video: videoPrefsOf(merged.video) };
+  return { snapToWord: merged.snapToWord, locale: localeOf(merged.locale), pinned, mTipsLeft: countOf(merged.mTipsLeft, M_TIPS), pdfHintsLeft: countOf(merged.pdfHintsLeft, PDF_HINTS), ocrTipsLeft: countOf(merged.ocrTipsLeft, OCR_TIPS), video: videoPrefsOf(merged.video) };
 };
 export const readExtensionPrefs = async (): Promise<ExtensionPrefs> => extensionPrefsOf(await read<Partial<ExtensionPrefs>>(KEYS.extension));
 export const writeExtensionPrefs = async (patch: Partial<ExtensionPrefs>): Promise<void> => {
@@ -41,6 +43,10 @@ export const writeVideoPrefs = async (patch: Partial<VideoPrefs>): Promise<void>
 export const countMTip = async (): Promise<void> => {
   const { mTipsLeft } = await readExtensionPrefs();
   if (mTipsLeft > 0) await writeExtensionPrefs({ mTipsLeft: mTipsLeft - 1 });
+};
+export const countOcrTip = async (): Promise<void> => {
+  const { ocrTipsLeft } = await readExtensionPrefs();
+  if (ocrTipsLeft > 0) await writeExtensionPrefs({ ocrTipsLeft: ocrTipsLeft - 1 });
 };
 /** Before Gemini, `byok` held one provider or null. Read that as a list of zero or one. */
 export const byokOf = (stored: unknown): ByokChoice[] => {

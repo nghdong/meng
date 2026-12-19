@@ -1,10 +1,12 @@
 import type { AppendResult, Change, ChangeBody, MengError, Timestamp } from '@meng/domain';
-import { newChangeId } from '@meng/domain';
+import { REPORT_IMAGE_TYPES, newChangeId } from '@meng/domain';
 import type { RouteName, Routes } from '@meng/wire';
 import { BATCH, buildRequest, chunk, readResponse } from '@meng/wire';
 import type { MengLibrary } from './index.ts';
 
 const REQUEST_MS = 10_000;
+/** An image of a report weighs up to 5 MB, a third more in base64. */
+const IMAGE_MS = 60_000;
 
 type Reply<R extends RouteName> = { ok: true; value: Routes[R]['response'] } | { ok: false; error: MengError };
 
@@ -13,10 +15,10 @@ export function createWebMeng(opts: { baseUrl: string; build?: string; fetch?: t
   const navigate = opts.navigate ?? ((url: string) => globalThis.location.assign(url));
   const base = opts.baseUrl.replace(/\/+$/, '');
 
-  async function send<R extends RouteName>(route: R, request: Routes[R]['request']): Promise<Reply<R>> {
+  async function send<R extends RouteName>(route: R, request: Routes[R]['request'], waitMs = REQUEST_MS): Promise<Reply<R>> {
     const { method, url, body } = buildRequest(route, base, request);
     const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), REQUEST_MS);
+    const timer = setTimeout(() => deadline.abort(), waitMs);
     try {
       const response = await transport(url, {
         method, body, signal: deadline.signal, credentials: 'same-origin',
@@ -30,8 +32,8 @@ export function createWebMeng(opts: { baseUrl: string; build?: string; fetch?: t
     }
     return { ok: false, error: { code: 'offline', message: `${route}: no answer from Meng` } };
   }
-  async function call<R extends RouteName>(route: R, request: Routes[R]['request']): Promise<Routes[R]['response']> {
-    const reply = await send(route, request);
+  async function call<R extends RouteName>(route: R, request: Routes[R]['request'], waitMs?: number): Promise<Routes[R]['response']> {
+    const reply = await send(route, request, waitMs);
     if (!reply.ok) throw reply.error;
     return reply.value;
   }
@@ -78,6 +80,19 @@ export function createWebMeng(opts: { baseUrl: string; build?: string; fetch?: t
     admin: {
       overview: (range) => call('GET /v1/admin/overview', { range }),
       users: (query) => call('GET /v1/admin/users', query),
+      reports: (query) => call('GET /v1/admin/reports', query),
+      report: async (id) => {
+        const reply = await send('GET /v1/admin/reports/{id}', { id });
+        if (reply.ok) return reply.value;
+        if (reply.error.code === 'not_found') return null;
+        throw reply.error;
+      },
+      reportImage: async (id, index) => {
+        const { type, data } = await call('GET /v1/admin/reports/{id}/images/{index}', { id, index }, IMAGE_MS);
+        // The page opens the Blob at the webapp's own origin, where a Blob of HTML would run, so it takes only an image type.
+        const known = (REPORT_IMAGE_TYPES as readonly string[]).includes(type);
+        return new Blob([Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))], { type: known ? type : 'application/octet-stream' });
+      },
     },
   };
 }

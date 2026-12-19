@@ -47,8 +47,14 @@ export interface SurfaceDeps {
   lastEdit?(): number | null;
   /** Text in images (`layers.ts`), on web pages only. */
   images?: {
-    /** The image under a point that Alt+M or a double click would read, or null. */
+    /** The image under a point that a double click would read, or null. */
     at(x: number, y: number): Element | null;
+    /** The image under a point, read or not, or null. */
+    under(x: number, y: number): Element | null;
+    /** Alt+M with nothing selected, on the image under the pointer or away from any (`Layers.press`). */
+    press(image: Element | null, at: { x: number; y: number } | null): void;
+    /** An image the reader dragged and dropped onto itself. */
+    dragged(image: Element): void;
     /** With `at`, the point of a double click: the answer is whether the word there was picked. */
     scan(image: Element, at?: { x: number; y: number }): Promise<boolean>;
     /** The words chosen in the text read in images. Meng keeps that choice itself: a real selection there would let the page read the layer. */
@@ -56,7 +62,8 @@ export interface SurfaceDeps {
     /** Draws the marks that fall in the text read in images (`Elsewhere`). */
     paint(sets: Elsewhere): void;
     kept(lookupId: Capture['id'], range: Range): void;
-    off(): void;
+    /** Esc with no card open: whether it closed something of Meng's on images. */
+    off(): boolean;
     lookups(): Array<Capture['id']>;
   };
 }
@@ -319,7 +326,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
     },
     state: () => (deps.images === undefined ? marker.state(surface.pageRef()) : { ...marker.state(surface.pageRef()), images: deps.images.lookups() }),
-    altM: () => altM(document.activeElement),
+    altM: (blind?: boolean) => altM(blind === true && !document.hasFocus() ? null : document.activeElement, blind === true),
     lastLookup: () => last,
     focus: (lookupId: Parameters<typeof marker.focus>[0]) => {
       const place = marker.focus(lookupId);
@@ -365,7 +372,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   }, true);
   window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) setTimeout(() => offer(), 0); }, true);
   /** The image under the pointer that Alt+M would read. */
-  const aimed = (): Element | null => (hoverAt === null ? null : deps.images?.at(hoverAt.x, hoverAt.y) ?? null);
+  const aimed = (): Element | null => (hoverAt === null ? null : deps.images?.under(hoverAt.x, hoverAt.y) ?? null);
   /** What Alt+M does here: open the side panel on the open card's word, look up the selection, read the image under the pointer, or open the side panel.
    *  In a field with no selection it does nothing, since Alt+M types a letter on some keyboards (µ on a Mac). */
   const altAction = (target: EventTarget | null): 'details' | 'lookup' | 'scan' | 'panel' | null => {
@@ -374,15 +381,18 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     if (typing(target)) return null;
     return aimed() !== null ? 'scan' : 'panel';
   };
-  const altM = (target: EventTarget | null): boolean => {
+  /** `blind`: the background opened the side panel already (`ShortcutNotice`). Every Alt+M on a page with text in images answers on the page, even the one
+   *  that only opens the side panel: the image under the pointer is read, or the images Meng can read show their red dots (`Layers.press`). */
+  const altM = (target: EventTarget | null, blind = false): boolean => {
     const action = altAction(target);
     if (action === 'details') act('details');
-    if (action === 'panel') send({ type: 'open_panel' }).catch(() => {});
-    const image = action === 'scan' ? aimed() : null;
-    if (image !== null) {
-      popup.hideBubble();
-      popup.close();
-      void deps.images?.scan(image);
+    if (action === 'panel' && !blind) send({ type: 'open_panel' }).catch(() => {});
+    if ((action === 'scan' || action === 'panel') && deps.images !== undefined) {
+      if (action === 'scan') {
+        popup.hideBubble();
+        popup.close();
+      }
+      deps.images.press(action === 'scan' ? aimed() : null, hoverAt);
     }
     // Read again: a selection made with no mouse or arrow key (a touch, a page script) never reached `offer`.
     const now = action === 'lookup' ? read() ?? offered : null;
@@ -393,6 +403,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     }
     return action !== null;
   };
+  /** Whether the last Esc pressed closed something of Meng's, so the page hears neither its press nor its release. */
+  let escaped = false;
   /** When this frame last told the background that Alt+M would not just open the side panel. */
   let intended = -Infinity;
   let said = -Infinity;
@@ -414,15 +426,32 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     }
     // Without the shortcut (the user removed it in chrome://extensions/shortcuts), the page sees Alt+M itself.
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat && altM(event.target)) event.preventDefault();
-    // Esc closes a card first. Only an Esc with no card open turns the text of images off, so the reader who closes a card can pick the next word of the
+    // Esc closes one layer of Meng's at a time, from the inside out: a card first, then the frames on images, then the red dots and the note. Only an Esc
+    // that closes none of them goes on to the page, which may close its lightbox with it. So the reader who closes a card can pick the next word of the
     // same image.
     if (event.key === 'Escape') {
       const busy = card.isOpen() || (host?.frame() ?? null) !== null;
       closeCard();
       host?.close();
       lightUp();
-      if (!busy) deps.images?.off();
+      escaped = busy || (deps.images?.off() ?? false);
+      if (escaped) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      // The words that Esc unpicked in an image are no longer what the next Alt+M looks up, nor what the M dot offers.
+      if (read() === null) {
+        offered = null;
+        popup.hideBubble();
+      }
     }
+  }, true);
+  // Some pages close their lightbox when Esc comes up, not when it goes down (Wikipedia): the Esc Meng used stays Meng's until it is released.
+  window.addEventListener('keyup', (event) => {
+    if (!event.isTrusted || event.key !== 'Escape' || !escaped) return;
+    escaped = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }, true);
   // A double click on a word of an image reads that image, as Alt+M would, then picks the word and offers the M dot, as a double click on the page's text does.
   window.addEventListener('dblclick', (event) => {
@@ -434,6 +463,18 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     const pointer = { x: event.clientX, y: event.clientY };
     popup.hideBubble();
     void deps.images.scan(image, pointer).then((picked) => { if (picked) offer(pointer, 2); });
+  }, true);
+  // An image not read yet keeps the page's own drag. Dropped back onto itself, as when the reader tried to select its words, it gets a word from the bird.
+  let dragged: Element | null = null;
+  window.addEventListener('dragstart', (event) => {
+    dragged = event.isTrusted && deps.images !== undefined ? deps.images.at(event.clientX, event.clientY) : null;
+  }, true);
+  window.addEventListener('dragend', (event) => {
+    const image = dragged;
+    dragged = null;
+    if (image === null || !event.isTrusted || !image.isConnected) return;
+    const rect = image.getBoundingClientRect();
+    if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) deps.images?.dragged(image);
   }, true);
   window.addEventListener('mousedown', (event) => {
     if (!event.isTrusted || popup.contains(event.target) || host?.contains(event.target) === true) return;

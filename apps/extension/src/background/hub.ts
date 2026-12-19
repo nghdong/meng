@@ -3,7 +3,7 @@ import type { LookupId, MengError, PageKey, PageRef, ReportId } from '@meng/doma
 import { REPORT_LIMITS, pageKeyOf } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
 import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, WordLookups, WordLookupsRequest } from '../protocol.ts';
-import { wordEraseKey } from '../protocol.ts';
+import { OCR_TARGETS, wordEraseKey } from '../protocol.ts';
 import { pageAddress } from '../content/address.ts';
 import type { OcrPort } from './ocr.ts';
 
@@ -19,6 +19,7 @@ export interface HubChrome {
   savePin(tab: PopupTab | null): Promise<void>;
   /** The tooltip beside the bloomed M has shown once more. */
   countMTip(): Promise<void>;
+  countOcrTip(): Promise<void>;
   /** The reader turned Meng's subtitles on or off, or chose when their Vietnamese shows. The store checks the values, since a page's content script sent them. */
   saveVideo(patch: Partial<VideoPrefs>): Promise<void>;
   /** Installs a newer version of Meng if Chrome has one, else opens its store page. */
@@ -172,6 +173,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
       case 'discard': return answer(() => meng.discard(request.id), respond);
       case 'pin': return answer(() => chrome.savePin(request.tab), respond);
       case 'm_tip_shown': return answer(() => chrome.countMTip(), respond);
+      case 'ocr_tip_shown': return answer(() => chrome.countOcrTip(), respond);
       case 'video_prefs': return answer(() => chrome.saveVideo(typeof request.patch === 'object' && request.patch !== null ? request.patch : {}), respond);
       case 'update':
         chrome.update();
@@ -278,12 +280,10 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
 const ERASE_PROGRESS_EVERY = 10;
 const HISTORY_PAGE = 100;
 const foldWord = (text: string): string => text.trim().toLowerCase();
-/** One image is read for each Alt+M or image menu click: the one under the pointer, or the one clicked. */
-export const OCR_TARGETS = 1;
 /** The pages where Meng's subtitles run, the only senders of `video_report`. */
 const YOUTUBE = 'https://www.youtube.com/';
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'video_prefs', 'video_report', 'video_report_withdraw', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'video_prefs', 'video_report', 'video_report_withdraw', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_tip_shown', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;

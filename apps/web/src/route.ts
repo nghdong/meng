@@ -1,7 +1,10 @@
-import type { LemmaKey } from '@meng/domain';
+import type { LemmaKey, ReportId } from '@meng/domain';
 import { isLemmaKey } from '@meng/domain';
 
-export type Route = { screen: 'words' } | { screen: 'word'; lemma: LemmaKey | null } | { screen: 'history' } | { screen: 'sessions' } | { screen: 'ai' } | { screen: 'data' } | { screen: 'admin' };
+/** `report`: the report open next to the list of the admin page's reports, null for none. */
+export type AdminView = { tab: 'numbers' } | { tab: 'reports'; report: ReportId | null };
+export type Route = { screen: 'words' } | { screen: 'word'; lemma: LemmaKey | null } | { screen: 'history' } | { screen: 'sessions' } | { screen: 'ai' } | { screen: 'data' } | ({ screen: 'admin' } & AdminView);
+const REPORT_CODE = /^M-[0-9A-Z]{6}$/;
 
 export function routeOf(hash: string): Route {
   const path = hash.replace(/^#/, '');
@@ -9,7 +12,12 @@ export function routeOf(hash: string): Route {
   if (path === '/sessions') return { screen: 'sessions' };
   if (path === '/ai') return { screen: 'ai' };
   if (path === '/data') return { screen: 'data' };
-  if (path === '/admin') return { screen: 'admin' };
+  if (path === '/admin') return { screen: 'admin', tab: 'numbers' };
+  if (path === '/admin/reports') return { screen: 'admin', tab: 'reports', report: null };
+  if (path.startsWith('/admin/reports/')) {
+    const code = path.slice('/admin/reports/'.length);
+    return { screen: 'admin', tab: 'reports', report: REPORT_CODE.test(code) ? code as ReportId : null };
+  }
   if (path.startsWith('/words/')) {
     let lemma: string;
     try {
@@ -30,6 +38,6 @@ export function hrefOf(route: Route): string {
     case 'sessions': return '#/sessions';
     case 'ai': return '#/ai';
     case 'data': return '#/data';
-    case 'admin': return '#/admin';
+    case 'admin': return route.tab === 'numbers' ? '#/admin' : route.report === null ? '#/admin/reports' : `#/admin/reports/${route.report}`;
   }
 }

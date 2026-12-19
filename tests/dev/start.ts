@@ -8,11 +8,11 @@ import { refuseOutsideDev } from './guard.ts';
 
 /** Usage: `bun run dev [--port 8787] [--dir .dev] [--fresh] [--skip-build] [--anthropic] [--lookups 600] [--lemmas 120] [--worst]`.
  *  A local Meng with a dev user, for checking a change by hand or from an agent without a real Google account.
- *  It builds the webapp and the extension, seeds the vault of the fake Google's default identity `tester` once, and runs `tests/server/serve.ts` in the foreground.
+ *  It builds the webapp and the extension, seeds the vault of the fake Google's default identity `tester` and 24 reports once, and runs `tests/server/serve.ts` in the foreground.
  *  The data stays in `<dir>/data` between runs. `--fresh` deletes it first and seeds again.
  *  `--skip-build`: reuse the last builds in `<dir>`.
  *  `--anthropic`: real AI answers with `ANTHROPIC_API_KEY`, which cost money. The fake provider answers by default.
- *  `--worst`: the worst case a screen must hold: a vault near its limits in `<dir>/data-worst`, the test page `/fixtures/worst.html`, and the answers of `tests/fakes/worst.ts`. */
+ *  `--worst`: the worst case a screen must hold: a vault near its limits and 600 long reports in `<dir>/data-worst`, the test page `/fixtures/worst.html`, and the answers of `tests/fakes/worst.ts`. */
 const ROOT = resolve(import.meta.dirname, '../..');
 const PINNED = join(ROOT, '.claude/skills/verify-meng-web');
 const { values } = parseArgs({
@@ -63,10 +63,10 @@ if (!values['skip-build'] || !existsSync(join(dir, 'web/index.html'))) {
   step('ext-build', ['bun', 'apps/extension/build.ts', '--backend', base, '--dictionary', dictionary, '--key', join(PINNED, 'ext/key.b64'), '--out', join(dir, 'ext')]);
 }
 if (!existsSync(db)) {
-  // The worst case: a vault near its limits, one word looked up 50,000 times, and 500 lookups on the worst test page.
+  // The worst case: a vault near its limits, one word looked up 50,000 times, 500 lookups on the worst test page, and 600 reports as long as they can be.
   const seed = values.worst
-    ? ['--lookups', '52000', '--lemmas', '300', '--big', '50000', '--page', `${base}/fixtures/worst.html`, '--on-page', '500']
-    : ['--lookups', values.lookups, '--lemmas', values.lemmas];
+    ? ['--lookups', '52000', '--lemmas', '300', '--big', '50000', '--page', `${base}/fixtures/worst.html`, '--on-page', '500', '--reports', '600', '--long']
+    : ['--lookups', values.lookups, '--lemmas', values.lemmas, '--reports', '24'];
   console.log(`meng dev: seeding tester@example.test with ${seed[1]} lookups of ${seed[3]} words`);
   step('seed', ['bun', 'tests/reads/seed.ts', '--db', db, ...seed]);
 }

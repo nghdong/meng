@@ -3,18 +3,18 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DEFAULT_LOCALE, MESSAGES } from '@meng/ui/i18n';
-import { DEFAULT_EXTENSION_PREFS, DEFAULT_VIDEO_PREFS, M_TIPS, PDF_HINTS, byokOf, extensionPrefsOf, videoPrefsOf } from '../src/storage.ts';
+import { DEFAULT_EXTENSION_PREFS, DEFAULT_VIDEO_PREFS, M_TIPS, OCR_TIPS, PDF_HINTS, byokOf, extensionPrefsOf, videoPrefsOf } from '../src/storage.ts';
 import { videoPrefsOf as videoPrefsOfMessage } from '../src/protocol.ts';
 
 test('Meng has one look: a UI style stored by an older version is dropped when read, and Options names no style', () => {
-  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
+  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
   assert.deepEqual(extensionPrefsOf({ uiStyle: 'neon' } as Partial<typeof DEFAULT_EXTENSION_PREFS>), DEFAULT_EXTENSION_PREFS, 'written by a newer version');
   for (const messages of Object.values(MESSAGES)) assert.deepEqual(Object.keys(messages).filter((key) => key.startsWith('style.') || key.startsWith('options.style')), []);
 });
 
 test('the "underline every place" switch is gone: a value stored by an older version is dropped when read', () => {
   const stored = { underlineAll: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>;
-  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
+  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
 });
 
 test('the interface language is Vietnamese on a new device, the stored choice is kept, and an unknown one falls back', () => {
@@ -39,6 +39,13 @@ test('the hint under "Đọc PDF" shows the first few times the panel opens, als
   assert.equal(extensionPrefsOf({ mTipsLeft: 0 }).pdfHintsLeft, PDF_HINTS, 'updated from 0.2.0');
   assert.equal(extensionPrefsOf({ pdfHintsLeft: 0 }).pdfHintsLeft, 0);
   assert.equal(extensionPrefsOf({ pdfHintsLeft: 9 }).pdfHintsLeft, PDF_HINTS);
+});
+
+test('the chim Lạc tells how to pick the words of an image only during the first reads, also on a device that stored prefs before the count existed', () => {
+  assert.equal(extensionPrefsOf(undefined).ocrTipsLeft, OCR_TIPS);
+  assert.equal(extensionPrefsOf({ mTipsLeft: 0, pdfHintsLeft: 0 }).ocrTipsLeft, OCR_TIPS, 'updated from 0.3.0');
+  assert.equal(extensionPrefsOf({ ocrTipsLeft: 0 }).ocrTipsLeft, 0);
+  assert.equal(extensionPrefsOf({ ocrTipsLeft: 7 }).ocrTipsLeft, OCR_TIPS);
 });
 
 test('the BYOK order: the one provider stored before Gemini becomes a list of one, and no key stored means an empty list', () => {
