@@ -5,7 +5,7 @@ import type { MarkView } from '@meng/client';
 import { translator } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi } from '../src/content/popup.ts';
 import { EXTENSION_RELOADED } from '../src/protocol.ts';
-import { bubbleSpot, cardSpot, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf } from '../src/content/popup.ts';
+import { bubbleSpot, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf } from '../src/content/popup.ts';
 
 const GENERIC = new Set(['system-ui', 'sans-serif', 'ui-serif', 'serif']);
 
@@ -300,4 +300,14 @@ test('only the first sense of the AI meaning is bold: the text before the first 
   assert.equal(leadOf(', lạ'), null, 'nothing before the break');
   assert.equal(leadOf('"Resilient" ở đây có nghĩa là kiên cường, bền bỉ'), null, 'an old answer that opens with a lead-in');
   assert.equal(leadOf('ở đây là kiên cường, bền bỉ'), null);
+});
+
+test('clipping leaves out a body that hands its overflow to the viewport, and everything above the fullscreen element', () => {
+  const at = (tag: string, overflow: string, fullscreen = false) => ({ tag, overflow: [overflow, overflow] as const, fullscreen });
+  const visible = ['visible', 'visible'] as const;
+  // YouTube: the body hides its overflow and is 0px high, while the card's text sits in a player that clips for real.
+  assert.deepEqual(clipping([at('SPAN', 'visible'), at('DIV', 'hidden'), at('BODY', 'hidden')], visible), [false, true, false]);
+  // A body under an html that hides its own overflow clips.
+  assert.deepEqual(clipping([at('DIV', 'visible'), at('BODY', 'auto')], ['hidden', 'auto']), [false, true]);
+  assert.deepEqual(clipping([at('DIV', 'hidden', true), at('DIV', 'hidden'), at('BODY', 'hidden')], ['clip', 'clip']), [true, false, false]);
 });

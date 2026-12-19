@@ -300,6 +300,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   });
   sized.observe(player);
   const show = (index: number): void => {
+    // The sentences stay after the captions are turned off, but nothing of them shows until Meng's subtitles are on again.
+    if (index !== -1 && state !== 'on') index = -1;
     if (index === shown || track === null) return;
     const before = shown === -1 ? null : track.units[shown]!;
     const next = index === -1 ? null : track.units[index]!;
@@ -318,7 +320,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     reflect();
   };
   const sync = (): void => {
-    if (track === null) return;
+    if (track === null || state !== 'on') return;
     // With the hover pause off, the sentence under the pointer stays while the video plays on, and catches up once the pointer leaves.
     if (inside && !prefs.hoverPause && shown !== -1 && !video.paused) return;
     const time = video.currentTime * 1000;
@@ -335,7 +337,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   let looping = false;
   const loop = (): void => {
     looping = false;
-    if (signal.aborted || track === null) return;
+    if (signal.aborted || track === null || state !== 'on') return;
     sync();
     if (video.paused || video.ended) return;
     looping = true;

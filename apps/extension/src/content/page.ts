@@ -433,6 +433,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       const busy = card.isOpen() || (host?.frame() ?? null) !== null;
       closeCard();
       host?.close();
+      // Forgetting the card lets the pointer that rests on the same underline open it again, as after a click elsewhere.
+      if (busy) shown = null;
       lightUp();
       escaped = busy || (deps.images?.off() ?? false);
       if (escaped) {

@@ -61,7 +61,7 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .btn.ghost:hover { background: ${C.sunkHover}; }
 .btn.destructive { background: transparent; color: ${C.redPress}; }
 .btn.destructive:hover { background: ${C.redSoft}; }
-.btn[aria-disabled="true"] { background: ${C.sunk}; color: ${C.inkMuted}; cursor: not-allowed; scale: 1; }
+.btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover { background: ${C.sunk}; color: ${C.inkMuted}; cursor: not-allowed; scale: 1; }
 .btn.wide { flex: 1; }
 .size-a { font-weight: 800; line-height: 1; }
 .size-a.small { font-size: 12px; } .size-a.big { font-size: 17px; }
