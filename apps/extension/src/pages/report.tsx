@@ -204,8 +204,8 @@ function Report() {
           <header className="mb-1 flex items-start gap-3.5">
             <Logo mark height={36} />
             <div>
-              <h1 className="text-[22px] leading-[30px] font-extrabold">{greeting}</h1>
-              <p className="mt-0.5 text-[15px] leading-[22px] text-ink-soft">{fromError && kind !== 'idea' ? t('report.oopsSub', { time: errorTime }) : t('report.helloSub')}</p>
+              <h1 className="text-xl leading-7 font-semibold">{greeting}</h1>
+              <p className="mt-0.5 text-sm leading-5 text-ink-soft">{fromError && kind !== 'idea' ? t('report.oopsSub', { time: errorTime }) : t('report.helloSub')}</p>
             </div>
           </header>
 
@@ -225,13 +225,13 @@ function Report() {
           <div role="group" aria-label={t('report.kinds')} className="flex flex-wrap gap-2">
             {KINDS.map(([one, icon]) => (
               <button key={one} type="button" aria-pressed={kind === one} onClick={() => setKind(one)} data-meng-report-kind={one}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-sunk px-3.5 text-sm font-bold text-ink-soft transition-colors hover:bg-sunk-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-surface [&_svg]:size-[15px]">
+                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] font-medium text-ink-soft shadow-xs transition-colors hover:bg-well hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface [&_svg]:size-[14px]">
                 {icon}{t(`report.kind.${one}`)}
               </button>
             ))}
           </div>
 
-          <div className={cn('rounded-xl border bg-surface transition-colors focus-within:border-ink focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-ink', textInvalid ? 'border-red-deep' : 'border-field-line')}
+          <div className={cn('rounded-lg border bg-surface transition-[border-color,box-shadow] focus-within:border-ink focus-within:ring-3 focus-within:ring-halo', textInvalid ? 'border-red-deep' : 'border-field-line')}
             onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles([...event.dataTransfer.files]); }}>
             <label className="sr-only" htmlFor="meng-report-text">{t(`report.ask.${kind}`)}</label>
             <textarea id="meng-report-text" value={text} onChange={(event) => setText(event.target.value)} placeholder={placeholder} maxLength={REPORT_LIMITS.message}
@@ -256,13 +256,13 @@ function Report() {
               {fromError && kind === 'bug' && <span className="ml-auto pr-2 text-xs text-ink-muted">{t('report.optional')}</span>}
             </div>
           </div>
-          {textInvalid && <p className="-mt-2 text-[13px] leading-[18px] font-bold text-red-press" role="alert">{t('report.needText')}</p>}
-          {shotError !== null && <p className="-mt-2 text-[13px] leading-[18px] font-bold text-red-press" role="alert">{shotError}</p>}
+          {textInvalid && <p className="-mt-2 text-[13px] leading-[18px] font-medium text-red-press" role="alert">{t('report.needText')}</p>}
+          {shotError !== null && <p className="-mt-2 text-[13px] leading-[18px] font-medium text-red-press" role="alert">{shotError}</p>}
 
           {!typed && (
             <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink-soft">
               <input type="checkbox" checked={reply} onChange={() => setReply(!reply)} className="size-[18px] cursor-pointer accent-red-deep" data-meng-report-reply />
-              <span>{t('report.replyVia')} <b className="font-semibold text-ink">{accountEmail}</b></span>
+              <span>{t('report.replyVia')} <b className="font-medium text-ink">{accountEmail}</b></span>
             </label>
           )}
           {typed && facts !== null && (
@@ -271,23 +271,23 @@ function Report() {
               <input id="meng-report-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t('report.emailPlaceholder')}
                 maxLength={REPORT_LIMITS.replyTo} aria-invalid={emailInvalid} data-meng-report-email
                 className={cn('min-h-9 flex-[1_1_220px] rounded-lg border bg-surface px-2.5 text-sm text-ink outline-none focus-visible:border-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink', emailInvalid ? 'border-red-deep' : 'border-field-line')} />
-              {emailInvalid && <p className="w-full text-[13px] leading-[18px] font-bold text-red-press" role="alert">{t('report.badEmail')}</p>}
+              {emailInvalid && <p className="w-full text-[13px] leading-[18px] font-medium text-red-press" role="alert">{t('report.badEmail')}</p>}
             </div>
           )}
 
           <section className="overflow-hidden rounded-xl border border-hair bg-surface" data-meng-report-data={dataOpen ? 'open' : 'closed'}>
             <button type="button" aria-expanded={dataOpen} onClick={() => setDataOpen(!dataOpen)}
-              className="flex w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-cream focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink">
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sunk text-ink-soft"><Puzzle /></span>
+              className="flex w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-cream focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-hair bg-well text-ink-soft"><Puzzle /></span>
               <span className="min-w-0 flex-1">
-                <span className="block font-bold">{share ? t('report.data.title') : t('report.data.none')}</span>
+                <span className="block font-medium">{share ? t('report.data.title') : t('report.data.none')}</span>
                 <span className="block text-[13px] leading-[18px] text-ink-muted">{summary}</span>
               </span>
               <ChevronDown className={cn('shrink-0 text-ink-muted transition-transform motion-reduce:transition-none', dataOpen && 'rotate-180')} />
             </button>
             {dataOpen && (
               <div className="grid gap-3 border-t border-hair-soft px-3.5 pt-1 pb-3.5">
-                <div className="flex items-center justify-between gap-3 pt-2.5 font-bold">
+                <div className="flex items-center justify-between gap-3 pt-2.5 font-medium">
                   <span>{t('report.data.switch')}</span>
                   <Switch checked={share} onCheckedChange={setShare} aria-label={t('report.data.switchLabel')} data-meng-report-share />
                 </div>
@@ -298,15 +298,15 @@ function Report() {
                         <label className="flex cursor-pointer items-start gap-2.5">
                           <input type="checkbox" checked={picked[id]} onChange={() => flip(id)} className="mt-px size-[18px] shrink-0 cursor-pointer accent-red-deep" />
                           <span>
-                            <span className="block font-bold">{t(titleOf(id))}</span>
+                            <span className="block font-medium">{t(titleOf(id))}</span>
                             <span className={cn('block text-[13px] leading-[18px]', picked[id] ? 'text-ink-soft' : 'text-ink-muted')}>{subOf(id)}</span>
                           </span>
                         </label>
                         {id === 'errors' && facts !== null && facts.errors.length > 0 && (
                           <More t={t} open={logOpen} onToggle={() => setLogOpen(!logOpen)}>
                             {[...facts.errors].reverse().map((one, index) => (
-                              <div key={index} className={cn(one === sameError && '-mx-1.5 rounded bg-cream px-1.5')}>
-                                <b className="font-semibold text-ink">{new Date(one.at).toLocaleTimeString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</b>
+                              <div key={index} className={cn(one === sameError && '-mx-1.5 rounded bg-note px-1.5')}>
+                                <b className="font-medium text-ink">{new Date(one.at).toLocaleTimeString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</b>
                                 {'  '}{t.maybe(`error.${one.code}`) ?? one.code}{'  '}<span className="text-ink-muted">{t(`report.surface.${one.surface}`)}</span>
                               </div>
                             ))}
@@ -324,12 +324,12 @@ function Report() {
                     ))}
                   </div>
                 ) : (
-                  <p className="rounded-xl border border-cream-line bg-cream px-3.5 py-3 text-[13px] leading-[18px]">{replyTo === null ? t('report.data.off') : t('report.data.offReply')}</p>
+                  <p className="rounded-lg border border-hair bg-well px-3 py-2.5 text-[13px] leading-[18px]">{replyTo === null ? t('report.data.off') : t('report.data.offReply')}</p>
                 )}
                 <p className="flex items-start gap-2 text-[13px] leading-[18px] text-ink-soft">
                   <ShieldCheck className="mt-0.5 size-3.5! shrink-0 text-jade" />
                   <span>{t('report.data.never')} <button type="button" onClick={() => setPreview(true)} data-meng-report-preview
-                    className="cursor-pointer font-bold text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{t('report.data.seeAll')}</button></span>
+                    className="cursor-pointer font-medium text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{t('report.data.seeAll')}</button></span>
                 </p>
               </div>
             )}
@@ -347,29 +347,29 @@ function Report() {
       {phase.kind === 'sent' && (
         <section aria-live="polite" className="grid justify-items-center gap-2.5 px-6 pt-12 pb-6 text-center" data-meng-report-sent={phase.id}>
           <Mascot pose="cheer" size={120} />
-          <h2 className="text-[22px] leading-[30px] font-extrabold">{t('report.sent.title')}</h2>
-          <p className="max-w-[440px] text-[15px] leading-[22px] text-ink-soft">{phase.replied ? t('report.sent.reply') : t('report.sent.noReply')}</p>
-          <p className="text-[15px] leading-[22px] text-ink-soft">{t('report.sent.code')} <b className="rounded-md bg-sunk px-2 py-0.5 font-mono text-sm text-ink">{phase.id}</b></p>
+          <h2 className="text-xl leading-7 font-semibold">{t('report.sent.title')}</h2>
+          <p className="max-w-[440px] text-sm leading-5 text-ink-soft">{phase.replied ? t('report.sent.reply') : t('report.sent.noReply')}</p>
+          <p className="text-sm leading-5 text-ink-soft">{t('report.sent.code')} <b className="rounded-md border border-hair bg-well px-1.5 py-0.5 font-mono text-[13px] font-medium text-ink">{phase.id}</b></p>
           <div className="mt-1 flex flex-wrap justify-center gap-2">
             <Button variant="secondary" onClick={() => void chrome.tabs.getCurrent().then((tab) => (tab?.id === undefined ? window.close() : chrome.tabs.remove(tab.id)))}>{t('report.closePage')}</Button>
             <Button variant="ghost" onClick={again}>{t('report.again')}</Button>
           </div>
           <button type="button" onClick={() => withdraw(phase.id)} data-meng-report-withdraw
-            className="mt-1 cursor-pointer text-[13px] font-bold text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{t('report.withdraw')}</button>
-          {withdrawFailed && <p className="text-[13px] font-bold text-red-press" role="alert">{t('report.withdrawFailed')}</p>}
+            className="mt-1 cursor-pointer text-[13px] font-medium text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{t('report.withdraw')}</button>
+          {withdrawFailed && <p className="text-[13px] font-medium text-red-press" role="alert">{t('report.withdrawFailed')}</p>}
         </section>
       )}
       {phase.kind === 'deleted' && (
         <section className="grid justify-items-center gap-2.5 px-6 pt-12 pb-6 text-center" data-meng-report-deleted={phase.id}>
-          <h2 className="text-[22px] leading-[30px] font-extrabold">{t('report.deleted.title')}</h2>
-          <p className="text-[15px] leading-[22px] text-ink-soft">{t('report.deleted.body', { code: phase.id })}</p>
+          <h2 className="text-xl leading-7 font-semibold">{t('report.deleted.title')}</h2>
+          <p className="text-sm leading-5 text-ink-soft">{t('report.deleted.body', { code: phase.id })}</p>
           <Button variant="secondary" onClick={again}>{t('report.newMessage')}</Button>
         </section>
       )}
 
       <p className="mt-5 border-t border-hair pt-4 text-center text-[13px] leading-[18px] text-ink-muted">
         {withParts(t('report.foot', { support: '\u0000support\u0000', email: '\u0000email\u0000' }), {
-          support: <a key="support" href={SUPPORT_URL} target="_blank" rel="noopener" className="font-bold text-ink-soft underline underline-offset-2">{t('report.supportLink')}</a>,
+          support: <a key="support" href={SUPPORT_URL} target="_blank" rel="noopener" className="font-medium text-ink-soft underline underline-offset-2">{t('report.supportLink')}</a>,
           email: <a key="email" href={`mailto:${SUPPORT_EMAIL}`} className="text-ink-soft">{SUPPORT_EMAIL}</a>,
         })}
       </p>
@@ -378,7 +378,7 @@ function Report() {
         <AlertDialogContent className="max-h-[calc(100vh-48px)] grid-rows-[auto_minmax(0,1fr)_auto] p-0 data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-[560px]" data-meng-report-preview-dialog>
           <AlertDialogHeader className="flex flex-row items-start gap-3 px-4.5 pt-4.5 text-left">
             <div className="grid flex-1 gap-0.5">
-              <AlertDialogTitle className="text-[17px] leading-6 font-extrabold">{t('report.preview.title')}</AlertDialogTitle>
+              <AlertDialogTitle>{t('report.preview.title')}</AlertDialogTitle>
               <AlertDialogDescription className="text-[13px] leading-[18px] text-ink-soft">{t('report.preview.sub')}</AlertDialogDescription>
             </div>
             <Button variant="ghost" size="icon-sm" aria-label={t('report.preview.close')} onClick={() => setPreview(false)}><X /></Button>
@@ -405,7 +405,7 @@ function More({ t, open, onToggle, children }: { t: Translate; open: boolean; on
   return (
     <>
       <button type="button" aria-expanded={open} onClick={onToggle}
-        className="mt-1.5 ml-7 inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&_svg]:size-3">
+        className="mt-1.5 ml-7 inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&_svg]:size-3">
         {open ? <ChevronDown /> : <ChevronRight />}{open ? t('report.hide') : t('report.show')}
       </button>
       {open && <div className="mt-2 ml-7 grid gap-1 rounded-lg bg-paper px-2.5 py-2 text-xs leading-[18px] text-ink-soft">{children}</div>}
@@ -416,7 +416,7 @@ function SpotLine({ label, value, code = false }: { label: string; value: string
   return (
     <div className="flex items-baseline gap-2 text-[13px]">
       <span className="w-[104px] shrink-0 text-ink-muted">{label}</span>
-      <span className={cn('min-w-0 font-mono text-xs break-all text-ink', !code && 'font-semibold')}>{value}</span>
+      <span className={cn('min-w-0 font-mono text-xs break-all text-ink', !code && 'font-medium')}>{value}</span>
     </div>
   );
 }

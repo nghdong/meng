@@ -275,10 +275,10 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
   return (
     <div className={inWindow ? 'isolate flex h-full flex-col bg-paper text-ink' : 'grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5'} data-meng-quick={state} data-meng-auto={auto === null ? '' : String(auto)}>
       <form className={inWindow ? 'flex-none px-3.5 pt-3.5 pb-1.5' : undefined} onSubmit={(event) => { event.preventDefault(); submit(text, false); }}>
-        <div className={cn('flex items-center gap-2 rounded-xl border border-hair bg-surface pr-1.5 transition-colors focus-within:border-field-line', inWindow ? 'h-12 pl-3.5' : 'h-11 pl-3')}>
+        <div className={cn('flex h-10 items-center gap-2 rounded-lg border border-field-line bg-surface pr-1 pl-3 transition-[border-color,box-shadow] focus-within:border-ink focus-within:ring-3 focus-within:ring-halo', inWindow ? 'shadow-xs' : '')}>
           <Search className="size-[18px] flex-none text-ink-muted" aria-hidden />
           <input ref={box} value={text} autoFocus spellCheck={false} autoComplete="off" autoCapitalize="off" enterKeyHint="search"
-            className={cn('h-full min-w-0 flex-1 bg-transparent font-bold outline-none placeholder:font-normal placeholder:text-ink-muted', inWindow ? 'text-[17px]' : 'text-[15px]')}
+            className={cn('h-full min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:font-normal placeholder:text-ink-muted', inWindow ? 'text-[15px]' : 'text-sm')}
             placeholder={t('quick.placeholder')} aria-label={t('quick.placeholder')} data-meng-quick-box
             onChange={(event) => {
               // In the side panel an empty box is the way back to the page's list.
@@ -392,7 +392,7 @@ function Reply({ hook, onClick, children }: { hook: string; onClick(): void; chi
   return (
     <div className="flex justify-end">
       <button type="button" onClick={onClick} {...{ [hook]: '' }}
-        className="min-h-9 cursor-pointer rounded-full border border-cream-line bg-surface px-3.5 text-[13px] leading-[18px] font-bold text-ink hover:bg-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{children}</button>
+        className="min-h-8 cursor-pointer rounded-full border border-line bg-surface px-3.5 text-[13px] leading-[18px] font-medium text-ink shadow-xs hover:bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{children}</button>
     </div>
   );
 }
@@ -423,7 +423,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
     const { gloss, rows } = dictionaryRows(model.dictionary, alone);
     return (
       <div className="grid gap-1 pt-2" role={alone ? 'region' : 'tabpanel'} data-meng-panel="dictionary">
-        {gloss !== null && <div className="font-bold">{gloss}</div>}
+        {gloss !== null && <div className="font-medium">{gloss}</div>}
         {rows.map((row, index) => (
           <div key={index} className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-2"><span className="text-xs leading-5 text-ink-muted">{row.pos}</span><span>{row.text}</span></div>
         ))}
@@ -434,8 +434,8 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
     <section data-meng-card={slot} data-meng-state={model.state} data-meng-tab={view.open ?? ''} data-meng-error={model.error === null ? undefined : String(model.error.code)}>
       <div className="flex min-h-8 items-center gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
-          {view.passage ? <span className="flex items-center gap-1.5 text-[13px] leading-[18px] font-bold text-ink-soft"><Languages className="size-3.5" aria-hidden />{t('popup.ai.passage')}</span>
-            : <span className="text-xl leading-7 font-extrabold [overflow-wrap:anywhere]" data-meng-word>{model.text}</span>}
+          {view.passage ? <span className="flex items-center gap-1.5 text-[13px] leading-[18px] font-medium text-ink-soft"><Languages className="size-3.5" aria-hidden />{t('popup.ai.passage')}</span>
+            : <span className="text-[17px] leading-6 font-semibold [overflow-wrap:anywhere]" data-meng-word>{model.text}</span>}
           {view.phonetic !== null && <span className="text-[13px] text-ink-soft">{view.phonetic}</span>}
         </div>
         {view.icons && (
@@ -447,7 +447,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
           </div>
         )}
       </div>
-      {view.lemma !== null && <p className="-mt-0.5 text-[13px] leading-[18px] text-ink-muted">{withParts(t('popup.lemmaOf'), { word: <b className="font-bold text-ink">{view.lemma}</b> })}</p>}
+      {view.lemma !== null && <p className="-mt-0.5 text-[13px] leading-[18px] text-ink-muted">{withParts(t('popup.lemmaOf'), { word: <b className="font-medium text-ink">{view.lemma}</b> })}</p>}
       {view.meaning === 'waiting' && <span className="meng-skel mt-2 mb-1 block h-3 w-[58%] rounded-md bg-sunk" />}
       {view.meaning !== null && view.meaning !== 'waiting' && (
         <p className={cn('mt-0.5 text-[15px] leading-[22px] text-pretty [overflow-wrap:anywhere]', view.meaning.from === 'dictionary' && 'text-ink-soft')} data-meng-meaning={view.meaning.from}>
@@ -460,7 +460,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
       {view.backup !== null && (
         <p className="flex flex-wrap items-center gap-x-1.5 pt-1 text-xs text-ink-muted" data-meng-backup>
           <KeyRound className="size-3.5 flex-none text-amber" aria-hidden />{t(view.backup.from === view.backup.to ? 'popup.fallbackSame' : 'popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })}
-          <button type="button" className="font-bold text-red-ink underline underline-offset-2" onClick={() => onAct('open_keys')}>{t('popup.fixKey')}</button>
+          <button type="button" className="font-medium text-red-ink underline underline-offset-2" onClick={() => onAct('open_keys')}>{t('popup.fixKey')}</button>
         </p>
       )}
       {view.wait !== null && (
@@ -474,7 +474,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
           <div className="mt-2.5 flex gap-1.5 border-b border-hair-soft" role="tablist" aria-label={t('popup.tabs')}>
             {view.tabs.map(({ tab, busy }) => (
               <button key={tab} type="button" role="tab" aria-selected={view.open === tab} data-meng-tab-button={tab} onClick={() => onSelect(tab)}
-                className={cn('flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 text-xs font-bold whitespace-nowrap text-ink-soft outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-ink',
+                className={cn('flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 text-xs font-medium whitespace-nowrap text-ink-soft outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-ink',
                   view.open === tab && 'text-ink shadow-[inset_0_-2px_0_var(--red-deep)]')}>
                 {busy && <AiWait size={14} />}{t(TAB_LABEL[tab])}
               </button>
@@ -490,10 +490,10 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
       {view.footer === 'nothing' && <p className="pt-2 text-[13px] text-ink-soft">{t('popup.nothing')}</p>}
       {view.footer === 'noAnswer' && (
         <p className="pt-2 text-[13px] text-ink-soft">{t('popup.noAnswer')}{' '}
-          <button type="button" className="font-bold text-red-ink underline underline-offset-2" onClick={() => onAct('again')}>{t('popup.again')}</button></p>
+          <button type="button" className="font-medium text-red-ink underline underline-offset-2" onClick={() => onAct('again')}>{t('popup.again')}</button></p>
       )}
       {signing === 'done' && model.state === 'loading' ? (
-        <div className="mt-2.5 flex items-start gap-2 rounded-lg bg-jade-soft px-2.5 py-2 text-[13px] leading-[18px] font-semibold text-jade" role="status" data-meng-sign-in="done"><Check className="mt-px flex-none" aria-hidden />{t('popup.signedIn')}</div>
+        <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-jade/30 bg-jade-soft px-2.5 py-2 text-[13px] leading-[18px] font-medium text-jade" role="status" data-meng-sign-in="done"><Check className="mt-px flex-none" aria-hidden />{t('popup.signedIn')}</div>
       ) : signing === 'waiting' && offered !== null ? (
         <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-sunk px-2.5 py-2 text-[13px] leading-[18px]" role="status" data-meng-sign-in="waiting"><span className="meng-dots" aria-hidden><i /><i /><i /></span>{t('popup.signingIn')}</div>
       ) : offered !== null && <NoticeBox t={t} notice={offered} onAct={onAct} />}
@@ -504,7 +504,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
 function NoticeBox({ t, notice, onAct }: { t: Translate; notice: Notice; onAct(action: PopupAction): void }) {
   const reportable = notice.buttons.some(([action]) => action === 'report');
   return (
-    <div className={cn('mt-2.5 grid gap-2 rounded-lg px-2.5 pt-2 pb-2.5 text-[13px] leading-[18px]', notice.kind === 'limit' ? 'bg-cream' : 'bg-red-soft')} role="status" data-meng-notice={notice.kind}>
+    <div className={cn('mt-2.5 grid gap-2 rounded-lg px-2.5 pt-2 pb-2.5 text-[13px] leading-[18px]', notice.kind === 'limit' ? 'border border-note-line bg-note' : 'border border-red-line bg-red-soft')} role="status" data-meng-notice={notice.kind}>
       <div className="flex items-start gap-2">
         {notice.kind === 'limit' ? <Hourglass className="mt-px flex-none" aria-hidden /> : <TriangleAlert className="mt-px flex-none text-red-press" aria-hidden />}
         <span>{t(notice.text, notice.vars)}</span>
@@ -540,7 +540,7 @@ function Spark({ label }: { label: string }) {
 }
 
 function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="inline-block rounded-[5px] border border-b-2 border-hair bg-paper px-1.5 font-sans text-xs leading-4 font-semibold whitespace-nowrap text-ink">{children}</kbd>;
+  return <kbd className="inline-block rounded-[5px] border border-line bg-well px-1.5 font-sans text-xs leading-4 font-medium whitespace-nowrap text-ink-soft">{children}</kbd>;
 }
 
 function withParts(text: string, parts: Record<string, ReactNode>): ReactNode {

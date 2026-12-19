@@ -350,10 +350,10 @@ function Panel() {
       onToggle={() => toggle(row, onPage)} onVisit={(lookupId) => visit(row, lookupId)} onErase={() => askErase(row)} onWrong={wrongAnswer} />
   );
   const sheet = (list: Row[], onPage: boolean, dashed = false) => (
-    <div className={`overflow-hidden rounded-xl border ${dashed ? 'border-dashed border-line bg-transparent' : 'border-hair bg-surface'}`}>
+    <div className={`overflow-hidden rounded-xl border ${dashed ? 'border-dashed border-line bg-transparent' : 'border-hair bg-surface shadow-xs'}`}>
       {groupsOf(list, state?.page.kind === 'pdf').map(({ label, rows: group }) => (
         <Fragment key={label ?? 'all'}>
-          {label !== null && <div className="meng-sheet-label border-t border-hair-soft bg-well px-3.5 pt-1.5 pb-1 text-xs font-bold text-ink-muted first:border-t-0">{t('panel.pageNumber', { page: label })}</div>}
+          {label !== null && <div className="meng-sheet-label border-t border-hair-soft bg-well px-3.5 pt-1.5 pb-1 text-xs font-medium text-ink-muted first:border-t-0">{t('panel.pageNumber', { page: label })}</div>}
           {group.map((row) => card(row, onPage))}
         </Fragment>
       ))}
@@ -378,13 +378,13 @@ function Panel() {
       <main data-meng-panel className="isolate flex h-full flex-col overflow-hidden bg-paper text-ink">
         <header className="relative z-20 flex items-start gap-3 border-b border-hair px-4 pt-3.5 pb-3">
           <div className="min-w-0 flex-1">
-            <h1 className="flex items-center gap-2 text-[17px] leading-6 font-extrabold whitespace-nowrap">
+            <h1 className="flex items-center gap-2 text-base leading-6 font-semibold whitespace-nowrap">
               {t(pdf || inReader || pdfTab !== null ? 'panel.thisFile' : 'panel.thisPage')}
               {state !== null && !ignored && placed.length > 0 && <Count n={placed.length} />}
             </h1>
             {title !== null && (
               // A long title gives way to the host: the host says where the reader is, so it is never the part cut off.
-              <p className={`mt-0.5 text-xs font-semibold text-ink-muted ${hidden ? 'text-pretty' : 'flex min-w-0'}`} data-meng-page-title>
+              <p className={`mt-0.5 text-xs font-medium text-ink-muted ${hidden ? 'text-pretty' : 'flex min-w-0'}`} data-meng-page-title>
                 {hidden ? <>{title}{host !== null && title !== '' ? ' · ' : ''}{host}</> : <>
                   <span className="truncate">{title}</span>
                   {host !== null && <span className="max-w-[60%] shrink-0 truncate whitespace-pre">{title !== '' ? ' · ' : ''}{host}</span>}
@@ -423,7 +423,7 @@ function Panel() {
             <>
               <div className="flex flex-col items-center gap-2 rounded-xl border border-cream-line bg-cream px-4 pt-4 pb-4.5 text-center" data-meng-ignored={marks.ignoredBy.map((rule) => rule.scope).join(' ')}>
                 <Mascot pose="sleep" size={88} />
-                <h2 className="text-[17px] leading-6 font-extrabold">{t('panel.offTitle')}</h2>
+                <h2 className="text-base leading-6 font-semibold">{t('panel.offTitle')}</h2>
                 <p>{offText(t, marks.ignoredBy)}</p>
                 <Button className="mt-1" data-meng-underline-on
                   onClick={() => setRules(marks.ignoredBy.map(({ scope, value, subdomains }) => ({ scope, value, subdomains, ignored: false })))}>
@@ -443,7 +443,7 @@ function Panel() {
               {placed.length === 0 && missing.length === 0 && (
                 <Empty pose={birdFree && !showPdfHint ? 'normal' : null} title={t('panel.emptyTitle')} data="empty">
                   <p className="max-w-[270px] text-ink-soft">{withParts(t('panel.empty'), {
-                    m: <span className="mx-0.5 inline-flex size-5 items-center justify-center rounded-[6px] bg-red-deep align-middle font-page text-[11px] leading-none font-extrabold text-white shadow-[0_0_0_1.5px_#fff,var(--bubble)]" data-meng-hint-m>M</span>,
+                    m: <span className="mx-0.5 inline-flex size-5 items-center justify-center rounded-[6px] bg-red-deep align-middle font-page text-[11px] leading-none font-semibold text-white shadow-[0_0_0_1.5px_#fff,var(--bubble)]" data-meng-hint-m>M</span>,
                     keys: <Kbd>{altShortcut('M')}</Kbd>,
                   })}</p>
                 </Empty>
@@ -466,7 +466,7 @@ function Panel() {
           )}
         </div>
         {loaded && session === 'none' && (signIn.state.kind === 'idle' || signIn.state.kind === 'opening') && (
-          <footer className="flex items-center gap-3 border-t border-hair bg-cream py-2.5 pr-3 pl-4 text-[13px] leading-[18px]" data-meng-guest>
+          <footer className="flex items-center gap-3 border-t border-hair bg-well py-2.5 pr-3 pl-4 text-[13px] leading-[18px] text-ink-soft" data-meng-guest>
             <span className="min-w-0 flex-1">{t('panel.guest')}</span>
             {signingIn(signIn.state)
               ? <Button size="sm" variant="secondary" disabled data-meng-sign-in-opening>{t('signIn.opening')} <span className="meng-dots" aria-hidden><i /><i /><i /></span></Button>
@@ -515,12 +515,12 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
         <button type="button" aria-expanded={open} onClick={onToggle} data-meng-panel-mark={row.key}
           className={`meng-ease block min-w-0 flex-1 cursor-pointer pt-2.5 pr-1 pl-3.5 text-left outline-none transition-[padding] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink ${open ? 'pb-1.5' : 'pb-2.5'}`}>
           {mark.mode === 'passage'
-            ? <span className={`block text-[15px] leading-[22px] font-bold ${shown ? '' : 'truncate'}`}>“{mark.text}”</span>
+            ? <span className={`block text-[15px] leading-[22px] font-medium ${shown ? '' : 'truncate'}`}>“{mark.text}”</span>
             : (
-              <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base leading-[22px] font-extrabold">
+              <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[15px] leading-[22px] font-medium">
                 <span className={onPage ? `meng-head-mark ${markClass(mark)}` : ''}>{mark.text}</span>
                 {shown && mark.phonetic !== null && <span className={`meng-ease text-[13px] leading-5 font-normal text-ink-soft transition-opacity starting:opacity-0 ${open ? '' : 'opacity-0'}`}>{mark.phonetic}</span>}
-                {shown && lemma !== null && <span className={`meng-ease text-[13px] leading-5 font-normal text-ink-soft transition-opacity starting:opacity-0 ${open ? '' : 'opacity-0'}`}>{withParts(t('panel.lemmaOf'), { word: <b className="font-bold text-ink">{lemma}</b> })}</span>}
+                {shown && lemma !== null && <span className={`meng-ease text-[13px] leading-5 font-normal text-ink-soft transition-opacity starting:opacity-0 ${open ? '' : 'opacity-0'}`}>{withParts(t('panel.lemmaOf'), { word: <b className="font-medium text-ink">{lemma}</b> })}</span>}
               </span>
             )}
           <Meaning t={t} mark={mark} gloss={gloss} open={open} clamp={!shown} />
@@ -550,14 +550,14 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
         </div>
       </div>
       <Reveal open={open}>
-        <div className="grid gap-2.5 px-3.5 pt-0.5 pb-3" data-meng-word-detail>
+        <div className="grid gap-2.5 px-3.5 pt-0.5 pb-3 text-[15px] leading-[22px]" data-meng-word-detail>
           {listed.map((one) => (
             <Fragment key={one.lookupId}>
               {!onPage && one.sentence !== '' && <p className="text-ink-soft" data-meng-word-sentence={one.lookupId}>“{withWord(one.sentence, one.text, one.pending ? 'meng-rest-dotted' : 'meng-rest')}”</p>}
               {one.waiting && <p className="flex min-h-[26px] items-center gap-2 text-[13px] leading-[18px] text-ink-soft" data-meng-waiting><AiWait />{t('panel.explaining')}</p>}
               {partsOf(one).map((section) => (
                 <div key={section.key}>
-                  <div className="mb-px flex items-center gap-1.5 text-xs font-bold text-ink-muted">{iconOf(section.key)}{sectionLabel(t, section.key) ?? section.label}</div>
+                  <div className="mb-px flex items-center gap-1.5 text-xs font-medium text-ink-muted">{iconOf(section.key)}{sectionLabel(t, section.key) ?? section.label}</div>
                   <p className="whitespace-pre-line"><Emphasis text={section.text} /></p>
                 </div>
               ))}
@@ -565,20 +565,20 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
           ))}
           {unlisted > 0 && (
             <button type="button" onClick={() => setListing(listing + OFF_PAGE_MORE)} data-meng-word-more={unlisted}
-              className="-ml-1 inline-flex h-[30px] w-fit cursor-pointer items-center gap-1.5 rounded-full pr-2.5 pl-2 text-[13px] font-bold text-ink-soft hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
+              className="-ml-1 inline-flex h-7 w-fit cursor-pointer items-center gap-1.5 rounded-lg pr-2.5 pl-2 text-[13px] font-medium text-ink-soft hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
               <ChevronDown size={14} />{t('panel.moreLookups', { count: Math.min(unlisted, OFF_PAGE_MORE), left: unlisted })}
             </button>
           )}
           {mark.mode === 'word' && mark.senses.length > 0 && (
             <div>
               <button type="button" aria-expanded={dictionary} onClick={() => setDictionary(!dictionary)} data-meng-dictionary
-                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
+                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
                 {iconOf('dictionary')}{t('panel.dictionary')} <Chevron open={dictionary} size={14} />
               </button>
               <Reveal open={dictionary}>
                 <div className="grid gap-0.5 pt-1">
                   {mark.senses.slice(0, 5).map((sense, index) => (
-                    <p key={index}><span className="mr-1.5 font-semibold text-ink-muted">{sense.pos}</span>{sense.terms.slice(0, 5).join(', ')}</p>
+                    <p key={index}><span className="mr-1.5 font-medium text-ink-muted">{sense.pos}</span>{sense.terms.slice(0, 5).join(', ')}</p>
                   ))}
                 </div>
               </Reveal>
@@ -587,22 +587,22 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
           <div className="-mx-3.5 -mb-3 flex min-h-11 items-center gap-1.5 border-t border-cream-line py-1.5 pr-1.5 pl-2.5">
             {onPage && times > 1 && (
               <div role="group" aria-label={t('panel.stepLabel', { word: mark.text })} data-meng-find-bar={row.key} data-meng-find-position={`${index + 1}/${times}`}
-                className="inline-flex h-[30px] items-center rounded-full border border-cream-line bg-surface">
+                className="inline-flex h-7 items-center rounded-lg border border-line bg-surface shadow-xs">
                 <StepButton label={t('panel.previous')} onClick={() => go(-1)} data="prev"><ArrowUp size={14} /></StepButton>
-                <span className="px-0.5 text-[13px] font-bold whitespace-nowrap tabular-nums" aria-live="polite">{t('panel.stepPosition', { index: index + 1, total: times })}</span>
+                <span className="px-0.5 text-[13px] font-medium whitespace-nowrap tabular-nums" aria-live="polite">{t('panel.stepPosition', { index: index + 1, total: times })}</span>
                 <StepButton label={t('panel.next')} onClick={() => go(1)} data="next"><ArrowDown size={14} /></StepButton>
               </div>
             )}
             <Tooltip>
               <TooltipTrigger aria-label={t('panel.wrongAnswer')} onClick={() => onWrong(mark)} data-meng-wrong={mark.lookupId}
-                className="ml-auto grid size-8 cursor-pointer place-items-center rounded-full text-ink-muted outline-none hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
+                className="ml-auto grid size-8 cursor-pointer place-items-center rounded-lg text-ink-muted outline-none hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
                 <Flag />
               </TooltipTrigger>
               <TooltipContent side="left">{t('panel.wrongAnswer')}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger aria-label={t('panel.erase')} onClick={onErase} data-meng-erase={row.key}
-                className="grid size-8 cursor-pointer place-items-center rounded-full text-ink-muted outline-none hover:bg-red-soft hover:text-red-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
+                className="grid size-8 cursor-pointer place-items-center rounded-lg text-ink-muted outline-none hover:bg-red-soft hover:text-red-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
                 <Trash />
               </TooltipTrigger>
               <TooltipContent side="left">{t('panel.erase')}</TooltipContent>
@@ -618,8 +618,8 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
 /** The size and weight ease along with the fold; the two-line clamp comes back only once the row is shut. */
 function Meaning({ t, mark, gloss, open, clamp }: { t: Translate; mark: MarkView; gloss: string | null; open: boolean; clamp: boolean }) {
   const text = mark.meaning ?? gloss;
-  const size = open ? 'mt-0.5 text-base leading-6' : 'mt-0 text-sm leading-5';
-  const tone = open && mark.meaning !== null ? 'font-semibold text-ink' : 'font-normal text-ink-soft';
+  const size = open ? 'mt-0.5 text-[15px] leading-[22px]' : 'mt-0 text-[13px] leading-[18px]';
+  const tone = open && mark.meaning !== null ? 'font-medium text-ink' : 'font-normal text-ink-soft';
   if (text === null && !mark.waiting) return null;
   return (
     <span className={`meng-ease transition-[font-size,line-height,font-weight,color,margin-top] ${clamp ? 'line-clamp-2' : 'block'} ${size} ${tone}`} data-meng-meaning={mark.meaning === null ? 'dictionary' : 'ai'}>
@@ -660,7 +660,7 @@ function Chevron({ open, size }: { open: boolean; size?: number }) {
 function StepButton({ label, onClick, data, children }: { label: string; onClick: () => void; data: string; children: ReactNode }) {
   return (
     <button type="button" aria-label={label} title={label} onClick={onClick} data-meng-find-step={data}
-      className="grid h-7 w-[30px] cursor-pointer place-items-center rounded-full text-ink-soft hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
+      className="grid h-6 w-7 cursor-pointer place-items-center rounded-md text-ink-soft hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
       {children}
     </button>
   );
@@ -687,7 +687,7 @@ function PdfHint({ t, bird, onShown, onTry, onDismiss }: { t: Translate; bird: b
     <Chat data="pdf-hint">
       <Said pose={bird ? 'happy' : null}>
         <Bubble>
-          {withParts(t('panel.pdfTip'), { button: <b className="font-bold">{t('panel.readPdf')}</b> })}
+          {withParts(t('panel.pdfTip'), { button: <b className="font-medium">{t('panel.readPdf')}</b> })}
           <Do>
             <Button size="sm" onClick={onTry} data-meng-pdf-hint-try>{t('panel.pdfNewTry')}</Button>
             <Button size="sm" variant="ghost" onClick={onDismiss} data-meng-pdf-hint-later>{t('panel.pdfNewLater')}</Button>
@@ -726,14 +726,14 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
         {page !== null && (
           <>
             <DropdownMenuGroup>
-              <DropdownMenuLabel className="px-2.5 pt-1.5 pb-0.5 text-xs font-bold text-ink-muted">{t('panel.underlineOff')}</DropdownMenuLabel>
+              <DropdownMenuLabel className="px-2.5 pt-1.5 pb-0.5 text-xs font-medium text-ink-muted">{t('panel.underlineOff')}</DropdownMenuLabel>
               <DropdownMenuItem className="flex-col items-start gap-0 px-2.5 py-1.5" data-meng-off-page onClick={() => onOff({ scope: 'page', value: pageKeyOf(page) })}>
-                <span className="font-bold">{t(page.kind === 'pdf' ? 'panel.offFile' : 'panel.offPage')}</span>
+                <span className="font-medium">{t(page.kind === 'pdf' ? 'panel.offFile' : 'panel.offPage')}</span>
                 {page.title !== '' && <span className="w-full truncate text-[13px] leading-[18px] text-ink-soft">{page.title}</span>}
               </DropdownMenuItem>
               {host !== null && (
                 <DropdownMenuItem className="flex-col items-start gap-0 px-2.5 py-1.5" data-meng-off-host={host} onClick={() => onOff({ scope: 'host', value: host })}>
-                  <span className="font-bold">{t('panel.offHost', { host })}</span>
+                  <span className="font-medium">{t('panel.offHost', { host })}</span>
                   <span className="text-[13px] leading-[18px] whitespace-normal text-ink-soft">{t('panel.offHostHint')}</span>
                 </DropdownMenuItem>
               )}
@@ -741,26 +741,26 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
             <DropdownMenuSeparator className="mx-[7px] bg-hair-soft" />
           </>
         )}
-        <DropdownMenuItem className="min-h-10 justify-between px-2.5 font-semibold" onClick={() => void chrome.runtime.sendMessage({ type: 'open_quick' } satisfies ContentRequest).catch(() => {})} data-meng-menu-quick>
-          {t('quick.page')}{quickKey !== '' && <span className="text-xs font-bold text-ink-muted">{quickKey}</span>}
+        <DropdownMenuItem className="min-h-9 justify-between px-2.5 font-medium" onClick={() => void chrome.runtime.sendMessage({ type: 'open_quick' } satisfies ContentRequest).catch(() => {})} data-meng-menu-quick>
+          {t('quick.page')}{quickKey !== '' && <span className="text-xs font-medium text-ink-muted">{quickKey}</span>}
         </DropdownMenuItem>
-        {signedIn && <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onLibrary} data-meng-menu-library>{t('panel.openLibrary')}</DropdownMenuItem>}
-        <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onOptions} data-meng-menu-options>{t('panel.options')}</DropdownMenuItem>
+        {signedIn && <DropdownMenuItem className="min-h-9 px-2.5 font-medium" onClick={onLibrary} data-meng-menu-library>{t('panel.openLibrary')}</DropdownMenuItem>}
+        <DropdownMenuItem className="min-h-9 px-2.5 font-medium" onClick={onOptions} data-meng-menu-options>{t('panel.options')}</DropdownMenuItem>
         <DropdownMenuSeparator className="mx-[7px] bg-hair-soft" />
-        <DropdownMenuItem className="min-h-10 px-2.5 font-semibold" onClick={onReport} data-meng-menu-report>{t('panel.report')}</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-9 px-2.5 font-medium" onClick={onReport} data-meng-menu-report>{t('panel.report')}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 function Count({ n, label }: { n: number; label?: string }) {
-  return <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-sunk px-1.5 text-xs font-bold whitespace-nowrap text-ink-soft tabular-nums">{label ?? n}</span>;
+  return <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-hair bg-well px-1.5 text-xs font-medium whitespace-nowrap text-ink-soft tabular-nums">{label ?? n}</span>;
 }
 
 function Fold({ label, count, open, onClick, data }: { label: string; count: number; open: boolean; onClick: () => void; data: string }) {
   return (
     <button type="button" aria-expanded={open} onClick={onClick} data-meng-fold={data}
-      className="group/count flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-lg pr-2.5 pl-1.5 text-left text-[13px] leading-[18px] font-bold text-ink-soft hover:bg-sunk hover:text-ink focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink">
+      className="group/count flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-lg pr-2.5 pl-1.5 text-left text-[13px] leading-[18px] font-medium text-ink-soft hover:bg-sunk hover:text-ink focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink">
       {label} <Count n={count} />
       <span className="ml-auto flex text-ink-muted"><Chevron open={open} /></span>
     </button>
@@ -772,7 +772,7 @@ function Empty({ pose, title, data, children }: { pose: 'normal' | 'think' | nul
   return (
     <div className="flex flex-col items-center gap-2 px-1 py-9 text-center" data-meng-empty={data}>
       {pose !== null && <Mascot pose={pose} size={104} />}
-      <h2 className="text-[17px] leading-6 font-extrabold text-balance">{title}</h2>
+      <h2 className="text-base leading-6 font-semibold text-balance">{title}</h2>
       {children}
     </div>
   );
@@ -808,7 +808,7 @@ function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate;
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [later, setLater] = useState(false);
   const [picking, setPicking] = useState(false);
-  const switchName = <b className="font-bold">{t(fileSwitchLabel(chrome.i18n.getUILanguage()))}</b>;
+  const switchName = <b className="font-medium">{t(fileSwitchLabel(chrome.i18n.getUILanguage()))}</b>;
   const settings = () => void chrome.tabs.create({ url: extensionSettingsUrl(chrome.runtime.id) });
   const choices: Answer[] = fileOff ? ['pdf', 'web', 'file'] : ['pdf', 'web'];
   const other = <Button size="sm" variant="ghost" onClick={() => { setAnswer(null); setLater(false); setPicking(false); }} data-meng-chat-other>{t('panel.chatOther')}</Button>;
@@ -823,7 +823,7 @@ function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate;
         <div className={`flex flex-wrap justify-end gap-1.5 ${bird ? 'pl-16' : ''}`}>
           {choices.map((key) => (
             <button key={key} type="button" onClick={() => setAnswer(key)} data-meng-chat-choice={key}
-              className="min-h-9 cursor-pointer rounded-full border border-cream-line bg-surface px-3.5 text-[13px] leading-[18px] font-bold text-ink hover:bg-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+              className="min-h-8 cursor-pointer rounded-full border border-line bg-surface px-3.5 text-[13px] leading-[18px] font-medium text-ink shadow-xs hover:bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
               {t(ANSWER[key])}
             </button>
           ))}
@@ -831,7 +831,7 @@ function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate;
       )}
       {answer !== null && (
         <>
-          <p className="ml-auto max-w-[220px] rounded-[16px_4px_16px_16px] bg-sunk px-3.5 py-2 text-sm leading-5 font-semibold" data-meng-chat-answer>{t(ANSWER[answer])}</p>
+          <p className="ml-auto max-w-[220px] rounded-[16px_4px_16px_16px] bg-sunk px-3.5 py-2 text-sm leading-5 font-medium" data-meng-chat-answer>{t(ANSWER[answer])}</p>
           <Said pose={bird ? 'happy' : null}>
             {answer === 'pdf' && (
               <Bubble>{t(fileOff ? 'panel.chatPdfReply' : 'panel.chatPdfReplyOn')}<Do><Button size="sm" onClick={choose} data-meng-choose-pdf><FileText data-icon="inline-start" />{t('panel.choosePdf')}</Button>{other}</Do></Bubble>
@@ -843,7 +843,7 @@ function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate;
           {answer === 'pdf' && fileOff && (
             <div className={`grid justify-items-start gap-2 ${bird ? 'pl-16' : ''}`}>
               <button type="button" aria-expanded={later} onClick={() => setLater(!later)} data-meng-chat-later
-                className="flex cursor-pointer items-center gap-1.5 rounded-md text-[13px] leading-[18px] font-bold text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                className="flex cursor-pointer items-center gap-1.5 rounded-md text-[13px] leading-[18px] font-medium text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
                 {t('panel.chatPdfLater')}<span className="flex text-ink-muted"><Chevron open={later} /></span>
               </button>
               {later && <Bubble>{withParts(t('panel.chatPdfSwitch'), { switch: switchName })}<Do><Button size="sm" variant="secondary" onClick={settings}>{t('panel.fixFileButton')}</Button></Do></Bubble>}
@@ -861,7 +861,7 @@ async function fileHintOf(tabId: number): Promise<boolean> {
 }
 
 function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="inline-block rounded-md border border-b-2 border-line bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink">{children}</kbd>;
+  return <kbd className="inline-block rounded-md border border-b-2 border-line bg-surface px-1.5 font-sans text-xs leading-[18px] font-medium whitespace-nowrap text-ink">{children}</kbd>;
 }
 
 /** An error in words, with one way out. A code the catalog does not know reads as general trouble, never as the raw code. */
@@ -870,7 +870,7 @@ function Trouble({ t, code, onRetry }: { t: Translate; code: string; onRetry: ()
     <div role="alert" className="flex gap-2.5 rounded-xl bg-red-soft px-3.5 py-3 text-ink" data-meng-error={code}>
       <TriangleAlert className="mt-0.5 shrink-0 text-ink" />
       <div className="flex-1">
-        <p className="font-bold text-red-press">{t.maybe(`error.${code}`) ?? t('panel.trouble')}</p>
+        <p className="font-medium text-red-press">{t.maybe(`error.${code}`) ?? t('panel.trouble')}</p>
         <p className="text-ink-soft">{t('panel.tryLater')}</p>
         <Button size="sm" variant="secondary" className="mt-2 bg-surface hover:bg-surface-hover" onClick={onRetry} data-meng-retry>{t('panel.retry')}</Button>
       </div>
