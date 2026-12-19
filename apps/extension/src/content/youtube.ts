@@ -946,7 +946,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   });
   ccWatch.observe(player.querySelector('.ytp-right-controls') ?? player, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed'] });
   // YouTube's menus open and close by their style. A menu of YouTube's that opens closes Meng's panel, and the subtitle steps aside from it. YouTube makes some
-  // menus only when first asked, so the player's children are watched for new ones.
+  // menus only when first asked, so the children of the player and of the body are watched for new ones.
   let hostWas = hostMenu() !== null;
   const watchMenus = (): void => {
     for (const one of document.querySelectorAll('.ytp-popup')) hostWatch.observe(one, { attributes: true, attributeFilter: ['style', 'class', 'aria-hidden'] });
@@ -960,6 +960,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     aside();
   });
   hostWatch.observe(player, { childList: true });
+  // The right-click menu is a child of the page's body, made on the first right click.
+  hostWatch.observe(document.body, { childList: true });
   watchMenus();
 
   // Meng's panel is the board of this player, in the seat of YouTube's ⚙ menu: the page's one stage decides what gives way (`stage.ts`).
