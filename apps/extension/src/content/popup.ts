@@ -8,7 +8,7 @@ import type { PageStyle } from '@meng/ui/themes';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
-import { ours } from './images.ts';
+import { ROOT, ours } from './images.ts';
 import type { ToneBox } from './tone.ts';
 import { styleBehind, toneBehind } from './tone.ts';
 
@@ -491,12 +491,14 @@ export function createPopup(handlers: PopupHandlers) {
     const start = anchor.commonAncestorContainer;
     return start instanceof Element ? start : start.parentElement;
   };
-  /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or lies over that player,
-   *  as a word read from the picture of its video does, whose layer sits at the end of the page. */
+  /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or is a word read from the
+   *  picture of a video, whose layer (`ROOT`) sits at the end of the page, over that player. A word of the page's header that a scroll laid over the player is
+   *  the page's own, and keeps the page's look. */
   const inPlayer = (anchor: Anchor): boolean => {
     if (nearOf(anchor)?.closest('[data-meng-home]') != null) return true;
     const homes = document.querySelectorAll('[data-meng-home]');
-    if (homes.length === 0) return false;
+    const root = anchor.commonAncestorContainer.getRootNode();
+    if (homes.length === 0 || !(root instanceof ShadowRoot) || root.host.localName !== ROOT) return false;
     const word = anchor.getBoundingClientRect();
     const x = word.left + word.width / 2;
     const y = word.top + word.height / 2;

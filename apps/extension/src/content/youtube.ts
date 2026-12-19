@@ -5,7 +5,7 @@ import { PAGE_STYLE } from '@meng/ui/themes';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, Reply, VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
 import { VIDEO_SIZES, videoPrefsOf } from '../protocol.ts';
 import type { CaptionEvent, Sentence, Timed, TrackList, Unit } from './captions.ts';
-import { captionsUrl, dropAt, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
+import { NUDGE, captionsUrl, dropAt, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
 import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
 import type { Surfaced } from './page.ts';
@@ -31,15 +31,15 @@ const DARK = 'rgba(8, 8, 8, .78)';
 const EDGE = 12;
 const PANEL_ROOM = 316 + EDGE;
 const ASIDE_MIN = 200;
-/** A step of the arrow keys on the subtitle's grip, in % of the player. */
-const NUDGE = 2;
 /** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size. */
 const PAGE_CSS = `
 #movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
+#movie_player.meng-yt-veiled :is(.meng-yt, .meng-yt-m) { visibility: hidden !important; }
+#movie_player.meng-yt-panel-shown .ytp-fullscreen-quick-actions { display: none !important; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
 .meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
-  max-width: var(--meng-yt-max, 94%); translate: var(--meng-yt-dx, 0px) var(--meng-yt-dy, 0px); transition: left .2s ease-out, max-width .2s ease-out, translate .25s cubic-bezier(.2, .8, .2, 1);
+  max-width: var(--meng-yt-max, 94%); translate: var(--meng-yt-dx, 0px) var(--meng-yt-dy, 0px); transition: translate .25s cubic-bezier(.2, .8, .2, 1);
   box-sizing: border-box; padding: .2em .6em .28em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #fff; font: 500 1em/1.32 ${PAGE_STYLE.font}; letter-spacing: 0;
   text-align: center; text-shadow: var(--meng-yt-shadow, none); pointer-events: auto; cursor: pointer; user-select: text; -webkit-user-select: text; }
 .meng-yt-box[hidden] { display: none; }
@@ -100,7 +100,7 @@ const GRIP_ICON: Parameters<typeof iconSvg>[0] = [5, 12, 19].flatMap((cy) => [9,
 const VIETNAMESE_CSS = `
 .frame { padding: .15em .6em .2em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_STYLE.font}; text-align: center;
   text-shadow: var(--meng-yt-shadow, none); cursor: default; user-select: none; }
-.text { text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.text { text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .whole .text { display: block; }
 `;
 const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba(8, 8, 8, .85); color: #fff; font: 500 13px/1.4 ${PAGE_STYLE.font}; text-align: center; text-wrap: balance; }`;
@@ -270,7 +270,6 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     layer.style.setProperty('--meng-yt-bg', fill);
     layer.style.setProperty('--meng-yt-shadow', shadow);
     aside();
-    place();
   };
   /** YouTube's own menus on this player (⚙, the share panel) and its right-click menu, each a `.ytp-popup` that YouTube hides with `display: none`: the open
    *  one, or null. A popup of another player on the page, such as the mini player's, is not this player's. */
@@ -281,20 +280,24 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const closeHostMenu = (): void => {
     if (hostMenu()?.classList.contains('ytp-settings-menu') === true) settingsButton()?.click();
   };
-  /** The subtitle steps aside from a panel open on the player, Meng's or YouTube's ⚙ menu, rather than run under it: it keeps to the room left of the panel.
-   *  Where that room is too narrow for a line, as on a small player, it stays where it is. */
+  /** The left edge of a panel open on the player, Meng's or YouTube's ⚙ menu, from the player's left, or null. Meng's panel is loaded on its first press:
+   *  until it draws, it takes the width it will have. */
+  const panelLeft = (): number | null => {
+    const open = panelOpen ? menu.host : hostMenu();
+    if (open === null || !open.isConnected || !player.contains(open)) return null;
+    const rect = open.getBoundingClientRect();
+    const frame = player.getBoundingClientRect();
+    return (rect.width > 0 ? rect.left : frame.right - PANEL_ROOM) - frame.left;
+  };
+  /** The subtitle steps aside from a panel open on the player rather than run under it: it keeps to the room left of the panel, with its grip. Where that room
+   *  is too narrow for a line, as on a small player, it stays where it is. */
   const aside = (): void => {
     const { width } = player.getBoundingClientRect();
-    const open = panelOpen ? menu.host : hostMenu();
-    let room = -1;
-    if (open !== null && open.isConnected && player.contains(open)) {
-      const rect = open.getBoundingClientRect();
-      // Meng's panel is loaded on its first press: until it draws, it takes the width it will have.
-      const left = (rect.width > 0 ? rect.left : player.getBoundingClientRect().right - PANEL_ROOM) - player.getBoundingClientRect().left;
-      room = left - 2 * EDGE;
-    }
+    const left = panelLeft();
+    const gripWidth = grip.host.getBoundingClientRect().width;
+    const room = left === null ? -1 : left - 2 * EDGE - gripWidth;
     if (room >= ASIDE_MIN) {
-      layer.style.setProperty('--meng-yt-left', `${(EDGE + room / 2).toFixed(1)}px`);
+      layer.style.setProperty('--meng-yt-left', `${(EDGE + gripWidth + room / 2).toFixed(1)}px`);
       layer.style.setProperty('--meng-yt-max', `${Math.round(room)}px`);
       layer.style.setProperty('--meng-yt-wide', `${Math.round(room)}px`);
     } else {
@@ -302,45 +305,63 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       layer.style.removeProperty('--meng-yt-max');
       layer.style.setProperty('--meng-yt-wide', `${Math.round(width * 0.94)}px`);
     }
+    place();
   };
 
   /** Where the reader dragged the subtitle, in % of the player from its own place, so it stays put when the player grows or goes full screen. Kept for this
    *  video only: the next video, or a double click on the grip, puts it back (Đông, 19/12/2026, canvas "Meng làm khách trên trang"). YouTube's own captions
-   *  can be dragged too, and Meng's take their place. */
+   *  can be dragged too, and Meng's take their place. `drawn` is where it stands, in px: a longer sentence, the Vietnamese line or an open panel may keep it
+   *  short of where the reader put it, and the next shorter sentence goes back there. */
   const offset = { x: 0, y: 0 };
-  /** Draws the subtitle at its offset, kept inside the picture, above the player's controls and never lower than its own place. */
+  let drawn = { x: 0, y: 0 };
+  /** The box of the subtitle with all that goes with it, as drawn now: its grip at the left, its tools above, its Vietnamese line below. */
+  const whole = (): { left: number; right: number; top: number } => {
+    const boxes = [box, grip.host, tools.host, vietnamese.host].map((one) => one.getBoundingClientRect()).filter((one) => one.width > 0 && one.height > 0);
+    return { left: Math.min(...boxes.map((one) => one.left)), right: Math.max(...boxes.map((one) => one.right)), top: Math.min(...boxes.map((one) => one.top)) };
+  };
+  /** Draws the subtitle at its offset, kept with all that goes with it inside the picture and left of an open panel, above the player's controls and never
+   *  lower than its own place. Called again whenever the subtitle or the player changes size, so a longer sentence never runs out of the picture. */
   const place = (): void => {
-    const { width, height } = player.getBoundingClientRect();
-    if (width === 0 || height === 0) return;
-    let x = (offset.x / 100) * width;
-    let y = (offset.y / 100) * height;
-    if ((x !== 0 || y !== 0) && !box.hidden) {
-      // The box as it would stand at its own place, from where it stands now.
-      const rect = box.getBoundingClientRect();
-      const frame = player.getBoundingClientRect();
-      const now = { x: Number.parseFloat(layer.style.getPropertyValue('--meng-yt-dx')) || 0, y: Number.parseFloat(layer.style.getPropertyValue('--meng-yt-dy')) || 0 };
-      const home = { left: rect.left - now.x - frame.left, right: rect.right - now.x - frame.left, top: rect.top - now.y - frame.top };
-      x = Math.min(Math.max(x, EDGE - home.left), width - EDGE - home.right);
+    const frame = player.getBoundingClientRect();
+    if (frame.width === 0 || frame.height === 0) return;
+    let x = (offset.x / 100) * frame.width;
+    let y = (offset.y / 100) * frame.height;
+    if (!box.hidden) {
+      // Where it would stand at its own place, from where it stands now: the translate read is the one drawn, midway through its transition too.
+      const [nowX = 0, nowY = 0] = getComputedStyle(box).translate.split(' ').map((one) => Number.parseFloat(one) || 0);
+      const now = whole();
+      const home = { left: now.left - nowX - frame.left, right: now.right - nowX - frame.left, top: now.top - nowY - frame.top };
+      const right = Math.min(frame.width, panelLeft() ?? frame.width) - EDGE;
+      // Too wide for the room, it keeps to the left edge.
+      x = Math.max(Math.min(x, right - home.right), EDGE - home.left);
       y = Math.min(Math.max(y, EDGE - home.top), 0);
-      // Kept as drawn, so a drag back from past the edge starts at the edge.
-      offset.x = (x / width) * 100;
-      offset.y = (y / height) * 100;
     }
+    if (Math.abs(x - drawn.x) < 0.5 && Math.abs(y - drawn.y) < 0.5) return;
+    drawn = { x, y };
     layer.style.setProperty('--meng-yt-dx', `${x.toFixed(1)}px`);
     layer.style.setProperty('--meng-yt-dy', `${y.toFixed(1)}px`);
     if (surface.cardOpen()) surface.moved();
+  };
+  /** Where it stands, in % of the player: a drag or a key starts from what the reader sees. */
+  const standing = (): { x: number; y: number } => {
+    const { width, height } = player.getBoundingClientRect();
+    return width === 0 || height === 0 ? { ...offset } : { x: (drawn.x / width) * 100, y: (drawn.y / height) * 100 };
   };
   const moveTo = (x: number, y: number): void => {
     Object.assign(offset, dropAt(x, y));
     place();
   };
-  /** The drag follows the pointer on the window, so a hand that runs ahead of the grip, over the video or out of the player, still moves it. */
-  let dragging: { pointer: number; x: number; y: number; from: { x: number; y: number }; done: AbortController } | null = null;
+  /** The drag follows the pointer on the window, so a hand that runs ahead of the grip, over the video or out of the player, still moves it. A press that does
+   *  not move is no drag, so the two clicks of a double click stay on the grip. */
+  let dragging: { pointer: number; x: number; y: number; from: { x: number; y: number }; moved: boolean; done: AbortController } | null = null;
+  const DRAG_SLOP = 3;
   const drop = (): void => {
     if (dragging === null) return;
+    const { moved } = dragging;
     dragging.done.abort();
     dragging = null;
     box.classList.remove('meng-yt-dragging');
+    if (!moved) return;
     moveTo(offset.x, offset.y);
     // The click that ends a drag lands on what the grip and the drop share, the player itself, which would take it as play or pause.
     const swallow = new AbortController();
@@ -354,12 +375,14 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     if (!event.isTrusted || event.button !== 0 || dragging !== null) return;
     event.preventDefault();
     const done = new AbortController();
-    dragging = { pointer: event.pointerId, x: event.clientX, y: event.clientY, from: { ...offset }, done };
-    box.classList.add('meng-yt-dragging');
+    dragging = { pointer: event.pointerId, x: event.clientX, y: event.clientY, from: standing(), moved: false, done };
     const listen = { capture: true, signal: AbortSignal.any([done.signal, signal]) };
     window.addEventListener('pointermove', (move) => {
       if (dragging === null || move.pointerId !== dragging.pointer) return;
       move.stopPropagation();
+      if (!dragging.moved && Math.hypot(move.clientX - dragging.x, move.clientY - dragging.y) < DRAG_SLOP) return;
+      if (!dragging.moved) box.classList.add('meng-yt-dragging');
+      dragging.moved = true;
       const { width, height } = player.getBoundingClientRect();
       // Free while the hand moves; it goes back to its place only when dropped near it.
       offset.x = dragging.from.x + ((move.clientX - dragging.x) / width) * 100;
@@ -369,12 +392,14 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (up) => { if (up.pointerId === dragging?.pointer) drop(); }, listen);
   });
   gripButton.addEventListener('dblclick', () => moveTo(0, 0));
-  // From the keyboard: the arrows move it a step, Home puts it back.
+  // From the keyboard: the arrows move it a step from where it stands, Home puts it back.
   gripButton.addEventListener('keydown', (event) => {
-    const step = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE], Home: [-offset.x, -offset.y] }[event.key];
-    if (step === undefined) return;
+    const step = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] }[event.key];
+    if (step === undefined && event.key !== 'Home') return;
     event.preventDefault();
-    moveTo(offset.x + step[0]!, offset.y + step[1]!);
+    const from = standing();
+    if (step === undefined) moveTo(0, 0);
+    else moveTo(from.x + step[0]!, from.y + step[1]!);
   });
   // A press on the grip is not a lookup, nor the player's play or pause.
   for (const type of ['click', 'dblclick', 'mousedown', 'keydown']) grip.host.addEventListener(type, (event) => { if (type !== 'keydown' || (event as KeyboardEvent).key !== 'Escape') event.stopPropagation(); });
@@ -433,6 +458,9 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     reflect();
   });
   sized.observe(player);
+  // A longer sentence, the Vietnamese line or the tools that show on a pause change the subtitle's size: it is kept inside the picture again before it paints.
+  const fitted = new ResizeObserver(() => place());
+  for (const one of [box, tools.host, vietnamese.host]) fitted.observe(one);
   const show = (index: number): void => {
     // The sentences stay after the captions are turned off, but nothing of them shows until Meng's subtitles are on again.
     if (index !== -1 && state !== 'on') index = -1;
@@ -750,6 +778,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   const drawPanel = (): void => {
     mButton.setAttribute('aria-expanded', String(panelOpen));
+    // Meng's panel sits in the seat of YouTube's menu, and YouTube hides the row of its fullscreen buttons (like, share) under an open menu of its own.
+    player.classList.toggle('meng-yt-panel-shown', panelOpen);
     if (!panelOpen) return;
     panel?.draw();
     aside();
@@ -965,15 +995,17 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   watchMenus();
 
   // Meng's panel is the board of this player, in the seat of YouTube's ⚙ menu: the page's one stage decides what gives way (`stage.ts`).
-  stage.join('videoPanel', { open: () => panelOpen, close: closePanel });
+  const leave = [stage.join('videoPanel', { open: () => panelOpen, close: closePanel })];
   // The stage closes YouTube's menu once the click that opened Meng's panel is done, should YouTube not have closed it on that click.
-  stage.host('youtube', { seat: 'player-menu', open: () => hostMenu() !== null, close: () => { setTimeout(closeHostMenu, 0); } });
-  stage.voice('pill', {
+  leave.push(stage.host('youtube', { seat: 'player-menu', open: () => hostMenu() !== null, close: () => { setTimeout(closeHostMenu, 0); } }));
+  // Meng's subtitle, its line, its tools and its M button stay out of a picture Meng takes to read the video.
+  leave.push(stage.veil((hidden) => player.classList.toggle('meng-yt-veiled', hidden)));
+  leave.push(stage.voice('pill', {
     open: () => pill.host.isConnected,
     close: () => say(null, null),
     // "Preparing" is a state, not news: silenced by another notice, it comes back while the subtitles are still on their way.
     resume: () => { if (state === 'preparing') say(t('video.preparing'), null); },
-  });
+  }));
 
   setState('off');
   apply();
@@ -1015,12 +1047,14 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       if (held) play();
       stop.abort();
       sized.disconnect();
+      fitted.disconnect();
       ccWatch.disconnect();
       hostWatch.disconnect();
+      for (const one of leave) one();
       delete player.dataset.mengHome;
       for (const timer of [entering, leaving, pillTimer]) if (timer !== null) clearTimeout(timer);
       CSS.highlights.delete('meng-yt-word');
-      player.classList.remove('meng-yt-on');
+      player.classList.remove('meng-yt-on', 'meng-yt-veiled', 'meng-yt-panel-shown');
       layer.remove();
       mButton.remove();
     },
