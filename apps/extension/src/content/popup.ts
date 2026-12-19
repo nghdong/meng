@@ -926,6 +926,7 @@ export function createPopup(handlers: PopupHandlers) {
       bubble.element.dataset.mengBubble = 'shown';
       attach(bubble.element);
     },
+    bubbleShown: (): boolean => bubbleAt !== null,
     hideBubble(): void {
       bubbleAt = null;
       bubble.root.replaceChildren();

@@ -41,6 +41,11 @@ export interface ReadingUi {
   /** Takes away the note and the dots: what Esc closes once no frame is open. The answer is whether the note was shown: a dot alone, such as the one of an
    *  image under the pointer, leaves that Esc to the page, whose lightbox it may close. */
   quiet(): boolean;
+  /** Whether a red dot shows on an image, from Alt+M or the pointer. */
+  dotted(): boolean;
+  /** Whether the note shows, and takes it away. */
+  chipShown(): boolean;
+  hush(): void;
   /** The red M at the pointer that answers Alt+M at once, whatever comes next. The pointer is taken to rest there until it moves. */
   ack(x: number, y: number): void;
   /** Hides everything for a moment, or shows it again: nothing of Meng's may be in a picture of the tab. */
@@ -428,6 +433,9 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       for (const item of dots) remove(item);
       return hideChip();
     },
+    dotted: () => [...items.values()].some((item) => item.mark.kind === 'dot'),
+    chipShown: () => chip !== null,
+    hush: () => { hideChip(); },
     ack(x, y) {
       pointer = { x, y };
       show(null);
