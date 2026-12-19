@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CaptionEvent, Sentence } from '../src/content/captions.ts';
 import { pageAddress } from '../src/content/address.ts';
-import { LINE, PAGE, captionsUrl, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
+import { LINE, PAGE, SNAP, captionsUrl, dropAt, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
 
 /** A machine-heard track the way YouTube sends it: lines of `perLine` words, one `segs` entry per word with its offset, and an `aAppend` event after each line.
  *  A `|` in `text` is a silence of `pauseMs`. Each word takes 300 ms. */
@@ -267,4 +267,12 @@ test('a video is one page however it is opened: its lookups are kept under the a
   assert.equal(pageAddress('https://www.youtube.com/watch?list=PL1'), 'https://www.youtube.com/watch?list=PL1', 'no video, no change');
   assert.equal(pageAddress('https://www.youtube.com/results?search_query=v'), 'https://www.youtube.com/results?search_query=v');
   assert.equal(pageAddress('https://story.example/watch?v=abc&t=1'), 'https://story.example/watch?v=abc&t=1', 'other sites keep their address');
+});
+
+test('a dragged subtitle dropped near its own place goes back to it, and never stays below it, where the player\'s controls are', () => {
+  assert.deepEqual(dropAt(SNAP.x - 0.1, -(SNAP.y - 0.1)), { x: 0, y: 0 }, 'dropped near home');
+  assert.deepEqual(dropAt(-10, -30), { x: -10, y: -30 }, 'up and to the left');
+  assert.deepEqual(dropAt(SNAP.x + 1, 0), { x: SNAP.x + 1, y: 0 }, 'sideways along its own line');
+  assert.deepEqual(dropAt(12, 8), { x: 12, y: 0 }, 'not below home');
+  assert.deepEqual(dropAt(0, -SNAP.y - 1), { x: 0, y: -SNAP.y - 1 }, 'straight up, past the snap');
 });

@@ -368,6 +368,9 @@ const clearOf = (anchor: Anchor): Element | null => {
   const start = anchor.commonAncestorContainer;
   return (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-clear]') ?? null;
 };
+/** That box with what hangs out of it, such as the translation under a subtitle: the card covers none of it. */
+const clearBox = (element: Element): Box => [...element.children].map((child) => child.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0)
+  .reduce<Box>((all, rect) => ({ top: Math.min(all.top, rect.top), right: Math.max(all.right, rect.right), bottom: Math.max(all.bottom, rect.bottom), left: Math.min(all.left, rect.left) }), element.getBoundingClientRect());
 const viewport = (clippers: Element[]): Viewport =>
   ({ width: window.innerWidth, height: window.innerHeight, clips: clippers.map((clipper) => clipper.getBoundingClientRect()) });
 
@@ -489,7 +492,7 @@ export function createPopup(handlers: PopupHandlers) {
   const attach = (element: HTMLElement): void => { if (element.parentNode !== home()) home().append(element); };
   const placeCard = (): void => {
     if (card === null || at === null) return;
-    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), at.clear?.getBoundingClientRect() ?? null);
+    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), (at.clear === null ? null : clearBox(at.clear)));
     if (spot === null) {
       card.style.visibility = 'hidden';
       return;
