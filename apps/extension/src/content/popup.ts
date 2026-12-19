@@ -492,11 +492,11 @@ export function createPopup(handlers: PopupHandlers) {
     return start instanceof Element ? start : start.parentElement;
   };
   /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or is a word read from the
-   *  picture of a video, whose layer (`ROOT`) sits at the end of the page, over that player. A word of the page's header that a scroll laid over the player is
-   *  the page's own, and keeps the page's look. */
+   *  picture of a video, whose layer (`ROOT`) sits at the end of the page, over that player or that `<video>`, as the reading frame and the chim Lạc on it do
+   *  (`inPlayer`). A word of the page's header that a scroll laid over the player is the page's own, and keeps the page's look. */
   const inPlayer = (anchor: Anchor): boolean => {
     if (nearOf(anchor)?.closest('[data-meng-home]') != null) return true;
-    const homes = document.querySelectorAll('[data-meng-home]');
+    const homes = document.querySelectorAll('[data-meng-home], video');
     const root = anchor.commonAncestorContainer.getRootNode();
     if (homes.length === 0 || !(root instanceof ShadowRoot) || root.host.localName !== ROOT) return false;
     const word = anchor.getBoundingClientRect();

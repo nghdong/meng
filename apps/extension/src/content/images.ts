@@ -20,6 +20,9 @@ export function lettersOf(text: string): { start: number; end: number } {
 /** A video or a canvas: its picture changes under the reader, and it is the page's own show. Meng offers nothing on one by itself, no red dot and no double click
  *  read: only Alt+M reads its picture (Đông, 19/12/2026). */
 export const moving = (element: Element): boolean => element instanceof HTMLVideoElement || element instanceof HTMLCanvasElement;
+/** Whether an image is inside a video player: a video, or anything in a player a host marks `data-meng-home`. What Meng draws on it wears the player's dark
+ *  look (`VIDEO_STYLE`) and keeps to its top edge, off the controls along its bottom (canvas "Meng làm khách trên trang", rules 1 and 4). */
+export const inPlayer = (element: Element): boolean => element instanceof HTMLVideoElement || element.closest('[data-meng-home]') !== null;
 export const ours = (element: Element): boolean => element.closest(`${ROOT},meng-root`) !== null;
 
 /** Whether the element draws text of the page's own at a point: a text node with letters, among its children, whose box holds the point. */
