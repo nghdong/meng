@@ -4,12 +4,12 @@ import type { LookupId, PageKey } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
 import { createHub, senderOf } from '../src/background/hub.ts';
 import { CONNECT_MS, GRANT_MS, createOcr, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
-import { joined, mergeRead, partial, seenOf, unseen } from '../src/content/partial.ts';
+import { FRAGMENTS, fragmentsOnly, joined, mergeRead, partial, seenOf, unseen } from '../src/content/partial.ts';
 import { lettersOf } from '../src/content/images.ts';
 import { INTENT_MS, OCR_TARGETS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
-import { FRAGMENTS, LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
-import type { OcrTarget, Reply } from '../src/protocol.ts';
+import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
+import type { OcrBox, OcrTarget, OcrText, Reply } from '../src/protocol.ts';
 import { OCR_DAYS, OCR_GRACE_MS, OCR_LAYERS, OCR_PAGES, OCR_WORDS, cappedText, keepOcrLayer, ocrPagesAfter, pruneOcrLayers } from '../src/storage.ts';
 
 const word = (text: string, confidence: number, x0: number, y0 = 10) => ({ text, confidence, bbox: { x0, y0, x1: x0 + 40, y1: y0 + 20 } });
@@ -251,12 +251,12 @@ test('Test 39: a reader document left from before the service worker stopped is 
   }
 });
 
-test('Test 39: a few stray fragments on a picture with no text count as nothing read', () => {
-  const crop = cropOf({ x: 0, y: 0, width: 400, height: 200 }, 1, { width: 1200, height: 800 })!;
-  const read = (...words: Array<[string, number]>): string[] => ocrTextOf([{ paragraphs: [{ lines: [{ bbox: { x0: 0, y0: 0, x1: 400, y1: 30 },
-    words: words.map(([text, confidence], at) => word(text, confidence, at * 40)) }] }] }], crop).flat().flatMap((line) => line.words.map((one) => one.text));
-  assert.deepEqual(read(['R', 72], ['Il', 68]), [], 'a frame of people: two junk fragments');
-  assert.deepEqual(read(['Hi', SURE_WORD + 4]), ['Hi'], 'a short word read surely stays');
-  assert.deepEqual(read(['R', 72], ['Il', 68], ['ok', 70], ['at', 71]), ['R', 'Il', 'ok', 'at'], `more than ${FRAGMENTS.words} words is text`);
-  assert.deepEqual(read(['Sale', 80]), ['Sale'], `a word of more than ${FRAGMENTS.letters} letters is text`);
+test('Test 39: a read left with only a few stray fragments, once the page\'s own text is dropped, counts as nothing read', () => {
+  const of = (...lines: string[][]): OcrText => [lines.map((words) => ({ box: [0, 0, 1, 0.1] as OcrBox, words: words.map((text) => ({ text, box: [0, 0, 0.1, 0.1] as OcrBox })) }))];
+  assert.equal(fragmentsOnly(of(['R'])), true, 'a frame of people, the chapter title of the player\'s bar dropped');
+  assert.equal(fragmentsOnly(of(['A', 'Il'])), true, 'surely read or not, a fragment is no text');
+  assert.equal(fragmentsOnly(of(['R', 'Il', 'ok', 'at'])), false, `more than ${FRAGMENTS.words} words is text`);
+  assert.equal(fragmentsOnly(of(['WORK', 'PER', 'DAY'])), false, `a word of more than ${FRAGMENTS.letters} letters is text`);
+  assert.equal(fragmentsOnly(of(['I', 'did', 'a', 'TED', 'Talk', 'once'])), false);
+  assert.equal(fragmentsOnly([]), false, 'nothing is already nothing');
 });

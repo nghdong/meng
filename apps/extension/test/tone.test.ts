@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Layer, Rgb, Rgba } from '../src/content/tone.ts';
-import { canvasUnder, DARK_BELOW, darkCanvas, flatten, layerOf, luminance, parseColor, spread, verdict } from '../src/content/tone.ts';
+import { backs, canvasUnder, DARK_BELOW, darkCanvas, flatten, layerOf, luminance, parseColor, spread, verdict } from '../src/content/tone.ts';
 
 const WHITE: Rgb = [255, 255, 255];
 const CHROME_DARK: Rgb = [18, 18, 18];
@@ -136,4 +136,15 @@ test('Chrome\'s white canvas gives way only to light text that nothing it sits i
   const corners = [flatten([], plain), flatten([], plain), flatten([], plain), flatten([[13, 17, 23, 1]], plain), flatten([[13, 17, 23, 1]], plain)];
   assert.deepEqual(verdict(corners, DARK_INK, WHITE), { tone: 'light', by: 'behind' }, 'a light page that paints nothing, a dark block under two corners');
   assert.deepEqual(flatten([[0, 0, 0, 0.8]], null), [0, 0, 0], 'what covers most of a point still speaks for it');
+});
+
+test('only a dark, mostly opaque paint or a picture explains light text on it', () => {
+  assert.equal(backs(layerOf('rgb(22, 27, 34)', 'none')), true, 'a dark block of code');
+  assert.equal(backs(layerOf('oklch(0.21 0.006 285.885)', 'none')), true, 'a dark chip written in oklch');
+  assert.equal(backs(layerOf('rgba(0, 0, 0, 0.6)', 'none')), true, 'a dark sheet that covers most of what is under it');
+  assert.equal(backs('blind'), true, 'a picture');
+  assert.equal(backs(layerOf('rgba(255, 255, 255, 0.06)', 'none')), false, 'a glassy card over a dark backdrop');
+  assert.equal(backs(layerOf('rgba(0, 0, 0, 0.3)', 'none')), false, 'a thin dark veil');
+  assert.equal(backs(layerOf('rgb(250, 246, 238)', 'none')), false, 'a light block');
+  assert.equal(backs(null), false, 'nothing painted');
 });
