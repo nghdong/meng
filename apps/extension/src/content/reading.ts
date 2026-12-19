@@ -79,7 +79,7 @@ button:focus-visible { outline: 2px solid ${style.foreground}; outline-offset: 2
   border-radius: ${style.controlRadius}; background: ${style.background}; box-shadow: ${style.shadow}; color: ${style.foreground};
   font: 500 13px/1 ${style.font}; white-space: nowrap; animation: meng-in 180ms ease-out; }
 .tab { gap: 8px; padding: 0 5px 0 10px; }
-.label { gap: 7px; padding: 0 9px 0 11px; font-weight: 700; transition: background-color 160ms ease-out; }
+.label { gap: 7px; padding: 0 9px 0 11px; font-weight: 550; transition: background-color 160ms ease-out; }
 .label:hover { background: ${style.hover}; }
 .tab.min, .label.min, .label.min:hover { width: ${TAB}px; padding: 0; gap: 0; justify-content: center; border-color: transparent; background: none; box-shadow: none; }
 .tab.min > :not(.m), .label.min > :not(.dot) { display: none; }
@@ -87,20 +87,20 @@ button:focus-visible { outline: 2px solid ${style.foreground}; outline-offset: 2
   font: 800 10px/1 ${style.font}; }
 .tab.min .m { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); }
 .tab.busy .m { animation: meng-busy 1s ease-in-out infinite; }
-.tab b { font-weight: 700; }
+.tab b { font-weight: 650; }
 .tab .mu { color: ${style.faintForeground}; font-weight: 500; }
 .x { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: 6px; background: ${style.muted};
-  font: 700 12px/1 ${style.font}; transition: background-color 160ms ease-out; }
+  font: 550 12px/1 ${style.font}; transition: background-color 160ms ease-out; }
 .x:hover { background: ${style.mutedHover}; }
-.kc { padding: 0 4px; border: 1px solid ${style.border}; border-radius: 4px; background: ${style.background}; font: 600 10px/13px ${style.font}; }
+.kc { padding: 0 4px; border: 1px solid ${style.border}; border-radius: 4px; background: ${style.background}; font: 550 10px/13px ${style.font}; }
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: ${style.primary}; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(20, 20, 22, 0.12); }
 .label.min .dot { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); animation: meng-pulse 1.1s ease-out 2; }
 .chip { position: fixed; width: ${CHIP.width}px; padding: 10px 12px 11px; border: 1px solid ${style.border}; border-radius: 10px; background: ${style.background};
   box-shadow: ${style.shadow}; color: ${style.foreground}; font: 13.5px/19px ${style.font}; animation: meng-up 180ms ease-out; }
-.chip b { display: block; font-weight: 700; }
+.chip b { display: block; font-weight: 650; }
 .chip span { color: ${style.mutedForeground}; }
 .chip button { display: inline-flex; align-items: center; height: 28px; margin-top: 8px; padding: 0 11px; border-radius: ${style.controlRadius}; background: ${style.muted};
-  font: 700 13px/1 ${style.font}; transition: background-color 160ms ease-out; }
+  font: 550 13px/1 ${style.font}; transition: background-color 160ms ease-out; }
 .chip button:hover { background: ${style.mutedHover}; }
 .ack { position: fixed; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: ${style.primary}; box-shadow: 0 0 0 1.5px #fff;
   pointer-events: none; animation: meng-ackout 800ms ease-out forwards; }
