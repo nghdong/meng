@@ -230,8 +230,8 @@ function Options() {
         <Label id="meng-lookup">{t('options.zone.often')}</Label>
         <Group>
           <Setting id="meng-snap" hook="snap" title={t('options.lookup.snap')} body={t('options.lookup.snapBody')} checked={prefs.snapToWord} onChange={(on) => void writeExtensionPrefs({ snapToWord: on })}>
-            <span aria-hidden className="mt-1.5 inline-flex flex-wrap items-center gap-2.5 justify-self-start rounded-xl bg-sunk px-3 py-2 font-serif text-base text-[#222]">
-              <span>re<span className="bg-[#c9ddf7]">lentl</span>ess</span>
+            <span aria-hidden className="mt-1.5 inline-flex flex-wrap items-center gap-2.5 justify-self-start rounded-xl bg-sunk px-3 py-2 font-serif text-base text-ink">
+              <span>re<span className="bg-sel">lentl</span>ess</span>
               <span className="font-sans">→</span>
               <span className="underline decoration-[rgba(224,53,35,0.35)] decoration-1 underline-offset-4 hover:decoration-red hover:decoration-wavy hover:decoration-2">relentless</span>
             </span>
@@ -244,7 +244,7 @@ function Options() {
           <button type="button" className={ROW_BUTTON} onClick={() => { location.hash = 'video'; }} data-meng-zone="video">
             <RowIcon>{<Video />}</RowIcon>
             <RowText title={t('options.video')} sub={t('options.video.sub')} />
-            <span className="shrink-0 text-xs font-bold text-[#9a5b12]">{t('options.video.new')}</span>
+            <span className="shrink-0 text-xs font-bold text-bronze">{t('options.video.new')}</span>
             <ChevronRight className="size-5 shrink-0" aria-hidden />
           </button>
           <Fold id="quick" icon={<Zap />} title={t('options.quick')} open={open === 'quick'} onToggle={fold('quick')}
@@ -270,8 +270,8 @@ function Options() {
       </>}
       <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1.5 pt-1 text-xs font-semibold text-ink-muted">
         <span>Meng {chrome.runtime.getManifest().version}</span>
-        <a className="underline underline-offset-2 hover:text-red-deep" href={`${device.backendUrl}/`} target="_blank" rel="noopener">{t('options.foot.library')}</a>
-        <a className="underline underline-offset-2 hover:text-red-deep" href={`${device.backendUrl}/privacy.html`} target="_blank" rel="noopener">{t('options.foot.privacy')}</a>
+        <a className="underline underline-offset-2 hover:text-red-ink" href={`${device.backendUrl}/`} target="_blank" rel="noopener">{t('options.foot.library')}</a>
+        <a className="underline underline-offset-2 hover:text-red-ink" href={`${device.backendUrl}/privacy.html`} target="_blank" rel="noopener">{t('options.foot.privacy')}</a>
       </footer>
       <SignOutDialog t={t} count={leaving} onKeep={() => signOut('keep')} onDiscard={() => signOut('discard')} onCancel={() => setLeaving(null)} />
     </main>
@@ -333,7 +333,7 @@ function HeroCard(props: HeroProps) {
         <Mascot pose={shownSticker !== null ? 'cheer' : hero.pose} size={104} className="max-sm:size-[72px]" />
         <div className={cn('grid min-w-0 flex-1 justify-items-start gap-2', loading && 'invisible')} data-meng-hero-text>
           {shownSticker !== null && (
-            <span className="rounded-full bg-yellow px-2.5 py-0.5 text-xs font-extrabold text-ink" data-meng-sticker={shownSticker}>
+            <span className="rounded-full bg-yellow px-2.5 py-0.5 text-xs font-extrabold text-on-yellow" data-meng-sticker={shownSticker}>
               {t('options.sticker.saved')}
             </span>
           )}
@@ -394,7 +394,7 @@ function Tiles({ t, hero, loading, limited, keys, faults, open, onOpenKeys }: He
         {free}
         {!open && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-xl bg-paper px-4 py-2.5 text-sm text-ink-soft" data-meng-tile="more">
           <span>{t('options.tile.more')}</span>
-          <Button variant="link" size="sm" className="h-auto px-0 font-bold text-ink underline underline-offset-3 hover:text-red-deep" onClick={onOpenKeys('google')} data-meng-add-key>{t('options.tile.moreCta')}<ChevronRight /></Button>
+          <Button variant="link" size="sm" className="h-auto px-0 font-bold text-ink underline underline-offset-3 hover:text-red-ink" onClick={onOpenKeys('google')} data-meng-add-key>{t('options.tile.moreCta')}<ChevronRight /></Button>
         </div>}
       </div>
     );
@@ -402,7 +402,7 @@ function Tiles({ t, hero, loading, limited, keys, faults, open, onOpenKeys }: He
   return (
     <div className="relative grid grid-cols-2 gap-7 max-sm:grid-cols-1 max-sm:gap-3">
       {free}
-      <div className={cn(tile, own ? 'border-cream-line bg-cream' : 'border-[1.5px] border-dashed border-[#c4b190] bg-transparent')} data-meng-tile="key">
+      <div className={cn(tile, own ? 'border-cream-line bg-cream' : 'border-[1.5px] border-dashed border-line bg-transparent')} data-meng-tile="key">
         <div className="flex min-h-6.5 items-center justify-between gap-2">
           <b className="text-xs font-extrabold tracking-[0.06em] text-ink-soft uppercase">{t('options.tile.key')}</b>
           {own && <TileBadge tone={hero.kind === 'fault' ? 'red' : 'ink'}>{hero.kind === 'fault' ? t('options.tile.needFix') : t('options.tile.inUse')}</TileBadge>}
@@ -436,7 +436,7 @@ function Tiles({ t, hero, loading, limited, keys, faults, open, onOpenKeys }: He
 }
 
 function TileBadge({ tone, children }: { tone: 'plain' | 'ink' | 'red'; children: ReactNode }) {
-  const tones = { plain: 'bg-sunk text-ink-soft', ink: 'bg-ink text-yellow', red: 'bg-red-deep text-white' };
+  const tones = { plain: 'bg-sunk text-ink-soft', ink: 'bg-on-yellow text-yellow', red: 'bg-red-deep text-white' };
   return <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap', tones[tone])}>{children}</span>;
 }
 const Count = ({ n }: { n: number }) => <span className="grid size-5 shrink-0 place-items-center rounded-full bg-sunk text-[11px] font-extrabold">{n}</span>;
@@ -462,7 +462,7 @@ function KeyEditor({ t, keys, faults, form, unchecked, onClose, onForm, onSave, 
             const bad = faults.has(one.id);
             const role = bad ? t('options.tile.needFix') : keys.length === 1 ? t('options.keys.roleOnly') : index === 0 ? t('options.keys.roleFirst') : t('options.keys.roleBackup');
             return (
-              <div key={one.id} className={cn('flex flex-wrap items-center gap-2.5 rounded-xl border px-3 py-2.5', bad ? 'border-[#efb7a8] bg-red-soft' : 'border-hair bg-surface')} data-meng-key-row={one.id} data-meng-bad={bad}>
+              <div key={one.id} className={cn('flex flex-wrap items-center gap-2.5 rounded-xl border px-3 py-2.5', bad ? 'border-red-line bg-red-soft' : 'border-hair bg-surface')} data-meng-key-row={one.id} data-meng-bad={bad}>
                 <Count n={index + 1} />
                 <span className="grid leading-tight"><b className="font-extrabold">{providerText(t, one.provider)}</b><span className="text-xs text-ink-soft">{t(`provider.${one.provider}.by`)}</span></span>
                 <span className="font-mono text-[13px] font-semibold text-ink-soft">{maskOf(one.key)}</span>
@@ -508,7 +508,7 @@ function KeyForm({ t, form, adding, onForm, onSave, onCancel }: {
                 className="grid content-start gap-1 rounded-xl border border-hair bg-surface px-3.5 py-3 text-left text-sm outline-none hover:bg-paper focus-visible:ring-2 focus-visible:ring-ring aria-checked:border-amber aria-checked:bg-cream aria-checked:outline aria-checked:outline-1 aria-checked:-outline-offset-2 aria-checked:outline-amber">
                 <span className="flex flex-wrap items-center gap-2">
                   <b className="text-[15px] font-extrabold">{providerText(t, provider)}</b>
-                  {provider === 'google' && <span className="rounded-full bg-yellow px-2 py-0.5 text-xs font-bold text-ink">{t('options.keys.freeTier')}</span>}
+                  {provider === 'google' && <span className="rounded-full bg-yellow px-2 py-0.5 text-xs font-bold text-on-yellow">{t('options.keys.freeTier')}</span>}
                 </span>
                 <span className="-mt-1 text-xs text-ink-soft">{t(`provider.${provider}.by`)}</span>
                 <span className="text-ink-soft">{t(provider === 'google' ? 'options.keys.optGoogle' : 'options.keys.optAnthropic')}</span>
@@ -541,7 +541,7 @@ function KeyForm({ t, form, adding, onForm, onSave, onCancel }: {
         <span className="min-w-0 flex-1" />
         {adding ? <span className="text-sm text-ink-soft">{t('options.keys.stays')}</span> : (
           <>
-            <a className="inline-flex items-center gap-1 text-sm font-bold text-ink underline underline-offset-3 hover:text-red-deep" href={KEY_PAGES[form.provider]} target="_blank" rel="noopener" data-meng-key-page={form.provider}>
+            <a className="inline-flex items-center gap-1 text-sm font-bold text-ink underline underline-offset-3 hover:text-red-ink" href={KEY_PAGES[form.provider]} target="_blank" rel="noopener" data-meng-key-page={form.provider}>
               {t(form.provider === 'google' ? 'options.keys.whereGoogle' : 'options.keys.whereAnthropic')}<SquareArrowOutUpRight className="size-3.5" aria-hidden />
             </a>
           </>
@@ -562,7 +562,7 @@ const KeyShape = ({ t, provider }: { t: Translate; provider: KeyProvider }) => (
 function KeySteps({ t, provider }: { t: Translate; provider: KeyProvider }) {
   const [before, after = ''] = t(`options.keys.step1.${provider}`).split('{site}');
   const steps: ReactNode[] = [
-    <>{before}<a className="inline-flex items-center gap-1 font-bold text-ink underline underline-offset-3 hover:text-red-deep" href={KEY_PAGES[provider]} target="_blank" rel="noopener" data-meng-key-page={provider}>
+    <>{before}<a className="inline-flex items-center gap-1 font-bold text-ink underline underline-offset-3 hover:text-red-ink" href={KEY_PAGES[provider]} target="_blank" rel="noopener" data-meng-key-page={provider}>
       {t(`options.keys.site.${provider}`)}<SquareArrowOutUpRight className="size-3.5" aria-hidden /></a>{after}</>,
     t(`options.keys.step2.${provider}`),
     t('options.keys.step3'),
@@ -570,7 +570,7 @@ function KeySteps({ t, provider }: { t: Translate; provider: KeyProvider }) {
   return (
     <ol className="grid gap-2" data-meng-key-steps={provider}>
       {steps.map((step, index) => (
-        <li key={index} className="flex items-start gap-2.5 text-sm"><span className="mt-px grid size-5.5 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-extrabold text-yellow">{index + 1}</span><span>{step}</span></li>
+        <li key={index} className="flex items-start gap-2.5 text-sm"><span className="mt-px grid size-5.5 shrink-0 place-items-center rounded-full bg-on-yellow text-[11px] font-extrabold text-yellow">{index + 1}</span><span>{step}</span></li>
       ))}
     </ol>
   );
@@ -603,7 +603,7 @@ const Group = ({ children }: { children: ReactNode }) => (
 );
 const ROW_BUTTON = 'flex w-full items-center gap-4 px-4 py-3 text-left outline-none hover:bg-cream focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
 const RowIcon = ({ open = false, children }: { open?: boolean; children: ReactNode }) => (
-  <span className={cn('grid size-10 shrink-0 place-items-center rounded-full [&_svg]:size-5', open ? 'bg-yellow' : 'bg-cream')}>{children}</span>
+  <span className={cn('grid size-10 shrink-0 place-items-center rounded-full [&_svg]:size-5', open ? 'bg-yellow text-on-yellow' : 'bg-cream')}>{children}</span>
 );
 const RowText = ({ title, sub }: { title: string; sub: ReactNode }) => (
   <span className="min-w-0 flex-1">
@@ -611,7 +611,7 @@ const RowText = ({ title, sub }: { title: string; sub: ReactNode }) => (
     <span className="block text-sm text-ink-soft">{sub}</span>
   </span>
 );
-const KBD = 'inline-block rounded-md border border-b-2 border-[#d8c9b0] bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink';
+const KBD = 'inline-block rounded-md border border-b-2 border-line bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink';
 /** A sentence with the quick lookup key in it, where the text says `{key}`. */
 function Keyed({ text, shortcut }: { text: string; shortcut: string | null }) {
   const [before, after = ''] = text.split('{key}');
@@ -634,7 +634,7 @@ function Fold({ id, icon, title, sub, badge = null, open, onToggle, children }: 
       {mounted && (
         <div className="meng-reveal" data-open={open} inert={!open}>
           <div className="meng-reveal-inner">
-            <div id={`meng-${id}-body`} className="grid gap-4 border-t border-hair-soft bg-[#fbf8f3] px-4 pt-4 pb-4.5 text-base leading-5.5">{children}</div>
+            <div id={`meng-${id}-body`} className="grid gap-4 border-t border-hair-soft bg-well px-4 pt-4 pb-4.5 text-base leading-5.5">{children}</div>
           </div>
         </div>
       )}
@@ -650,7 +650,7 @@ function Segmented<T extends string>({ label, value, options, onPick, hook, disa
     <div role="radiogroup" aria-label={label} aria-disabled={disabled} className="flex shrink-0 gap-0.5 rounded-[10px] bg-sunk p-[3px]">
       {options.map(([one, name]) => (
         <button key={one} type="button" role="radio" aria-checked={value === one} disabled={disabled} onClick={() => onPick(one)} {...{ [`data-meng-${hook}`]: one }}
-          className="min-h-[30px] rounded-[7px] px-3 text-sm font-semibold whitespace-nowrap text-ink-soft outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-surface aria-checked:font-bold aria-checked:text-ink aria-checked:shadow-[0_1px_2px_rgba(31,11,5,.14)] disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:text-ink-muted disabled:aria-checked:bg-sunk-press disabled:aria-checked:text-ink-muted disabled:aria-checked:shadow-none">
+          className="min-h-[30px] rounded-[7px] px-3 text-sm font-semibold whitespace-nowrap text-ink-soft outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-raised aria-checked:font-bold aria-checked:text-ink aria-checked:shadow-[0_1px_2px_rgba(31,11,5,.14)] disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:text-ink-muted disabled:aria-checked:bg-sunk-press disabled:aria-checked:text-ink-muted disabled:aria-checked:shadow-none">
           {name}
         </button>
       ))}
@@ -699,7 +699,7 @@ function AccountBody({ t, pending, email, quota, kept, offerSignIn, library, onS
           {perks.map((perk) => <li key={perk} className="flex items-start gap-2.5 text-[15px] leading-5.5"><Check className="mt-0.5 size-[18px] shrink-0 text-jade" aria-hidden />{perk}</li>)}
         </ul>
         {lost > 0 && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-[#f2d77a] bg-[#fff3c4] px-3.5 py-3 text-sm" data-meng-cap-note>
+          <div className="flex items-start gap-2.5 rounded-xl border border-note-line bg-note px-3.5 py-3 text-sm" data-meng-cap-note>
             <CircleAlert className="mt-0.5 shrink-0" aria-hidden />{t('signIn.capNote', { kept, n: drafts, lost })}
           </div>
         )}
@@ -711,7 +711,7 @@ function AccountBody({ t, pending, email, quota, kept, offerSignIn, library, onS
     const waiting = unsentOf(pending);
     return (
       <>
-        <div className="flex items-start gap-2.5 rounded-xl border border-[#f2d77a] bg-[#fff3c4] px-3.5 py-3 text-sm">
+        <div className="flex items-start gap-2.5 rounded-xl border border-note-line bg-note px-3.5 py-3 text-sm">
           <CircleAlert className="mt-0.5 shrink-0" aria-hidden />
           <span><b className="font-extrabold">{t('options.account.expiredTitle')}</b> {waiting > 0 ? t('options.account.expiredBody', { n: numberOf(t, waiting) }) : t('options.account.expiredEmpty')}</span>
         </div>
@@ -858,7 +858,7 @@ function VideoPage({ t, video, onBack }: { t: Translate; video: VideoPrefs; onBa
           <Row muted={off} title={t('videoPanel.size')} body={t(SIZE_NAMES[video.size] ?? 'videoPanel.size.1')} control={(
             <span className="flex shrink-0 items-center gap-2.5">
               {stepper(-1)}
-              <span aria-hidden className="flex items-center gap-1">{VIDEO_SIZES.map((_, index) => <span key={index} className={cn('size-1.5 rounded-full', index <= video.size ? (off ? 'bg-ink-muted' : 'bg-ink') : 'bg-[#d8c9b0]')} />)}</span>
+              <span aria-hidden className="flex items-center gap-1">{VIDEO_SIZES.map((_, index) => <span key={index} className={cn('size-1.5 rounded-full', index <= video.size ? (off ? 'bg-ink-muted' : 'bg-ink') : 'bg-line')} />)}</span>
               {stepper(1)}
             </span>
           )} />
@@ -919,7 +919,7 @@ function AdvancedBody({ t, pending, device, onDevice, onMoved }: {
         <span className="font-extrabold">{t('options.export')}</span>
         <p className="text-sm text-ink-soft">{t('options.export.body')}</p>
         {pending.session === 'active' && pending.replica === 'partial' && exported === null && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-[#f2d77a] bg-[#fff3c4] px-3.5 py-3 text-sm"><CircleAlert className="mt-0.5 shrink-0" aria-hidden />{t('options.export.partial')}</div>
+          <div className="flex items-start gap-2.5 rounded-xl border border-note-line bg-note px-3.5 py-3 text-sm"><CircleAlert className="mt-0.5 shrink-0" aria-hidden />{t('options.export.partial')}</div>
         )}
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="secondary" size="sm" disabled={exported === 'busy'} onClick={() => {
@@ -932,7 +932,7 @@ function AdvancedBody({ t, pending, device, onDevice, onMoved }: {
           )}
         </div>
         {exported !== null && exported !== 'busy' && !exported.complete && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-[#f2d77a] bg-[#fff3c4] px-3.5 py-3 text-sm" data-meng-export-incomplete><CircleAlert className="mt-0.5 shrink-0" aria-hidden />{t('options.export.partial')}</div>
+          <div className="flex items-start gap-2.5 rounded-xl border border-note-line bg-note px-3.5 py-3 text-sm" data-meng-export-incomplete><CircleAlert className="mt-0.5 shrink-0" aria-hidden />{t('options.export.partial')}</div>
         )}
         {exportTrouble !== null && <p className="text-sm text-red-press" data-meng-note={exportTrouble}>{errorText(t, exportTrouble)}</p>}
       </div>

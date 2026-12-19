@@ -12,12 +12,15 @@ body { margin: 0; }
 /* A lookup that just arrived lights up and fades back. */
 .meng-word[data-flash="true"] { animation: meng-flash 1.6s ease-out; }
 @keyframes meng-flash {
-  0%, 35% { background-color: var(--yellow); }
+  0%, 35% { background-color: var(--flash); }
   100% { background-color: transparent; }
 }
 
 /* The menu hangs from the ⋯ button as one white shape: the tab covers the button, its foot curves into the menu's top edge. */
 .meng-drop { filter: drop-shadow(0 1px 1px rgba(31, 11, 5, 0.06)) drop-shadow(0 8px 18px rgba(31, 11, 5, 0.12)); }
+@media (prefers-color-scheme: dark) {
+  :root[data-meng-scheme="auto"] .meng-drop { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3)) drop-shadow(0 10px 22px rgba(0, 0, 0, 0.5)); }
+}
 .meng-drop-tab { position: absolute; top: -45px; right: -1px; z-index: 1; display: block; }
 .meng-drop-btn { position: absolute; top: -45px; right: -1px; z-index: 2; }
 /* The menu grows out of the ⋯ button like a drop and goes back into it. Transitions, not keyframes: a click halfway turns the drop round from where it is.
@@ -39,7 +42,7 @@ body { margin: 0; }
 .meng-rest { text-decoration: underline solid rgba(224, 53, 35, 0.35) 1px; text-underline-offset: 0.24em; text-decoration-skip-ink: none; }
 .meng-rest-dotted { text-decoration: underline dotted rgba(154, 91, 18, 0.45) 1px; text-underline-offset: 0.24em; }
 .meng-word[data-open="true"] .meng-rest, .meng-word:hover .meng-rest { text-decoration: underline wavy var(--red) 2px; }
-.meng-word[data-open="true"] .meng-rest-dotted, .meng-word:hover .meng-rest-dotted { text-decoration: underline dotted #9a5b12 2px; }
+.meng-word[data-open="true"] .meng-rest-dotted, .meng-word:hover .meng-rest-dotted { text-decoration: underline dotted var(--bronze) 2px; }
 
 /* The head of a row eases with its fold: same length and curve as .meng-reveal in the shared stylesheet. */
 .meng-ease { transition-duration: 0.24s; transition-timing-function: var(--ease-out); }

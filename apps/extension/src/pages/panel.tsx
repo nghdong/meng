@@ -350,10 +350,10 @@ function Panel() {
       onToggle={() => toggle(row, onPage)} onVisit={(lookupId) => visit(row, lookupId)} onErase={() => askErase(row)} onWrong={wrongAnswer} />
   );
   const sheet = (list: Row[], onPage: boolean, dashed = false) => (
-    <div className={`overflow-hidden rounded-xl border ${dashed ? 'border-dashed border-[#d8c9b0] bg-transparent' : 'border-hair bg-surface'}`}>
+    <div className={`overflow-hidden rounded-xl border ${dashed ? 'border-dashed border-line bg-transparent' : 'border-hair bg-surface'}`}>
       {groupsOf(list, state?.page.kind === 'pdf').map(({ label, rows: group }) => (
         <Fragment key={label ?? 'all'}>
-          {label !== null && <div className="meng-sheet-label border-t border-hair-soft bg-[#faf7f1] px-3.5 pt-1.5 pb-1 text-xs font-bold text-ink-muted first:border-t-0">{t('panel.pageNumber', { page: label })}</div>}
+          {label !== null && <div className="meng-sheet-label border-t border-hair-soft bg-well px-3.5 pt-1.5 pb-1 text-xs font-bold text-ink-muted first:border-t-0">{t('panel.pageNumber', { page: label })}</div>}
           {group.map((row) => card(row, onPage))}
         </Fragment>
       ))}
@@ -443,7 +443,7 @@ function Panel() {
               {placed.length === 0 && missing.length === 0 && (
                 <Empty pose={birdFree && !showPdfHint ? 'normal' : null} title={t('panel.emptyTitle')} data="empty">
                   <p className="max-w-[270px] text-ink-soft">{withParts(t('panel.empty'), {
-                    m: <span className="mx-0.5 inline-flex size-5 items-center justify-center rounded-[6px] bg-red-deep align-middle font-page text-[11px] leading-none font-extrabold text-white shadow-[0_0_0_1.5px_#fff,var(--shadow-bubble)]" data-meng-hint-m>M</span>,
+                    m: <span className="mx-0.5 inline-flex size-5 items-center justify-center rounded-[6px] bg-red-deep align-middle font-page text-[11px] leading-none font-extrabold text-white shadow-[0_0_0_1.5px_#fff,var(--bubble)]" data-meng-hint-m>M</span>,
                     keys: <Kbd>{altShortcut('M')}</Kbd>,
                   })}</p>
                 </Empty>
@@ -861,7 +861,7 @@ async function fileHintOf(tabId: number): Promise<boolean> {
 }
 
 function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="inline-block rounded-md border border-b-2 border-[#d8c9b0] bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink">{children}</kbd>;
+  return <kbd className="inline-block rounded-md border border-b-2 border-line bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink">{children}</kbd>;
 }
 
 /** An error in words, with one way out. A code the catalog does not know reads as general trouble, never as the raw code. */
@@ -872,7 +872,7 @@ function Trouble({ t, code, onRetry }: { t: Translate; code: string; onRetry: ()
       <div className="flex-1">
         <p className="font-bold text-red-press">{t.maybe(`error.${code}`) ?? t('panel.trouble')}</p>
         <p className="text-ink-soft">{t('panel.tryLater')}</p>
-        <Button size="sm" variant="secondary" className="mt-2 bg-surface hover:bg-[#fff7f4]" onClick={onRetry} data-meng-retry>{t('panel.retry')}</Button>
+        <Button size="sm" variant="secondary" className="mt-2 bg-surface hover:bg-surface-hover" onClick={onRetry} data-meng-retry>{t('panel.retry')}</Button>
       </div>
     </div>
   );
