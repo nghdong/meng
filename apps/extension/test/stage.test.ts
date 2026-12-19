@@ -111,8 +111,9 @@ test('one voice at a time: a notice takes the place of the one before', () => {
   }
 });
 
-test('a part that throws, as a script of an extension reloaded under the page, counts as closed and stops nothing else', () => {
-  const stage = createStage();
+test('a part that throws, as a script of an extension reloaded under the page, counts as closed, stops nothing else and is told of once', () => {
+  const told: unknown[] = [];
+  const stage = createStage({ report: (error) => told.push(error) });
   let card = true;
   stage.join('videoPanel', { open: () => { throw new Error('reloaded'); }, close: () => {} });
   stage.join('card', { open: () => card, close: () => { card = false; } });
@@ -124,6 +125,41 @@ test('a part that throws, as a script of an extension reloaded under the page, c
   stage.voice('bird', { open: () => true, close: () => { voices.push('bird'); } });
   stage.saying('toast');
   assert.deepEqual(voices, ['bird']);
+  assert.equal(stage.may('card'), true);
+  assert.deepEqual(told.map((error) => (error as Error).message), ['reloaded', 'reloaded']);
+});
+
+test('a voice of a lasting state that a notice silenced speaks again once the voices are quiet, while its state holds', () => {
+  const runs: (() => void)[] = [];
+  const stage = createStage({ later: (run) => { runs.push(run); } });
+  const tick = (): void => { runs.shift()?.(); };
+  let preparing = true;
+  let pill = true;
+  let toast = false;
+  let resumed = 0;
+  stage.voice('pill', { open: () => pill, close: () => { pill = false; }, resume: () => { if (preparing) { resumed++; stage.saying('pill'); pill = true; } } });
+  stage.voice('toast', { open: () => toast, close: () => { toast = false; } });
+  stage.saying('toast');
+  toast = true;
+  assert.equal(pill, false);
+  tick();
+  assert.equal(resumed, 0, 'the toast still speaks');
+  toast = false;
+  tick();
+  assert.equal(resumed, 1);
+  assert.equal(pill, true);
+  assert.equal(runs.length, 0, 'nothing waits once it spoke again');
+
+  stage.saying('toast');
+  toast = true;
+  preparing = false;
+  toast = false;
+  tick();
+  assert.equal(pill, false, 'a state that ended does not come back');
+  assert.equal(runs.length, 0);
+
+  stage.saying('toast');
+  assert.equal(runs.length, 0, 'a voice that was not speaking does not wait');
 });
 
 test('every act that is not ink and every voice is joined by a surface, and every act a surface opens is one it declared', async () => {

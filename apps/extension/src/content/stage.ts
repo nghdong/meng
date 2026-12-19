@@ -1,5 +1,5 @@
 /** Meng is a guest on someone else's page (Đông, 19/12/2026, canvas "Meng làm khách trên trang"). Everything Meng draws on a page is one act of this stage,
- *  declared below with its tier and its seat, and the stage alone decides which acts may show together. It holds no element and listens to no event: each
+ *  declared below with its tier and its seat, and the stage alone decides which acts may show together. It holds no element and listens to no event (its one timer runs only while a silenced notice of a lasting state waits): each
  *  surface tells it what it opens, and the stage closes what must give way. It lives on the global object of the extension's isolated world, so `content.js`,
  *  `layers.js` and `youtube.js`, three files of one page, share one stage.
  *
@@ -43,6 +43,9 @@ export type VoiceName = typeof VOICES[number];
 
 /** What a surface lends the stage: whether its act shows now, and how to close it. `close` is called only while `open` says true. */
 export interface Part { open(): boolean; close(): void }
+/** A voice. One that tells of a state that lasts (subtitles being prepared) has `resume`: silenced by another notice, it speaks again once no voice speaks,
+ *  if its state still holds, which `resume` checks. */
+export interface VoicePart extends Part { resume?(): void }
 /** A menu or a dialog of the page's own, where the page has one Meng knows of (YouTube's ⚙ menu). */
 export interface HostPart extends Part { seat: ActSpec['seat'] }
 
@@ -50,7 +53,7 @@ export interface Stage {
   /** A surface takes the part of a declared act. A later call for the same act replaces the part, as a page moves to another video. */
   join(name: ActName, part: Part): void;
   /** A surface speaks with one of the voices. */
-  voice(name: VoiceName, part: Part): void;
+  voice(name: VoiceName, part: VoicePart): void;
   /** The page's own menus that Meng knows of, by the script that knows them. A later call with the same name replaces the part. */
   host(name: string, part: HostPart): void;
   /** An act opens on a press of the reader's: what must give way closes first (rules 1, 2 and 4). */
@@ -68,35 +71,66 @@ export interface Stage {
 }
 
 const rank = (name: ActName): number => TIERS.indexOf(ACTS[name].tier);
+/** How often a silenced voice of a lasting state looks whether the voices are quiet again. */
+export const RESUME_MS = 500;
 
-export function createStage(): Stage {
+export interface StageOptions {
+  /** Where a part that throws is told of. A broken surface must not stop the others, nor go unseen. */
+  report?: (error: unknown) => void;
+  /** The timer, which tests replace. */
+  later?: (run: () => void, ms: number) => void;
+}
+
+export function createStage(options: StageOptions = {}): Stage {
+  const report = options.report ?? ((error: unknown) => console.error('Meng: a part of the stage failed', error));
+  const later = options.later ?? ((run: () => void, ms: number) => { setTimeout(run, ms); });
   const parts = new Map<ActName, Part>();
-  const voices = new Map<VoiceName, Part>();
+  const voices = new Map<VoiceName, VoicePart>();
   const hosts = new Map<string, HostPart>();
   /** When each act last opened, to tell the newest of a tier. */
   const opened = new Map<ActName, number>();
   let clock = 0;
-  const isOpen = (name: ActName): boolean => {
+  /** Each part that threw is told of once: `may` asks on every move of the pointer. */
+  const told = new WeakSet<Part>();
+  /** Runs one call of a part: a part that throws counts as closed and stops nothing else. */
+  const guard = <T>(part: Part, call: () => T, fallback: T): T => {
     try {
-      return parts.get(name)?.open() ?? false;
-    } catch {
-      return false;
+      return call();
+    } catch (error) {
+      if (!told.has(part)) report(error);
+      told.add(part);
+      return fallback;
     }
   };
+  const isOpen = (name: ActName): boolean => {
+    const part = parts.get(name);
+    return part !== undefined && guard(part, () => part.open(), false);
+  };
   const shut = (part: Part): void => {
-    try {
-      if (part.open()) part.close();
-    } catch {}
+    guard(part, () => { if (part.open()) part.close(); }, undefined);
   };
   const open = (): ActName[] => [...parts.keys()].filter((name) => ACTS[name].tier !== 'ink' && isOpen(name))
     .sort((a, b) => rank(b) - rank(a) || (opened.get(b) ?? 0) - (opened.get(a) ?? 0));
-  const hostOpen = (): boolean => [...hosts.values()].some((host) => {
-    try {
-      return host.open();
-    } catch {
-      return false;
-    }
-  });
+  const hostOpen = (): boolean => [...hosts.values()].some((host) => guard(host, () => host.open(), false));
+  /** Voices of a lasting state that another notice silenced, the newest last. Only the newest speaks again, and the older ones are dropped. */
+  const waiting: VoiceName[] = [];
+  let looking = false;
+  const quiet = (): boolean => ![...voices.values()].some((part) => guard(part, () => part.open(), false));
+  const look = (): void => {
+    if (looking || waiting.length === 0) return;
+    looking = true;
+    later(() => {
+      looking = false;
+      if (!quiet()) {
+        look();
+        return;
+      }
+      const name = waiting.pop()!;
+      waiting.length = 0;
+      const part = voices.get(name);
+      if (part?.resume !== undefined) guard(part, () => part.resume!(), undefined);
+    }, RESUME_MS);
+  };
   return {
     join(name, part) {
       parts.set(name, part);
@@ -135,7 +169,16 @@ export function createStage(): Stage {
       return true;
     },
     saying(name) {
-      for (const [other, part] of voices) if (other !== name) shut(part);
+      const at = waiting.indexOf(name);
+      if (at >= 0) waiting.splice(at, 1);
+      for (const [other, part] of voices) {
+        if (other === name || !guard(part, () => part.open(), false)) continue;
+        shut(part);
+        if (part.resume === undefined) continue;
+        if (waiting.includes(other)) waiting.splice(waiting.indexOf(other), 1);
+        waiting.push(other);
+      }
+      look();
     },
     open,
   };
