@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { Locale, Translate } from '@meng/ui/i18n';
 import { DEFAULT_LOCALE, LOCALES, LOCALE_NAMES, localeOf, translator } from '@meng/ui/i18n';
+import { SEGMENT } from '@meng/ui/lib/segment';
 
 const STORAGE_KEY = 'meng.locale';
 
@@ -29,11 +30,11 @@ export function useLocale(): [Translate, (locale: Locale) => void] {
 export function LocaleSwitch({ onChange }: { onChange: (locale: Locale) => void }) {
   const t = useT();
   return (
-    <div role="radiogroup" aria-label={t('locale.label')} className="flex rounded-lg bg-sunk p-0.5" data-meng-locale={t.locale}>
+    <div role="radiogroup" aria-label={t('locale.label')} className={SEGMENT.group} data-meng-locale={t.locale}>
       {LOCALES.map((locale) => (
         <button key={locale} type="button" role="radio" aria-checked={t.locale === locale} aria-label={LOCALE_NAMES[locale]} title={LOCALE_NAMES[locale]}
           onClick={() => onChange(locale)} data-meng-locale-option={locale}
-          className="h-8 cursor-pointer rounded-md px-2.5 text-xs font-extrabold pointer-coarse:h-10 tracking-wide text-ink-soft uppercase transition-colors outline-none hover:text-ink aria-checked:bg-surface aria-checked:text-ink aria-checked:shadow-[0_1px_2px_rgba(31,11,5,0.08)]">
+          className={`${SEGMENT.item} tracking-wide uppercase`}>
           {locale}
         </button>
       ))}

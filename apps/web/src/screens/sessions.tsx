@@ -6,6 +6,7 @@ import { Button } from '@meng/ui/components/button';
 import { ErrorNote, Lead, Loading, Sheet, dayWord } from '../show.tsx';
 import { useT } from '../locale.tsx';
 import { useFail, useWeb } from '../use.ts';
+import { Badge } from '@meng/ui/components/badge';
 
 const CLIENTS: Record<string, MessageKey> = { web: 'sessions.web', extension: 'sessions.extension' };
 
@@ -51,12 +52,12 @@ export function SessionsScreen() {
           {sorted.map((grant) => {
             const Icon = grant.agent !== null ? Sparkles : grant.client === 'extension' ? Puzzle : Globe;
             return (
-              <div key={grant.id} className="flex items-center gap-3 border-t border-hair-soft px-4 py-3 first:border-t-0" data-meng-grant={grant.id} data-meng-current={grant.current}>
-                <span className={`grid size-9 shrink-0 place-items-center rounded-full ${grant.agent !== null ? 'bg-cream' : 'bg-sunk'} text-ink-soft`}><Icon size={16} aria-hidden /></span>
+              <div key={grant.id} className="flex items-center gap-3 border-t border-hair-soft px-3.5 py-2.5 first:border-t-0" data-meng-grant={grant.id} data-meng-current={grant.current}>
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-hair bg-well text-ink-soft"><Icon size={16} aria-hidden /></span>
                 <div className="grid min-w-0 flex-1 gap-0.5">
-                  <p className="flex flex-wrap items-center gap-2 font-extrabold">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     {grant.agent !== null ? t('sessions.agent', { name: grant.agent.name }) : Object.hasOwn(CLIENTS, grant.client) ? t(CLIENTS[grant.client]!) : grant.client}
-                    {grant.current && <span className="rounded-full bg-jade-soft px-2 py-px text-xs font-bold text-jade">{t('sessions.current')}</span>}
+                    {grant.current && <Badge variant="live">{t('sessions.current')}</Badge>}
                   </p>
                   <p className="truncate text-[13px] leading-5 text-ink-muted">
                     {grant.agent !== null && <>{t('sessions.agentHost', { host: grant.agent.host })} · </>}

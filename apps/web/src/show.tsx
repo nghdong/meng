@@ -6,6 +6,7 @@ import type { Answer, Lookup, PageRef, Timestamp } from '@meng/domain';
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut, errorText } from '@meng/ui/i18n';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
+import { Badge } from '@meng/ui/components/badge';
 import { Button } from '@meng/ui/components/button';
 import { Emphasis } from '@meng/ui/components/emphasis';
 import type { MascotPose } from '@meng/ui/components/mascot';
@@ -23,7 +24,7 @@ export const STORE_URL = 'https://chromewebstore.google.com/detail/akgeekfdaeghh
 export function ErrorNote({ code }: { code: string }) {
   const t = useT();
   return (
-    <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-hair bg-surface px-3.5 py-3 text-sm" data-meng-error={code}>
+    <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-hair bg-surface shadow-xs px-3.5 py-3 text-sm" data-meng-error={code}>
       <CircleAlert size={16} className="mt-0.5 shrink-0 text-red-deep" aria-hidden />
       <div className="grid gap-0.5">
         <span className="font-semibold">{errorText(t, code)}</span>
@@ -38,7 +39,7 @@ export function Lead({ title, children, aside }: { title: string; children?: Rea
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="grid max-w-[560px] gap-1">
-        <h1 className="text-[26px] leading-8 font-extrabold tracking-[-0.01em] text-balance">{title}</h1>
+        <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.01em] text-balance">{title}</h1>
         {children !== undefined && <p className="text-[15px] leading-[22px] text-ink-soft text-pretty">{children}</p>}
       </div>
       {aside}
@@ -48,7 +49,7 @@ export function Lead({ title, children, aside }: { title: string; children?: Rea
 
 /** One white sheet of rows split by soft hairlines. */
 export function Sheet({ children, data }: { children: ReactNode; data?: string }) {
-  return <div className="overflow-hidden rounded-xl border border-hair bg-surface" data-meng-sheet={data}>{children}</div>;
+  return <div className="overflow-hidden rounded-xl border border-hair bg-surface shadow-xs" data-meng-sheet={data}>{children}</div>;
 }
 
 /** The bird and a few words, where a screen has nothing to show or could not load. One bird per screen. */
@@ -56,7 +57,7 @@ export function Said({ pose, title, children, data }: { pose: MascotPose; title:
   return (
     <div className="flex flex-col items-center gap-2 px-4 py-12 text-center" data-meng-empty={data}>
       <Mascot pose={pose} size={104} />
-      <h2 className="mt-1 text-[19px] leading-7 font-extrabold text-balance">{title}</h2>
+      <h2 className="mt-1 text-base leading-6 font-semibold text-balance">{title}</h2>
       {children !== undefined && <div className="grid max-w-[420px] justify-items-center gap-3 text-[15px] leading-[22px] text-ink-soft text-pretty">{children}</div>}
     </div>
   );
@@ -204,7 +205,7 @@ const SECTION_ICONS: Record<string, LucideIcon> = { explanation: Lightbulb, tran
 export function SectionHead({ t, name, label }: { t: Translate; name: string; label: string }) {
   const Icon = Object.hasOwn(SECTION_ICONS, name) ? SECTION_ICONS[name]! : null;
   return (
-    <div className="mb-0.5 flex items-center gap-1.5 text-xs font-bold text-ink-muted">
+    <div className="mb-0.5 flex items-center gap-1.5 text-xs font-medium text-ink-muted">
       {Icon !== null && <Icon size={14} className="shrink-0" aria-hidden />}
       {Object.hasOwn(SECTION_LABELS, name) ? t(SECTION_LABELS[name]!) : label}
     </div>
@@ -216,8 +217,8 @@ export function HowTo() {
   const t = useT();
   return (
     <>
-      <p>{withParts(t('web.howTo'), { keys: <kbd className="rounded-md border border-hair bg-surface px-1.5 py-px font-sans text-[13px] font-bold text-ink">{altShortcut('M')}</kbd> })}</p>
-      <a className="font-bold text-red-press underline-offset-4 hover:underline" href={STORE_URL} target="_blank" rel="noopener noreferrer" data-meng-store>{t('web.install')}</a>
+      <p>{withParts(t('web.howTo'), { keys: <kbd className="rounded-[5px] border border-line bg-well px-1.5 py-px font-sans text-xs font-medium text-ink-soft">{altShortcut('M')}</kbd> })}</p>
+      <a className="font-medium text-red-press underline-offset-4 hover:underline" href={STORE_URL} target="_blank" rel="noopener noreferrer" data-meng-store>{t('web.install')}</a>
     </>
   );
 }
@@ -236,12 +237,12 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
     <div className={`meng-row border-t border-hair-soft transition-colors duration-200 first:border-t-0 ${open ? 'bg-cream' : 'hover:bg-cream'}`}
       data-open={open} data-meng-lookup={lookup.id} data-meng-hidden={lookup.hidden}>
       <button type="button" aria-expanded={open} onClick={onToggle} data-meng-lookup-toggle={lookup.id}
-        className="flex w-full cursor-pointer items-start gap-3 px-4 py-3 text-left outline-none focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink">
+        className="flex w-full cursor-pointer items-start gap-3 px-3.5 py-2.5 text-left outline-none focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink">
         <span className="grid min-w-0 flex-1 gap-0.5">
           {head === 'word'
             ? (
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className={`text-[15px] leading-[22px] font-extrabold ${lookup.mode === 'passage' ? (open ? '' : 'line-clamp-2') : ''}`}>
+                <span className={`text-sm leading-5 font-medium ${lookup.mode === 'passage' ? (open ? '' : 'line-clamp-2') : ''}`}>
                   {lookup.mode === 'passage' ? `“${lookup.text}”` : lookup.text}
                 </span>
                 {lookup.mode === 'passage' && <Pill>{t('lookup.passage')}</Pill>}
@@ -255,18 +256,18 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
               </span>
             )}
           {head === 'word'
-            ? answer !== null && <span className={`text-sm leading-5 ${open ? 'font-semibold text-ink' : 'line-clamp-1 text-ink-soft'}`}>{answer}</span>
+            ? answer !== null && <span className={`text-[13px] leading-[18px] ${open ? 'font-medium text-ink' : 'line-clamp-1 text-ink-soft'}`}>{answer}</span>
             : <span className="truncate text-[13px] leading-5 text-ink-muted">{sourceText(t, lookup.page)} · {dayWord(t, lookup.capturedAt)}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-2 pt-0.5 text-ink-muted">
-          {head === 'word' && <span className="text-xs font-semibold tabular-nums">{timeText(t, lookup.capturedAt)}</span>}
+          {head === 'word' && <span className="text-xs font-medium tabular-nums">{timeText(t, lookup.capturedAt)}</span>}
           <Chevron open={open} />
         </span>
       </button>
       <Reveal open={open}>
-        <div className="grid gap-3 px-4 pb-1" data-meng-lookup-detail>
+        <div className="grid gap-3 px-3.5 pb-1 text-[15px] leading-[22px]" data-meng-lookup-detail>
           {showSentence && <p className="text-ink-soft">“{withWord(sentence, lookup.text)}”</p>}
-          {head === 'sentence' && answer !== null && <p className="text-base leading-6 font-semibold">{answer}</p>}
+          {head === 'sentence' && answer !== null && <p className="font-medium">{answer}</p>}
           {answer === null && <p className="text-ink-soft">{lookup.aiError === null ? t('lookup.noAnswer') : t('lookup.noAnswerBecause', { error: errorText(t, lookup.aiError) })}</p>}
           {sections.map((section) => (
             <div key={section.key}>
@@ -275,7 +276,7 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
             </div>
           ))}
           {lemma !== null && (
-            <a className="inline-flex w-fit items-center gap-1.5 text-sm font-bold text-ink-soft underline-offset-4 hover:text-ink hover:underline" href={hrefOf({ screen: 'word', lemma })} data-meng-to-word={lemma}>
+            <a className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline" href={hrefOf({ screen: 'word', lemma })} data-meng-to-word={lemma}>
               <BookOpen size={14} aria-hidden />{t('web.lookup.toWord', { word: lemma })}
             </a>
           )}
@@ -287,7 +288,7 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
 }
 
 function Pill({ children }: { children: ReactNode }) {
-  return <span className="rounded-full border border-hair bg-surface px-2 py-px text-xs font-bold text-ink-soft">{children}</span>;
+  return <Badge variant="outline" className="text-ink-soft">{children}</Badge>;
 }
 
 /** The foot of an open lookup: where it was made, and the rare actions. "Bỏ" asks first and erases for good; "Hiện lại" only for a lookup an older version hid. */
@@ -313,7 +314,7 @@ function LookupFoot({ lookup, onChanged }: { lookup: Lookup; onChanged: () => vo
     }
   };
   return (
-    <div className="mt-3 grid gap-2 border-t border-cream-line px-4 py-1.5">
+    <div className="mt-3 grid gap-2 border-t border-cream-line px-3.5 py-1">
       <div className="flex min-h-9 items-center gap-2 text-sm">
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <PageLink page={lookup.page} />
@@ -325,7 +326,7 @@ function LookupFoot({ lookup, onChanged }: { lookup: Lookup; onChanged: () => vo
         )}
         <Tooltip>
           <TooltipTrigger aria-label={t('web.lookup.erase')} disabled={busy} onClick={() => setAsking(true)} data-meng-erase={lookup.id}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-ink-muted outline-none hover:bg-red-soft hover:text-red-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
+            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-muted outline-none hover:bg-red-soft hover:text-red-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
             <Trash2 size={16} />
           </TooltipTrigger>
           <TooltipContent side="left">{t('web.lookup.erase')}</TooltipContent>

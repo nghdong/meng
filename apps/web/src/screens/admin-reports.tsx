@@ -12,6 +12,7 @@ import { ErrorNote, PagedFooter, agoText } from '../show.tsx';
 import { hrefOf } from '../route.ts';
 import { useT } from '../locale.tsx';
 import { useFail, usePaged, useWeb } from '../use.ts';
+import { Badge } from '@meng/ui/components/badge';
 
 const PAGE = 50;
 /** Below Tailwind's `lg`, where the list and the open report do not fit side by side. */
@@ -35,9 +36,9 @@ export function AdminReports({ open }: { open: ReportId | null }) {
   return (
     <>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
-        <div className={`flex flex-col gap-2 rounded-lg border border-hair bg-surface p-2 ${open === null ? '' : 'max-lg:hidden'}`} data-meng-reports>
+        <div className={`flex flex-col gap-2 rounded-xl border border-hair bg-surface p-2 shadow-xs ${open === null ? '' : 'max-lg:hidden'}`} data-meng-reports>
           <div className="flex items-center justify-between gap-2 py-1 pr-1 pl-2">
-            <h2 className="font-bold">{t('admin.reports.title')}</h2>
+            <h2 className="font-medium">{t('admin.reports.title')}</h2>
             <Button variant="ghost" size="icon" aria-label={t('admin.refresh')} title={t('admin.refresh')} onClick={() => setTurn((value) => value + 1)} data-meng-reports-refresh>
               <RefreshCw />
             </Button>
@@ -87,9 +88,9 @@ function Kind({ kind }: { kind: string }) {
   const known = KINDS[kind];
   const Icon = known?.icon ?? CircleDashed;
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-sunk px-2 py-0.5 text-xs font-bold text-ink-soft" data-meng-report-kind={kind}>
+    <Badge data-meng-report-kind={kind}>
       <Icon className={`size-3 ${known?.tone ?? ''}`} aria-hidden />{known === undefined ? kind : t(known.label)}
-    </span>
+    </Badge>
   );
 }
 
@@ -109,8 +110,8 @@ function ReportView({ id }: { id: ReportId }) {
     return () => { current = false; };
   }, [meng, fail, id]);
   return (
-    <article className="flex min-w-0 flex-col gap-5 rounded-lg border border-hair bg-surface p-4 sm:p-5 lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto lg:overscroll-contain" data-meng-report={id}>
-      <a href={hrefOf({ screen: 'admin', tab: 'reports', report: null })} className="inline-flex items-center gap-1.5 self-start text-sm font-bold text-ink-soft hover:text-ink lg:hidden" data-meng-report-back>
+    <article className="flex min-w-0 flex-col gap-5 rounded-xl border border-hair bg-surface shadow-xs p-4 sm:p-5 lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto lg:overscroll-contain" data-meng-report={id}>
+      <a href={hrefOf({ screen: 'admin', tab: 'reports', report: null })} className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-ink-soft hover:text-ink lg:hidden" data-meng-report-back>
         <ArrowLeft className="size-4" aria-hidden />{t('admin.reports.back')}
       </a>
       {loaded.kind === 'loading' && <div className="flex justify-center p-8"><Spinner /></div>}
@@ -128,7 +129,7 @@ export function ReportBody({ report }: { report: AdminReportDetail }) {
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Kind kind={report.kind} />
-          <span className="font-mono text-lg font-bold tracking-wide" data-meng-report-code>{report.id}</span>
+          <span className="font-mono text-lg font-medium tracking-wide" data-meng-report-code>{report.id}</span>
           <CopyButton text={report.id} label={t('admin.reports.copyCode')} icon />
           <span className="ml-auto"><CopyButton text={reportText(t, report)} label={t('admin.reports.copy')} /></span>
         </div>
@@ -142,7 +143,7 @@ export function ReportBody({ report }: { report: AdminReportDetail }) {
               <span className="[overflow-wrap:anywhere]">{t('admin.reports.replyTo', { email: report.replyTo })}</span>
               <a
                 href={`mailto:${encodeURIComponent(report.replyTo)}?subject=${encodeURIComponent(t('admin.reports.mailSubject', { code: report.id }))}`}
-                className="inline-flex items-center gap-1.5 font-bold text-red-deep hover:underline" data-meng-report-reply
+                className="inline-flex items-center gap-1.5 font-medium text-red-deep hover:underline" data-meng-report-reply
               >
                 <Mail className="size-4" aria-hidden />{t('admin.reports.reply')}
               </a>
@@ -182,7 +183,7 @@ export function ReportBody({ report }: { report: AdminReportDetail }) {
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2 border-t border-hair-soft pt-4">
-      <h3 className="text-xs font-bold tracking-wide text-ink-muted uppercase">{title}</h3>
+      <h3 className="text-xs font-medium tracking-wide text-ink-muted uppercase">{title}</h3>
       {children}
     </section>
   );
