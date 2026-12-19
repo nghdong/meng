@@ -10,7 +10,7 @@ import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
 import type { Surfaced } from './page.ts';
 import { TRACKS_ANSWER, TRACKS_WANTED } from './tracks.ts';
-import { stageOf } from './stage.ts';
+import { pageStage } from './stage.ts';
 import type { Panel, PanelHost, PanelSentence } from './video-panel.ts';
 
 /** Meng's subtitles on a YouTube watch page: the video's own captions joined back into sentences (`captions.ts`), drawn as real text inside the player, so the
@@ -35,6 +35,8 @@ const ASIDE_MIN = 200;
 const PAGE_CSS = `
 #movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
+#movie_player.meng-yt-veiled :is(.meng-yt, .meng-yt-m, .ytp-tooltip) { visibility: hidden !important; }
+#movie_player.meng-yt-panel-shown .ytp-fullscreen-quick-actions { display: none !important; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
 .meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
   max-width: var(--meng-yt-max, 94%); translate: var(--meng-yt-dx, 0px) var(--meng-yt-dy, 0px); transition: translate .25s cubic-bezier(.2, .8, .2, 1);
@@ -194,7 +196,8 @@ interface Track { sentences: Sentence[]; units: Array<Unit & { sentence: number;
 interface Open { id: string; player: HTMLElement; guest: Guest; prefs(next: ExtensionPrefs): void; close(): void }
 
 function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HTMLVideoElement, first: ExtensionPrefs): Open {
-  const stage = stageOf();
+  // `content.js` runs on the page before `youtube.js` and made the page's stage.
+  const stage = pageStage();
   const stop = new AbortController();
   const { signal } = stop;
   let locale: Locale = first.locale;
@@ -776,6 +779,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   const drawPanel = (): void => {
     mButton.setAttribute('aria-expanded', String(panelOpen));
+    // Meng's panel sits in the seat of YouTube's menu, and YouTube hides the row of its fullscreen buttons (like, share) under an open menu of its own.
+    player.classList.toggle('meng-yt-panel-shown', panelOpen);
     if (!panelOpen) return;
     panel?.draw();
     aside();
@@ -993,7 +998,16 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   // Meng's panel is the board of this player, in the seat of YouTube's ⚙ menu: the page's one stage decides what gives way (`stage.ts`).
   const leave = [stage.join('videoPanel', { open: () => panelOpen, close: closePanel })];
   // The stage closes YouTube's menu once the click that opened Meng's panel is done, should YouTube not have closed it on that click.
-  leave.push(stage.host('youtube', { seat: 'player-menu', open: () => hostMenu() !== null, close: () => { setTimeout(closeHostMenu, 0); } }));
+  leave.push(stage.host('youtube', {
+    seat: 'player-menu',
+    open: () => hostMenu() !== null,
+    close: () => { setTimeout(closeHostMenu, 0); },
+    // YouTube fades a menu out after it closes, and a picture taken meanwhile reads its words (real YouTube, 19/12/2026).
+    shown: () => [...player.querySelectorAll<HTMLElement>('.ytp-popup')].some((one) => one.checkVisibility({ opacityProperty: true, visibilityProperty: true })),
+  }));
+  // Meng's subtitle, its line, its tools and its M button stay out of a picture Meng takes to read the video, and so does YouTube's tooltip, which shows on ⚙
+  // once Meng closes its menu and was read as a word of the video ("Settings", real YouTube, 19/12/2026).
+  leave.push(stage.veil((hidden) => player.classList.toggle('meng-yt-veiled', hidden)));
   leave.push(stage.voice('pill', {
     open: () => pill.host.isConnected,
     close: () => say(null, null),
@@ -1048,7 +1062,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       delete player.dataset.mengHome;
       for (const timer of [entering, leaving, pillTimer]) if (timer !== null) clearTimeout(timer);
       CSS.highlights.delete('meng-yt-word');
-      player.classList.remove('meng-yt-on');
+      player.classList.remove('meng-yt-on', 'meng-yt-veiled', 'meng-yt-panel-shown');
       layer.remove();
       mButton.remove();
     },

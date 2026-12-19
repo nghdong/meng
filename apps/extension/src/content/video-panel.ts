@@ -1,6 +1,6 @@
 import type { ReportReceipt } from '@meng/domain';
 import type { Locale, Translate } from '@meng/ui/i18n';
-import { translator } from '@meng/ui/i18n';
+import { altShortcut, translator } from '@meng/ui/i18n';
 import { iconSvg } from '@meng/ui/icons';
 import { MENG_COLORS, PAGE_STYLE } from '@meng/ui/themes';
 import type { VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
@@ -10,11 +10,20 @@ import { VIDEO_SIZES } from '../protocol.ts';
  *  back with the arrow at the top (Đông, 18/12/2026). Drawn as plain DOM in a closed shadow root, in the calm colours of the Meng 2 product.
  *  Built as its own file (`video-panel.js`), which `youtube.js` loads on the first press of the M button: a video that is only watched never pays for it. */
 
-const C = MENG_COLORS;
+/** The panel sits in the seat of YouTube's ⚙ menu and wears its clothes: dark, frosted, a 12 px radius, white text (Đông, 19/12/2026, canvas "Meng làm khách
+ *  trên trang"). Meng keeps its red: the M badge, the switches that are on, the primary button and the wavy mark of a looked-up word. */
+const C = {
+  paper: 'rgba(28, 28, 28, .9)', surface: 'rgba(255, 255, 255, .06)', hair: 'rgba(255, 255, 255, .12)', hairSoft: 'rgba(255, 255, 255, .08)',
+  ink: '#fff', inkSoft: 'rgba(255, 255, 255, .72)', inkMuted: 'rgba(255, 255, 255, .5)',
+  cream: 'rgba(255, 255, 255, .1)', creamLine: 'rgba(255, 255, 255, .16)', sunk: 'rgba(255, 255, 255, .12)', sunkHover: 'rgba(255, 255, 255, .2)', fieldLine: 'rgba(255, 255, 255, .3)',
+  redDeep: MENG_COLORS.redDeep, redPress: '#ff8f7d', redSoft: 'rgba(255, 107, 87, .18)', red: '#ff8f7d', onRed: MENG_COLORS.onRed,
+  jade: '#7ad7a6', jadeSoft: 'rgba(80, 200, 140, .18)',
+} as const;
 const PANEL_CSS = `
 .panel { width: 316px; max-width: var(--meng-yt-panel-max, 316px); max-height: var(--meng-yt-room, 400px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
-  padding: 10px; display: flex; flex-direction: column; gap: 8px; border: 1px solid ${C.hair}; border-radius: 14px; background: ${C.paper}; color: ${C.ink};
-  font: 400 14px/20px ${PAGE_STYLE.font}; text-align: left; box-shadow: 0 2px 6px rgba(0,0,0,.28), 0 14px 34px rgba(0,0,0,.36); cursor: default; }
+  padding: 10px; display: flex; flex-direction: column; gap: 8px; border: 1px solid ${C.hair}; border-radius: 12px; background: ${C.paper}; color: ${C.ink};
+  backdrop-filter: blur(16px); color-scheme: dark;
+  font: 400 14px/20px ${PAGE_STYLE.font}; text-align: left; box-shadow: 0 8px 28px rgba(0,0,0,.4); cursor: default; }
 button { font: inherit; color: inherit; }
 button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 2px; }
@@ -46,7 +55,7 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .seg.tight { flex: none; }
 .seg button { all: unset; flex: 1; min-height: 30px; padding: 0 6px; border-radius: 7px; color: ${C.inkSoft}; font-size: 13px; line-height: 18px; font-weight: 600; text-align: center; white-space: nowrap; cursor: pointer; box-sizing: border-box; }
 .seg.tight button { flex: none; padding: 0 5px; min-width: 32px; }
-.seg button[aria-pressed="true"] { background: #fff; color: ${C.ink}; font-weight: 700; box-shadow: 0 1px 2px rgba(31,11,5,.14); }
+.seg button[aria-pressed="true"] { background: rgba(255,255,255,.9); color: #0f0f0f; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .seg button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
 .btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 8px;
   font-size: 14px; font-weight: 700; cursor: pointer; transition: background-color .15s ease-out, scale .15s ease-out; }
@@ -68,7 +77,7 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .dots { display: flex; align-items: center; gap: 4px; }
 .dots span { width: 6px; height: 6px; border-radius: 50%; background: ${C.hair}; }
 .dots span.on { background: ${C.ink}; }
-kbd { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid #d8c9b0; border-bottom-width: 2px; border-radius: 6px; background: #fff; font: 800 12px/1 ${PAGE_STYLE.font}; }
+kbd { flex: none; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box; border: 1px solid rgba(255,255,255,.24); border-bottom-width: 2px; border-radius: 6px; background: rgba(255,255,255,.1); font: 800 12px/1 ${PAGE_STYLE.font}; }
 .word { all: unset; display: flex; align-items: baseline; gap: 8px; min-height: 38px; box-sizing: border-box; padding: 8px 10px; cursor: pointer; }
 .word:hover { background: ${C.cream}; }
 .word:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
@@ -80,7 +89,7 @@ kbd { flex: none; display: grid; place-items: center; width: 24px; height: 24px;
 .pick .mark { flex: none; display: flex; opacity: 0; }
 .pick[aria-checked="true"] .mark { opacity: 1; }
 .pick span:first-child { flex: 1; }
-.fact { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; background: #fbf8f3; font-size: 13px; line-height: 18px; }
+.fact { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; background: rgba(255,255,255,.04); font-size: 13px; line-height: 18px; }
 .fact span:first-child { flex: none; width: 70px; color: ${C.inkSoft}; }
 .fact span:last-child { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .peek { all: unset; display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 6px 8px 6px 10px; cursor: pointer; }
@@ -115,6 +124,7 @@ const PANEL_ICONS = {
   out: [P('M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6'), P('m21 3-9 9'), P('M15 3h6v6')],
   check: [P('M20 6 9 17l-5-5')],
   m: [P('M6 17.5V6.5l6 7 6-7v11')],
+  scan: [P('M3 7V5a2 2 0 0 1 2-2h2'), P('M17 3h2a2 2 0 0 1 2 2v2'), P('M21 17v2a2 2 0 0 1-2 2h-2'), P('M7 21H5a2 2 0 0 1-2-2v-2'), P('M7 8h8'), P('M7 12h10'), P('M7 16h6')],
 } satisfies Record<string, IconNode>;
 type PanelIcon = keyof typeof PANEL_ICONS;
 const icon = (name: PanelIcon, size = 16): SVGSVGElement => iconSvg(PANEL_ICONS[name], { size });
@@ -270,11 +280,13 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
       nav('pointer', t('videoPanel.zone.controls'), 'A · S · D', () => goTo('controls')),
       nav('info', t('videoPanel.zone.about'), '', () => goTo('about')),
     );
+    // Text on a slide or a whiteboard is not in the captions: Alt+M on the video reads it. Meng never offers it by itself on a video, so the panel tells.
+    const frame = group(row(el('span', 'tile', icon('scan')), label(t('videoPanel.frame'), t('videoPanel.frame.note', { key: altShortcut('M') })), kbd(altShortcut('M'))));
     const all = button('all', host.openOptions, t('videoPanel.allSettings'), icon('out', 13));
     const notes: Node[] = [];
     if (state === 'none') notes.push(el('div', 'cream', t('video.button.none')));
     if (state === 'failed') notes.push(el('div', 'cream', t('video.failed')), button('btn secondary', host.retry, t('videoPanel.retry')));
-    return [head, note(t('videoPanel.cc')), ...notes, settings, zones, all];
+    return [head, note(t('videoPanel.cc')), ...notes, settings, zones, frame, all];
   };
   const pageWords = (): Node[] => {
     const words = host.places();
