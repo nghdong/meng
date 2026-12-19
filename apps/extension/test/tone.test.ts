@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Layer, Rgb } from '../src/content/tone.ts';
-import { DARK_BELOW, darkCanvas, flatten, layerOf, luminance, parseColor, spread, verdict } from '../src/content/tone.ts';
+import type { Layer, Rgb, Rgba } from '../src/content/tone.ts';
+import { canvasUnder, DARK_BELOW, darkCanvas, flatten, layerOf, luminance, parseColor, spread, verdict } from '../src/content/tone.ts';
 
 const WHITE: Rgb = [255, 255, 255];
 const CHROME_DARK: Rgb = [18, 18, 18];
@@ -14,7 +14,38 @@ test('a computed colour is read in each form Chrome gives it', () => {
   assert.deepEqual(parseColor('rgb(13 17 23 / 50%)'), [13, 17, 23, 0.5]);
   assert.deepEqual(parseColor('color(srgb 0.2 0.4 1 / 0.5)'), [51, 102, 255, 0.5]);
   assert.equal(parseColor('transparent'), null);
-  assert.equal(parseColor('oklch(0.2 0.01 55)'), null, 'a form Meng does not read says nothing, it is not read as black');
+  assert.equal(parseColor('color(rec2020 0.1 0.1 0.1)'), null, 'a form worked out only by a canvas says nothing without one, it is not read as black');
+});
+
+const near = (got: readonly number[] | null, want: readonly number[], what: string): void => {
+  assert.ok(got !== null, `${what}: read`);
+  assert.equal(got.length, want.length, what);
+  want.forEach((value, at) => assert.ok(Math.abs((got[at] ?? NaN) - value) < 1.5, `${what}: ${got.join(',')} is not ${want.join(',')}`));
+};
+test('the colours Tailwind 4 and shadcn write are read as Chrome paints them', () => {
+  // What a 1×1 canvas in Chrome 158 paints for each.
+  near(parseColor('oklch(0.145 0 0)'), [10, 10, 10, 1], 'shadcn background, dark');
+  near(parseColor('oklch(0.985 0 0)'), [250, 250, 250, 1], 'shadcn background, light');
+  near(parseColor('oklch(0.21 0.006 285.885)'), [24, 24, 27, 1], 'zinc 900');
+  near(parseColor('oklch(0.627 0.258 29.23)'), [255, 0, 0, 1], 'red, clipped to sRGB');
+  near(parseColor('oklch(0.145 0 0 / 0.5)'), [10, 10, 10, 0.5], 'with an alpha');
+  near(parseColor('oklch(none 0 0)'), [0, 0, 0, 1], 'none counts as zero');
+  near(parseColor('oklab(0.2 -0.01 0.02)'), [21, 23, 12, 1], 'oklab');
+  near(parseColor('lab(8 0 -2)'), [23, 24, 26, 1], 'lab');
+  near(parseColor('lch(54.29 106.84 40.85)'), [255, 0, 0, 1], 'lch red');
+  near(parseColor('lab(100 0 0)'), [255, 255, 255, 1], 'lab white');
+  near(parseColor('color(display-p3 0.05 0.07 0.09)'), [11, 18, 23, 1], 'display-p3');
+  near(parseColor('color(display-p3 1 1 1 / 40%)'), [255, 255, 255, 0.4], 'display-p3 white, an alpha in %');
+  near(parseColor('color(srgb-linear 0.2140 0.2140 0.2140)'), [127, 127, 127, 1], 'srgb-linear');
+  near(parseColor('color(xyz-d65 0.9505 1 1.089)'), [255, 255, 255, 1], 'xyz white');
+  near(parseColor('oklch(0.4 0.2 300)'), [92, 17, 160, 1], 'violet');
+  near(parseColor('lab(40 60 -50)'), [153, 38, 178, 1], 'purple in lab');
+  near(parseColor('color(display-p3 0.9 0.2 0.1)'), [250, 5, 0, 1], 'a red outside sRGB');
+  near(parseColor('oklch(1.2e-05 0 0)'), [0, 0, 0, 1], 'a number written with an exponent');
+  assert.ok(luminance(parseColor('oklch(0.145 0 0)') ?? [255, 255, 255, 1]) < DARK_BELOW, 'a shadcn dark page is dark');
+  assert.ok(luminance(parseColor('oklch(0.97 0 0)') ?? [0, 0, 0, 1]) > DARK_BELOW);
+  assert.deepEqual(layerOf('oklch(0 0 0 / 0)', 'none'), null, 'transparent in oklch paints nothing');
+  near(layerOf('rgba(0, 0, 0, 0)', 'linear-gradient(oklch(0.145 0 0), lab(8 0 -2))') as readonly number[], [16.5, 17, 18, 1], 'a gradient written in oklch and lab');
 });
 
 test('dark means white text reads better than black text on it', () => {
@@ -77,4 +108,32 @@ test('the background of the body is the background of the whole page', () => {
   assert.deepEqual(spread(layerOf('rgb(250, 246, 238)', 'none'), night), [250, 246, 238, 1], 'a root with a background of its own keeps it');
   assert.equal(spread(null, layerOf('rgb(0, 0, 0)', 'url("stars.jpg")')), 'blind', 'a picture spread over the page cannot be read either');
   assert.equal(spread(null, null), null, 'neither paints: the canvas shows');
+});
+
+test('Chrome\'s white canvas gives way only to light text that nothing it sits in explains', () => {
+  const bare = (): boolean => false;
+  const backed = (): boolean => true;
+  const LIGHT_INK: Rgba = [230, 230, 230, 1];
+  const DARK_INK: Rgba = [31, 35, 40, 1];
+  assert.deepEqual(canvasUnder(WHITE, DARK_INK, true, bare), WHITE, 'dark text on a page that paints nothing: the canvas is white');
+  assert.deepEqual(canvasUnder(WHITE, null, true, bare), WHITE);
+  assert.deepEqual(canvasUnder(WHITE, [128, 128, 128, 1], true, bare), WHITE, 'grey text says nothing against it');
+  assert.equal(canvasUnder(WHITE, LIGHT_INK, true, bare), null, 'light text that nothing backs stands on a backdrop no point sees, such as body::before');
+  assert.deepEqual(canvasUnder(WHITE, LIGHT_INK, true, backed), WHITE, 'light text in a dark block of code: the block explains it, the page is still white');
+  assert.deepEqual(canvasUnder(CHROME_DARK, DARK_INK, true, bare), CHROME_DARK, 'a scheme the page declares dark always counts');
+  assert.equal(canvasUnder(WHITE, DARK_INK, false, bare), null, 'a frame never sees a canvas');
+  let asked = 0;
+  canvasUnder(WHITE, DARK_INK, true, () => { asked += 1; return false; });
+  assert.equal(asked, 0, 'what backs the text is looked up only for light text');
+
+  const backdrop = canvasUnder(WHITE, LIGHT_INK, true, bare);
+  const points = [flatten([], backdrop), flatten([null], backdrop), flatten([], backdrop), flatten([], backdrop), flatten([], backdrop)];
+  assert.deepEqual(verdict(points, LIGHT_INK, WHITE), { tone: 'dark', by: 'text' }, 'light text over a backdrop drawn by body::before');
+  const page = canvasUnder(WHITE, LIGHT_INK, true, backed);
+  const code = [flatten([[13, 17, 23, 1]], page), flatten([], page), flatten([], page), flatten([], page), flatten([], page)];
+  assert.deepEqual(verdict(code, LIGHT_INK, WHITE), { tone: 'light', by: 'behind' }, 'a word in a dark block of code on a white page that paints nothing');
+  const plain = canvasUnder(WHITE, DARK_INK, true, bare);
+  const corners = [flatten([], plain), flatten([], plain), flatten([], plain), flatten([[13, 17, 23, 1]], plain), flatten([[13, 17, 23, 1]], plain)];
+  assert.deepEqual(verdict(corners, DARK_INK, WHITE), { tone: 'light', by: 'behind' }, 'a light page that paints nothing, a dark block under two corners');
+  assert.deepEqual(flatten([[0, 0, 0, 0.8]], null), [0, 0, 0], 'what covers most of a point still speaks for it');
 });
