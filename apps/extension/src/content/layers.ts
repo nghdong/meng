@@ -303,10 +303,20 @@ export function createLayers(host: LayerHost): Layers {
   const setLive = (layer: Layer, live: boolean, fresh = false): void => {
     layer.live = live;
     watchVideo(layer);
+    if (!live) giveBack(layer.source);
     if (!live && chosen?.layer === layer) choose(null);
     home();
     place();
     ui.set(layer.source, live ? { kind: 'ready', count: countOf(layer), partial: layer.seen !== null && partial(layer.seen), fresh } : null);
+  };
+  /** Videos Meng stopped to read their picture. Once Meng is done with the picture, its frame closed or nothing read, such a video plays again as it was: a
+   *  muted video that plays by itself on a page often has no button to play it again (break test of 19/12/2026). A video the reader plays or seeks meanwhile is
+   *  the reader's again. */
+  const stopped = new WeakSet<HTMLVideoElement>();
+  const giveBack = (source: Element): void => {
+    if (!(source instanceof HTMLVideoElement) || !stopped.has(source)) return;
+    stopped.delete(source);
+    if (source.paused) source.play().catch(() => {});
   };
   /** The frame of a video closes once the video plays or seeks: its text was the picture Meng read, which is gone (Đông, 19/12/2026). */
   const videoWatch = new WeakMap<Element, AbortController>();
@@ -316,7 +326,13 @@ export function createLayers(host: LayerHost): Layers {
     if (!layer.live || !(layer.source instanceof HTMLVideoElement)) return;
     const done = new AbortController();
     videoWatch.set(layer.source, done);
-    for (const type of ['play', 'seeking']) layer.source.addEventListener(type, () => { if (layer.live) setLive(layer, false); }, { signal: done.signal });
+    const source = layer.source;
+    for (const type of ['play', 'seeking']) {
+      source.addEventListener(type, () => {
+        stopped.delete(source);
+        if (layer.live) setLive(layer, false);
+      }, { signal: done.signal });
+    }
   }
   const liveFor = (element: Element): Layer | undefined => layers.find((one) => one.source === element && one.live);
   /** A frame the page covers, as with its lightbox, is not the one the reader sees: that Esc is the page's. */
@@ -547,7 +563,11 @@ export function createLayers(host: LayerHost): Layers {
     // Reading an image is a press of the reader's: a card or a panel open over the page closes, and is not pictured with it.
     stage.opening('frame');
     // Alt+M on a video reads the picture on screen now: the video stops on it, and plays again when the reader plays it (Đông, 19/12/2026).
-    for (const source of sources) if (source instanceof HTMLVideoElement && !source.paused) source.pause();
+    for (const source of sources) {
+      if (!(source instanceof HTMLVideoElement) || source.paused) continue;
+      source.pause();
+      stopped.add(source);
+    }
     // Nothing of Meng's may be in the picture, nor a menu of the page's: their words would be read as the image's. A video that stopped draws its subtitle's
     // Vietnamese line and its tools: they hide too, and the picture waits for the page to paint without them.
     bird.hide(true);
@@ -651,6 +671,7 @@ export function createLayers(host: LayerHost): Layers {
       ui.veil(false);
       stage.picturing(false);
       scanning = false;
+      for (const source of sources) if (liveFor(source) === undefined) giveBack(source);
     }
   };
 
