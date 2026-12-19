@@ -19,7 +19,7 @@ import { LOCALES, LOCALE_NAMES, errorText, providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
 import type { ContentRequest, ExtensionPrefs, OptionsSection, VideoPrefs } from '../protocol.ts';
 import { QUICK_COMMAND, VIDEO_SIZES } from '../protocol.ts';
-import { BYOK_MAX, readByokKeys, readDevicePrefs, writeByokKeys, writeDevicePrefs, writeExtensionPrefs, writeVideoPrefs } from '../storage.ts';
+import { BYOK_MAX, KEYS, clearKeyRefused, readByokKeys, readDevicePrefs, readRefusedKeys, writeByokKeys, writeDevicePrefs, writeExtensionPrefs, writeVideoPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import { pasteShortcut } from './quick-state.ts';
 import { SUPPORT_URL } from './report-state.ts';
@@ -85,6 +85,8 @@ function Options() {
   const [meLimited, setMeLimited] = useState(false);
   /** The ids of the saved keys the provider refused. */
   const [faults, setFaults] = useState<ReadonlySet<string>>(new Set());
+  /** The ids of the keys a provider refused during a lookup, as the background noted them. */
+  const [refused, setRefused] = useState<readonly string[]>([]);
   const [open, setOpen] = useState<OptionsSection | null>(() => sectionOf(location.hash));
   const [form, setForm] = useState<Form | null>(null);
   const [sticker, setSticker] = useState<Sticker>(null);
@@ -92,20 +94,27 @@ function Options() {
   const [trouble, setTrouble] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
   const checked = useRef(false);
+  /** Reloads may overlap (a save, then the storage events it causes): only the latest one shows. */
+  const turn = useRef(0);
   const shortcut = useQuickShortcut();
   useEffect(() => { if (trouble !== null) logError(trouble, 'options'); }, [trouble]);
 
   const reload = useCallback(async () => {
-    const [device, saved, pending, config] = await Promise.all([
-      readDevicePrefs(), readByokKeys(), call('pending'), call('config').catch(() => null),
+    const mine = ++turn.current;
+    const [device, saved, pending, config, held] = await Promise.all([
+      readDevicePrefs(), readByokKeys(), call('pending'), call('config').catch(() => null), readRefusedKeys(),
     ]);
+    if (mine !== turn.current) return;
     setLoaded({ device, saved, pending, config });
+    setRefused(held);
     if (pending.session === 'expired') setMe(null);
     else {
       call('account.me').then((read) => {
+        if (mine !== turn.current) return;
         setMeLimited(false);
         setMe(read);
       }, (error: unknown) => {
+        if (mine !== turn.current) return;
         setMeLimited(codeOf(error) === 'guest_grant_limited');
         setMe(null);
       });
@@ -120,6 +129,21 @@ function Options() {
     }
   }, []);
   useEffect(() => { reload().catch((error: unknown) => setTrouble(codeOf(error))); }, [reload]);
+  // Another options tab, or a lookup, changed the keys: show them, so a save here never writes over what this tab has not seen.
+  useEffect(() => {
+    // One save writes several keys of the storage: one reload for all of them.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area !== 'local' || !(KEYS.device in changes || KEYS.byokKeys in changes || KEYS.byok in changes || KEYS.byokRefused in changes)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void reload().catch(() => {}), RELOAD_MS);
+    };
+    chrome.storage.onChanged.addListener(changed);
+    return () => {
+      clearTimeout(timer);
+      chrome.storage.onChanged.removeListener(changed);
+    };
+  }, [reload]);
   useEffect(() => { document.title = t('options.title'); }, [t]);
   useEffect(() => {
     const follow = () => {
@@ -146,7 +170,8 @@ function Options() {
   }
   const { device, saved, pending, config } = loaded;
   const keys = savedKeysOf(device.byok, saved);
-  const hero = heroOf({ session: pending.session, keys, faults, me: me === 'loading' ? null : me });
+  const failing: ReadonlySet<string> = new Set([...faults, ...refused]);
+  const hero = heroOf({ session: pending.session, keys, faults: failing, me: me === 'loading' ? null : me });
   const email = me !== 'loading' && me?.principal.kind === 'user' ? me.principal.email : null;
   const quota = config?.quota ?? null;
 
@@ -160,10 +185,10 @@ function Options() {
     setTrouble(null);
     signing.start();
   };
-  const saveOrder = (order: readonly string[], held: Partial<Record<string, string>>, added?: SavedKey) =>
+  const saveOrder = (order: readonly string[], held: Partial<Record<string, string>>, added?: SavedKey, choices = device.byok) =>
     writeDevicePrefs({
       byok: order.filter((id) => held[id] !== undefined).flatMap((id) => {
-        const choice = device.byok.find((one) => one.id === id) ?? (added?.id === id ? { id, provider: added.provider, model: null } : undefined);
+        const choice = choices.find((one) => one.id === id) ?? (added?.id === id ? { id, provider: added.provider, model: null } : undefined);
         return choice === undefined ? [] : [choice];
       }),
     });
@@ -175,11 +200,14 @@ function Options() {
     setForm({ ...current, checking: true, error: null });
     const verdict: KeyCheck = await call('checkKey', current.provider, draft).catch(() => 'unreachable' as const);
     if (verdict === 'key_rejected') return setForm({ ...current, checking: false, error: 'rejected' });
-    const id = current.id ?? newKeyId(current.provider, new Set([...device.byok.map((choice) => choice.id), ...Object.keys(saved)]));
-    const held = { ...saved, [id]: draft };
+    // Read the keys again: another tab may have saved one since this page last read them, and its id must not be taken.
+    const [fresh, freshDevice] = await Promise.all([readByokKeys(), readDevicePrefs()]);
+    const id = current.id ?? newKeyId(current.provider, new Set([...freshDevice.byok.map((choice) => choice.id), ...Object.keys(fresh)]));
+    const held = { ...fresh, [id]: draft };
     await writeByokKeys(held);
-    const order = keys.map((one) => one.id);
-    await saveOrder(order.includes(id) ? order : [...order, id], held, { id, provider: current.provider, key: draft });
+    const order = savedKeysOf(freshDevice.byok, fresh).map((one) => one.id);
+    await saveOrder(order.includes(id) ? order : [...order, id], held, { id, provider: current.provider, key: draft }, freshDevice.byok);
+    await clearKeyRefused(id);
     setFaults((was) => new Set([...was].filter((one) => one !== id)));
     setUnchecked(verdict === 'unreachable' ? id : null);
     setForm(null);
@@ -187,10 +215,12 @@ function Options() {
     await reload();
   };
   const removeKey = async (id: string) => {
-    const held = { ...saved };
+    const [fresh, freshDevice] = await Promise.all([readByokKeys(), readDevicePrefs()]);
+    const held = { ...fresh };
     delete held[id];
     await writeByokKeys(held);
-    await saveOrder(keys.map((one) => one.id), held);
+    await saveOrder(savedKeysOf(freshDevice.byok, fresh).map((one) => one.id), held, undefined, freshDevice.byok);
+    await clearKeyRefused(id);
     setFaults((was) => new Set([...was].filter((one) => one !== id)));
     if (unchecked === id) setUnchecked(null);
     setForm(null);
@@ -217,7 +247,7 @@ function Options() {
       className="isolate mx-auto grid max-w-[720px] grid-cols-[minmax(0,1fr)] gap-5 px-6 pt-7 pb-14 max-sm:px-3.5 max-sm:pt-5">
       <Header t={t} prefs={prefs} />
       {open === 'video' ? <VideoPage t={t} video={prefs.video} onBack={() => { history.replaceState(null, '', location.pathname); setOpen(null); }} /> : <>
-        <HeroCard t={t} hero={hero} loading={me === 'loading'} limited={meLimited} keys={keys} faults={faults} quota={quota} sticker={sticker} trouble={trouble}
+        <HeroCard t={t} hero={hero} loading={me === 'loading'} limited={meLimited} keys={keys} faults={failing} quota={quota} sticker={sticker} trouble={trouble}
           open={open === 'keys'} form={form} unchecked={unchecked}
           onSignIn={signIn} onOpenKeys={openKeys} onClose={() => { setOpen(null); setForm(null); }} onForm={setForm} onSave={(current) => void saveKey(current)}
           onMoveFirst={(id) => void saveOrder(moveFirst(keys.map((one) => one.id), id), saved).then(reload)} onRemove={(id) => void removeKey(id)}
@@ -319,6 +349,7 @@ function HeroCard(props: HeroProps) {
     own: { h: t('options.hero.own'), p: t('options.hero.ownBody') },
     out: { h: t('options.hero.out'), p: t('options.hero.outBody', { time }), cta: [t('options.cta.ownKey'), props.onOpenKeys('google')] },
     trial_out: { h: t('options.hero.trialOut'), p: t('options.hero.trialOutBody', { daily }), cta: [t('action.signInGoogle'), props.onSignIn] },
+    backup: { h: t('options.hero.backup', { n: hero.row ?? 1, name }), p: t('options.hero.backupBody'), cta: [t('options.cta.fix'), props.onOpenKeys(keys.find((one) => props.faults.has(one.id)) ?? null)] },
     fault: { h: t('options.hero.fault', { name }), p: t('options.hero.faultBody', { name }), cta: [t('options.cta.fix'), props.onOpenKeys(keys.find((one) => props.faults.has(one.id)) ?? null)] },
     expired: { h: t('options.hero.expired'), p: t('options.hero.expiredBody'), cta: [t('options.cta.again'), props.onSignIn] },
     none: { h: t('options.hero.none'), p: t('options.hero.noneBody'), cta: [t('options.cta.addKey'), props.onOpenKeys('google')] },
@@ -579,6 +610,8 @@ function KeySteps({ t, provider }: { t: Translate; provider: KeyProvider }) {
 
 /** Matches the transition of `.meng-reveal` in the shared stylesheet of `@meng/ui`. */
 const REVEAL_MS = 240;
+/** How long Options waits after a change to the storage before it reads again, so the keys one save writes cost one read. */
+const RELOAD_MS = 120;
 
 /** True while `open`, and for one closing transition after it: the body of a fold stays mounted until it has folded shut. */
 function useLinger(open: boolean): boolean {

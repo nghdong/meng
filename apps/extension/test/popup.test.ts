@@ -262,6 +262,10 @@ test('keys: a backup key that worked is only a key icon; when every key failed, 
   assert.equal(allView.backup, null, 'no key icon next to the notice');
 
   const one = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'anthropic', to: null }], t);
+  const gemini = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'google', to: 'google', key: 'google' }, { from: 'google', to: 'google', key: 'google-2' }, { from: 'google', to: null, key: 'google-3' }], t);
+  assert.deepEqual(gemini.buttons.map(([action]) => action), ['use_quota', 'open_keys'], 'three Gemini keys are three keys: the Meng quota is offered');
+  assert.equal(t(gemini.text, gemini.vars), 'Cả 3 key Gemini đều không dùng được.');
+  assert.equal(translator('en')(gemini.text, gemini.vars), 'None of your 3 Gemini keys worked.');
   assert.deepEqual(one, { kind: 'error', text: 'popup.notice.key_rejected', buttons: [['open_keys', 'popup.fixKey']] });
   const en = translator('en');
   const allEn = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'anthropic', to: 'google' }, { from: 'google', to: null }], en);
