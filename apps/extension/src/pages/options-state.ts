@@ -33,8 +33,9 @@ export const duplicateRow = (keys: readonly SavedKey[], draft: string, id: strin
   return at === -1 ? null : at + 1;
 };
 
-/** What the status card says, from the most urgent down: a key that fails, an ended session, keys in use, then the free lookups. */
-export type HeroKind = 'fault' | 'expired' | 'own' | 'none' | 'unknown' | 'out' | 'trial_out' | 'guest' | 'user';
+/** What the status card says, from the most urgent down: every key fails, an ended session, a key that fails while another one answers ('backup'),
+ *  keys in use, then the free lookups. */
+export type HeroKind = 'fault' | 'expired' | 'backup' | 'own' | 'none' | 'unknown' | 'out' | 'trial_out' | 'guest' | 'user';
 
 /** `me`: null while it is not known, because the server did not answer or the session ended. */
 export interface HeroInput {
@@ -46,8 +47,9 @@ export interface HeroInput {
 }
 export interface Hero {
   kind: HeroKind;
-  /** The key that fails, for 'fault'. */
+  /** The first key that fails, for 'fault' and 'backup': its provider and its row, from 1. */
   fault: KeyProvider | null;
+  row: number | null;
   /** The fund the free tile shows. Null when the server keeps none for this person, or `me` is not known. */
   fund: FundView | null;
   left: number | null;
@@ -55,22 +57,25 @@ export interface Hero {
 }
 
 const POSES: Record<HeroKind, MascotPose> = {
-  fault: 'think', expired: 'think', own: 'happy', none: 'normal', unknown: 'sleep', out: 'sleep', trial_out: 'sleep', guest: 'normal', user: 'happy',
+  fault: 'think', expired: 'think', backup: 'think', own: 'happy', none: 'normal', unknown: 'sleep', out: 'sleep', trial_out: 'sleep', guest: 'normal', user: 'happy',
 };
 
 export function heroOf({ session, keys, faults, me }: HeroInput): Hero {
   const owner = session === 'none' ? 'guest' : 'personal';
   const fund = me?.funds.find((one) => one.owner === owner) ?? null;
   const left = fund === null ? null : Math.max(0, fund.limit - fund.used);
-  const fault = keys.find((key) => faults.has(key.id))?.provider ?? null;
-  const kind: HeroKind = fault !== null ? 'fault'
+  const at = keys.findIndex((key) => faults.has(key.id));
+  const fault = keys[at]?.provider ?? null;
+  const working = keys.some((key) => !faults.has(key.id));
+  const kind: HeroKind = fault !== null && !working ? 'fault'
     : session === 'expired' ? 'expired'
+    : fault !== null ? 'backup'
     : keys.length > 0 ? 'own'
     : me === null ? 'unknown'
     : fund === null ? 'none'
     : left === 0 ? (session === 'none' ? 'trial_out' : 'out')
     : session === 'none' ? 'guest' : 'user';
-  return { kind, fault, fund, left, pose: POSES[kind] };
+  return { kind, fault, row: at === -1 ? null : at + 1, fund, left, pose: POSES[kind] };
 }
 
 /**

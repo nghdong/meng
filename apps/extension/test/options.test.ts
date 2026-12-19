@@ -9,14 +9,16 @@ const none = new Set<string>();
 const G = { id: 'google', provider: 'google' } as const;
 const A = { id: 'anthropic', provider: 'anthropic' } as const;
 
-test('the status card says the most urgent thing: a refused key, an ended session, keys in use, then the free lookups left', () => {
+test('the status card says the most urgent thing: every key refused, an ended session, a refused key with a backup, keys in use, then the free lookups left', () => {
   const kind = (input: Partial<Parameters<typeof heroOf>[0]>) => heroOf({ session: 'none', keys: [], faults: none, me: guest(12), ...input }).kind;
   assert.equal(kind({}), 'guest');
   assert.equal(kind({ me: guest(30) }), 'trial_out');
   assert.equal(kind({ session: 'active', me: user(37) }), 'user');
   assert.equal(kind({ session: 'active', me: user(1000) }), 'out');
   assert.equal(kind({ session: 'active', me: user(37), keys: [G] }), 'own');
-  assert.equal(kind({ session: 'active', me: user(37), keys: [G, A], faults: new Set(['anthropic']) }), 'fault');
+  assert.equal(kind({ session: 'active', me: user(37), keys: [G, A], faults: new Set(['anthropic']) }), 'backup', 'the other key still answers');
+  assert.equal(kind({ session: 'active', me: user(37), keys: [G, A], faults: new Set(['google', 'anthropic']) }), 'fault');
+  assert.equal(kind({ session: 'expired', me: null, keys: [G, A], faults: new Set(['google']) }), 'expired');
   assert.equal(kind({ session: 'expired', me: null }), 'expired');
   assert.equal(kind({ session: 'expired', me: null, keys: [G], faults: new Set(['google']) }), 'fault');
   assert.equal(kind({ me: null }), 'unknown');
@@ -28,6 +30,8 @@ test('the card counts from the fund of the person, never below zero, and the bir
   assert.deepEqual([hero.left, hero.fund?.owner, hero.pose], [0, 'personal', 'sleep']);
   assert.equal(heroOf({ session: 'none', keys: [], faults: none, me: guest(12) }).left, 18);
   assert.equal(heroOf({ session: 'active', keys: [A], faults: new Set(['anthropic']), me: user(0) }).fault, 'anthropic');
+  const backup = heroOf({ session: 'active', keys: [G, A], faults: new Set(['anthropic']), me: user(0) });
+  assert.deepEqual([backup.fault, backup.row], ['anthropic', 2], 'the card names the row of the key that fails');
 });
 
 test('a newcomer with free lookups left sees no own-AI tile; it comes back with a key, or when the free lookups cannot serve', () => {
