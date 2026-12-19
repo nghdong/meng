@@ -381,6 +381,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     }
     return action !== null;
   };
+  /** Whether the last Esc pressed closed something of Meng's, so the page hears neither its press nor its release. */
+  let escaped = false;
   /** When this frame last told the background that Alt+M would not just open the side panel. */
   let intended = -Infinity;
   let said = -Infinity;
@@ -410,7 +412,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       closeCard();
       host?.close();
       lightUp();
-      if (busy || (deps.images?.off() ?? false)) {
+      escaped = busy || (deps.images?.off() ?? false);
+      if (escaped) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
@@ -420,6 +423,13 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         popup.hideBubble();
       }
     }
+  }, true);
+  // Some pages close their lightbox when Esc comes up, not when it goes down (Wikipedia): the Esc Meng used stays Meng's until it is released.
+  window.addEventListener('keyup', (event) => {
+    if (!event.isTrusted || event.key !== 'Escape' || !escaped) return;
+    escaped = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }, true);
   // A double click on a word of an image reads that image, as Alt+M would, then picks the word and offers the M dot, as a double click on the page's text does.
   window.addEventListener('dblclick', (event) => {
