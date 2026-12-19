@@ -12,6 +12,8 @@ export interface Bird {
   show(image: Element, mood: BirdMood, lines: readonly string[], ms?: number): void;
   /** `now`: gone at once, with no fade, as before a picture of the tab is taken. */
   hide(now?: boolean): void;
+  /** Whether the bird is saying something: not while it only reads, which is the reading frame's own sign, not a notice. */
+  speaking(): boolean;
   /** The page covers the image the bird stands on, as its lightbox does, or shows it again: the bird and its veil hide meanwhile. */
   cover(image: Element, covered: boolean): void;
 }
@@ -167,6 +169,7 @@ export function createBird(): Bird {
       place();
     },
     hide: (now) => (now === true ? hide(true) : leave()),
+    speaking: () => shown !== null && shown.mood !== 'reading',
     cover(image, covered) {
       if (shown === null || shown.image !== image) return;
       for (const part of [shown.bird, shown.veil]) if (part !== null) part.style.visibility = covered ? 'hidden' : '';

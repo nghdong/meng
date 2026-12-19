@@ -10,6 +10,7 @@ import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
 import type { Surfaced } from './page.ts';
 import { TRACKS_ANSWER, TRACKS_WANTED } from './tracks.ts';
+import { stageOf } from './stage.ts';
 import type { Panel, PanelHost, PanelSentence } from './video-panel.ts';
 
 /** Meng's subtitles on a YouTube watch page: the video's own captions joined back into sentences (`captions.ts`), drawn as real text inside the player, so the
@@ -180,6 +181,7 @@ interface Track { sentences: Sentence[]; units: Array<Unit & { sentence: number;
 interface Open { id: string; player: HTMLElement; guest: Guest; prefs(next: ExtensionPrefs): void; close(): void }
 
 function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HTMLVideoElement, first: ExtensionPrefs): Open {
+  const stage = stageOf();
   const stop = new AbortController();
   const { signal } = stop;
   let locale: Locale = first.locale;
@@ -249,8 +251,10 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     layer.style.setProperty('--meng-yt-shadow', shadow);
     aside();
   };
-  /** YouTube's own menus on the player (⚙, the right-click menu, the share panel), each a `.ytp-popup` that YouTube hides with `display: none`: the open one, or null. */
-  const hostMenu = (): HTMLElement | null => [...document.querySelectorAll<HTMLElement>('.ytp-popup')].find((one) => one.checkVisibility()) ?? null;
+  /** YouTube's own menus on this player (⚙, the share panel) and its right-click menu, each a `.ytp-popup` that YouTube hides with `display: none`: the open
+   *  one, or null. A popup of another player on the page, such as the mini player's, is not this player's. */
+  const hostMenu = (): HTMLElement | null => [...player.querySelectorAll<HTMLElement>('.ytp-popup'), ...document.querySelectorAll<HTMLElement>('.ytp-contextmenu')]
+    .find((one) => one.checkVisibility()) ?? null;
   const settingsButton = (): HTMLElement | null => player.querySelector<HTMLElement>('.ytp-settings-button');
   /** Closes YouTube's ⚙ menu, as a click outside it would: its own button toggles it. Another menu of YouTube's is left to YouTube. */
   const closeHostMenu = (): void => {
@@ -516,7 +520,6 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const STEPS: Partial<Record<string, -1 | 0 | 1>> = { KeyA: -1, KeyS: 0, KeyD: 1 };
   window.addEventListener('keydown', (event) => {
     if (!event.isTrusted || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    if (event.key === 'Escape' && panelOpen) closePanel();
     const step = STEPS[event.code];
     if (step === undefined || state !== 'on' || event.repeat || typing(event) || ad()) return;
     event.preventDefault();
@@ -552,6 +555,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       pill.host.remove();
       return;
     }
+    stage.saying('pill');
     pill.root.replaceChildren(make('div', '', text));
     layer.append(pill.host);
     if (ms !== null) pillTimer = setTimeout(() => pill.host.remove(), ms);
@@ -662,18 +666,18 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const loadPanel = (): Promise<Panel> => (loadingPanel ??= (import(/* @vite-ignore */ chrome.runtime.getURL('video-panel.js')) as Promise<typeof import('./video-panel.ts')>)
     .then((module) => (panel = module.createPanel(menu.root, panelHost))));
   // The click goes on to the page, so YouTube closes its ⚙ menu as it does on any click outside it: Meng's panel sits where that menu sits, and only one of
-  // them is open at a time (Đông, 19/12/2026). Should YouTube keep it open, Meng closes it once the click is done.
+  // them is open at a time (Đông, 19/12/2026). Should YouTube keep it open, the stage closes it once the click is done.
   mButton.addEventListener('click', (event) => {
     if (!event.isTrusted) return;
     if (panelOpen) {
       closePanel();
       return;
     }
+    stage.opening('videoPanel');
     panelOpen = true;
     layer.append(menu.host);
     drawPanel();
     aside();
-    setTimeout(() => { if (panelOpen) closeHostMenu(); }, 0);
     void loadPanel().then(drawPanel, () => {
       // The extension was reloaded under the page, which cannot load its files any more.
       loadingPanel = null;
@@ -854,7 +858,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     const open = hostMenu() !== null;
     if (open === hostWas) return;
     hostWas = open;
-    if (open && panelOpen) closePanel();
+    if (open) stage.hostOpened();
     aside();
   });
   hostWatch.observe(player, { childList: true });
@@ -862,13 +866,22 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   hostWatch.observe(document.body, { childList: true });
   watchMenus();
 
+  // Meng's panel is the board of this player, in the seat of YouTube's ⚙ menu: the page's one stage decides what gives way (`stage.ts`).
+  const leave = [stage.join('videoPanel', { open: () => panelOpen, close: closePanel })];
+  // The stage closes YouTube's menu once the click that opened Meng's panel is done, should YouTube not have closed it on that click.
+  leave.push(stage.host('youtube', { seat: 'player-menu', open: () => hostMenu() !== null, close: () => { setTimeout(closeHostMenu, 0); } }));
+  leave.push(stage.voice('pill', {
+    open: () => pill.host.isConnected,
+    close: () => say(null, null),
+    // "Preparing" is a state, not news: silenced by another notice, it comes back while the subtitles are still on their way.
+    resume: () => { if (state === 'preparing') say(t('video.preparing'), null); },
+  }));
+
   setState('off');
   apply();
   return {
     id, player,
     guest: {
-      // The hover card waits while a panel is open on the player, Meng's or YouTube's: the reader is busy with that panel.
-      busy: () => panelOpen || hostMenu() !== null,
       onLookup: (anchor) => {
         if (track === null || !english.contains(anchor.commonAncestorContainer)) return;
         lookedUp = shown === -1 ? null : track.units[shown]!.sentence;
@@ -899,12 +912,14 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       apply();
     },
     close: () => {
+      closePanel();
       turn++;
       if (held) play();
       stop.abort();
       sized.disconnect();
       ccWatch.disconnect();
       hostWatch.disconnect();
+      for (const one of leave) one();
       delete player.dataset.mengHome;
       for (const timer of [entering, leaving, pillTimer]) if (timer !== null) clearTimeout(timer);
       CSS.highlights.delete('meng-yt-word');

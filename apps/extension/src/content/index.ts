@@ -159,7 +159,6 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
     onLookup: (anchor) => host.guest?.onLookup(anchor),
     onCardClosed: () => host.guest?.onCardClosed(),
     onFocus: (range) => host.guest?.onFocus(range),
-    busy: () => host.guest?.busy() ?? false,
   }).then((channel) => {
     if (top) host.surface = channel;
     const pacer = createPacer(() => channel.redraw(), () => document.hidden);

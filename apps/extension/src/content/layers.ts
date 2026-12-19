@@ -16,6 +16,7 @@ import { floatOf, mount } from './float.ts';
 import type { Seen } from './partial.ts';
 import { joined, mergeRead, partial, seenOf, unseen } from './partial.ts';
 import { createReadingUi } from './reading.ts';
+import { stageOf } from './stage.ts';
 
 /** The text Meng read in images, laid over each image as invisible text the reader selects like any other: a double click or a drag, the M dot, the card.
  *  Built as its own file (`layers.js`), which `content.js` loads only on the first Alt+M on an image, or on a page that has a lookup made in an image.
@@ -164,6 +165,7 @@ export function createLayers(host: LayerHost): Layers {
   let scanning = false;
   /** Alt+M was pressed on this page: Chrome lets Meng picture it, so an image under the pointer shows its red dot. */
   let armed = false;
+  const stage = stageOf();
   const t = (key: MessageKey, params: Record<string, string | number> = {}): string => translator(host.locale())(key, { key: altShortcut('M'), ...params });
 
   const rootOf = (): ShadowRoot => {
@@ -303,10 +305,25 @@ export function createLayers(host: LayerHost): Layers {
     ui.set(layer.source, live ? { kind: 'ready', count: countOf(layer), partial: layer.seen !== null && partial(layer.seen), fresh } : null);
   };
   const liveFor = (element: Element): Layer | undefined => layers.find((one) => one.source === element && one.live);
+  /** A frame the page covers, as with its lightbox, is not the one the reader sees: that Esc is the page's. */
+  const busyFrames = (): Element[] => [...reading.keys()].filter((image) => !hidden.has(image));
+  const openFrames = (): Layer[] => layers.filter((layer) => layer.live && !hidden.has(layer.source));
+  /** Stops the reads and closes the frames the reader sees. The answer is whether there was one. */
+  const closeFrames = (): boolean => {
+    const busy = busyFrames();
+    const open = openFrames();
+    if (busy.length === 0 && open.length === 0) return false;
+    for (const image of busy) stop(image);
+    for (const layer of open) setLive(layer, false);
+    bird.hide();
+    choose(null);
+    return true;
+  };
 
-  let toast: { show(key: MessageKey, count?: number, ms?: number): void; hide(): void } | null = null;
+  let toast: { shown(): boolean; show(key: MessageKey, count?: number, ms?: number): void; hide(): void } | null = null;
   const say = (key: MessageKey, count?: number, ms = TOAST_MS): void => {
     toast ??= makeToast();
+    stage.saying('toast');
     toast.show(key, count, ms);
   };
   const flash = (layer: Layer | undefined): void => {
@@ -315,8 +332,22 @@ export function createLayers(host: LayerHost): Layers {
     setTimeout(() => { for (const { span } of layer.words) span.classList.remove(FLASH); }, FLASH_MS);
   };
   const bird = createBird();
+  stage.join('frame', {
+    open: () => busyFrames().length > 0 || openFrames().length > 0,
+    close: () => {
+      toast?.hide();
+      closeFrames();
+    },
+  });
+  stage.join('imageDot', { open: () => ui.dotted(), close: () => { ui.quiet(); } });
+  stage.voice('bird', { open: () => bird.speaking(), close: () => bird.hide() });
+  stage.voice('toast', { open: () => toast?.shown() ?? false, close: () => toast?.hide() });
+  stage.voice('chip', { open: () => ui.chipShown(), close: () => ui.hush() });
   /** The bird says it on the image: the reader is looking there, not at the foot of the window. */
-  const tell = (image: Element, mood: BirdMood, lines: string[], ms?: number): void => bird.show(image, mood, lines, ms);
+  const tell = (image: Element, mood: BirdMood, lines: string[], ms?: number): void => {
+    if (lines.length > 0) stage.saying('bird');
+    bird.show(image, mood, lines, ms);
+  };
   /** The word of a layer under a point, with a little slack around each box, or -1. */
   const wordAt = (layer: Layer, x: number, y: number): number => {
     const SLACK = 3;
@@ -335,6 +366,8 @@ export function createLayers(host: LayerHost): Layers {
   const makeToast = (): NonNullable<typeof toast> => {
     const holder = document.createElement('meng-root');
     holder.dataset.mengRoot = 'toast';
+    // In full screen `mount` makes the holder a popover, whose own box the browser draws with a border at the middle of the window: an empty fixed box instead.
+    holder.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483647; display: block;';
     const shadow = holder.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`.t { position: fixed; z-index: 2147483647; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; max-width: min(520px, calc(100vw - 32px));
@@ -348,19 +381,24 @@ export function createLayers(host: LayerHost): Layers {
     box.hidden = true;
     shadow.append(box);
     let timer: ReturnType<typeof setTimeout> | null = null;
+    /** A notice gone leaves nothing in the top layer, where it would outlast the full screen it was shown in. */
+    const off = (): void => {
+      box.hidden = true;
+      if (holder.matches(':popover-open')) holder.hidePopover();
+    };
     // The reader acting on the page, a double click on a word included, has read the notice.
-    addEventListener('mousedown', (event) => { if (event.isTrusted && !box.hidden && scanning === false) box.hidden = true; }, true);
+    addEventListener('mousedown', (event) => { if (event.isTrusted && !box.hidden && scanning === false) off(); }, true);
     return {
+      shown: () => !box.hidden,
       show(key, count, ms) {
-        if (!holder.isConnected) document.documentElement.append(holder);
+        // In a full-screen element or a modal dialog, which alone shows over the page, the notice goes inside it.
+        mount(holder, null);
         box.textContent = t(key, count === undefined ? {} : { count });
         box.hidden = false;
         if (timer !== null) clearTimeout(timer);
-        timer = ms === undefined ? null : setTimeout(() => { box.hidden = true; }, ms);
+        timer = ms === undefined ? null : setTimeout(off, ms);
       },
-      hide() {
-        box.hidden = true;
-      },
+      hide: off,
     };
   };
 
@@ -523,6 +561,7 @@ export function createLayers(host: LayerHost): Layers {
       ui.quiet();
       ui.veil(false);
       const asks = new Map(sources.map((source) => [source, { stopped: false }]));
+      stage.opening('frame');
       for (const [source, ask] of asks) {
         reading.set(source, ask);
         ui.set(source, { kind: 'reading' });
@@ -594,7 +633,11 @@ export function createLayers(host: LayerHost): Layers {
   const reopen = (image: Element, held: Layer, at?: { x: number; y: number }): Promise<boolean> | boolean => {
     if (held.live && held.seen !== null && unseen(held.seen, seenOf(rectOf(image), innerHeight)) !== null) return readImages([image], at === undefined ? 'key' : 'click', at, held.seen);
     const was = held.live;
-    if (!was) setLive(held, true, true);
+    if (!was) {
+      // Opening the frame again is a press of the reader's. A frame that opens as a read ends is not: the reader may have opened a card meanwhile.
+      stage.opening('frame');
+      setLive(held, true, true);
+    }
     if (at === undefined) {
       flash(held);
       if (was) tell(image, 'done', [t('ocr.again')], AGAIN_MS);
@@ -618,7 +661,7 @@ export function createLayers(host: LayerHost): Layers {
     requestAnimationFrame(() => {
       hovering = false;
       const image = imageAt(clientX, clientY);
-      if (image === null || moving(image) || ui.get(image) !== null || !unread(image) || scanning) return;
+      if (image === null || moving(image) || ui.get(image) !== null || !unread(image) || scanning || !stage.may('imageDot')) return;
       const rect = image.getBoundingClientRect();
       if (rect.width >= DOT_MIN.width && rect.height >= DOT_MIN.height) ui.set(image, { kind: 'dot', until: 'hover' });
     });
@@ -636,7 +679,7 @@ export function createLayers(host: LayerHost): Layers {
     }
     if (!armed || scanning) return;
     const middle = imageAt(innerWidth / 2, innerHeight / 2);
-    if (middle === null || moving(middle) || offered.has(middle) || ui.get(middle) !== null || !unread(middle) || !over(middle)) return;
+    if (middle === null || moving(middle) || !stage.may('imageDot') || offered.has(middle) || ui.get(middle) !== null || !unread(middle) || !over(middle)) return;
     const rect = middle.getBoundingClientRect();
     if (rect.width * rect.height < innerWidth * innerHeight * 0.2) return;
     offered.add(middle);
@@ -687,7 +730,9 @@ export function createLayers(host: LayerHost): Layers {
         return;
       }
       const found = onScreen();
+      stage.saying('chip');
       if (found.length > 0) {
+        stage.opening('imageDot');
         const until = Date.now() + DOTS_MS;
         for (const one of found) ui.set(one, { kind: 'dot', until });
         ui.chip(at, t('ocr.unreadTitle', { count: found.length }), t('ocr.unread'),
@@ -762,16 +807,7 @@ export function createLayers(host: LayerHost): Layers {
     lookups: () => [...known.keys()],
     off() {
       toast?.hide();
-      // A frame the page covers, as with its lightbox, is not the one the reader sees: that Esc is the page's.
-      const busy = [...reading.keys()].filter((image) => !hidden.has(image));
-      const open = layers.filter((layer) => layer.live && !hidden.has(layer.source));
-      if (busy.length > 0 || open.length > 0) {
-        for (const image of busy) stop(image);
-        for (const layer of open) setLive(layer, false);
-        bird.hide();
-        choose(null);
-        return true;
-      }
+      if (closeFrames()) return true;
       bird.hide();
       return ui.quiet();
     },
