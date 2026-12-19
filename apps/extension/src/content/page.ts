@@ -69,7 +69,28 @@ export interface SurfaceDeps {
 }
 /** What a frame below the top that started on the user's first selection replays: the M dot for that selection, or the lookup Alt+M asked for.
  *  `lookUpAt` and `cardOpen` are what a second content script that draws text of its own asks of the surface (`host.ts`). */
-export interface Surfaced extends Channel { offer(pointer?: { x: number; y: number }, clicks?: number): void; lookUpNow(): boolean; lookUpAt(range: Range): void; cardOpen(): boolean }
+export interface Surfaced extends Channel {
+  offer(pointer?: { x: number; y: number }, clicks?: number): void; lookUpNow(): boolean; lookUpAt(range: Range): void; cardOpen(): boolean;
+  /** The looked-up places drawn on the page that have a range, in no set order. */
+  places(): Array<{ lookupId: string; text: string; meaning: string | null; range: Range }>;
+  /** Opens the card of a looked-up place, as a hover would, and keeps it open until a click elsewhere. False when the place is not drawn. */
+  openPlace(lookupId: string): boolean;
+  /** The host's text moved under a still pointer: the card follows its word. The pointer did not move, so the card stays open. */
+  moved(): void;
+}
+
+/** A mousemove where the pointer did not move: Chrome sends one when the layout changes under a still pointer, as a subtitle that grows when the video pauses.
+ *  The person did nothing, so the card stays as it is. A scroll is different: the page moved because the person scrolled, so that move is read. */
+export const stillPointer = (last: { x: number; y: number } | null, event: Pick<MouseEvent, 'clientX' | 'clientY'>): boolean =>
+  last !== null && last.x === event.clientX && last.y === event.clientY;
+
+/** Whether two places sit on one line of text: their boxes overlap by more than half the height of the shorter. */
+export const sameLine = (a: Pick<Range, 'getBoundingClientRect'>, b: Pick<Range, 'getBoundingClientRect'>): boolean => {
+  const one = a.getBoundingClientRect();
+  const two = b.getBoundingClientRect();
+  const overlap = Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top);
+  return overlap > Math.min(one.height, two.height) / 2;
+};
 
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
 const typing = (target: EventTarget | null): boolean =>
@@ -82,8 +103,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const { surface } = deps;
   let prefs: ExtensionPrefs | null = null;
   let offered: { capture: Capture; anchor: Anchor } | null = null;
-  /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. */
-  let shown: { capture: Capture | null; lookupId: string | null; anchor: Anchor; range?: Range } | null = null;
+  /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. `held`: a card a host opened on a place
+   *  (`openPlace`), which stays when the pointer is elsewhere, until a click or another place under the pointer. */
+  let shown: { capture: Capture | null; lookupId: string | null; anchor: Anchor; range?: Range; held?: boolean } | null = null;
   const marker = createMarker(deps.regions, deps.images === undefined ? undefined : (sets) => deps.images?.paint(sets));
   /** The looked-up place under the pointer. It draws hot, and so does the place whose card is open. */
   let pointed: Capture['id'] | null = null;
@@ -411,6 +433,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       const busy = card.isOpen() || (host?.frame() ?? null) !== null;
       closeCard();
       host?.close();
+      // Forgetting the card lets the pointer that rests on the same underline open it again, as after a click elsewhere.
+      if (busy) shown = null;
       lightUp();
       escaped = busy || (deps.images?.off() ?? false);
       if (escaped) {
@@ -503,6 +527,16 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopClosing();
       return;
     }
+    // From one card of a looked-up place to the next place on the same line, the card follows at once: only the first card waits for the pointer to rest.
+    // A place on another line keeps the wait, because the pointer crosses those lines on its way to the card.
+    if (hit !== null && shown !== null && shown.capture === null && !quiet() && sameLine(shown.anchor, hit.range)) {
+      stopOpening();
+      stopClosing();
+      shown = { capture: null, lookupId: hit.mark.lookupId, anchor: hit.range, range: hit.range };
+      openCard(hit.range, markModel(hit.mark));
+      lightUp();
+      return;
+    }
     if (hit === null || quiet()) stopOpening();
     else if (opening?.lookupId !== hit.mark.lookupId) {
       stopOpening();
@@ -519,10 +553,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         }, HOVER_OPEN_MS),
       };
     }
-    if (shown !== null && closing === null) {
+    if (shown !== null && shown.held !== true && closing === null) {
       closing = setTimeout(() => {
         closing = null;
-        if (shown !== null && shown.capture === null) {
+        if (shown !== null && shown.capture === null && shown.held !== true) {
           card.close();
           shown = null;
           lightUp();
@@ -534,10 +568,16 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     hoverAt = null;
     unpoint();
   });
-  document.addEventListener('scroll', unpoint, { capture: true, passive: true });
-  document.addEventListener('mousemove', (event) => {
-    if (!event.isTrusted) return;
-    hoverAt = { x: event.clientX, y: event.clientY };
+  /** Where the last mousemove left the pointer. A scroll forgets it: the move Chrome sends after a scroll, at the same spot, reads the page under the pointer again. */
+  let lastMove: { x: number; y: number } | null = null;
+  document.addEventListener('scroll', () => {
+    lastMove = null;
+    unpoint();
+  }, { capture: true, passive: true });
+  // On the window and in the capture phase, so a page that stops the event on its way up, as a video player may, does not keep the hover card away.
+  window.addEventListener('mousemove', (event) => {
+    if (!event.isTrusted || stillPointer(lastMove, event)) return;
+    hoverAt = lastMove = { x: event.clientX, y: event.clientY };
     if (checking) return;
     checking = true;
     const target = event.target;
@@ -545,11 +585,23 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       checking = false;
       check(target);
     });
-  });
+  }, { capture: true, passive: true });
   return Object.assign(channel, {
     offer,
     lookUpAt,
     cardOpen: () => card.isOpen(),
+    places: () => marker.placed().flatMap(({ range, mark }) => (range === null ? [] : [{ lookupId: mark.lookupId as string, text: mark.text, meaning: mark.meaning, range }])),
+    openPlace: (lookupId: string): boolean => {
+      const place = marker.placed().find((one) => one.mark.lookupId === lookupId && one.range !== null);
+      if (place?.range == null || (shown !== null && shown.capture !== null)) return false;
+      stopOpening();
+      stopClosing();
+      shown = { capture: null, lookupId: place.mark.lookupId, anchor: place.range, range: place.range, held: true };
+      openCard(place.range, markModel(place.mark));
+      lightUp();
+      return true;
+    },
+    moved: () => popup.follow(),
     lookUpNow: (): boolean => {
       const now = read();
       if (now === null) return false;
