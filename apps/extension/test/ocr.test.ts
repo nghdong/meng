@@ -8,7 +8,7 @@ import { joined, mergeRead, partial, seenOf, unseen } from '../src/content/parti
 import { lettersOf } from '../src/content/images.ts';
 import { INTENT_MS, OCR_TARGETS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
-import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
+import { FRAGMENTS, LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
 import type { OcrTarget, Reply } from '../src/protocol.ts';
 import { OCR_DAYS, OCR_GRACE_MS, OCR_LAYERS, OCR_PAGES, OCR_WORDS, cappedText, keepOcrLayer, ocrPagesAfter, pruneOcrLayers } from '../src/storage.ts';
 
@@ -249,4 +249,14 @@ test('Test 39: a reader document left from before the service worker stopped is 
   } finally {
     (globalThis as { chrome?: unknown }).chrome = saved;
   }
+});
+
+test('Test 39: a few stray fragments on a picture with no text count as nothing read', () => {
+  const crop = cropOf({ x: 0, y: 0, width: 400, height: 200 }, 1, { width: 1200, height: 800 })!;
+  const read = (...words: Array<[string, number]>): string[] => ocrTextOf([{ paragraphs: [{ lines: [{ bbox: { x0: 0, y0: 0, x1: 400, y1: 30 },
+    words: words.map(([text, confidence], at) => word(text, confidence, at * 40)) }] }] }], crop).flat().flatMap((line) => line.words.map((one) => one.text));
+  assert.deepEqual(read(['R', 72], ['Il', 68]), [], 'a frame of people: two junk fragments');
+  assert.deepEqual(read(['Hi', SURE_WORD + 4]), ['Hi'], 'a short word read surely stays');
+  assert.deepEqual(read(['R', 72], ['Il', 68], ['ok', 70], ['at', 71]), ['R', 'Il', 'ok', 'at'], `more than ${FRAGMENTS.words} words is text`);
+  assert.deepEqual(read(['Sale', 80]), ['Sale'], `a word of more than ${FRAGMENTS.letters} letters is text`);
 });

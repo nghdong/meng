@@ -1,9 +1,9 @@
 import type { PageStyle } from '@meng/ui/themes';
-import { PAGE_STYLE } from '@meng/ui/themes';
+import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import { floatOf, mount } from './float.ts';
-import { ours } from './images.ts';
+import { inPlayer, ours } from './images.ts';
 import type { ToneBox } from './tone.ts';
-import { styleBehind } from './tone.ts';
+import { toneBehind } from './tone.ts';
 
 /** What Meng shows on one image: reading it, its text ready to pick (`fresh`: just read, so its bar opens by itself for a moment), or a red dot on an image it
  *  can read, until a time or while the pointer is on the image. `rest` marks an image read only in part whose other part now shows: a red dot to read the rest
@@ -61,50 +61,86 @@ export interface ReadingUi {
 export const FRESH_MS = 2_600;
 const LEAVE_MS = 380;
 /** The M sits this far inside the top right corner of the image, the bar's edge 5 px from it: text in images starts at the top left, and the chim Lạc stands
- *  at the bottom left. Nothing of a frame sits outside its image, so no text of the page is covered. */
+ *  at the bottom left, or in a video player at the top left, off its controls. Nothing of a frame sits outside its image, so no text of the page is covered. */
 const PIN = 5;
 const TAB = 30;
 const CHIP = { width: 292, height: 150, gap: 14 };
 
-/** The page's rules cannot reach in here. `style` is what the page behind calls for: the day sheet, or the night one on a dark page. */
-const sheetOf = (style: PageStyle): string => `
-:host { all: initial; }
+type Spot = { left: number; top: number };
+type Box = { left: number; top: number; right: number; bottom: number };
+/** Room kept between the note and a red dot, so the dot's ring and its glow stay in sight. */
+const DOT_ROOM = 6;
+/** Where the note of `size` goes, inside a window of `view`: beside the pointer `at` (below and to its right, else to its left, else above), or, with no
+ *  pointer, in a corner of the window (top right first). The first of those places that covers none of the red `dots` wins: the note tells the reader to
+ *  press them. When every place covers one, the first place stays. */
+export function chipSpot(at: { x: number; y: number } | null, size: { width: number; height: number }, view: { width: number; height: number }, dots: Box[]): Spot {
+  const fit = (left: number, top: number): Spot => ({
+    left: Math.max(8, Math.min(left, view.width - size.width - 8)),
+    top: Math.max(8, Math.min(top, view.height - size.height - 8)),
+  });
+  const { gap } = CHIP;
+  const spots = at === null
+    ? [fit(view.width - size.width - 16, 16), fit(view.width - size.width - 16, view.height), fit(16, 16), fit(16, view.height)]
+    : [
+        fit(at.x + gap, at.y + gap + 4),
+        fit(at.x - gap - size.width, at.y + gap + 4),
+        fit(at.x + gap, at.y - gap - size.height),
+        fit(at.x - gap - size.width, at.y - gap - size.height),
+      ];
+  const covers = (spot: Spot): boolean => dots.some((dot) => dot.right + DOT_ROOM > spot.left && dot.left - DOT_ROOM < spot.left + size.width
+    && dot.bottom + DOT_ROOM > spot.top && dot.top - DOT_ROOM < spot.top + size.height);
+  return spots.find((spot) => !covers(spot)) ?? spots[0]!;
+}
+
+/** The colours a frame, a dot or the chim Lạc's words wear, as custom properties: the page's paper on the shadow root, and on each part that sits elsewhere
+ *  its own, as the card does: `NIGHT_STYLE` on a dark page (`.night`), the player's dark inside a video player (`.video`). Each bar, dot and note dresses on its
+ *  own, so a dark photo at the head of an article and a light figure in its text each get theirs. */
+export const wear = (style: PageStyle): string => [
+  `--bg: ${style.background}`, `--fg: ${style.foreground}`, `--line: ${style.border}`, `--hover: ${style.hover}`, `--muted: ${style.muted}`,
+  `--muted-hover: ${style.mutedHover}`, `--soft: ${style.mutedForeground}`, `--faint: ${style.faintForeground}`, `--shadow: ${style.shadow}`,
+  `--backdrop: ${style.backdrop}`,
+].join('; ');
+
+const SHEET = `
+:host { all: initial; ${wear(PAGE_STYLE)} }
+.night { ${wear(NIGHT_STYLE)} }
+.video { ${wear(VIDEO_STYLE)} }
 * { box-sizing: border-box; }
 button { all: unset; box-sizing: border-box; cursor: pointer; }
-button:focus-visible { outline: 2px solid ${style.foreground}; outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .ring { position: fixed; pointer-events: none; border-radius: 5px; box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(20, 20, 22, 0.62), 0 10px 30px rgba(20, 20, 22, 0.2);
   animation: meng-in 180ms ease-out; transition: box-shadow 220ms ease-out; }
 .ring.rest { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.92), 0 0 0 2px rgba(20, 20, 22, 0.3), 0 0 0 rgba(20, 20, 22, 0); }
-.tab, .label { position: fixed; translate: -100% 0; display: flex; flex-direction: row-reverse; align-items: center; height: ${TAB}px; border: 1px solid ${style.border};
-  border-radius: ${style.controlRadius}; background: ${style.background}; box-shadow: ${style.shadow}; color: ${style.foreground};
-  font: 500 13px/1 ${style.font}; white-space: nowrap; animation: meng-in 180ms ease-out; }
+.tab, .label { position: fixed; translate: -100% 0; display: flex; flex-direction: row-reverse; align-items: center; height: ${TAB}px; border: 1px solid var(--line);
+  border-radius: ${PAGE_STYLE.controlRadius}; background: var(--bg); box-shadow: var(--shadow); color: var(--fg);
+  backdrop-filter: var(--backdrop); font: 500 13px/1 ${PAGE_STYLE.font}; white-space: nowrap; animation: meng-in 180ms ease-out; }
 .tab { gap: 8px; padding: 0 5px 0 10px; }
 .label { gap: 7px; padding: 0 9px 0 11px; font-weight: 550; transition: background-color 160ms ease-out; }
-.label:hover { background: ${style.hover}; }
+.label:hover { background: var(--hover); }
 .tab.min, .label.min, .label.min:hover { width: ${TAB}px; padding: 0; gap: 0; justify-content: center; border-color: transparent; background: none; box-shadow: none; }
 .tab.min > :not(.m), .label.min > :not(.dot) { display: none; }
-.m { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: ${style.primary}; color: ${style.primaryForeground};
-  font: 800 10px/1 ${style.font}; }
+.m { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: ${PAGE_STYLE.primary}; color: ${PAGE_STYLE.primaryForeground};
+  font: 800 10px/1 ${PAGE_STYLE.font}; }
 .tab.min .m { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); }
 .tab.busy .m { animation: meng-busy 1s ease-in-out infinite; }
 .tab b { font-weight: 650; }
-.tab .mu { color: ${style.faintForeground}; font-weight: 500; }
-.x { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: 6px; background: ${style.muted};
-  font: 550 12px/1 ${style.font}; transition: background-color 160ms ease-out; }
-.x:hover { background: ${style.mutedHover}; }
-.kc { padding: 0 4px; border: 1px solid ${style.border}; border-radius: 4px; background: ${style.background}; font: 550 10px/13px ${style.font}; }
-.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: ${style.primary}; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(20, 20, 22, 0.12); }
+.tab .mu { color: var(--faint); font-weight: 500; }
+.x { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--muted);
+  font: 550 12px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
+.x:hover { background: var(--muted-hover); }
+.kc { padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font: 550 10px/13px ${PAGE_STYLE.font}; }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(20, 20, 22, 0.12); }
 .label.min .dot { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); animation: meng-pulse 1.1s ease-out 2; }
-.chip { position: fixed; width: ${CHIP.width}px; padding: 10px 12px 11px; border: 1px solid ${style.border}; border-radius: 10px; background: ${style.background};
-  box-shadow: ${style.shadow}; color: ${style.foreground}; font: 13.5px/19px ${style.font}; animation: meng-up 180ms ease-out; }
+.chip { position: fixed; width: ${CHIP.width}px; padding: 10px 12px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  box-shadow: var(--shadow); color: var(--fg); font: 13.5px/19px ${PAGE_STYLE.font}; animation: meng-up 180ms ease-out; }
 .chip b { display: block; font-weight: 650; }
-.chip span { color: ${style.mutedForeground}; }
-.chip button { display: inline-flex; align-items: center; height: 28px; margin-top: 8px; padding: 0 11px; border-radius: ${style.controlRadius}; background: ${style.muted};
-  font: 550 13px/1 ${style.font}; transition: background-color 160ms ease-out; }
-.chip button:hover { background: ${style.mutedHover}; }
-.ack { position: fixed; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: ${style.primary}; box-shadow: 0 0 0 1.5px #fff;
+.chip span { color: var(--soft); }
+.chip button { display: inline-flex; align-items: center; height: 28px; margin-top: 8px; padding: 0 11px; border-radius: ${PAGE_STYLE.controlRadius}; background: var(--muted);
+  font: 550 13px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
+.chip button:hover { background: var(--muted-hover); }
+.ack { position: fixed; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff;
   pointer-events: none; animation: meng-ackout 800ms ease-out forwards; }
-.ack::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid ${style.primary}; animation: meng-ring 650ms ease-out forwards; }
+.ack::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid ${PAGE_STYLE.primary}; animation: meng-ring 650ms ease-out forwards; }
 [hidden] { display: none !important; }
 @keyframes meng-in { from { opacity: 0; } }
 @keyframes meng-up { from { opacity: 0; translate: 0 4px; } }
@@ -125,7 +161,7 @@ const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'point
 
 interface Item {
   image: Element; mark: Mark; ring: HTMLDivElement | null; tab: HTMLDivElement | null; label: HTMLButtonElement | null; openUntil: number; over: boolean;
-  leaving: ReturnType<typeof setTimeout> | null; covered: boolean;
+  leaving: ReturnType<typeof setTimeout> | null; covered: boolean; night: boolean;
 }
 
 /** The reading frames, red dots and notes Meng draws over images, in a closed shadow root of their own: a ring around each image Meng reads, with one red M
@@ -136,17 +172,11 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
   holder.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483647; display: block;';
   const root = holder.attachShadow({ mode: 'closed' });
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(sheetOf(PAGE_STYLE));
+  sheet.replaceSync(SHEET);
   root.adoptedStyleSheets = [sheet];
   /** A frame and a note are guests on the page, so they dress for it when they come: dark on a dark page. They sit on a picture, which Meng does not read,
    *  so mostly the colour of the page's text decides. */
-  let worn: PageStyle = PAGE_STYLE;
-  const dress = (box: ToneBox, near: Element | null): void => {
-    const next = styleBehind(box, near);
-    if (next === worn) return;
-    worn = next;
-    sheet.replaceSync(sheetOf(worn));
-  };
+  const dark = (box: ToneBox, near: Element | null): boolean => toneBehind(box, near).tone === 'dark';
   const actions = new WeakMap<Element, () => void>();
   // Meng's own presses stop at the window, before any listener of the page, even one that listens while the press goes down: a click runs its button here.
   for (const type of STOPPED) {
@@ -162,14 +192,15 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
   }
   const items = new Map<Element, Item>();
   let chip: { element: HTMLDivElement; at: { x: number; y: number } | null; timer: ReturnType<typeof setTimeout> } | null = null;
-  /** The note sits beside the pointer, inside the window, which shrinks when the side panel opens. */
+  /** The note sits beside the pointer, inside the window, which shrinks when the side panel opens, and off the red dots it speaks of (`chipSpot`). */
   const placeChip = (): void => {
     if (chip === null) return;
     const { at, element } = chip;
-    const width = document.documentElement.clientWidth || innerWidth;
-    const x = at === null ? width - CHIP.width - 16 : Math.min(Math.max(at.x + CHIP.gap, 8), width - CHIP.width - 8);
-    const y = at === null ? 16 : Math.min(Math.max(at.y + CHIP.gap + 4, 8), innerHeight - CHIP.height);
-    Object.assign(element.style, { left: `${Math.max(8, x)}px`, top: `${y}px` });
+    const view = { width: document.documentElement.clientWidth || innerWidth, height: innerHeight };
+    const size = { width: element.offsetWidth || CHIP.width, height: element.offsetHeight || CHIP.height };
+    const dots = [...items.values()].flatMap((item) => (item.mark.kind === 'dot' && item.label !== null ? [item.label.getBoundingClientRect()] : []));
+    const spot = chipSpot(at, size, view, dots);
+    Object.assign(element.style, { left: `${spot.left}px`, top: `${spot.top}px` });
   };
   let pointer: { x: number; y: number } | null = null;
 
@@ -240,7 +271,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
         root.append(item.tab);
       }
       const open = item.over || Date.now() < item.openUntil;
-      item.tab.className = `tab${open ? '' : ' min'}${mark.kind === 'reading' ? ' busy' : ''}`;
+      item.tab.className = `tab${open ? '' : ' min'}${mark.kind === 'reading' ? ' busy' : ''}${inPlayer(image) ? ' video' : item.night ? ' night' : ''}`;
       const m = document.createElement('span');
       m.className = 'm';
       m.textContent = 'M';
@@ -290,7 +321,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       root.append(label);
     }
     const text = rest ? t.readRest : t.readThis;
-    item.label.className = `label${!rest && item.over ? '' : ' min'}`;
+    item.label.className = `label${!rest && item.over ? '' : ' min'}${inPlayer(item.image) ? ' video' : item.night ? ' night' : ''}`;
     item.label.setAttribute('aria-label', text);
     const dot = document.createElement('span');
     dot.className = 'dot';
@@ -403,8 +434,9 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
         return;
       }
       show(image);
-      if (item === undefined) dress(image.getBoundingClientRect(), image);
-      const next: Item = item ?? { image, mark, ring: null, tab: null, label: null, openUntil: 0, over: false, leaving: null, covered: false };
+      const next: Item = item ?? {
+        image, mark, ring: null, tab: null, label: null, openUntil: 0, over: false, leaving: null, covered: false, night: dark(image.getBoundingClientRect(), image),
+      };
       next.mark = mark;
       if (mark.kind === 'ready' && mark.fresh) next.openUntil = Date.now() + FRESH_MS;
       if (mark.kind === 'reading') next.openUntil = 0;
@@ -440,7 +472,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       root.append(element);
       chip = { element, at, timer: setTimeout(hideChip, ms) };
       placeChip();
-      dress(element.getBoundingClientRect(), at === null ? null : document.elementFromPoint(at.x, at.y));
+      element.classList.toggle('night', dark(element.getBoundingClientRect(), at === null ? null : document.elementFromPoint(at.x, at.y)));
       tick();
     },
     quiet() {
