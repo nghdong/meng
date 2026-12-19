@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ActName, ActSpec, Stage, VoiceName } from '../src/content/stage.ts';
+import { ACTS, TIERS, VOICES, createStage } from '../src/content/stage.ts';
+
+/** A stage with every declared act and voice joined as a plain flag, and one host menu in the seat of the player's menu, as YouTube's ⚙ menu is. */
+function rig(): { stage: Stage; shown: Set<string>; press(name: ActName): void; hostOpens(): void } {
+  const stage = createStage();
+  const shown = new Set<string>();
+  for (const name of Object.keys(ACTS) as ActName[]) stage.join(name, { open: () => shown.has(name), close: () => { shown.delete(name); } });
+  for (const name of VOICES) stage.voice(name, { open: () => shown.has(`voice:${name}`), close: () => { shown.delete(`voice:${name}`); } });
+  stage.host('page', { seat: 'player-menu', open: () => shown.has('host'), close: () => { shown.delete('host'); } });
+  return {
+    stage,
+    shown,
+    press(name) {
+      stage.opening(name);
+      shown.add(name);
+    },
+    hostOpens() {
+      shown.add('host');
+      stage.hostOpened();
+    },
+  };
+}
+const NAMES = Object.keys(ACTS) as ActName[];
+const LAYERS = NAMES.filter((name) => ACTS[name].tier !== 'ink');
+const rank = (name: ActName): number => TIERS.indexOf(ACTS[name].tier);
+const spec = (name: ActName): ActSpec => ACTS[name];
+const pairs = LAYERS.flatMap((first) => LAYERS.filter((second) => second !== first).map((second) => [first, second] as const));
+
+test('every act declares a known tier and seat, and acts that share a seat give way to each other or hold what they hold', () => {
+  for (const name of NAMES) assert.ok(TIERS.includes(spec(name).tier), name);
+  for (const [a, b] of pairs) {
+    if (spec(a).seat !== spec(b).seat) continue;
+    assert.ok(spec(a).holds === true || spec(b).holds === true || spec(a).tier === spec(b).tier, `${a} and ${b} share the seat ${spec(a).seat}`);
+  }
+});
+
+test('pair matrix: an act that opens closes every other act, save one that holds over acts of its tier and below', () => {
+  for (const [first, second] of pairs) {
+    const { stage, shown, press } = rig();
+    press(first);
+    press(second);
+    assert.ok(shown.has(second), `${second} opened after ${first}`);
+    const stays = spec(first).holds === true && rank(first) >= rank(second);
+    assert.equal(shown.has(first), stays, `${first} ${stays ? 'stays under' : 'gives way to'} ${second}`);
+    // Two acts show together only when the older one holds, as a reading frame under the card of a word read in it.
+    const open = stage.open();
+    for (const one of open) for (const other of open) if (one !== other && spec(one).seat === spec(other).seat) assert.ok(spec(one).holds === true || spec(other).holds === true, `${one} and ${other} in one seat`);
+  }
+});
+
+test('pair matrix: nothing appears by itself over an act of a higher tier that does not hold, or while the host has a menu open', () => {
+  for (const [first, second] of pairs) {
+    const { stage, press } = rig();
+    press(first);
+    assert.equal(stage.may(second), rank(second) >= rank(first) || spec(first).holds === true, `${second} by itself with ${first} open`);
+  }
+  for (const name of LAYERS) {
+    const { stage, hostOpens } = rig();
+    hostOpens();
+    assert.equal(stage.may(name), false, `${name} by itself with the host's menu open`);
+  }
+  for (const name of NAMES.filter((one) => ACTS[one].tier === 'ink')) assert.equal(rig().stage.may(name), true, `${name} is ink, part of the text`);
+});
+
+test('the host comes first: its menu closes every act of Meng\'s, and a board in the seat of that menu closes it', () => {
+  for (const name of LAYERS) {
+    const { shown, press, hostOpens } = rig();
+    press(name);
+    hostOpens();
+    assert.equal(shown.has(name), false, `${name} gives way to the host's menu`);
+  }
+  for (const name of LAYERS) {
+    const { shown, press } = rig();
+    shown.add('host');
+    press(name);
+    assert.equal(shown.has('host'), spec(name).seat !== 'player-menu', `${name} ${spec(name).seat === 'player-menu' ? 'takes' : 'leaves'} the host's menu`);
+  }
+});
+
+test('Esc closes one answer or board at a time, the highest tier first and then the newest, and leaves invitations to the page', () => {
+  for (const [first, second] of pairs) {
+    const { stage, shown, press } = rig();
+    press(first);
+    press(second);
+    const before = stage.open();
+    const closable = before.filter((name) => rank(name) > TIERS.indexOf('invite'));
+    for (const expected of closable) {
+      assert.equal(stage.escape(), true, `Esc with ${expected} open`);
+      assert.equal(shown.has(expected), false, `${expected} closed by Esc (${first}, then ${second})`);
+      assert.equal(stage.open().length, before.length - closable.indexOf(expected) - 1, 'one layer per Esc');
+    }
+    assert.equal(stage.escape(), false, `nothing more for Esc after ${first} and ${second}`);
+  }
+  // A card opened over a reading frame closes first.
+  const { stage, press } = rig();
+  press('frame');
+  press('card');
+  assert.deepEqual(stage.open(), ['card', 'frame']);
+});
+
+test('one voice at a time: a notice takes the place of the one before', () => {
+  for (const speaker of VOICES) {
+    const { stage, shown } = rig();
+    for (const other of VOICES) shown.add(`voice:${other}`);
+    stage.saying(speaker);
+    shown.add(`voice:${speaker}`);
+    assert.deepEqual([...shown].filter((name) => name.startsWith('voice:')), [`voice:${speaker}`], speaker);
+  }
+});
+
+test('a part that throws, as a script of an extension reloaded under the page, counts as closed and stops nothing else', () => {
+  const stage = createStage();
+  let card = true;
+  stage.join('videoPanel', { open: () => { throw new Error('reloaded'); }, close: () => {} });
+  stage.join('card', { open: () => card, close: () => { card = false; } });
+  assert.equal(stage.may('card'), true);
+  stage.opening('mDot');
+  assert.equal(card, false);
+  const voices: VoiceName[] = [];
+  stage.voice('pill', { open: () => true, close: () => { throw new Error('reloaded'); } });
+  stage.voice('bird', { open: () => true, close: () => { voices.push('bird'); } });
+  stage.saying('toast');
+  assert.deepEqual(voices, ['bird']);
+});

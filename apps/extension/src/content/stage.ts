@@ -1,0 +1,146 @@
+/** Meng is a guest on someone else's page (Đông, 19/12/2026, canvas "Meng làm khách trên trang"). Everything Meng draws on a page is one act of this stage,
+ *  declared below with its tier and its seat, and the stage alone decides which acts may show together. It holds no element and listens to no event: each
+ *  surface tells it what it opens, and the stage closes what must give way. It lives on the global object of the extension's isolated world, so `content.js`,
+ *  `layers.js` and `youtube.js`, three files of one page, share one stage.
+ *
+ *  Four tiers, from the bottom: ink (underlines, subtitles), which is part of the text and never gives way; invitations (the M dot, a red dot on an image);
+ *  answers (the lookup card, the reading frame of an image); boards (Meng's panel on a player). Above them, one voice for every notice. The six rules:
+ *  1. The host comes first: a menu of the page's own that opens closes every act of Meng's but ink, and a board that opens where the host's menu sits closes
+ *     that menu.
+ *  2. One act at a time: an act that opens closes every other act but ink, save an act that holds (the reading frame), which stays under the acts of its
+ *     tier and below that open over it.
+ *  3. Nothing shows by itself on what is not Meng's: an act that would appear without a press (the hover card, a red dot under the pointer, the M dot of a
+ *     selection) asks `may` first, which says no while a host menu or an act of a higher tier is open, save an act that holds.
+ *  4. One act per seat, which rule 2 keeps. An act that holds keeps only what it holds: a reading frame holds its own image, and a red dot goes on another
+ *     one, since an image shows one mark of Meng's at a time (`ReadingUi.set`).
+ *  5. One way out: Esc closes the top answer or board only, the highest tier first and then the newest, and reaches the page only when Meng has none open.
+ *     An invitation does not hold an Esc back: it goes with the next press, and the page's own Esc (its lightbox) must still work.
+ *  6. A new feature declares its act in `ACTS` before it can join, and the pair test (`stage.test.ts`) opens every pair. */
+
+export const TIERS = ['ink', 'invite', 'answer', 'board'] as const;
+export type Tier = typeof TIERS[number];
+export interface ActSpec {
+  tier: Tier;
+  /** Where the act shows. Two acts of one seat never show together. */
+  seat: 'text' | 'player-foot' | 'selection' | 'image' | 'word' | 'player-menu';
+  /** An act that stays open under acts of its tier and below that open over it: the reading frame keeps its image while the reader looks its words up. */
+  holds?: true;
+}
+/** Every act Meng draws on a page. */
+export const ACTS = {
+  marks: { tier: 'ink', seat: 'text' },
+  subtitles: { tier: 'ink', seat: 'player-foot' },
+  mDot: { tier: 'invite', seat: 'selection' },
+  imageDot: { tier: 'invite', seat: 'image' },
+  card: { tier: 'answer', seat: 'word' },
+  frame: { tier: 'answer', seat: 'image', holds: true },
+  videoPanel: { tier: 'board', seat: 'player-menu' },
+} as const satisfies Record<string, ActSpec>;
+export type ActName = keyof typeof ACTS;
+/** Every way Meng says something on a page. One speaks at a time: a new notice takes the place of the one before. */
+export const VOICES = ['bird', 'toast', 'chip', 'pill'] as const;
+export type VoiceName = typeof VOICES[number];
+
+/** What a surface lends the stage: whether its act shows now, and how to close it. `close` is called only while `open` says true. */
+export interface Part { open(): boolean; close(): void }
+/** A menu or a dialog of the page's own, where the page has one Meng knows of (YouTube's ⚙ menu). */
+export interface HostPart extends Part { seat: ActSpec['seat'] }
+
+export interface Stage {
+  /** A surface takes the part of a declared act. A later call for the same act replaces the part, as a page moves to another video. */
+  join(name: ActName, part: Part): void;
+  /** A surface speaks with one of the voices. */
+  voice(name: VoiceName, part: Part): void;
+  /** The page's own menus that Meng knows of, by the script that knows them. A later call with the same name replaces the part. */
+  host(name: string, part: HostPart): void;
+  /** An act opens on a press of the reader's: what must give way closes first (rules 1, 2 and 4). */
+  opening(name: ActName): void;
+  /** A menu of the host's opened: every act of Meng's but ink closes (rule 1). */
+  hostOpened(): void;
+  /** Whether an act may appear by itself, with no press of the reader's (rule 3). */
+  may(name: ActName): boolean;
+  /** Esc: closes the top answer or board (rule 5). The answer is whether one was open. */
+  escape(): boolean;
+  /** A voice is about to speak: the others fall silent. */
+  saying(name: VoiceName): void;
+  /** The acts open now, the top one first, for tests and for the order of Esc. */
+  open(): ActName[];
+}
+
+const rank = (name: ActName): number => TIERS.indexOf(ACTS[name].tier);
+
+export function createStage(): Stage {
+  const parts = new Map<ActName, Part>();
+  const voices = new Map<VoiceName, Part>();
+  const hosts = new Map<string, HostPart>();
+  /** When each act last opened, to tell the newest of a tier. */
+  const opened = new Map<ActName, number>();
+  let clock = 0;
+  const isOpen = (name: ActName): boolean => {
+    try {
+      return parts.get(name)?.open() ?? false;
+    } catch {
+      return false;
+    }
+  };
+  const shut = (part: Part): void => {
+    try {
+      if (part.open()) part.close();
+    } catch {}
+  };
+  const open = (): ActName[] => [...parts.keys()].filter((name) => ACTS[name].tier !== 'ink' && isOpen(name))
+    .sort((a, b) => rank(b) - rank(a) || (opened.get(b) ?? 0) - (opened.get(a) ?? 0));
+  const hostOpen = (): boolean => [...hosts.values()].some((host) => {
+    try {
+      return host.open();
+    } catch {
+      return false;
+    }
+  });
+  return {
+    join(name, part) {
+      parts.set(name, part);
+    },
+    voice(name, part) {
+      voices.set(name, part);
+    },
+    host(name, part) {
+      hosts.set(name, part);
+    },
+    opening(name) {
+      const act = ACTS[name];
+      if (act.tier === 'ink') return;
+      opened.set(name, ++clock);
+      for (const other of open()) {
+        if (other === name) continue;
+        const spec: ActSpec = ACTS[other];
+        if (spec.holds === true && rank(other) >= rank(name)) continue;
+        shut(parts.get(other)!);
+      }
+      for (const host of hosts.values()) if (host.seat === act.seat) shut(host);
+    },
+    hostOpened() {
+      for (const name of open()) shut(parts.get(name)!);
+    },
+    may(name) {
+      if (ACTS[name].tier === 'ink') return true;
+      if (hostOpen()) return false;
+      // An act that holds lets acts of its tier and below show over it: the M dot of a word picked in a reading frame, the card of a word read there.
+      return !open().some((other) => other !== name && rank(other) > rank(name) && (ACTS[other] as ActSpec).holds !== true);
+    },
+    escape() {
+      const top = open().find((name) => rank(name) > TIERS.indexOf('invite'));
+      if (top === undefined) return false;
+      shut(parts.get(top)!);
+      return true;
+    },
+    saying(name) {
+      for (const [other, part] of voices) if (other !== name) shut(part);
+    },
+    open,
+  };
+}
+
+const KEY = '__mengStage';
+/** The page's one stage, made by the first script of the page that asks for it. */
+export const stageOf = (): Stage => ((globalThis as unknown as Record<string, Stage | undefined>)[KEY] ??= createStage());
