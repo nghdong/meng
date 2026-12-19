@@ -158,8 +158,10 @@ export interface PageStyle {
   hint: string;
 }
 
+/** The font of everything Meng draws on someone's page: the system's own, since a page's fonts are not Meng's to load. */
+export const PAGE_FONT = 'system-ui, sans-serif';
 export const PAGE_STYLE: PageStyle = {
-  font: 'system-ui, sans-serif',
+  font: PAGE_FONT,
   headwordFont: 'ui-serif, serif',
   radius: '12px',
   controlRadius: '8px',

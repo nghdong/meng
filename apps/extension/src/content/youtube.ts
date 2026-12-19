@@ -1,7 +1,7 @@
 import type { Locale } from '@meng/ui/i18n';
 import { translator } from '@meng/ui/i18n';
 import { VIDEO_ICONS, iconSvg } from '@meng/ui/icons';
-import { PAGE_STYLE } from '@meng/ui/themes';
+import { MENG_COLORS, PAGE_FONT } from '@meng/ui/themes';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, Reply, VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
 import { VIDEO_SIZES, videoPrefsOf } from '../protocol.ts';
 import type { CaptionEvent, Sentence, Timed, TrackList, Unit } from './captions.ts';
@@ -40,7 +40,7 @@ const PAGE_CSS = `
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
 .meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
   max-width: var(--meng-yt-max, 94%); translate: var(--meng-yt-dx, 0px) var(--meng-yt-dy, 0px); transition: translate .25s cubic-bezier(.2, .8, .2, 1);
-  box-sizing: border-box; padding: .2em .6em .28em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #fff; font: 500 1em/1.32 ${PAGE_STYLE.font}; letter-spacing: 0;
+  box-sizing: border-box; padding: .2em .6em .28em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #fff; font: 500 1em/1.32 ${PAGE_FONT}; letter-spacing: 0;
   text-align: center; text-shadow: var(--meng-yt-shadow, none); pointer-events: auto; cursor: pointer; user-select: text; -webkit-user-select: text; }
 .meng-yt-box[hidden] { display: none; }
 .meng-yt-box.meng-yt-dragging { transition: none; cursor: grabbing; }
@@ -76,7 +76,7 @@ const PAGE_CSS = `
 .ytp-big-mode .meng-yt-m svg { width: 32px !important; height: 32px !important; }
 .meng-yt-m .meng-yt-f { fill: none; stroke: #fff; stroke-width: 1.8; }
 .meng-yt-m .meng-yt-g { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.meng-yt-m-on .meng-yt-f { fill: ${PAGE_STYLE.primary}; stroke: ${PAGE_STYLE.primary}; }
+.meng-yt-m-on .meng-yt-f { fill: ${MENG_COLORS.redDeep}; stroke: ${MENG_COLORS.redDeep}; }
 .meng-yt-m-busy svg { animation: meng-yt-pulse .8s ease-in-out infinite alternate; }
 .meng-yt-m-none { opacity: .4; }
 @keyframes meng-yt-pulse { from { opacity: .3; } to { opacity: 1; } }
@@ -98,12 +98,12 @@ svg { display: block; width: 16px; height: 16px; }
 /** Lucide's grip-vertical: six dots. */
 const GRIP_ICON: Parameters<typeof iconSvg>[0] = [5, 12, 19].flatMap((cy) => [9, 15].map((cx): [string, Record<string, string>] => ['circle', { cx: String(cx), cy: String(cy), r: '1' }]));
 const VIETNAMESE_CSS = `
-.frame { padding: .15em .6em .2em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_STYLE.font}; text-align: center;
+.frame { padding: .15em .6em .2em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_FONT}; text-align: center;
   text-shadow: var(--meng-yt-shadow, none); cursor: default; user-select: none; }
 .text { text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .whole .text { display: block; }
 `;
-const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba(8, 8, 8, .85); color: #fff; font: 500 13px/1.4 ${PAGE_STYLE.font}; text-align: center; text-wrap: balance; }`;
+const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba(8, 8, 8, .85); color: #fff; font: 500 13px/1.4 ${PAGE_FONT}; text-align: center; text-wrap: balance; }`;
 const WORD = /[\p{L}\p{M}\p{N}'’-]/u;
 /** Past this length a lookup is a passage, at a passage's price (`deriveKeys`): of a longer chain of words joined by hyphens, a click takes the one link under the pointer. */
 const WORD_MAX = 40;
