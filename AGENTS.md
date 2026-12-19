@@ -22,7 +22,7 @@ When you add a component:
 
 ## The Meng 2 look
 
-Every screen of the extension and the webapp is the Product surface of the Meng 2 design system: calm, on warm paper. The tokens are on `:root` in `globals.css` (`bg-paper`, `bg-sunk`, `bg-cream`, `border-hair`, `text-ink-soft`, `shadow-float` and so on, next to shadcn's names).
+Every screen of the extension and the webapp is the Product surface of the Meng 2 design system: calm, on a white-grey ground (charcoal by night). The tokens are on `:root` in `globals.css` (`bg-paper`, `bg-sunk`, `bg-cream`, `border-hair`, `text-ink-soft`, `shadow-float` and so on, next to shadcn's names).
 
 Meng is a guest, so it dresses as its host does. The four pages in Chrome's frame (side panel, options, quick lookup, report) carry `data-meng-scheme="auto"` on `<html>` and follow Chrome's Light or Dark: when Chrome is dark the same token names take their night values (`MENG_NIGHT`), warm like the paper, not Chrome's grey. Meng PDF, the webapp and the landing page are Meng's own house and stay as by day. What the content script draws on a page follows that page (`toneBehind`), not Chrome.
 

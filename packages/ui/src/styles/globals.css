@@ -141,19 +141,19 @@
 
 :root {
   color-scheme: light;
-  --paper: #f3eee6;
+  --paper: #f6f5f4;
   --surface: #ffffff;
-  --cream: #fdf4db;
-  --cream-line: #f0dfa8;
-  --sunk: #ece4d6;
-  --sunk-hover: #e3d9c9;
-  --sunk-press: #d9cdba;
+  --cream: #f3f2f0;
+  --cream-line: #e0dfde;
+  --sunk: #ededeb;
+  --sunk-hover: #e6e5e3;
+  --sunk-press: #dedddb;
   --ink: #1f0b05;
-  --ink-soft: #5c3a2a;
-  --ink-muted: #6f6154;
-  --hair: #e4dacb;
-  --hair-soft: #eee7dc;
-  --field-line: #958470;
+  --ink-soft: #4b413c;
+  --ink-muted: #656361;
+  --hair: #e7e6e4;
+  --hair-soft: #f0efed;
+  --field-line: #888785;
   --red: #e03523;
   --red-deep: #c62a1a;
   --red-press: #a3200f;
@@ -171,8 +171,8 @@
   --red-line: #efb7a8;
   --primary-active: #a3200f;
   --on-yellow: #1f0b05;
-  --line: #d8c9b0;
-  --well: #faf7f1;
+  --line: #dbdad8;
+  --well: #fbfaf9;
   /* A white button on a tinted notice, under the pointer. */
   --surface-hover: #fff7f4;
   /* A selection as a web page shows it, in the picture of one. */
@@ -252,19 +252,19 @@
 @media (prefers-color-scheme: dark) {
   :root[data-meng-scheme="auto"] {
     color-scheme: dark;
-    --paper: #19130f;
-    --surface: #221b16;
-    --cream: #312517;
-    --cream-line: #4f3c24;
-    --sunk: #352c25;
-    --sunk-hover: #40352e;
-    --sunk-press: #4c3f37;
+    --paper: #151413;
+    --surface: #1e1c1b;
+    --cream: #282726;
+    --cream-line: #41403e;
+    --sunk: #2f2e2c;
+    --sunk-hover: #393736;
+    --sunk-press: #434241;
     --ink: #f0e8de;
-    --ink-soft: #ccbaaa;
-    --ink-muted: #a99888;
-    --hair: #3c322b;
-    --hair-soft: #312823;
-    --field-line: #8d7d6d;
+    --ink-soft: #c2bcb8;
+    --ink-muted: #9f9a96;
+    --hair: #353433;
+    --hair-soft: #2b2a29;
+    --field-line: #81807e;
     --red-press: #fa8978;
     --red-soft: #461d17;
     --jade: #84d1af;
@@ -274,9 +274,9 @@
     --bronze: #e3ac64;
     --red-ink: #fa8978;
     --red-line: #7d372d;
-    --line: #5a4d42;
-    --well: #1e1713;
-    --surface-hover: #2d241e;
+    --line: #514f4e;
+    --well: #1a1817;
+    --surface-hover: #272625;
     --sel: rgba(120, 170, 245, 0.38);
     --note: #3a2b11;
     --note-line: #5f4920;
@@ -285,7 +285,7 @@
     --on-pick: var(--on-yellow);
     --flash: color-mix(in srgb, var(--yellow) 34%, transparent);
     --selection: color-mix(in srgb, var(--yellow) 30%, transparent);
-    --raised: #56483e;
+    --raised: #4c4b49;
     --scrim: rgba(0, 0, 0, 0.56);
     /* A shadow hardly shows on a dark page, so what floats also gets a faint light edge. */
     --float: 0 0 0 1px rgba(255, 244, 230, 0.06), 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px rgba(0, 0, 0, 0.5);

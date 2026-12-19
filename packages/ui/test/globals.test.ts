@@ -86,12 +86,12 @@ test('every pair of text and background the pages use reads well, by day and by 
   assert.ok(luminance(raised) > luminance(MENG_NIGHT.sunk), 'by night what is raised is lighter than its track');
 });
 
-test('by night the layers still read as layers, and stay warm', () => {
+test('by night the layers still read as layers, and keep a trace of warmth', () => {
   assert.ok(contrast(MENG_NIGHT.surface, MENG_NIGHT.paper) >= 1.05);
   assert.ok(contrast(MENG_NIGHT.sunk, MENG_NIGHT.surface) >= 1.15);
   for (const name of ['paper', 'surface', 'sunk', 'hair', 'ink'] as const) {
     const [r, g, b] = [1, 3, 5].map((at) => parseInt(MENG_NIGHT[name].slice(at, at + 2), 16)) as [number, number, number];
-    assert.ok(r > g && g > b, `${name} leans to the brown of the paper, not to Chrome's grey`);
+    assert.ok(r > g && g > b, `${name} keeps a trace of warmth for Meng's brown ink, not Chrome's blue grey`);
   }
 });
 
