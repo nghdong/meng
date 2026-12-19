@@ -66,6 +66,32 @@ const PIN = 5;
 const TAB = 30;
 const CHIP = { width: 292, height: 150, gap: 14 };
 
+type Spot = { left: number; top: number };
+type Box = { left: number; top: number; right: number; bottom: number };
+/** Room kept between the note and a red dot, so the dot's ring and its glow stay in sight. */
+const DOT_ROOM = 6;
+/** Where the note of `size` goes, inside a window of `view`: beside the pointer `at` (below and to its right, else to its left, else above), or, with no
+ *  pointer, in a corner of the window (top right first). The first of those places that covers none of the red `dots` wins: the note tells the reader to
+ *  press them. When every place covers one, the first place stays. */
+export function chipSpot(at: { x: number; y: number } | null, size: { width: number; height: number }, view: { width: number; height: number }, dots: Box[]): Spot {
+  const fit = (left: number, top: number): Spot => ({
+    left: Math.max(8, Math.min(left, view.width - size.width - 8)),
+    top: Math.max(8, Math.min(top, view.height - size.height - 8)),
+  });
+  const { gap } = CHIP;
+  const spots = at === null
+    ? [fit(view.width - size.width - 16, 16), fit(view.width - size.width - 16, view.height), fit(16, 16), fit(16, view.height)]
+    : [
+        fit(at.x + gap, at.y + gap + 4),
+        fit(at.x - gap - size.width, at.y + gap + 4),
+        fit(at.x + gap, at.y - gap - size.height),
+        fit(at.x - gap - size.width, at.y - gap - size.height),
+      ];
+  const covers = (spot: Spot): boolean => dots.some((dot) => dot.right + DOT_ROOM > spot.left && dot.left - DOT_ROOM < spot.left + size.width
+    && dot.bottom + DOT_ROOM > spot.top && dot.top - DOT_ROOM < spot.top + size.height);
+  return spots.find((spot) => !covers(spot)) ?? spots[0]!;
+}
+
 /** The page's rules cannot reach in here. `style` is what the page behind calls for: the day sheet, or the night one on a dark page. */
 const sheetOf = (style: PageStyle): string => `
 :host { all: initial; }
@@ -162,14 +188,15 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
   }
   const items = new Map<Element, Item>();
   let chip: { element: HTMLDivElement; at: { x: number; y: number } | null; timer: ReturnType<typeof setTimeout> } | null = null;
-  /** The note sits beside the pointer, inside the window, which shrinks when the side panel opens. */
+  /** The note sits beside the pointer, inside the window, which shrinks when the side panel opens, and off the red dots it speaks of (`chipSpot`). */
   const placeChip = (): void => {
     if (chip === null) return;
     const { at, element } = chip;
-    const width = document.documentElement.clientWidth || innerWidth;
-    const x = at === null ? width - CHIP.width - 16 : Math.min(Math.max(at.x + CHIP.gap, 8), width - CHIP.width - 8);
-    const y = at === null ? 16 : Math.min(Math.max(at.y + CHIP.gap + 4, 8), innerHeight - CHIP.height);
-    Object.assign(element.style, { left: `${Math.max(8, x)}px`, top: `${y}px` });
+    const view = { width: document.documentElement.clientWidth || innerWidth, height: innerHeight };
+    const size = { width: element.offsetWidth || CHIP.width, height: element.offsetHeight || CHIP.height };
+    const dots = [...items.values()].flatMap((item) => (item.mark.kind === 'dot' && item.label !== null ? [item.label.getBoundingClientRect()] : []));
+    const spot = chipSpot(at, size, view, dots);
+    Object.assign(element.style, { left: `${spot.left}px`, top: `${spot.top}px` });
   };
   let pointer: { x: number; y: number } | null = null;
 
