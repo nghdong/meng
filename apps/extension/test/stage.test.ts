@@ -285,3 +285,15 @@ test('inside a video player the reading frame and the chim Lac wear the player\'
     assert.doesNotMatch(code, /PAGE_STYLE\.(background|foreground|border|muted|mutedHover|mutedForeground|faintForeground|hover|shadow)\b/, `${file} paints a colour the player cannot change`);
   }
 });
+
+test('every holder that can float into the top layer draws no box of its own there', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const dir = new URL('../src/content/', import.meta.url);
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('.ts') && name !== 'float.ts')) {
+    const code = readFileSync(new URL(file, dir), 'utf8');
+    if (!/\bmount\(/.test(code)) continue;
+    const holders = code.match(/createElement\(('meng-root'|ROOT)\)/g)?.length ?? 0;
+    const reset = code.match(/style\.cssText = 'all: initial;[^']*width: 0; height: 0;/g)?.length ?? 0;
+    assert.ok(reset >= holders, `${file}: a holder that mount() may make a popover keeps the browser's popover box, a bordered square at the middle of the window`);
+  }
+});
