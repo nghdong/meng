@@ -25,23 +25,24 @@ const breaksMidway: Script = async function* () {
   throw new ProviderError('provider_unavailable', true, 'cut');
 };
 
-function lane(order: ProviderId[], scripts: Partial<Record<ProviderId, Script>>, keys: Partial<Record<ProviderId, string>>) {
+/** An entry of `order` that is a bare provider is a key saved when there was one per provider, so its id is the provider. A script under a key's own text answers for that key alone. */
+function lane(order: Array<ProviderId | ByokChoice>, scripts: Partial<Record<string, Script>>, keys: Partial<Record<string, string>>) {
   const calls: Array<{ provider: ProviderId; apiKey: string }> = [];
   const adapter = (base: ProviderAdapter, script: Script): ProviderAdapter => ({
     ...base,
     stream: (_request, { apiKey }) => {
       calls.push({ provider: base.id, apiKey });
-      return script();
+      return (scripts[apiKey] ?? script)();
     },
   });
   const providers: Partial<Record<ProviderId, ProviderAdapter>> = {};
-  if (scripts.anthropic !== undefined) providers.anthropic = adapter(anthropicAdapter, scripts.anthropic);
-  if (scripts.google !== undefined) providers.google = adapter(googleAdapter, scripts.google);
-  const byok: ByokChoice[] = order.map((provider) => ({ provider, model: null }));
+  if (scripts['anthropic'] !== undefined) providers.anthropic = adapter(anthropicAdapter, scripts['anthropic']);
+  if (scripts['google'] !== undefined) providers.google = adapter(googleAdapter, scripts['google']);
+  const byok: ByokChoice[] = order.map((one) => (typeof one === 'string' ? { id: one, provider: one, model: null } : one));
   const prefs: DevicePrefs = { ...GUEST_PREFS, byok, reportUsage: false };
   const driver: PrefsDriver = {
     read: async () => prefs,
-    byokKey: async (provider) => keys[provider] ?? null,
+    byokKey: async (id) => keys[id] ?? null,
     config: { read: async () => null, write: async () => {} },
   };
   const meng = createMeng({ store: () => openIdbStore(newFactory()), auth: guestSecrets(), prefs: driver, dictionary: null, providers });
@@ -64,6 +65,15 @@ describe('BYOK with two keys, tried in the user order', () => {
     assert.equal(settled.error, null);
     assert.deepEqual([settled.item.receipt?.payer, settled.item.receipt?.provider, settled.item.receipt?.model], ['byok', 'google', googleAdapter.defaultModel]);
     assert.deepEqual(calls, [{ provider: 'anthropic', apiKey: 'sk-ant-a' }, { provider: 'google', apiKey: 'g-key' }]);
+  });
+
+  test('two keys of one provider are two keys: the second is tried when the first is refused', async () => {
+    const order: ByokChoice[] = [{ id: 'anthropic', provider: 'anthropic', model: null }, { id: 'anthropic-2', provider: 'anthropic', model: null }];
+    const { meng, calls } = lane(order, { anthropic: answers, 'sk-ant-old': rejects }, { anthropic: 'sk-ant-old', 'anthropic-2': 'sk-ant-new' });
+    const events = await collect(meng.lookup(capture('ran')));
+    assert.deepEqual(fallbacks(events), [{ type: 'fallback', from: 'anthropic', to: 'anthropic', code: 'key_rejected' }]);
+    assert.equal(settledOf(events).error, null);
+    assert.deepEqual(calls.map((call) => call.apiKey), ['sk-ant-old', 'sk-ant-new']);
   });
 
   test('the order is the user order: Gemini first means Anthropic is never called when Gemini answers', async () => {

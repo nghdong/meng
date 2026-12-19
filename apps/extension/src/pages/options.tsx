@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Download, Eye, EyeOff, LifeBuoy, MessageSquare, MousePointer2, Plus, SlidersHorizontal, SquareArrowOutUpRight, User, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Download, Eye, EyeOff, LifeBuoy, MessageSquare, Plus, SlidersHorizontal, SquareArrowOutUpRight, User, Video, X, Zap } from 'lucide-react';
 import type { KeyCheck, PendingSummary } from '@meng/client';
 import { exportFile } from '@meng/client';
 import type { DevicePrefs } from '@meng/client/extension';
@@ -16,19 +16,19 @@ import { Switch } from '@meng/ui/components/switch';
 import type { Locale, Translate } from '@meng/ui/i18n';
 import { LOCALES, LOCALE_NAMES, errorText, providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
-import type { ContentRequest, ExtensionPrefs, OptionsSection } from '../protocol.ts';
-import { QUICK_COMMAND } from '../protocol.ts';
-import { readByokKeys, readDevicePrefs, writeByokKeys, writeDevicePrefs, writeExtensionPrefs } from '../storage.ts';
+import type { ContentRequest, ExtensionPrefs, OptionsSection, VideoPrefs } from '../protocol.ts';
+import { QUICK_COMMAND, VIDEO_SIZES } from '../protocol.ts';
+import { BYOK_MAX, readByokKeys, readDevicePrefs, writeByokKeys, writeDevicePrefs, writeExtensionPrefs, writeVideoPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import { pasteShortcut } from './quick-state.ts';
 import { SUPPORT_URL } from './report-state.ts';
 import { SignInCard, useSignIn } from './sign-in.tsx';
 import { lostAtSignIn } from './sign-in-state.ts';
-import type { Hero, KeyProvider } from './options-state.ts';
-import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, heroOf, isKeyProvider, maskOf, moveFirst, showsKeyTile, unsentOf } from './options-state.ts';
+import type { Hero, KeyProvider, SavedKey } from './options-state.ts';
+import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, duplicateRow, heroOf, maskOf, moveFirst, newKeyId, savedKeysOf, showsKeyTile, unsentOf } from './options-state.ts';
 import './styles.css';
 
-const SECTIONS: readonly OptionsSection[] = ['keys', 'account', 'lookup', 'advanced', 'help'];
+const SECTIONS: readonly OptionsSection[] = ['keys', 'account', 'lookup', 'advanced', 'help', 'video', 'quick'];
 const sectionOf = (hash: string): OptionsSection | null => {
   const name = hash.replace(/^#/, '');
   return (SECTIONS as readonly string[]).includes(name) ? name as OptionsSection : null;
@@ -63,11 +63,16 @@ const timeOf = (t: Translate, at: number): string => new Date(at).toLocaleTimeSt
 /** `me` is 'loading' until the first answer, null when it cannot be known. */
 interface Loaded {
   device: DevicePrefs;
-  saved: Partial<Record<KeyProvider, string>>;
+  /** The saved keys by the id of their `ByokChoice`. */
+  saved: Partial<Record<string, string>>;
   pending: PendingSummary;
   config: RemoteConfig | null;
 }
-type Form = { provider: KeyProvider; draft: string; reveal: boolean; checking: boolean; error: 'empty' | 'rejected' | null };
+/** `id` null: a new key. */
+type Form = { id: string | null; provider: KeyProvider; draft: string; reveal: boolean; checking: boolean; error: 'empty' | 'rejected' | { duplicate: number } | null };
+/** What a key button opens: a saved key to change, a provider to add a key of, or the list. */
+type KeyTarget = SavedKey | KeyProvider | null;
+const blankForm = (provider: KeyProvider, id: string | null = null): Form => ({ id, provider, draft: '', reveal: false, checking: false, error: null });
 type Sticker = 'saved' | null;
 
 function Options() {
@@ -77,14 +82,16 @@ function Options() {
   const [me, setMe] = useState<Me | null | 'loading'>('loading');
   /** The server refused to say, because too many devices behind this address asked for a guest token (`guest_grant`): it answered, so not "cannot reach". */
   const [meLimited, setMeLimited] = useState(false);
-  const [faults, setFaults] = useState<ReadonlySet<KeyProvider>>(new Set());
+  /** The ids of the saved keys the provider refused. */
+  const [faults, setFaults] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<OptionsSection | null>(() => sectionOf(location.hash));
   const [form, setForm] = useState<Form | null>(null);
   const [sticker, setSticker] = useState<Sticker>(null);
-  const [unchecked, setUnchecked] = useState<KeyProvider | null>(null);
+  const [unchecked, setUnchecked] = useState<string | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
   const checked = useRef(false);
+  const shortcut = useQuickShortcut();
   useEffect(() => { if (trouble !== null) logError(trouble, 'options'); }, [trouble]);
 
   const reload = useCallback(async () => {
@@ -104,11 +111,9 @@ function Options() {
     }
     if (!checked.current) {
       checked.current = true;
-      for (const provider of KEY_PROVIDERS) {
-        const key = saved[provider];
-        if (key === undefined) continue;
-        void call('checkKey', provider, key).then((verdict) => {
-          if (verdict === 'key_rejected') setFaults((held) => new Set([...held, provider]));
+      for (const one of savedKeysOf(device.byok, saved)) {
+        void call('checkKey', one.provider, one.key).then((verdict) => {
+          if (verdict === 'key_rejected') setFaults((held) => new Set([...held, one.id]));
         }, () => {});
       }
     }
@@ -118,12 +123,14 @@ function Options() {
   useEffect(() => {
     const follow = () => {
       const section = sectionOf(location.hash);
-      if (section !== null) setOpen(section);
+      // Back from the video page leaves no hash: the home page, as it was.
+      setOpen((was) => (section === null ? (was === 'video' ? null : was) : section));
     };
     addEventListener('hashchange', follow);
     return () => removeEventListener('hashchange', follow);
   }, []);
   useEffect(() => {
+    if (open === 'video') return void scrollTo({ top: 0 });
     if (open === null) return;
     // The section is still folding open: scroll once it has its full height.
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -137,46 +144,54 @@ function Options() {
     return trouble === null ? null : <main className="mx-auto max-w-[720px] p-6 text-sm text-ink-soft" data-meng-options data-meng-note={trouble}>{errorText(t, trouble)}</main>;
   }
   const { device, saved, pending, config } = loaded;
-  const keys = device.byok.map((choice) => choice.provider).filter((provider): provider is KeyProvider => isKeyProvider(provider) && saved[provider] !== undefined);
+  const keys = savedKeysOf(device.byok, saved);
   const hero = heroOf({ session: pending.session, keys, faults, me: me === 'loading' ? null : me });
   const email = me !== 'loading' && me?.principal.kind === 'user' ? me.principal.email : null;
   const quota = config?.quota ?? null;
 
-  const openKeys = (provider: KeyProvider | null) => () => {
+  const openKeys = (target: KeyTarget) => () => {
     setOpen('keys');
     setSticker(null);
-    setForm(provider === null ? null : { provider, draft: '', reveal: false, checking: false, error: null });
+    setForm(target === null ? null : typeof target === 'string' ? blankForm(target) : blankForm(target.provider, target.id));
   };
+  const fold = (section: OptionsSection) => (next: boolean) => { setOpen(next ? section : null); setForm(null); };
   const signIn = () => {
     setTrouble(null);
     signing.start();
   };
-  const saveOrder = (order: readonly KeyProvider[], held: Partial<Record<KeyProvider, string>>) =>
+  const saveOrder = (order: readonly string[], held: Partial<Record<string, string>>, added?: SavedKey) =>
     writeDevicePrefs({
-      byok: order.filter((provider) => held[provider] !== undefined).map((provider) => ({ provider, model: device.byok.find((choice) => choice.provider === provider)?.model ?? null })),
+      byok: order.filter((id) => held[id] !== undefined).flatMap((id) => {
+        const choice = device.byok.find((one) => one.id === id) ?? (added?.id === id ? { id, provider: added.provider, model: null } : undefined);
+        return choice === undefined ? [] : [choice];
+      }),
     });
   const saveKey = async (current: Form) => {
     const draft = current.draft.trim();
     if (draft === '') return setForm({ ...current, error: 'empty' });
+    const same = duplicateRow(keys, draft, current.id);
+    if (same !== null) return setForm({ ...current, error: { duplicate: same } });
     setForm({ ...current, checking: true, error: null });
     const verdict: KeyCheck = await call('checkKey', current.provider, draft).catch(() => 'unreachable' as const);
     if (verdict === 'key_rejected') return setForm({ ...current, checking: false, error: 'rejected' });
-    const held = { ...saved, [current.provider]: draft };
+    const id = current.id ?? newKeyId(current.provider, new Set([...device.byok.map((choice) => choice.id), ...Object.keys(saved)]));
+    const held = { ...saved, [id]: draft };
     await writeByokKeys(held);
-    await saveOrder(keys.includes(current.provider) ? keys : [...keys, current.provider], held);
-    setFaults((was) => new Set([...was].filter((one) => one !== current.provider)));
-    setUnchecked(verdict === 'unreachable' ? current.provider : null);
+    const order = keys.map((one) => one.id);
+    await saveOrder(order.includes(id) ? order : [...order, id], held, { id, provider: current.provider, key: draft });
+    setFaults((was) => new Set([...was].filter((one) => one !== id)));
+    setUnchecked(verdict === 'unreachable' ? id : null);
     setForm(null);
     setSticker('saved');
     await reload();
   };
-  const removeKey = async (provider: KeyProvider) => {
+  const removeKey = async (id: string) => {
     const held = { ...saved };
-    delete held[provider];
+    delete held[id];
     await writeByokKeys(held);
-    await saveOrder(keys, held);
-    setFaults((was) => new Set([...was].filter((one) => one !== provider)));
-    if (unchecked === provider) setUnchecked(null);
+    await saveOrder(keys.map((one) => one.id), held);
+    setFaults((was) => new Set([...was].filter((one) => one !== id)));
+    if (unchecked === id) setUnchecked(null);
     setForm(null);
     setSticker(null);
     if (keys.length <= 1) setOpen(null);
@@ -193,42 +208,66 @@ function Options() {
       setTrouble(codeOf(error));
     });
   };
+  const onDevice = (patch: Partial<DevicePrefs>) => void writeDevicePrefs(patch).then(reload);
 
   return (
     <main data-meng-options data-meng-session={pending.session} data-meng-replica={pending.replica} data-meng-hero={me === 'loading' ? 'loading' : hero.kind}
+      data-meng-page={open === 'video' ? 'video' : 'home'}
       className="isolate mx-auto grid max-w-[720px] grid-cols-[minmax(0,1fr)] gap-5 px-6 pt-7 pb-14 max-sm:px-3.5 max-sm:pt-5">
       <Header t={t} prefs={prefs} />
-      <HeroCard t={t} hero={hero} loading={me === 'loading'} limited={meLimited} keys={keys} saved={saved} faults={faults} quota={quota} sticker={sticker} trouble={trouble}
-        open={open === 'keys'} form={form} unchecked={unchecked}
-        onSignIn={signIn} onOpenKeys={openKeys} onClose={() => { setOpen(null); setForm(null); }} onForm={setForm} onSave={(current) => void saveKey(current)}
-        onMoveFirst={(provider) => void saveOrder(moveFirst(keys, provider), saved).then(reload)} onRemove={(provider) => void removeKey(provider)}
-        onRetry={() => { setMe('loading'); void reload(); }}
-        speaking={signing.state.kind === 'idle' ? null : (
-          <SignInCard t={t} state={signing.state} hero library={device.backendUrl} onRetry={signIn} onProceed={signing.proceed} onDismiss={signing.dismiss}
-            onExport={() => { signing.dismiss(); setOpen('advanced'); }}
-            extra={t('signIn.doneDaily', { daily: numberOf(t, quota?.personalPerDay ?? 1000) })}
-            onChangeServer={() => { signing.dismiss(); setOpen('advanced'); }} onOpenOptions={() => { signing.dismiss(); setOpen('account'); }} />
-        )} />
-      <Fold id="account" icon={<User />} title={t('options.account')} open={open === 'account'} onToggle={(next) => { setOpen(next ? 'account' : null); setForm(null); }}
-        sub={pending.session === 'none' ? t('options.account.guestSub')
-          : pending.session === 'expired' ? t('options.account.expiredSub', { email: email ?? t('options.account.you') })
-          : pending.syncedAt === null ? t('options.account.userSubNever', { email: email ?? t('options.account.you') })
-          : t('options.account.userSub', { email: email ?? t('options.account.you'), time: timeOf(t, pending.syncedAt) })}
-        badge={pending.session === 'expired' ? <span className="rounded-full bg-red-deep px-2 py-0.5 text-xs font-bold text-white">{t('options.account.needSignIn')}</span> : null}>
-        <AccountBody t={t} pending={pending} email={email} quota={quota} kept={config?.lookupsKept ?? 0} offerSignIn={!heroSignsIn(hero)} onSignIn={signIn} onSignOut={() => signOut()} onSynced={reload}
-          library={device.backendUrl} />
-      </Fold>
-      <Fold id="lookup" icon={<MousePointer2 />} title={t('options.lookup')} open={open === 'lookup'} onToggle={(next) => { setOpen(next ? 'lookup' : null); setForm(null); }}
-        sub={`${t('options.lookup.snapShort')}: ${prefs.snapToWord ? t('options.lookup.on') : t('options.lookup.off')} · ${t('options.lookup.aiShort')}: ${device.aiForWords ? t('options.lookup.on') : t('options.lookup.off')}`}>
-        <LookupBody t={t} prefs={prefs} device={device} onDevice={(patch) => void writeDevicePrefs(patch).then(reload)} />
-      </Fold>
-      <Fold id="advanced" icon={<SlidersHorizontal />} title={t('options.advanced')} sub={t('options.advanced.sub')} open={open === 'advanced'} onToggle={(next) => { setOpen(next ? 'advanced' : null); setForm(null); }}>
-        <AdvancedBody t={t} pending={pending} device={device} onDevice={(patch) => void writeDevicePrefs(patch).then(reload)} onMoved={reload} />
-      </Fold>
-      <Fold id="help" icon={<LifeBuoy />} title={t('options.help')} sub={t('options.help.sub')} open={open === 'help'} onToggle={(next) => { setOpen(next ? 'help' : null); setForm(null); }}
-        badge={<span className="text-xs font-bold text-[#9a5b12]">{t('options.help.new')}</span>}>
-        <HelpBody t={t} />
-      </Fold>
+      {open === 'video' ? <VideoPage t={t} video={prefs.video} onBack={() => { history.replaceState(null, '', location.pathname); setOpen(null); }} /> : <>
+        <HeroCard t={t} hero={hero} loading={me === 'loading'} limited={meLimited} keys={keys} faults={faults} quota={quota} sticker={sticker} trouble={trouble}
+          open={open === 'keys'} form={form} unchecked={unchecked}
+          onSignIn={signIn} onOpenKeys={openKeys} onClose={() => { setOpen(null); setForm(null); }} onForm={setForm} onSave={(current) => void saveKey(current)}
+          onMoveFirst={(id) => void saveOrder(moveFirst(keys.map((one) => one.id), id), saved).then(reload)} onRemove={(id) => void removeKey(id)}
+          onRetry={() => { setMe('loading'); void reload(); }}
+          speaking={signing.state.kind === 'idle' ? null : (
+            <SignInCard t={t} state={signing.state} hero library={device.backendUrl} onRetry={signIn} onProceed={signing.proceed} onDismiss={signing.dismiss}
+              onExport={() => { signing.dismiss(); setOpen('advanced'); }}
+              extra={t('signIn.doneDaily', { daily: numberOf(t, quota?.personalPerDay ?? 1000) })}
+              onChangeServer={() => { signing.dismiss(); setOpen('advanced'); }} onOpenOptions={() => { signing.dismiss(); setOpen('account'); }} />
+          )} />
+        <Label id="meng-lookup">{t('options.zone.often')}</Label>
+        <Group>
+          <Setting id="meng-snap" hook="snap" title={t('options.lookup.snap')} body={t('options.lookup.snapBody')} checked={prefs.snapToWord} onChange={(on) => void writeExtensionPrefs({ snapToWord: on })}>
+            <span aria-hidden className="mt-1.5 inline-flex flex-wrap items-center gap-2.5 justify-self-start rounded-xl bg-sunk px-3 py-2 font-serif text-base text-[#222]">
+              <span>re<span className="bg-[#c9ddf7]">lentl</span>ess</span>
+              <span className="font-sans">→</span>
+              <span className="underline decoration-[rgba(224,53,35,0.35)] decoration-1 underline-offset-4 hover:decoration-red hover:decoration-wavy hover:decoration-2">relentless</span>
+            </span>
+          </Setting>
+          <Setting id="meng-ai-words" hook="ai-words" title={t('options.lookup.ai')} body={t('options.lookup.aiBody')} checked={device.aiForWords} onChange={(on) => onDevice({ aiForWords: on })} />
+          <Setting id="meng-video-on" hook="video-on" title={t('options.video.home')} body={t('options.video.homeBody')} checked={prefs.video.meng} onChange={(meng) => void writeVideoPrefs({ meng })} />
+        </Group>
+        <Label>{t('options.zone.lookup')}</Label>
+        <Group>
+          <button type="button" className={ROW_BUTTON} onClick={() => { location.hash = 'video'; }} data-meng-zone="video">
+            <RowIcon>{<Video />}</RowIcon>
+            <RowText title={t('options.video')} sub={t('options.video.sub')} />
+            <span className="shrink-0 text-xs font-bold text-[#9a5b12]">{t('options.video.new')}</span>
+            <ChevronRight className="size-5 shrink-0" aria-hidden />
+          </button>
+          <Fold id="quick" icon={<Zap />} title={t('options.quick')} open={open === 'quick'} onToggle={fold('quick')}
+            sub={shortcut === '' ? t('options.quick.subNoKey') : <Keyed text={t('options.quick.sub')} shortcut={shortcut} />}>
+            <QuickBody t={t} shortcut={shortcut} />
+          </Fold>
+        </Group>
+        <Label>{t('options.zone.account')}</Label>
+        <Group>
+          <Fold id="account" icon={<User />} title={t('options.account')} open={open === 'account'} onToggle={fold('account')}
+            sub={pending.session === 'none' ? t('options.account.guestShort') : email ?? t('options.account.you')}
+            badge={pending.session === 'expired' ? <span className="rounded-full bg-red-deep px-2 py-0.5 text-xs font-bold whitespace-nowrap text-white">{t('options.account.needSignIn')}</span> : null}>
+            <AccountBody t={t} pending={pending} email={email} quota={quota} kept={config?.lookupsKept ?? 0} offerSignIn={!heroSignsIn(hero)} onSignIn={signIn} onSignOut={() => signOut()} onSynced={reload}
+              library={device.backendUrl} />
+          </Fold>
+          <Fold id="advanced" icon={<SlidersHorizontal />} title={t('options.advanced')} sub={t('options.advanced.sub')} open={open === 'advanced'} onToggle={fold('advanced')}>
+            <AdvancedBody t={t} pending={pending} device={device} onDevice={onDevice} onMoved={reload} />
+          </Fold>
+          <Fold id="help" icon={<LifeBuoy />} title={t('options.help')} sub={t('options.help.sub')} open={open === 'help'} onToggle={fold('help')}>
+            <HelpBody t={t} />
+          </Fold>
+        </Group>
+      </>}
       <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1.5 pt-1 text-xs font-semibold text-ink-muted">
         <span>Meng {chrome.runtime.getManifest().version}</span>
         <a className="underline underline-offset-2 hover:text-red-deep" href={`${device.backendUrl}/`} target="_blank" rel="noopener">{t('options.foot.library')}</a>
@@ -250,25 +289,18 @@ function Header({ t, prefs }: { t: Translate; prefs: ExtensionPrefs }) {
       </div>
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
         {prefs.locale !== 'vi' && <span className="text-xs font-semibold text-ink-muted">{t('options.aiStaysVi')}</span>}
-        <div role="radiogroup" aria-label={t('options.localeLabel')} className="flex rounded-lg bg-sunk p-0.5">
-          {LOCALES.map((locale) => (
-            <button key={locale} type="button" role="radio" aria-checked={prefs.locale === locale} data-meng-locale={locale}
-              onClick={() => void writeExtensionPrefs({ locale })}
-              className="h-8 rounded-md px-3 text-sm font-bold text-ink-soft transition-colors outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-surface aria-checked:text-ink">
-              {LOCALE_NAMES[locale]}
-            </button>
-          ))}
-        </div>
+        <Segmented label={t('options.localeLabel')} value={prefs.locale} hook="locale" onPick={(locale) => void writeExtensionPrefs({ locale })}
+          options={LOCALES.map((locale) => [locale, LOCALE_NAMES[locale]])} />
       </div>
     </header>
   );
 }
 
 interface HeroProps {
-  t: Translate; hero: Hero; loading: boolean; limited: boolean; keys: KeyProvider[]; saved: Partial<Record<KeyProvider, string>>; faults: ReadonlySet<KeyProvider>;
-  quota: RemoteConfig['quota']; sticker: Sticker; trouble: string | null; open: boolean; form: Form | null; unchecked: KeyProvider | null;
-  onSignIn(): void; onOpenKeys(provider: KeyProvider | null): () => void; onClose(): void; onForm(form: Form | null): void; onSave(form: Form): void;
-  onMoveFirst(provider: KeyProvider): void; onRemove(provider: KeyProvider): void; onRetry(): void;
+  t: Translate; hero: Hero; loading: boolean; limited: boolean; keys: SavedKey[]; faults: ReadonlySet<string>;
+  quota: RemoteConfig['quota']; sticker: Sticker; trouble: string | null; open: boolean; form: Form | null; unchecked: string | null;
+  onSignIn(): void; onOpenKeys(target: KeyTarget): () => void; onClose(): void; onForm(form: Form | null): void; onSave(form: Form): void;
+  onMoveFirst(id: string): void; onRemove(id: string): void; onRetry(): void;
   /** While a sign-in speaks, it takes the place of the card's head: one bird, one voice, and no second invitation to sign in. */
   speaking: ReactNode;
 }
@@ -286,7 +318,7 @@ function HeroCard(props: HeroProps) {
     own: { h: t('options.hero.own'), p: t('options.hero.ownBody') },
     out: { h: t('options.hero.out'), p: t('options.hero.outBody', { time }), cta: [t('options.cta.ownKey'), props.onOpenKeys('google')] },
     trial_out: { h: t('options.hero.trialOut'), p: t('options.hero.trialOutBody', { daily }), cta: [t('action.signInGoogle'), props.onSignIn] },
-    fault: { h: t('options.hero.fault', { name }), p: t('options.hero.faultBody', { name }), cta: [t('options.cta.fix'), props.onOpenKeys(hero.fault)] },
+    fault: { h: t('options.hero.fault', { name }), p: t('options.hero.faultBody', { name }), cta: [t('options.cta.fix'), props.onOpenKeys(keys.find((one) => props.faults.has(one.id)) ?? null)] },
     expired: { h: t('options.hero.expired'), p: t('options.hero.expiredBody'), cta: [t('options.cta.again'), props.onSignIn] },
     none: { h: t('options.hero.none'), p: t('options.hero.noneBody'), cta: [t('options.cta.addKey'), props.onOpenKeys('google')] },
     unknown: { h: t('options.hero.unknown'), p: t(props.limited ? 'options.hero.busyBody' : 'options.hero.unknownBody'), cta: [t('options.cta.retry'), props.onRetry] },
@@ -319,7 +351,7 @@ function HeroCard(props: HeroProps) {
   );
 }
 
-function Tiles({ t, hero, loading, limited, keys, saved, faults, open, onOpenKeys }: HeroProps) {
+function Tiles({ t, hero, loading, limited, keys, faults, open, onOpenKeys }: HeroProps) {
   const own = keys.length > 0;
   const fund = hero.fund;
   const left = hero.left ?? 0;
@@ -378,12 +410,12 @@ function Tiles({ t, hero, loading, limited, keys, saved, faults, open, onOpenKey
         {own ? (
           <>
             <div className="grid gap-1.5">
-              {keys.map((provider, index) => (
-                <div key={provider} className="flex items-center gap-2 text-[15px] leading-5 font-bold">
+              {keys.map((one, index) => (
+                <div key={one.id} className="flex items-center gap-2 text-[15px] leading-5 font-bold">
                   <Count n={index + 1} />
-                  <span>{providerText(t, provider)}</span>
-                  <span className="font-mono text-[13px] font-semibold text-ink-soft">{maskOf(saved[provider] ?? '')}</span>
-                  {faults.has(provider) && <CircleAlert className="text-red-press" aria-hidden />}
+                  <span>{providerText(t, one.provider)}</span>
+                  <span className="font-mono text-[13px] font-semibold text-ink-soft">{maskOf(one.key)}</span>
+                  {faults.has(one.id) && <CircleAlert className="text-red-press" aria-hidden />}
                 </div>
               ))}
             </div>
@@ -409,10 +441,14 @@ function TileBadge({ tone, children }: { tone: 'plain' | 'ink' | 'red'; children
 }
 const Count = ({ n }: { n: number }) => <span className="grid size-5 shrink-0 place-items-center rounded-full bg-sunk text-[11px] font-extrabold">{n}</span>;
 
-function KeyEditor({ t, keys, saved, faults, form, unchecked, onClose, onForm, onSave, onMoveFirst, onRemove, onOpenKeys }: HeroProps) {
+function KeyEditor({ t, keys, faults, form, unchecked, onClose, onForm, onSave, onMoveFirst, onRemove, onOpenKeys }: HeroProps) {
   const own = keys.length > 0;
-  const adding = form !== null && !keys.includes(form.provider);
-  const other = KEY_PROVIDERS.find((provider) => !keys.includes(provider)) ?? null;
+  // With no key yet, the section is the add form: opened from the popup's "Dùng key riêng" it must not stop at the heading.
+  const shown = form ?? (own ? null : blankForm('google'));
+  const adding = shown !== null && shown.id === null;
+  const full = keys.length >= BYOK_MAX;
+  // A second key is most often of the other provider: offer it first.
+  const next = keys.at(-1)?.provider === 'google' ? 'anthropic' : 'google';
   return (
     <div id="meng-keys" className="grid gap-4 border-t border-hair pt-5" data-meng-keys>
       <div className="flex items-center justify-between gap-3">
@@ -422,47 +458,47 @@ function KeyEditor({ t, keys, saved, faults, form, unchecked, onClose, onForm, o
       {!own && <p className="text-sm text-ink-soft">{t('options.keys.intro')}</p>}
       {own && (
         <div className="grid gap-2.5">
-          {keys.map((provider, index) => {
-            const bad = faults.has(provider);
+          {keys.map((one, index) => {
+            const bad = faults.has(one.id);
             const role = bad ? t('options.tile.needFix') : keys.length === 1 ? t('options.keys.roleOnly') : index === 0 ? t('options.keys.roleFirst') : t('options.keys.roleBackup');
             return (
-              <div key={provider} className={cn('flex flex-wrap items-center gap-2.5 rounded-xl border px-3 py-2.5', bad ? 'border-[#efb7a8] bg-red-soft' : 'border-hair bg-surface')} data-meng-key-row={provider} data-meng-bad={bad}>
+              <div key={one.id} className={cn('flex flex-wrap items-center gap-2.5 rounded-xl border px-3 py-2.5', bad ? 'border-[#efb7a8] bg-red-soft' : 'border-hair bg-surface')} data-meng-key-row={one.id} data-meng-bad={bad}>
                 <Count n={index + 1} />
-                <span className="grid leading-tight"><b className="font-extrabold">{providerText(t, provider)}</b><span className="text-xs text-ink-soft">{t(`provider.${provider}.by`)}</span></span>
-                <span className="font-mono text-[13px] font-semibold text-ink-soft">{maskOf(saved[provider] ?? '')}</span>
+                <span className="grid leading-tight"><b className="font-extrabold">{providerText(t, one.provider)}</b><span className="text-xs text-ink-soft">{t(`provider.${one.provider}.by`)}</span></span>
+                <span className="font-mono text-[13px] font-semibold text-ink-soft">{maskOf(one.key)}</span>
                 <TileBadge tone={bad ? 'red' : index === 0 ? 'ink' : 'plain'}>{role}</TileBadge>
                 <span className="min-w-0 flex-1" />
-                {index > 0 && <Button variant="ghost" size="sm" onClick={() => onMoveFirst(provider)} data-meng-key-first={provider}><ArrowUp />{t('options.keys.moveUp')}</Button>}
-                <Button variant="secondary" size="sm" onClick={onOpenKeys(provider)} data-meng-key-edit={provider}>{t('options.keys.edit')}</Button>
-                <Button variant="ghost" size="sm" onClick={() => onRemove(provider)} data-meng-key-remove={provider}>{t('options.keys.remove')}</Button>
+                {index > 0 && <Button variant="ghost" size="sm" onClick={() => onMoveFirst(one.id)} data-meng-key-first={one.id}><ArrowUp />{t('options.keys.moveUp')}</Button>}
+                <Button variant="secondary" size="sm" onClick={onOpenKeys(one)} data-meng-key-edit={one.id}>{t('options.keys.edit')}</Button>
+                <Button variant="destructive" size="sm" onClick={() => onRemove(one.id)} data-meng-key-remove={one.id}>{t('options.keys.remove')}</Button>
                 {bad && (
                   <div className="flex basis-full items-start gap-2 text-sm text-red-press">
-                    <CircleAlert className="mt-0.5" aria-hidden /><span className="font-bold">{t('options.keys.badRow', { name: providerText(t, provider) })}</span>
+                    <CircleAlert className="mt-0.5" aria-hidden /><span className="font-bold">{t('options.keys.badRow', { name: providerText(t, one.provider) })}</span>
                   </div>
                 )}
-                {!bad && unchecked === provider && <p className="basis-full text-sm text-ink-soft" data-meng-unchecked>{t('options.keys.unchecked', { name: providerText(t, provider) })}</p>}
+                {!bad && unchecked === one.id && <p className="basis-full text-sm text-ink-soft" data-meng-unchecked>{t('options.keys.unchecked', { name: providerText(t, one.provider) })}</p>}
               </div>
             );
           })}
-          <p className="text-sm text-ink-soft">{keys.length > 1 ? t('options.keys.noteTwo') : t('options.keys.noteOne')}</p>
+          <p className="text-sm text-ink-soft">{keys.length > 1 ? t('options.keys.noteMany') : t('options.keys.noteOne')}{full ? ` ${t('options.keys.full', { max: BYOK_MAX })}` : ''}</p>
         </div>
       )}
-      {keys.length === 1 && form === null && other !== null && (
-        <Button variant="secondary" size="sm" className="justify-self-start" onClick={onOpenKeys(other)} data-meng-add-backup><Plus />{t('options.keys.addBackup')}</Button>
+      {own && !full && form === null && (
+        <Button variant="secondary" size="sm" className="justify-self-start" onClick={onOpenKeys(next)} data-meng-add-backup><Plus />{t('options.keys.addBackup')}</Button>
       )}
-      {form !== null && <KeyForm t={t} form={form} adding={adding} pick={!own} onForm={onForm} onSave={onSave} onCancel={() => (own ? onForm(null) : onClose())} />}
+      {shown !== null && <KeyForm t={t} form={shown} adding={adding} onForm={onForm} onSave={onSave} onCancel={() => (own ? onForm(null) : onClose())} />}
     </div>
   );
 }
 
-function KeyForm({ t, form, adding, pick, onForm, onSave, onCancel }: {
-  t: Translate; form: Form; adding: boolean; pick: boolean; onForm(form: Form): void; onSave(form: Form): void; onCancel(): void;
+function KeyForm({ t, form, adding, onForm, onSave, onCancel }: {
+  t: Translate; form: Form; adding: boolean; onForm(form: Form): void; onSave(form: Form): void; onCancel(): void;
 }) {
   const name = providerText(t, form.provider);
   return (
     <form className="grid gap-3.5" onSubmit={(event) => { event.preventDefault(); onSave(form); }}>
       {adding && <KeyShape t={t} provider={form.provider} />}
-      {pick && (
+      {adding && (
         <div className="grid gap-1.5">
           <span className="text-sm font-bold">{t('options.keys.pick')}</span>
           <div role="radiogroup" aria-label={t('options.keys.pick')} className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
@@ -492,14 +528,15 @@ function KeyForm({ t, form, adding, pick, onForm, onSave, onCancel }: {
             onClick={() => onForm({ ...form, reveal: !form.reveal })}>{form.reveal ? <EyeOff /> : <Eye />}</Button>
         </div>
         {form.error !== null && (
-          <span className="flex items-start gap-1.5 text-sm text-red-press" data-meng-key-error={form.error}>
-            <CircleAlert className="mt-0.5 shrink-0" aria-hidden />{form.error === 'empty' ? t('options.keys.errEmpty') : t('options.keys.errRejected', { name })}
+          <span className="flex items-start gap-1.5 text-sm text-red-press" data-meng-key-error={typeof form.error === 'string' ? form.error : 'duplicate'}>
+            <CircleAlert className="mt-0.5 shrink-0" aria-hidden />
+            {form.error === 'empty' ? t('options.keys.errEmpty') : form.error === 'rejected' ? t('options.keys.errRejected', { name }) : t('options.keys.errDuplicate', { n: form.error.duplicate })}
           </span>
         )}
         {form.provider === 'google' && <span className="text-xs text-ink-soft">{t('options.keys.googleFree')}</span>}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={form.checking} className="bg-yellow text-ink hover:bg-[#f5c52a] active:bg-[#f5c52a]" data-meng-key-save>{form.checking ? <><Spinner />{t('options.keys.checking')}</> : t('options.keys.save')}</Button>
+        <Button type="submit" disabled={form.checking} data-meng-key-save>{form.checking ? <><Spinner />{t('options.keys.checking')}</> : t('options.keys.save')}</Button>
         <Button type="button" variant="ghost" onClick={onCancel}>{t('options.keys.cancel')}</Button>
         <span className="min-w-0 flex-1" />
         {adding ? <span className="text-sm text-ink-soft">{t('options.keys.stays')}</span> : (
@@ -556,30 +593,68 @@ function useLinger(open: boolean): boolean {
   return open || held;
 }
 
+/** The name of a zone of settings, above its group. */
+const Label = ({ id, muted = false, children }: { id?: string; muted?: boolean; children: ReactNode }) => (
+  <h2 id={id} className={cn('-mb-2.5 mt-1 ml-1 scroll-mt-4 text-[13px] leading-[18px] font-extrabold', muted ? 'text-ink-muted' : 'text-ink-soft')}>{children}</h2>
+);
+/** One card that holds the rows of a zone, with a hairline between rows. */
+const Group = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-col overflow-hidden rounded-2xl border border-hair bg-card [&>*+*]:border-t [&>*+*]:border-hair-soft">{children}</div>
+);
+const ROW_BUTTON = 'flex w-full items-center gap-4 px-4 py-3 text-left outline-none hover:bg-cream focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
+const RowIcon = ({ open = false, children }: { open?: boolean; children: ReactNode }) => (
+  <span className={cn('grid size-10 shrink-0 place-items-center rounded-full [&_svg]:size-5', open ? 'bg-yellow' : 'bg-cream')}>{children}</span>
+);
+const RowText = ({ title, sub }: { title: string; sub: ReactNode }) => (
+  <span className="min-w-0 flex-1">
+    <span className="block text-base leading-5.5 font-extrabold">{title}</span>
+    <span className="block text-sm text-ink-soft">{sub}</span>
+  </span>
+);
+const KBD = 'inline-block rounded-md border border-b-2 border-[#d8c9b0] bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink';
+/** A sentence with the quick lookup key in it, where the text says `{key}`. */
+function Keyed({ text, shortcut }: { text: string; shortcut: string | null }) {
+  const [before, after = ''] = text.split('{key}');
+  return <>{before}<kbd className={KBD}>{shortcut ?? '…'}</kbd>{after}</>;
+}
+
+/** A row of a zone that opens in place, one at a time: its content sits under it, in the same card. */
 function Fold({ id, icon, title, sub, badge = null, open, onToggle, children }: {
-  id: OptionsSection; icon: ReactNode; title: string; sub: string; badge?: ReactNode; open: boolean; onToggle(open: boolean): void; children: ReactNode;
+  id: OptionsSection; icon: ReactNode; title: string; sub: ReactNode; badge?: ReactNode; open: boolean; onToggle(open: boolean): void; children: ReactNode;
 }) {
   const mounted = useLinger(open);
   return (
-    <section id={`meng-${id}`} className={cn('rounded-2xl border border-hair bg-card', !open && 'hover:bg-[#fffdf9]')}>
-      <button type="button" aria-expanded={open} aria-controls={`meng-${id}-body`} onClick={() => onToggle(!open)} data-meng-fold={id}
-        className="flex w-full items-center gap-4 rounded-2xl px-4 py-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <span className={cn('grid size-10 shrink-0 place-items-center rounded-full [&_svg]:size-5', open ? 'bg-yellow' : 'bg-cream')}>{icon}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-base leading-5.5 font-extrabold">{title}</span>
-          <span className="block truncate text-sm text-ink-soft">{sub}</span>
-        </span>
+    <section id={`meng-${id}`} className="scroll-mt-4">
+      <button type="button" aria-expanded={open} aria-controls={`meng-${id}-body`} onClick={() => onToggle(!open)} data-meng-fold={id} className={cn(ROW_BUTTON, open && 'bg-cream')}>
+        <RowIcon open={open}>{icon}</RowIcon>
+        <RowText title={title} sub={sub} />
         {badge}
         <ChevronDown className={cn('size-5 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
       </button>
       {mounted && (
         <div className="meng-reveal" data-open={open} inert={!open}>
           <div className="meng-reveal-inner">
-            <div id={`meng-${id}-body`} className="mx-4 grid gap-4 border-t border-hair pt-4 pb-4.5 text-base leading-5.5">{children}</div>
+            <div id={`meng-${id}-body`} className="grid gap-4 border-t border-hair-soft bg-[#fbf8f3] px-4 pt-4 pb-4.5 text-base leading-5.5">{children}</div>
           </div>
         </div>
       )}
     </section>
+  );
+}
+
+/** The kit's segmented control: one choice of a few, each a short word. */
+function Segmented<T extends string>({ label, value, options, onPick, hook, disabled = false }: {
+  label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick(value: T): void; hook: string; disabled?: boolean;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} aria-disabled={disabled} className="flex shrink-0 gap-0.5 rounded-[10px] bg-sunk p-[3px]">
+      {options.map(([one, name]) => (
+        <button key={one} type="button" role="radio" aria-checked={value === one} disabled={disabled} onClick={() => onPick(one)} {...{ [`data-meng-${hook}`]: one }}
+          className="min-h-[30px] rounded-[7px] px-3 text-sm font-semibold whitespace-nowrap text-ink-soft outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-surface aria-checked:font-bold aria-checked:text-ink aria-checked:shadow-[0_1px_2px_rgba(31,11,5,.14)] disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:text-ink-muted disabled:aria-checked:bg-sunk-press disabled:aria-checked:text-ink-muted disabled:aria-checked:shadow-none">
+          {name}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -670,55 +745,59 @@ function AccountBody({ t, pending, email, quota, kept, offerSignIn, library, onS
   );
 }
 
-function Setting({ id, title, body, checked, onChange, hook, children }: {
-  id: string; title: string; body: string; checked: boolean; onChange(on: boolean): void; hook: string; children?: ReactNode;
+/** A row of a group: its name and one line about it on the left, `control` on the right. `children` go under the line. */
+/** `bare`: inside the opened content of a fold, which has its own padding. `muted`: the row cannot be changed now, in the kit's disabled colours.
+ *  On a narrow window a wide control goes under the text rather than squeeze it into a column. */
+function Row({ title, body, control, labelFor, bare = false, muted = false, children }: {
+  title: string; body?: string; control: ReactNode; labelFor?: string; bare?: boolean; muted?: boolean; children?: ReactNode;
 }) {
   return (
-    <div className="flex items-start gap-3.5">
-      <Switch id={id} className="mt-0.5 data-checked:bg-ink [&>[data-checked]]:bg-yellow!" checked={checked} onCheckedChange={onChange} aria-labelledby={`${id}-title`} {...{ [`data-meng-${hook}`]: '' }} />
-      <div className="grid min-w-0 flex-1 gap-0.5">
-        <label id={`${id}-title`} htmlFor={id} className="font-extrabold">{title}</label>
-        <span className="text-sm text-ink-soft">{body}</span>
+    <div className={cn('flex flex-wrap items-center justify-end gap-x-4 gap-y-2.5', !bare && 'min-h-13 px-4 py-3', muted && 'text-ink-muted')} data-meng-muted={muted || undefined}>
+      <div className="grid min-w-[min(100%,15rem)] flex-1 basis-0 justify-items-start gap-0.5">
+        {labelFor === undefined ? <span className="font-extrabold">{title}</span> : <label id={`${labelFor}-title`} htmlFor={labelFor} className="font-extrabold">{title}</label>}
+        {body !== undefined && body !== '' && <span className={cn('text-sm', muted ? 'text-ink-muted' : 'text-ink-soft')}>{body}</span>}
         {children}
       </div>
+      {control}
     </div>
   );
 }
 
-function LookupBody({ t, prefs, device, onDevice }: { t: Translate; prefs: ExtensionPrefs; device: DevicePrefs; onDevice(patch: Partial<DevicePrefs>): void }) {
+function Setting({ id, title, body, checked, onChange, hook, bare, disabled = false, children }: {
+  id: string; title: string; body: string; checked: boolean; onChange(on: boolean): void; hook: string; bare?: boolean; disabled?: boolean; children?: ReactNode;
+}) {
   return (
-    <>
-      <Setting id="meng-snap" hook="snap" title={t('options.lookup.snap')} body={t('options.lookup.snapBody')} checked={prefs.snapToWord} onChange={(on) => void writeExtensionPrefs({ snapToWord: on })}>
-        <span aria-hidden className="mt-1.5 inline-flex flex-wrap items-center gap-2.5 justify-self-start rounded-xl bg-sunk px-3 py-2 font-serif text-base text-[#222]">
-          <span>re<span className="bg-[#c9ddf7]">lentl</span>ess</span>
-          <span className="font-sans">→</span>
-          <span className="underline decoration-[rgba(224,53,35,0.35)] decoration-1 underline-offset-4 hover:decoration-red hover:decoration-wavy hover:decoration-2">relentless</span>
-        </span>
-      </Setting>
-      <hr className="border-hair" />
-      <Setting id="meng-ai-words" hook="ai-words" title={t('options.lookup.ai')} body={t('options.lookup.aiBody')} checked={device.aiForWords} onChange={(on) => onDevice({ aiForWords: on })} />
-      <hr className="border-hair" />
-      <QuickSetting t={t} />
-    </>
+    <Row title={title} body={body} labelFor={id} bare={bare} muted={disabled}
+      control={<Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} aria-labelledby={`${id}-title`} {...{ [`data-meng-${hook}`]: '' }} />}>
+      {children}
+    </Row>
   );
 }
 
 const CLIPBOARD: chrome.permissions.Permissions = { permissions: ['clipboardRead'] };
 /** Chrome's own page of extension shortcuts, the only place where a key can be changed. */
 const SHORTCUTS_URL = 'chrome://extensions/shortcuts';
-/** The quick lookup window: the key that opens it, and the one switch that lets Meng read the clipboard by itself when that key is pressed.
- *  The switch is the optional `clipboardRead` permission itself, so Chrome's answer is the only state: nothing is kept in the prefs. */
-function QuickSetting({ t }: { t: Translate }) {
+/** The key that opens the quick lookup window, as Chrome holds it: '' when none is set, null until Chrome answers. */
+function useQuickShortcut(): string | null {
   const [shortcut, setShortcut] = useState<string | null>(null);
+  useEffect(() => {
+    const read = (): void => { void chrome.commands.getAll().then((all) => setShortcut(all.find((one) => one.name === QUICK_COMMAND)?.shortcut ?? ''), () => {}); };
+    read();
+    // The key is changed on Chrome's page, in another tab: read again when the person comes back.
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
+  }, []);
+  return shortcut;
+}
+
+/** The quick lookup window: open it, change its key, and the one switch that lets Meng read the clipboard by itself when that key is pressed.
+ *  The switch is the optional `clipboardRead` permission itself, so Chrome's answer is the only state: nothing is kept in the prefs. */
+function QuickBody({ t, shortcut }: { t: Translate; shortcut: string | null }) {
   const [auto, setAuto] = useState(false);
   const [denied, setDenied] = useState(false);
   useEffect(() => {
-    const read = (): void => {
-      void chrome.commands.getAll().then((all) => setShortcut(all.find((one) => one.name === QUICK_COMMAND)?.shortcut ?? ''), () => {});
-      void chrome.permissions.contains(CLIPBOARD).then(setAuto, () => {});
-    };
+    const read = (): void => { void chrome.permissions.contains(CLIPBOARD).then(setAuto, () => {}); };
     read();
-    // The key is changed on Chrome's page, in another tab: read again when the person comes back.
     window.addEventListener('focus', read);
     return () => window.removeEventListener('focus', read);
   }, []);
@@ -732,24 +811,82 @@ function QuickSetting({ t }: { t: Translate }) {
   return (
     <>
       <div className="grid gap-1.5" data-meng-quick-setting data-meng-quick-key={shortcut ?? ''}>
-        <span className="font-extrabold">{t('options.quick')}</span>
-        <p className="text-sm text-ink-soft">
-          {shortcut === '' ? t('options.quick.noKey') : (() => {
-            const [before, after = ''] = t('options.quick.body').split('{key}');
-            return <>{before}<kbd className="inline-block rounded-md border border-b-2 border-[#d8c9b0] bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink">{shortcut ?? '…'}</kbd>{after}</>;
-          })()}
-        </p>
-        <div className="flex flex-wrap gap-2 pt-0.5">
+        {shortcut === '' && <p className="text-sm text-ink-soft">{t('options.quick.noKey')}</p>}
+        <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={() => void chrome.runtime.sendMessage({ type: 'open_quick' } satisfies ContentRequest).catch(() => {})} data-meng-quick-open>{t('options.quick.open')}</Button>
           <Button variant="ghost" size="sm" onClick={() => void chrome.tabs.create({ url: SHORTCUTS_URL })} data-meng-quick-keys>
             {t('options.quick.change')}<SquareArrowOutUpRight aria-hidden />
           </Button>
         </div>
       </div>
-      <Setting id="meng-auto-paste" hook="auto-paste" title={t('options.quick.auto')} body={t('options.quick.autoBody', { paste })} checked={auto} onChange={toggle}>
+      <hr className="border-hair-soft" />
+      <Setting id="meng-auto-paste" hook="auto-paste" bare title={t('options.quick.auto')} body={t('options.quick.autoBody', { paste })} checked={auto} onChange={toggle}>
         {denied && <span className="text-sm font-semibold text-red-press" role="status" data-meng-auto-denied>{t('options.quick.autoDenied', { paste })}</span>}
       </Setting>
     </>
+  );
+}
+
+const VIDEO_KEYS = ['A', 'S', 'D'] as const;
+const SIZE_NAMES = ['videoPanel.size.0', 'videoPanel.size.1', 'videoPanel.size.2', 'videoPanel.size.3'] as const satisfies { length: typeof VIDEO_SIZES.length };
+/** The settings of Meng's subtitles on YouTube, the same ones as the M panel on the video: a page of its own, as the panel's zones. */
+function VideoPage({ t, video, onBack }: { t: Translate; video: VideoPrefs; onBack(): void }) {
+  const set = (patch: Partial<VideoPrefs>) => void writeVideoPrefs(patch);
+  const sizes = VIDEO_SIZES.length - 1;
+  // Meng's subtitles off: the settings below stay readable in the kit's disabled colours, and cannot be changed.
+  const off = !video.meng;
+  const stepper = (step: -1 | 1) => (
+    <Button variant="secondary" size="icon-sm" aria-label={t(step < 0 ? 'videoPanel.size.down' : 'videoPanel.size.up')} disabled={off || (step < 0 ? video.size <= 0 : video.size >= sizes)}
+      onClick={() => set({ size: video.size + step })} className={cn('font-extrabold', step < 0 ? 'text-xs' : 'text-lg')} data-meng-video-size={step < 0 ? 'down' : 'up'}>A</Button>
+  );
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5" data-meng-video-page>
+      <div className="grid justify-items-start gap-2.5">
+        <Button variant="ghost" size="sm" className="-ml-2 pr-3 pl-1.5 text-ink-soft" onClick={onBack} data-meng-back><ChevronLeft className="size-[18px]!" />{t('options.badge')}</Button>
+        <div className="flex items-center gap-3.5">
+          <RowIcon open><Video /></RowIcon>
+          <h2 className="text-2xl leading-[30px] font-extrabold tracking-[-0.01em]">{t('options.video')}</h2>
+        </div>
+      </div>
+      <Group>
+        <Setting id="meng-video-switch" hook="video-switch" title={t('video.button')} body={t('options.video.switchBody')} checked={video.meng} onChange={(meng) => set({ meng })} />
+      </Group>
+      <p className="-mt-2 mx-1 text-sm text-ink-soft">{t('options.video.ccNote')}</p>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5" inert={off} data-meng-video-settings data-meng-off={off || undefined}>
+        <Label muted={off}>{t('options.zone.often')}</Label>
+        <Group>
+          <Row muted={off} title={t('videoPanel.size')} body={t(SIZE_NAMES[video.size] ?? 'videoPanel.size.1')} control={(
+            <span className="flex shrink-0 items-center gap-2.5">
+              {stepper(-1)}
+              <span aria-hidden className="flex items-center gap-1">{VIDEO_SIZES.map((_, index) => <span key={index} className={cn('size-1.5 rounded-full', index <= video.size ? (off ? 'bg-ink-muted' : 'bg-ink') : 'bg-[#d8c9b0]')} />)}</span>
+              {stepper(1)}
+            </span>
+          )} />
+          <Row muted={off} title={t('video.menu.vietnamese')} body={t('options.video.vietnameseBody')} control={(
+            <Segmented disabled={off} label={t('video.menu.vietnamese')} value={video.vietnamese} hook="video-vietnamese" onPick={(vietnamese) => set({ vietnamese })}
+              options={[['paused', t('video.vietnamese.paused')], ['always', t('video.vietnamese.always')], ['off', t('video.vietnamese.off')]]} />
+          )} />
+          <Setting disabled={off} id="meng-video-hover" hook="video-hover" title={t('videoPanel.hover')} body={t(video.hoverPause ? 'videoPanel.hover.on' : 'videoPanel.hover.off')} checked={video.hoverPause} onChange={(hoverPause) => set({ hoverPause })} />
+        </Group>
+        <Label muted={off}>{t('videoPanel.zone.display')}</Label>
+        <Group>
+          <Row muted={off} title={t('video.menu.view')} body={t(`videoPanel.view.${video.view}.note`)} control={(
+            <Segmented disabled={off} label={t('video.menu.view')} value={video.view} hook="video-view" onPick={(view) => set({ view })}
+              options={[['sentence', t('video.view.sentence')], ['short', t('video.view.short')]]} />
+          )} />
+          <Row muted={off} title={t('videoPanel.background')} control={(
+            <Segmented disabled={off} label={t('videoPanel.background')} value={video.background} hook="video-background" onPick={(background) => set({ background })}
+              options={[['dark', t('videoPanel.background.dark')], ['soft', t('videoPanel.background.soft')], ['none', t('videoPanel.background.none')]]} />
+          )} />
+        </Group>
+        <Label muted={off}>{t('videoPanel.zone.controls')}</Label>
+        <Group>
+          <Setting disabled={off} id="meng-video-replay" hook="video-replay" title={t('videoPanel.replay.title')} body={t('videoPanel.replay.note')} checked={video.replay} onChange={(replay) => set({ replay })} />
+          <Row muted={off} title={t('options.video.keys')} body={t('options.video.keysBody')} control={<span className="flex shrink-0 gap-1.5">{VIDEO_KEYS.map((key) => <kbd key={key} className={cn(KBD, off && 'text-ink-muted')}>{key}</kbd>)}</span>} />
+        </Group>
+      </div>
+      <p className="-mt-2 mx-1 text-sm text-ink-soft">{t('options.video.shared')}</p>
+    </div>
   );
 }
 
@@ -799,7 +936,7 @@ function AdvancedBody({ t, pending, device, onDevice, onMoved }: {
         )}
         {exportTrouble !== null && <p className="text-sm text-red-press" data-meng-note={exportTrouble}>{errorText(t, exportTrouble)}</p>}
       </div>
-      <hr className="border-hair" />
+      <hr className="border-hair-soft" />
       <div className="grid gap-2">
         <label className="font-extrabold" htmlFor="meng-backend">{t('options.server')}</label>
         <p className="text-sm text-ink-soft">{signedIn ? t('options.server.locked') : t('options.server.body')}</p>
@@ -811,8 +948,8 @@ function AdvancedBody({ t, pending, device, onDevice, onMoved }: {
         </div>
         {server !== 'idle' && server !== 'saved' && <p className="flex items-start gap-1.5 text-sm text-red-press" data-meng-note={server}><CircleAlert className="mt-0.5 shrink-0" aria-hidden />{errorText(t, server)}</p>}
       </div>
-      <hr className="border-hair" />
-      <Setting id="meng-report" hook="report" title={t('options.report')} body={t('options.report.body')} checked={device.reportUsage} onChange={(on) => onDevice({ reportUsage: on })} />
+      <hr className="border-hair-soft" />
+      <Setting id="meng-report" hook="report" bare title={t('options.report')} body={t('options.report.body')} checked={device.reportUsage} onChange={(on) => onDevice({ reportUsage: on })} />
     </>
   );
 }
