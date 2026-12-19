@@ -656,7 +656,8 @@ export function createLayers(host: LayerHost): Layers {
         }
         const before = seen === null ? undefined : heldFor(source);
         const kept = uncovered(source, given);
-        const text = fragmentsOnly(kept) ? [] : kept;
+        // Only on a video: an image whose one word is "OK" means it.
+        const text = source instanceof HTMLVideoElement && fragmentsOnly(kept) ? [] : kept;
         const merged = before === undefined ? text : mergeRead(before.text, text, now);
         const count = merged.flat().reduce((sum, line) => sum + line.words.length, 0);
         if (count === 0) {

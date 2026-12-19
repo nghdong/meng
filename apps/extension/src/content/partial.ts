@@ -37,7 +37,7 @@ export function mergeRead(before: OcrText, after: OcrText, now: Seen): OcrText {
 /** The part read after two reads: one span from the higher top to the lower bottom. */
 export const joined = (one: Seen, two: Seen): Seen => [Math.min(one[0], two[0]), Math.max(one[1], two[1])];
 
-/** A picture with no text, such as a frame of a video with only people in it, still gives Tesseract a stray "R", "A" or "Il", even surely read. A read left,
+/** A picture with no text, such as a frame of a video with only people in it, still gives Tesseract a stray "R", "A" or "Il", even surely read. A read of a video left,
  *  once the page's own text over the picture is dropped, with only a few such fragments counts as nothing read, so the video Meng paused plays again (real
  *  YouTube, 19/12/2026: the chapter title in the player's bar was read along with them, then dropped as the page's text). */
 export const FRAGMENTS = { words: 3, letters: 2 } as const;
