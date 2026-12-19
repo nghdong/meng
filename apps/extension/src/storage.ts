@@ -13,7 +13,7 @@ import { DEFAULT_VIDEO_PREFS, videoPrefsOf } from './protocol.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -48,12 +48,25 @@ export const countOcrTip = async (): Promise<void> => {
   const { ocrTipsLeft } = await readExtensionPrefs();
   if (ocrTipsLeft > 0) await writeExtensionPrefs({ ocrTipsLeft: ocrTipsLeft - 1 });
 };
-/** Before Gemini, `byok` held one provider or null. Read that as a list of zero or one. */
+/** The most keys a person can hold, of any providers, tried in their order. */
+export const BYOK_MAX = 5;
+/**
+ * Before Gemini, `byok` held one provider or null: read that as a list of zero or one. Before several keys per provider, a choice had no
+ * `id`: its key is saved under its provider's name, so that name is its id. Repeated ids and entries past `BYOK_MAX` are dropped.
+ */
 export const byokOf = (stored: unknown): ByokChoice[] => {
   if (stored === null || stored === undefined) return [];
   const list = Array.isArray(stored) ? stored as unknown[] : [stored];
-  return list.flatMap((one) => (typeof one === 'object' && one !== null && typeof (one as ByokChoice).provider === 'string'
-    ? [{ provider: (one as ByokChoice).provider, model: typeof (one as ByokChoice).model === 'string' ? (one as ByokChoice).model : null }] : []));
+  const seen = new Set<string>();
+  return list.flatMap((one): ByokChoice[] => {
+    if (typeof one !== 'object' || one === null) return [];
+    const { id, provider, model } = one as Partial<Record<keyof ByokChoice, unknown>>;
+    if (typeof provider !== 'string') return [];
+    const key = typeof id === 'string' && id !== '' ? id : provider;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ id: key, provider: provider as ProviderId, model: typeof model === 'string' ? model : null }];
+  }).slice(0, BYOK_MAX);
 };
 export const readDevicePrefs = async (): Promise<DevicePrefs> => {
   const stored = await read<Partial<DevicePrefs>>(KEYS.device);
@@ -62,15 +75,29 @@ export const readDevicePrefs = async (): Promise<DevicePrefs> => {
 export const writeDevicePrefs = async (patch: Partial<DevicePrefs>): Promise<void> => {
   await chrome.storage.local.set({ [KEYS.device]: { ...(await readDevicePrefs()), ...patch } });
 };
-/** One key per provider. The key saved before Gemini, under `byokKey`, is the Anthropic key. */
-export const readByokKeys = async (): Promise<Partial<Record<ProviderId, string>>> => {
+/** The saved keys by the `id` of their `ByokChoice`. The key saved before Gemini, under `byokKey`, is the Anthropic key, whose id is `anthropic`. */
+export const readByokKeys = async (): Promise<Partial<Record<string, string>>> => {
   const legacy = await read<string>(KEYS.byok);
-  return { ...(legacy === undefined ? {} : { anthropic: legacy }), ...(await read<Partial<Record<ProviderId, string>>>(KEYS.byokKeys)) };
+  return { ...(legacy === undefined ? {} : { anthropic: legacy }), ...(await read<Partial<Record<string, string>>>(KEYS.byokKeys)) };
 };
-export const readByokKey = async (provider: ProviderId): Promise<string | null> => (await readByokKeys())[provider] ?? null;
-export const writeByokKeys = async (keys: Partial<Record<ProviderId, string>>): Promise<void> => {
+export const readByokKey = async (id: string): Promise<string | null> => (await readByokKeys())[id] ?? null;
+export const writeByokKeys = async (keys: Partial<Record<string, string>>): Promise<void> => {
   await chrome.storage.local.set({ [KEYS.byokKeys]: keys });
   await chrome.storage.local.remove(KEYS.byok);
+};
+/** The ids of the saved keys a provider refused during a lookup. A key leaves the list once it answers a lookup, or is saved again or removed.
+ *  The check of the options page does not clear it: a key can pass that check and still be refused on a lookup. */
+export const readRefusedKeys = async (): Promise<string[]> => {
+  const held = await read<unknown>(KEYS.byokRefused);
+  return Array.isArray(held) ? held.filter((one): one is string => typeof one === 'string') : [];
+};
+export const markKeyRefused = async (id: string): Promise<void> => {
+  const held = await readRefusedKeys();
+  if (!held.includes(id)) await chrome.storage.local.set({ [KEYS.byokRefused]: [...held, id] });
+};
+export const clearKeyRefused = async (id: string): Promise<void> => {
+  const held = await readRefusedKeys();
+  if (held.includes(id)) await chrome.storage.local.set({ [KEYS.byokRefused]: held.filter((one) => one !== id) });
 };
 export const readConfig = async (): Promise<RemoteConfig | null> => (await read<RemoteConfig>(KEYS.config)) ?? null;
 export const readSecrets = async (): Promise<DeviceSecrets> => ({ ...NO_SECRETS, ...(await read<Partial<DeviceSecrets>>(KEYS.secrets)) });

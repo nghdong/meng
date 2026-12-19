@@ -120,8 +120,8 @@ export interface Meng extends MengLibrary {
 export type ClientLookupEvent =
   | { type: 'dictionary'; entry: Omit<DictionaryEntry, 'rev'> | null }   // always sent, even on reuse: the stored entry, else the dictionary source's
   | { type: 'section'; key: string; label: string; append: string }
-  | { type: 'fallback'; from: ProviderId; to: ProviderId | null; code: Open<ErrorCode> | null }   // the key of `from` failed before any text, and `to` takes over; `to` null: it was the last key and every key failed
-  | { type: 'settled'; item: HistoryItem; recalled: 'replay' | 'reuse' | null; error: MengError | null };
+  | { type: 'fallback'; from: ProviderId; to: ProviderId | null; code: Open<ErrorCode> | null; key: string }   // the key of `from` (its id: `key`) failed before any text, and `to` takes over; `to` null: it was the last key and every key failed
+  | { type: 'settled'; item: HistoryItem; recalled: 'replay' | 'reuse' | null; error: MengError | null; key?: string };   // `key`: the id of the saved key that answered, when one did
 
 /** Non-empty `ignoredBy`: no underline and no hover. */
 export interface PageMarks { pageKey: PageKey; ignoredBy: IgnoreRule[]; marks: MarkView[] }

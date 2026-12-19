@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DEFAULT_LOCALE, MESSAGES } from '@meng/ui/i18n';
-import { DEFAULT_EXTENSION_PREFS, DEFAULT_VIDEO_PREFS, M_TIPS, OCR_TIPS, PDF_HINTS, byokOf, extensionPrefsOf, videoPrefsOf } from '../src/storage.ts';
+import { BYOK_MAX, DEFAULT_EXTENSION_PREFS, DEFAULT_VIDEO_PREFS, M_TIPS, OCR_TIPS, PDF_HINTS, byokOf, extensionPrefsOf, videoPrefsOf } from '../src/storage.ts';
 import { videoPrefsOf as videoPrefsOfMessage } from '../src/protocol.ts';
 
 test('Meng has one look: a UI style stored by an older version is dropped when read, and Options names no style', () => {
@@ -51,9 +51,12 @@ test('the chim Lạc tells how to pick the words of an image only during the fir
 test('the BYOK order: the one provider stored before Gemini becomes a list of one, and no key stored means an empty list', () => {
   assert.deepEqual(byokOf(null), [], 'stored before Gemini, with no key');
   assert.deepEqual(byokOf(undefined), [], 'nothing stored yet');
-  assert.deepEqual(byokOf({ provider: 'anthropic', model: null }), [{ provider: 'anthropic', model: null }], 'stored before Gemini, with a key');
+  assert.deepEqual(byokOf({ provider: 'anthropic', model: null }), [{ id: 'anthropic', provider: 'anthropic', model: null }], 'stored before Gemini, with a key');
   assert.deepEqual(byokOf([{ provider: 'google', model: null }, { provider: 'anthropic', model: 'claude-haiku-5-5' }]),
-    [{ provider: 'google', model: null }, { provider: 'anthropic', model: 'claude-haiku-5-5' }]);
+    [{ id: 'google', provider: 'google', model: null }, { id: 'anthropic', provider: 'anthropic', model: 'claude-haiku-5-5' }], 'stored with one key per provider: the provider is the id');
+  assert.deepEqual(byokOf([{ id: 'anthropic', provider: 'anthropic', model: null }, { id: 'k2', provider: 'anthropic', model: null }, { id: 'k2', provider: 'google', model: null }]),
+    [{ id: 'anthropic', provider: 'anthropic', model: null }, { id: 'k2', provider: 'anthropic', model: null }], 'two keys of one provider stay, a repeated id is dropped');
+  assert.equal(byokOf(Array.from({ length: 8 }, (_, index) => ({ id: `k${index}`, provider: 'google', model: null }))).length, BYOK_MAX, 'no more than five keys');
   assert.deepEqual(byokOf([{ model: null }, 'x']), [], 'entries with no provider are dropped');
 });
 

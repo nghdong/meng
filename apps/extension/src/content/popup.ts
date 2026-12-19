@@ -20,7 +20,8 @@ export interface PopupModel {
   state: 'loading' | 'settled' | 'error' | 'mark';
   error: MengError | null;
   /** Each key that failed, and the key that took over. `to` null: every key failed. */
-  fallbacks?: Array<{ from: string; to: string | null }>;
+  /** The keys that failed, in order: their provider, the provider that took over, and the key's id. */
+  fallbacks?: Array<{ from: string; to: string | null; key?: string }>;
   recalled?: 'replay' | 'reuse' | null;
 }
 /** What the person does on the card, apart from the model: the tab they moved to, the pin when the card opened, and the two-step discard. */
@@ -91,8 +92,13 @@ export function signInNotice(signing: Exclude<PopupSignIn, null | 'done' | 'wait
 }
 export function noticeOf(error: MengError, fallbacks: PopupModel['fallbacks'], t: Translate): Notice {
   const failed = [...new Set((fallbacks ?? []).map((one) => one.from))];
-  if ((fallbacks ?? []).some((one) => one.to === null) && failed.length >= 2) {
-    return { kind: 'error', text: 'popup.keysFailed', vars: { keys: failed.map((id) => providerText(t, id)).join(t('popup.keysJoin')) }, buttons: [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']] };
+  // Counted by key, not provider: three Gemini keys that all failed still offer the Meng quota.
+  const keys = new Set((fallbacks ?? []).map((one) => one.key ?? one.from));
+  if ((fallbacks ?? []).some((one) => one.to === null) && keys.size >= 2) {
+    const buttons: Array<[PopupAction, MessageKey]> = [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']];
+    return failed.length === 1
+      ? { kind: 'error', text: 'popup.keysFailedOne', vars: { n: String(keys.size), name: providerText(t, failed[0]!) }, buttons }
+      : { kind: 'error', text: 'popup.keysFailed', vars: { keys: failed.map((id) => providerText(t, id)).join(t('popup.keysJoin')) }, buttons };
   }
   if (error.code === EXTENSION_RELOADED) return { kind: 'error', text: 'popup.notice.reloaded', buttons: [['reload', 'popup.reloadPage']] };
   const known = Object.hasOwn(NOTICES, error.code) ? NOTICES[error.code as ErrorCode] : undefined;
@@ -611,7 +617,7 @@ export function createPopup(handlers: PopupHandlers) {
       key.dataset.mengBackup = '';
       key.setAttribute('aria-label', t('popup.fallbackIcon'));
       key.append(icon('key'), make('span', 'dot'));
-      const pop = make('span', 'kpop', `${t('popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })} `);
+      const pop = make('span', 'kpop', `${t(view.backup.from === view.backup.to ? 'popup.fallbackSame' : 'popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })} `);
       const fix = make('button', 'link', t('popup.fixKey'));
       fix.addEventListener('click', trusted(() => handlers.action('open_keys')));
       pop.append(fix);
@@ -868,7 +874,7 @@ export function createPopup(handlers: PopupHandlers) {
     apply(event: ClientLookupEvent): void {
       if (model === null) return;
       if (event.type === 'dictionary') model.dictionary = event.entry;
-      else if (event.type === 'fallback') model.fallbacks = [...(model.fallbacks ?? []), { from: event.from, to: event.to }];
+      else if (event.type === 'fallback') model.fallbacks = [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key }];
       else if (event.type === 'section') {
         const held = model.sections.find((section) => section.key === event.key);
         if (held === undefined) model.sections.push({ key: event.key, text: event.append });
