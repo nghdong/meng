@@ -38,12 +38,22 @@ export function ocrTextOf(blocks: readonly ReadBlock[], crop: Crop): OcrText {
     const top = (crop.y + y0 / crop.zoom - crop.target.y) / crop.target.height;
     return [round(left), round(top), round((x1 - x0) / crop.zoom / crop.target.width), round((y1 - y0) / crop.zoom / crop.target.height)];
   };
-  return blocks.flatMap((block) => block.paragraphs).map((paragraph) => paragraph.lines.flatMap((line) => {
+  const kept: Array<{ text: string; confidence: number }> = [];
+  const text = blocks.flatMap((block) => block.paragraphs).map((paragraph) => paragraph.lines.flatMap((line) => {
     if (line.words.length === 0) return [];
     const mean = line.words.reduce((sum, word) => sum + word.confidence, 0) / line.words.length;
     const least = mean < LINE_CONFIDENCE ? SURE_WORD : WORD_CONFIDENCE;
-    const words = line.words.filter((word) => word.confidence >= least && letter.test(word.text)).map((word) => ({ text: word.text.trim(), box: boxOf(word.bbox) }))
-      .filter((word) => word.text !== '');
+    const read = line.words.filter((word) => word.confidence >= least && letter.test(word.text)).filter((word) => word.text.trim() !== '');
+    kept.push(...read);
+    const words = read.map((word) => ({ text: word.text.trim(), box: boxOf(word.bbox) }));
     return words.length === 0 ? [] : [{ box: boxOf(line.bbox), words }];
   })).filter((lines) => lines.length > 0);
+  return fragments(kept) ? [] : text;
 }
+
+/** A picture with no text, such as a frame of a video with only people in it, still gives Tesseract a stray "R" or "Il" now and then. A result of only a few
+ *  such fragments, none read surely, counts as nothing read, so the video Meng paused plays again (real YouTube, 19/12/2026: 2 of 3 scenes of people). */
+export const FRAGMENTS = { words: 3, letters: 2 } as const;
+const fragments = (words: ReadonlyArray<{ text: string; confidence: number }>): boolean =>
+  words.length > 0 && words.length <= FRAGMENTS.words
+  && words.every((word) => word.confidence < SURE_WORD && (word.text.match(/\p{L}/gu)?.length ?? 0) <= FRAGMENTS.letters);
