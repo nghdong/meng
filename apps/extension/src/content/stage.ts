@@ -49,13 +49,17 @@ export interface VoicePart extends Part { resume?(): void }
 /** A menu or a dialog of the page's own, where the page has one Meng knows of (YouTube's ⚙ menu). */
 export interface HostPart extends Part { seat: ActSpec['seat'] }
 
+/** Takes a part off the stage, unless a later part took its place. */
+export type Leave = () => void;
+
 export interface Stage {
-  /** A surface takes the part of a declared act. A later call for the same act replaces the part, as a page moves to another video. */
-  join(name: ActName, part: Part): void;
+  /** A surface takes the part of a declared act. A later call for the same act replaces the part, as a page moves to another video. The answer leaves the
+   *  stage: a surface that goes away, as Meng's player on a page that is no longer a watch page, takes its part with it. */
+  join(name: ActName, part: Part): Leave;
   /** A surface speaks with one of the voices. */
-  voice(name: VoiceName, part: VoicePart): void;
+  voice(name: VoiceName, part: VoicePart): Leave;
   /** The page's own menus that Meng knows of, by the script that knows them. A later call with the same name replaces the part. */
-  host(name: string, part: HostPart): void;
+  host(name: string, part: HostPart): Leave;
   /** An act opens on a press of the reader's: what must give way closes first (rules 1, 2 and 4). */
   opening(name: ActName): void;
   /** A menu of the host's opened: every act of Meng's but ink closes (rule 1). */
@@ -125,21 +129,32 @@ export function createStage(options: StageOptions = {}): Stage {
         look();
         return;
       }
-      const name = waiting.pop()!;
+      const name = waiting.pop();
       waiting.length = 0;
-      const part = voices.get(name);
+      const part = name === undefined ? undefined : voices.get(name);
       if (part?.resume !== undefined) guard(part, () => part.resume!(), undefined);
     }, RESUME_MS);
   };
   return {
     join(name, part) {
       parts.set(name, part);
+      return () => {
+        if (parts.get(name) === part) parts.delete(name);
+      };
     },
     voice(name, part) {
       voices.set(name, part);
+      return () => {
+        if (voices.get(name) !== part) return;
+        voices.delete(name);
+        if (waiting.includes(name)) waiting.splice(waiting.indexOf(name), 1);
+      };
     },
     host(name, part) {
       hosts.set(name, part);
+      return () => {
+        if (hosts.get(name) === part) hosts.delete(name);
+      };
     },
     opening(name) {
       const act = ACTS[name];

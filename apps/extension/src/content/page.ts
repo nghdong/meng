@@ -455,7 +455,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     // Without the shortcut (the user removed it in chrome://extensions/shortcuts), the page sees Alt+M itself.
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat && altM(event.target)) event.preventDefault();
     // Esc closes one layer of Meng's at a time, from the inside out (`Stage.escape`): a panel, a card, then the frames on images; then the note. Only an Esc
-    // that closes none of them goes on to the page, which may close its lightbox or leave fullscreen with it. So the reader who closes a card can pick the
+    // that closes none of them goes on to the page, which may close its lightbox with it. So the reader who closes a card can pick the
     // next word of the same image.
     if (event.key === 'Escape') {
       escaped = stage.escape() || (deps.images?.off() ?? false);
@@ -588,6 +588,11 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       }, HOVER_CLOSE_MS);
     }
   };
+  // Chrome takes the first Esc of a page in fullscreen to leave fullscreen, and the page never hears it: Meng answers that Esc as it would its own, so the
+  // card or the panel the reader meant to close does not stay open on the page left behind (break test of 19/12/2026).
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement === null) stage.escape();
+  });
   document.documentElement.addEventListener('mouseleave', () => {
     hoverAt = null;
     unpoint();
