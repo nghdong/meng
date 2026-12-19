@@ -87,6 +87,8 @@ export interface PageStyle {
   /** The dot on the backup key icon. */
   warning: string;
   shadow: string;
+  /** What shows through the card: frosted inside a video player, as YouTube's own menus are. */
+  backdrop: string;
   bubbleShadow: string;
   /** A looked-up place at rest: a faint line that stays out of the way while reading. */
   mark: Line;
@@ -125,6 +127,7 @@ export const PAGE_STYLE: PageStyle = {
   accent: MENG_COLORS.redDeep,
   warning: MENG_COLORS.amber,
   shadow: '0 1px 2px rgba(16,16,20,.06), 0 12px 32px rgba(16,16,20,.14)',
+  backdrop: 'none',
   bubbleShadow: MENG_SHADOWS.bubble,
   mark: { color: 'rgba(224, 53, 35, 0.35)', style: 'solid', thickness: '1px' },
   pending: { color: 'rgba(154, 91, 18, 0.45)', style: 'dotted', thickness: '1px' },
@@ -132,4 +135,28 @@ export const PAGE_STYLE: PageStyle = {
   pendingHot: { color: MENG_COLORS.bronze, style: 'dotted', thickness: '2px', background: 'rgba(154, 91, 18, 0.07)' },
   focusRing: PAGE_GREYS.ink,
   focusBackground: 'rgba(255, 210, 63, 0.45)',
+};
+/** The card inside a video player wears the player's clothes: dark and frosted like YouTube's own menus, with Meng's red M and red marks kept (Đông,
+ *  19/12/2026, canvas "Meng làm khách trên trang": on someone else's page the card is Meng's paper, inside the host's player it is the host's). */
+export const VIDEO_STYLE: PageStyle = {
+  ...PAGE_STYLE,
+  background: 'rgba(24, 24, 24, .88)',
+  foreground: '#fff',
+  muted: 'rgba(255, 255, 255, .12)',
+  mutedHover: 'rgba(255, 255, 255, .2)',
+  mutedForeground: 'rgba(255, 255, 255, .72)',
+  faintForeground: 'rgba(255, 255, 255, .52)',
+  hover: 'rgba(255, 255, 255, .08)',
+  border: 'rgba(255, 255, 255, .14)',
+  divider: 'rgba(255, 255, 255, .1)',
+  error: '#ff8f7d',
+  limitBackground: 'rgba(255, 255, 255, .08)',
+  errorBackground: 'rgba(255, 107, 87, .18)',
+  success: '#7ad7a6',
+  successBackground: 'rgba(80, 200, 140, .18)',
+  tooltipBackground: '#3a3a3a',
+  accent: '#ff6b57',
+  shadow: '0 8px 28px rgba(0, 0, 0, .4)',
+  backdrop: 'blur(16px)',
+  focusRing: '#fff',
 };

@@ -211,7 +211,8 @@ export function createLayers(host: LayerHost): Layers {
       layer.element.style.top = `${rect.top - origin.top}px`;
       layer.element.style.width = `${rect.width}px`;
       layer.element.style.height = `${rect.height}px`;
-      layer.element.style.pointerEvents = layer.live ? 'auto' : 'none';
+      // On a video only the words are Meng's: a press between them reaches the player, its controls and its play button.
+      layer.element.style.pointerEvents = layer.live && !moving(layer.source) ? 'auto' : 'none';
       const size = `${Math.round(rect.width)}x${Math.round(rect.height)}`;
       if (size === layer.size) return;
       layer.size = size;
@@ -299,11 +300,22 @@ export function createLayers(host: LayerHost): Layers {
   /** Opens or closes one frame: an open one takes the presses on its image, and shows its ring and its M. */
   const setLive = (layer: Layer, live: boolean, fresh = false): void => {
     layer.live = live;
+    watchVideo(layer);
     if (!live && chosen?.layer === layer) choose(null);
     home();
     place();
     ui.set(layer.source, live ? { kind: 'ready', count: countOf(layer), partial: layer.seen !== null && partial(layer.seen), fresh } : null);
   };
+  /** The frame of a video closes once the video plays or seeks: its text was the picture Meng read, which is gone (Đông, 19/12/2026). */
+  const videoWatch = new WeakMap<Element, AbortController>();
+  function watchVideo(layer: Layer): void {
+    videoWatch.get(layer.source)?.abort();
+    videoWatch.delete(layer.source);
+    if (!layer.live || !(layer.source instanceof HTMLVideoElement)) return;
+    const done = new AbortController();
+    videoWatch.set(layer.source, done);
+    for (const type of ['play', 'seeking']) layer.source.addEventListener(type, () => { if (layer.live) setLive(layer, false); }, { signal: done.signal });
+  }
   const liveFor = (element: Element): Layer | undefined => layers.find((one) => one.source === element && one.live);
   /** A frame the page covers, as with its lightbox, is not the one the reader sees: that Esc is the page's. */
   const busyFrames = (): Element[] => [...reading.keys()].filter((image) => !hidden.has(image));
@@ -522,6 +534,8 @@ export function createLayers(host: LayerHost): Layers {
     if (scanning || sources.length === 0) return false;
     scanning = true;
     toast?.hide();
+    // Alt+M on a video reads the picture on screen now: the video stops on it, and plays again when the reader plays it (Đông, 19/12/2026).
+    for (const source of sources) if (source instanceof HTMLVideoElement && !source.paused) source.pause();
     // Nothing of Meng's may be in the picture: its words would be read as the image's.
     bird.hide(true);
     ui.veil(true);
