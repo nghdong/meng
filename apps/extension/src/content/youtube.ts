@@ -868,7 +868,12 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   stage.join('videoPanel', { open: () => panelOpen, close: closePanel });
   // The stage closes YouTube's menu once the click that opened Meng's panel is done, should YouTube not have closed it on that click.
   stage.host('youtube', { seat: 'player-menu', open: () => hostMenu() !== null, close: () => { setTimeout(closeHostMenu, 0); } });
-  stage.voice('pill', { open: () => pill.host.isConnected, close: () => say(null, null) });
+  stage.voice('pill', {
+    open: () => pill.host.isConnected,
+    close: () => say(null, null),
+    // "Preparing" is a state, not news: silenced by another notice, it comes back while the subtitles are still on their way.
+    resume: () => { if (state === 'preparing') say(t('video.preparing'), null); },
+  });
 
   setState('off');
   apply();
