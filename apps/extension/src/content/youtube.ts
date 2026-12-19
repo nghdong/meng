@@ -965,15 +965,15 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   watchMenus();
 
   // Meng's panel is the board of this player, in the seat of YouTube's ⚙ menu: the page's one stage decides what gives way (`stage.ts`).
-  stage.join('videoPanel', { open: () => panelOpen, close: closePanel });
+  const leave = [stage.join('videoPanel', { open: () => panelOpen, close: closePanel })];
   // The stage closes YouTube's menu once the click that opened Meng's panel is done, should YouTube not have closed it on that click.
-  stage.host('youtube', { seat: 'player-menu', open: () => hostMenu() !== null, close: () => { setTimeout(closeHostMenu, 0); } });
-  stage.voice('pill', {
+  leave.push(stage.host('youtube', { seat: 'player-menu', open: () => hostMenu() !== null, close: () => { setTimeout(closeHostMenu, 0); } }));
+  leave.push(stage.voice('pill', {
     open: () => pill.host.isConnected,
     close: () => say(null, null),
     // "Preparing" is a state, not news: silenced by another notice, it comes back while the subtitles are still on their way.
     resume: () => { if (state === 'preparing') say(t('video.preparing'), null); },
-  });
+  }));
 
   setState('off');
   apply();
@@ -1017,6 +1017,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       sized.disconnect();
       ccWatch.disconnect();
       hostWatch.disconnect();
+      for (const one of leave) one();
       delete player.dataset.mengHome;
       for (const timer of [entering, leaving, pillTimer]) if (timer !== null) clearTimeout(timer);
       CSS.highlights.delete('meng-yt-word');
