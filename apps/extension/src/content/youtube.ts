@@ -35,7 +35,7 @@ const ASIDE_MIN = 200;
 const PAGE_CSS = `
 #movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
-#movie_player.meng-yt-veiled :is(.meng-yt, .meng-yt-m) { visibility: hidden !important; }
+#movie_player.meng-yt-veiled :is(.meng-yt, .meng-yt-m, .ytp-tooltip) { visibility: hidden !important; }
 #movie_player.meng-yt-panel-shown .ytp-fullscreen-quick-actions { display: none !important; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
 .meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
@@ -1005,7 +1005,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     // YouTube fades a menu out after it closes, and a picture taken meanwhile reads its words (real YouTube, 19/12/2026).
     shown: () => [...player.querySelectorAll<HTMLElement>('.ytp-popup')].some((one) => one.checkVisibility({ opacityProperty: true, visibilityProperty: true })),
   }));
-  // Meng's subtitle, its line, its tools and its M button stay out of a picture Meng takes to read the video.
+  // Meng's subtitle, its line, its tools and its M button stay out of a picture Meng takes to read the video, and so does YouTube's tooltip, which shows on ⚙
+  // once Meng closes its menu and was read as a word of the video ("Settings", real YouTube, 19/12/2026).
   leave.push(stage.veil((hidden) => player.classList.toggle('meng-yt-veiled', hidden)));
   leave.push(stage.voice('pill', {
     open: () => pill.host.isConnected,
