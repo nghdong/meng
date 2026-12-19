@@ -242,7 +242,7 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
           {head === 'word'
             ? (
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className={`text-sm leading-5 font-medium ${lookup.mode === 'passage' ? (open ? '' : 'line-clamp-2') : ''}`}>
+                <span className={lookup.mode === 'passage' ? `text-[15px] leading-[22px] text-ink ${open ? '' : 'line-clamp-2'}` : 'text-sm leading-5 font-medium'}>
                   {lookup.mode === 'passage' ? `“${lookup.text}”` : lookup.text}
                 </span>
                 {lookup.mode === 'passage' && <Pill>{t('lookup.passage')}</Pill>}
@@ -256,7 +256,7 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
               </span>
             )}
           {head === 'word'
-            ? answer !== null && <span className={`text-[13px] leading-[18px] ${open ? 'font-medium text-ink' : 'line-clamp-1 text-ink-soft'}`}>{answer}</span>
+            ? answer !== null && <span className={open ? 'text-[15px] leading-[22px] font-medium text-ink' : 'line-clamp-1 text-[13px] leading-[18px] text-ink-soft'}>{answer}</span>
             : <span className="truncate text-[13px] leading-5 text-ink-muted">{sourceText(t, lookup.page)} · {dayWord(t, lookup.capturedAt)}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-2 pt-0.5 text-ink-muted">

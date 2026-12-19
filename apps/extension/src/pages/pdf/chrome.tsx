@@ -378,7 +378,7 @@ export function EmptyScreen({ t, dragging, ways, notice }: { t: Translate; dragg
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-auto px-6 py-8">
       <span className="flex-1" />
       {notice !== null && <div className="mb-4 flex max-w-full justify-center"><StatusPill t={t} notice={notice} low={false} inline /></div>}
-      <div className={`grid w-[min(540px,100%)] shrink-0 justify-items-center gap-3 rounded-xl border-2 border-dashed bg-surface px-8 pt-7 pb-5 text-center ${dragging ? 'border-ink-muted bg-cream' : 'border-hair'}`} data-meng-drop>
+      <div className={`grid w-[min(540px,100%)] shrink-0 justify-items-center gap-3 rounded-xl border-2 border-dashed bg-surface px-8 pt-7 pb-5 text-center ${dragging ? 'border-ink-muted bg-cream' : 'border-line'}`} data-meng-drop>
         <Mascot pose="normal" size={88} />
         <h1 className="text-xl leading-7">{t('viewer.dropTitle')}</h1>
         <p className="max-w-100 text-base text-ink-soft">{t('viewer.hint')}</p>
