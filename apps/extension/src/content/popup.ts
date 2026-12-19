@@ -5,7 +5,7 @@ import { DEFAULT_LOCALE, altShortcut, providerText, translator } from '@meng/ui/
 import { AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
 import { emphasisOf } from '@meng/ui/lib/emphasis';
 import type { PageStyle } from '@meng/ui/themes';
-import { PAGE_STYLE } from '@meng/ui/themes';
+import { PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
 
@@ -190,7 +190,7 @@ export const popupCss = (tokens: PageStyle): string => `
 :host { all: initial !important; direction: ltr !important; unicode-bidi: isolate !important; }
 .card { position: fixed; z-index: 2147483647; box-sizing: border-box; width: 320px; max-height: 420px; display: flex; flex-direction: column; padding: 10px 14px 12px;
   font: 14px/20px ${tokens.font}; color: ${tokens.foreground}; background: ${tokens.background}; border: 1px solid ${tokens.border};
-  border-radius: ${tokens.radius}; box-shadow: ${tokens.shadow}; text-align: left; cursor: default; }
+  border-radius: ${tokens.radius}; box-shadow: ${tokens.shadow}; backdrop-filter: ${tokens.backdrop}; text-align: left; cursor: default; }
 .card * { box-sizing: border-box; }
 .card.enter { animation: meng-in 160ms ${EASE_OUT}; }
 @keyframes meng-in { from { opacity: 0; translate: 0 4px; } }
@@ -480,6 +480,15 @@ export function createPopup(handlers: PopupHandlers) {
   popup.element.dataset.mengPopup = 'closed';
   popup.sheet.replaceSync(popupCss(PAGE_STYLE));
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
+  /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`). */
+  let dark = false;
+  const dress = (anchor: Anchor): void => {
+    const start = anchor.commonAncestorContainer;
+    const next = (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
+    if (next === dark) return;
+    dark = next;
+    popup.sheet.replaceSync(popupCss(dark ? VIDEO_STYLE : PAGE_STYLE));
+  };
 
   /** A page in fullscreen shows only what lies inside its fullscreen element, so the card and the M go in there with it. A video or a frame in fullscreen draws no
    *  children, and there they stay on the page. A host that draws text of its own marks the element that holds it with `data-meng-home` (the player under Meng's
@@ -830,6 +839,7 @@ export function createPopup(handlers: PopupHandlers) {
     },
     open(anchor: Anchor, next: PopupModel): void {
       at = { anchor, clippers: clippersOf(anchor), clear: clearOf(anchor) };
+      dress(anchor);
       if (model !== null && card !== null) card.classList.remove('enter');
       if (model === null) card = null;
       shownFrom = null;
