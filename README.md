@@ -1,6 +1,6 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/meng-logo-dark.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="packages/ui/src/assets/logos/meng-logo-night.svg">
     <img src="packages/ui/src/assets/logos/meng-logo.svg" alt="Meng" width="220">
   </picture>
 </p>

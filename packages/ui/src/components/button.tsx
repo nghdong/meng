@@ -16,7 +16,7 @@ const buttonVariants = cva(
           "hover:bg-muted hover:text-foreground active:bg-sunk-hover aria-expanded:bg-muted aria-expanded:text-foreground",
         destructive:
           "text-red-press hover:bg-red-soft active:bg-red-soft",
-        link: "text-primary underline-offset-4 hover:underline active:scale-100",
+        link: "text-red-ink underline-offset-4 hover:underline active:scale-100",
       },
       size: {
         default:

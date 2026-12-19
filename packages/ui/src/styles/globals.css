@@ -6,10 +6,11 @@
 /* Each app's own stylesheet adds an @source for its files, so one surface does not carry the other's classes. */
 @source "../";
 
-/* Meng is light only. No element carries `.dark`, so the components' `dark:` classes never apply, even when the system is dark. */
+/* No element carries `.dark`, so the `dark:` classes the shadcn components came with never apply. Night is not a second set of classes: the same names take a
+   second set of values, further down, on the pages that ask for it. */
 @custom-variant dark (&:is(.dark *));
 
-/* Meng 2, the Product surface: one look, light only. Values from the design system's tokens.json. */
+/* Meng 2, the Product surface. Values by day from the design system's tokens.json. */
 @font-face {
   font-family: "Allo";
   src: url("../assets/fonts/AlloVariableFriendly.woff2") format("woff2");
@@ -91,7 +92,27 @@
   --color-jade: var(--jade);
   --color-jade-soft: var(--jade-soft);
   --color-night: var(--night);
-  --color-primary-active: var(--red-press);
+  --color-on-night: var(--on-night);
+  --color-bronze: var(--bronze);
+  --color-red-ink: var(--red-ink);
+  --color-red-line: var(--red-line);
+  --color-on-yellow: var(--on-yellow);
+  --color-line: var(--line);
+  --color-well: var(--well);
+  --color-surface-hover: var(--surface-hover);
+  --color-sel: var(--sel);
+  --color-note: var(--note);
+  --color-note-line: var(--note-line);
+  --color-pick: var(--pick);
+  --color-on-pick: var(--on-pick);
+  --color-knob: var(--knob);
+  --color-raised: var(--raised);
+  --color-scrim: var(--scrim);
+  --color-primary-active: var(--primary-active);
+  /* Tailwind writes a shadow's value into each utility, so the three shadows go through variables that night can change. */
+  --shadow-float: var(--float);
+  --shadow-dialog: var(--dialog);
+  --shadow-bubble: var(--bubble);
   --font-sans: "Allo", "Allo Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-heading: var(--font-sans);
   --font-page: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -111,9 +132,6 @@
   --radius-2xl: 16px;
   --radius-3xl: 20px;
   --radius-4xl: 999px;
-  --shadow-float: 0 1px 2px rgba(31, 11, 5, 0.06), 0 8px 24px rgba(31, 11, 5, 0.12);
-  --shadow-dialog: 0 2px 6px rgba(31, 11, 5, 0.08), 0 18px 44px rgba(31, 11, 5, 0.2);
-  --shadow-bubble: 0 1px 2px rgba(31, 11, 5, 0.18), 0 4px 10px rgba(31, 11, 5, 0.18);
 }
 
 :root {
@@ -140,6 +158,33 @@
   --jade: #1d6b55;
   --jade-soft: #d9eedf;
   --night: #2e1309;
+  --on-night: #ffffff;
+  --bronze: #9a5b12;
+  /* Red in two roles. As a fill (red-deep, and primary-active under the pointer) it is the same by day and by night, with white on it.
+     As text or an icon on a surface it turns light at night: red-ink for links and marks, red-press for errors and what deletes. */
+  --red-ink: #c62a1a;
+  --red-line: #efb7a8;
+  --primary-active: #a3200f;
+  --on-yellow: #1f0b05;
+  --line: #d8c9b0;
+  --well: #faf7f1;
+  /* A white button on a tinted notice, under the pointer. */
+  --surface-hover: #fff7f4;
+  /* A selection as a web page shows it, in the picture of one. */
+  --sel: #c9ddf7;
+  --note: #fff3c4;
+  --note-line: #f2d77a;
+  --pick: color-mix(in srgb, var(--yellow) 55%, transparent);
+  --on-pick: var(--ink);
+  --selection: color-mix(in srgb, var(--yellow) 55%, transparent);
+  --flash: var(--yellow);
+  --knob: #ffffff;
+  /* The picked side of a two-way choice, raised out of its sunk track. */
+  --raised: #ffffff;
+  --scrim: rgba(31, 11, 5, 0.28);
+  --float: 0 1px 2px rgba(31, 11, 5, 0.06), 0 8px 24px rgba(31, 11, 5, 0.12);
+  --dialog: 0 2px 6px rgba(31, 11, 5, 0.08), 0 18px 44px rgba(31, 11, 5, 0.2);
+  --bubble: 0 1px 2px rgba(31, 11, 5, 0.18), 0 4px 10px rgba(31, 11, 5, 0.18);
 
   --radius: 8px;
   --background: var(--paper);
@@ -156,7 +201,7 @@
   --muted-foreground: var(--ink-soft);
   --accent: var(--sunk);
   --accent-foreground: var(--ink);
-  --destructive: var(--red-deep);
+  --destructive: var(--red-ink);
   --border: var(--hair);
   --input: var(--field-line);
   --ring: var(--ink);
@@ -187,9 +232,65 @@
     font-weight: 800;
   }
   ::selection {
-    background: color-mix(in srgb, var(--yellow) 55%, transparent);
+    background: var(--selection);
   }
 }
+
+/* Night ("Đêm"). Meng is a guest in Chrome's frame, so a page there dresses as Chrome does: the side panel, the options, the quick lookup and the report carry
+   `data-meng-scheme="auto"` on <html> and follow the scheme Chrome reports, which is Chrome's own Light, Dark or Device setting. Meng PDF, the webapp and the
+   landing page are Meng's own house and carry no such attribute: they stay as by day.
+   Warm like the paper (hue 55 in OKLCH, the lightness brought down), never Chrome's grey. `MENG_NIGHT` of themes.ts holds the same values, and a test keeps
+   the two alike and every pair of text and background above its WCAG ratio. */
+@media (prefers-color-scheme: dark) {
+  :root[data-meng-scheme="auto"] {
+    color-scheme: dark;
+    --paper: #19130f;
+    --surface: #221b16;
+    --cream: #312517;
+    --cream-line: #4f3c24;
+    --sunk: #352c25;
+    --sunk-hover: #40352e;
+    --sunk-press: #4c3f37;
+    --ink: #f0e8de;
+    --ink-soft: #ccbaaa;
+    --ink-muted: #a99888;
+    --hair: #3c322b;
+    --hair-soft: #312823;
+    --field-line: #8d7d6d;
+    --red-press: #fa8978;
+    --red-soft: #461d17;
+    --jade: #84d1af;
+    --jade-soft: #193429;
+    --night: #ebe3d8;
+    --on-night: #1f0b05;
+    --bronze: #e3ac64;
+    --red-ink: #fa8978;
+    --red-line: #7d372d;
+    --line: #5a4d42;
+    --well: #1e1713;
+    --surface-hover: #2d241e;
+    --sel: rgba(120, 170, 245, 0.38);
+    --note: #3a2b11;
+    --note-line: #5f4920;
+    /* A wash of yellow under light text is hard to read, so what is picked is solid yellow with dark text on it. */
+    --pick: var(--yellow);
+    --on-pick: var(--on-yellow);
+    --flash: color-mix(in srgb, var(--yellow) 34%, transparent);
+    --selection: color-mix(in srgb, var(--yellow) 30%, transparent);
+    --raised: #56483e;
+    --scrim: rgba(0, 0, 0, 0.56);
+    /* A shadow hardly shows on a dark page, so what floats also gets a faint light edge. */
+    --float: 0 0 0 1px rgba(255, 244, 230, 0.06), 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px rgba(0, 0, 0, 0.5);
+    --dialog: 0 0 0 1px rgba(255, 244, 230, 0.08), 0 2px 6px rgba(0, 0, 0, 0.36), 0 20px 48px rgba(0, 0, 0, 0.6);
+    --bubble: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 10px rgba(0, 0, 0, 0.4);
+  }
+  /* The logo comes in two drawings, for the wordmark is ink by day. */
+  :root[data-meng-scheme="auto"] .meng-by-day { display: none; }
+}
+@media not (prefers-color-scheme: dark) {
+  .meng-by-night { display: none; }
+}
+:root:not([data-meng-scheme="auto"]) .meng-by-night { display: none; }
 
 /* Chrome adds an unlayered `body { font-family: system-ui; font-size: 75% }` to extension pages, which beats any layered rule.
    So the font and its size sit outside the layers, on a selector that outweighs `body`. */
