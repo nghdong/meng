@@ -1,8 +1,10 @@
 import happySvg from '@meng/ui/assets/mascot/chim-lac-happy.svg?raw';
 import normalSvg from '@meng/ui/assets/mascot/chim-lac-normal.svg?raw';
 import thinkSvg from '@meng/ui/assets/mascot/chim-lac-think.svg?raw';
+import type { PageStyle } from '@meng/ui/themes';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import { mount } from './float.ts';
+import { styleBehind } from './tone.ts';
 
 /** What the bird says about one image: reading it, done, nothing found, a failure, or how to start. */
 export type BirdMood = 'reading' | 'done' | 'none' | 'failed' | 'hint';
@@ -41,24 +43,24 @@ function poseOf(source: string): { svg: SVGElement; css: string } {
   return { svg: parsed, css };
 }
 
-const SHEET = `
+const sheetOf = (style: PageStyle): string => `
 :host { all: initial; }
 .veil { position: fixed; z-index: 2147482999; box-sizing: border-box; pointer-events: none; overflow: hidden; border-radius: 4px;
   background: rgba(20, 20, 22, 0.14); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55); animation: meng-fade 180ms ease-out; }
 .veil::after { content: ''; position: absolute; left: 0; right: 0; top: -18%; height: 18%; border-bottom: 2px solid rgba(255, 255, 255, 0.7);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.16)); animation: meng-scan 1.8s ease-in-out infinite; }
-.bird { position: fixed; z-index: 2147483000; translate: 0 -100%; display: flex; align-items: flex-end; gap: 6px; pointer-events: none; font: 13px/18px ${PAGE_STYLE.font};
+.bird { position: fixed; z-index: 2147483000; translate: 0 -100%; display: flex; align-items: flex-end; gap: 6px; pointer-events: none; font: 13px/18px ${style.font};
   animation: meng-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1.25); transform-origin: 24px 100%; }
 .bird.leaving { opacity: 0; transform: translateY(8px); transition: opacity ${LEAVE_MS}ms ease-in, transform ${LEAVE_MS}ms ease-in; }
 .bird svg { flex: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25)); }
 .bird.reading svg { animation: meng-bob 1.4s ease-in-out infinite; }
 .bird.done svg { animation: meng-hop 600ms ease-out 1; }
-.say { position: relative; box-sizing: border-box; max-width: 300px; margin-bottom: 10px; padding: 7px 11px; border: 1px solid ${PAGE_STYLE.border};
-  border-radius: ${PAGE_STYLE.radius}; background: ${PAGE_STYLE.background}; color: ${PAGE_STYLE.foreground}; box-shadow: ${PAGE_STYLE.shadow}; }
-.say::before { content: ''; position: absolute; left: -6px; bottom: 12px; width: 10px; height: 10px; background: ${PAGE_STYLE.background};
-  border-left: 1px solid ${PAGE_STYLE.border}; border-bottom: 1px solid ${PAGE_STYLE.border}; transform: rotate(45deg); }
+.say { position: relative; box-sizing: border-box; max-width: 300px; margin-bottom: 10px; padding: 7px 11px; border: 1px solid ${style.border};
+  border-radius: ${style.radius}; background: ${style.background}; color: ${style.foreground}; box-shadow: ${style.shadow}; }
+.say::before { content: ''; position: absolute; left: -6px; bottom: 12px; width: 10px; height: 10px; background: ${style.background};
+  border-left: 1px solid ${style.border}; border-bottom: 1px solid ${style.border}; transform: rotate(45deg); }
 .say p { margin: 0; }
-.say p + p { margin-top: 1px; color: ${PAGE_STYLE.mutedForeground}; font-size: 12px; line-height: 16px; }
+.say p + p { margin-top: 1px; color: ${style.mutedForeground}; font-size: 12px; line-height: 16px; }
 .dots::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: meng-dots 1.2s steps(4, end) infinite; }
 @keyframes meng-fade { from { opacity: 0; } }
 @keyframes meng-scan { to { top: 100%; } }
@@ -78,6 +80,9 @@ const SHEET = `
 export function createBird(): Bird {
   let holder: HTMLElement | null = null;
   let root: ShadowRoot | null = null;
+  /** The sheet of the bird's words, and what it wears: the day sheet, or the night one when the page around the image is dark. */
+  let words: CSSStyleSheet | null = null;
+  let worn: PageStyle = PAGE_STYLE;
   const poses = new Map<string, { svg: SVGElement; css: string }>();
   let shown: { image: Element; mood: BirdMood; bird: HTMLDivElement; veil: HTMLDivElement | null; timer: ReturnType<typeof setTimeout> | null } | null = null;
 
@@ -99,8 +104,10 @@ export function createBird(): Bird {
       root = holder.attachShadow({ mode: 'closed' });
       for (const mood of Object.keys(POSE) as BirdMood[]) pose(mood);
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`${[...new Set([...poses.values()].map((one) => one.css))].join('\n')}\n${SHEET}`);
-      root.adoptedStyleSheets = [sheet];
+      sheet.replaceSync([...new Set([...poses.values()].map((one) => one.css))].join('\n'));
+      words = new CSSStyleSheet();
+      words.replaceSync(sheetOf(worn));
+      root.adoptedStyleSheets = [sheet, words];
     }
     return root;
   };
@@ -149,6 +156,11 @@ export function createBird(): Bird {
       }
       const into = rootOf();
       mount(holder!, image);
+      const style = styleBehind(image.getBoundingClientRect(), image);
+      if (style !== worn) {
+        worn = style;
+        words?.replaceSync(sheetOf(worn));
+      }
       const veil = mood === 'reading' ? document.createElement('div') : null;
       if (veil !== null) veil.className = 'veil';
       const bird = document.createElement('div');

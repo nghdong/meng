@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Layer, Rgb } from '../src/content/tone.ts';
+import { DARK_BELOW, darkCanvas, flatten, layerOf, luminance, parseColor, spread, verdict } from '../src/content/tone.ts';
+
+const WHITE: Rgb = [255, 255, 255];
+const CHROME_DARK: Rgb = [18, 18, 18];
+const NAVY: Rgb = [13, 17, 23];
+const PAPER: Rgb = [250, 246, 238];
+
+test('a computed colour is read in each form Chrome gives it', () => {
+  assert.deepEqual(parseColor('rgb(13, 17, 23)'), [13, 17, 23, 1]);
+  assert.deepEqual(parseColor('rgba(0, 0, 0, 0.6)'), [0, 0, 0, 0.6]);
+  assert.deepEqual(parseColor('rgb(13 17 23 / 50%)'), [13, 17, 23, 0.5]);
+  assert.deepEqual(parseColor('color(srgb 0.2 0.4 1 / 0.5)'), [51, 102, 255, 0.5]);
+  assert.equal(parseColor('transparent'), null);
+  assert.equal(parseColor('oklch(0.2 0.01 55)'), null, 'a form Meng does not read says nothing, it is not read as black');
+});
+
+test('dark means white text reads better than black text on it', () => {
+  assert.ok(luminance(NAVY) < DARK_BELOW);
+  assert.ok(luminance([71, 85, 105]) < DARK_BELOW, 'slate');
+  assert.ok(luminance([128, 128, 128]) > DARK_BELOW, 'mid grey still takes black text');
+  assert.ok(luminance([244, 236, 216]) > DARK_BELOW, 'sepia');
+});
+
+test('what one element paints: a colour, nothing, or something Meng cannot read', () => {
+  assert.deepEqual(layerOf('rgb(13, 17, 23)', 'none'), [13, 17, 23, 1]);
+  assert.equal(layerOf('rgba(0, 0, 0, 0)', 'none'), null, 'a transparent element paints nothing');
+  assert.equal(layerOf('rgb(255, 255, 255)', 'url("photo.jpg")'), 'blind', 'a picture as a background hides the colour under it');
+  assert.equal(layerOf('rgba(0, 0, 0, 0)', 'linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("photo.jpg")'), 'blind');
+  assert.deepEqual(layerOf('rgba(0, 0, 0, 0)', 'linear-gradient(rgb(10, 20, 60), rgb(0, 0, 0))'), [5, 10, 30, 1], 'a gradient is the mean of its colours');
+  assert.equal(layerOf('rgba(0, 0, 0, 0)', 'conic-gradient(red, blue)'), 'blind', 'colours by name are not read');
+});
+
+test('the colour at a point is its layers laid over each other on the canvas', () => {
+  assert.deepEqual(flatten([null, [13, 17, 23, 1], [255, 255, 255, 1]], WHITE), NAVY, 'the top opaque layer is what shows');
+  assert.deepEqual(flatten([], WHITE), WHITE, 'a page that paints nothing shows the canvas');
+  assert.deepEqual(flatten([], CHROME_DARK), CHROME_DARK);
+  assert.deepEqual(flatten([[0, 0, 0, 0.5]], WHITE), [127.5, 127.5, 127.5], 'a veil over the canvas');
+  assert.equal(flatten(['blind'], WHITE), null, 'a picture says nothing');
+  assert.equal(flatten([[0, 0, 0, 0.3], 'blind'], WHITE), null, 'nor does a thin veil over one');
+  assert.deepEqual(flatten([[0, 0, 0, 0.7], 'blind'], WHITE), [0, 0, 0], 'a sheet that covers most of a picture speaks for it');
+  assert.equal(flatten([], null), null, 'a frame that paints nothing shows the page around it, which it cannot read');
+  assert.deepEqual(flatten([[255, 255, 255, 1]], null), [255, 255, 255]);
+});
+
+test('the points vote, then the text beside the box, then the scheme the page declares', () => {
+  const read = (points: ReadonlyArray<Rgb | null>, text: readonly [number, number, number, number] | null, canvas: Rgb) => verdict(points, text, canvas);
+  assert.deepEqual(read([NAVY, NAVY, NAVY, NAVY, NAVY], null, WHITE), { tone: 'dark', by: 'behind' });
+  assert.deepEqual(read([PAPER, PAPER, PAPER, PAPER, PAPER], [230, 237, 243, 1], WHITE), { tone: 'light', by: 'behind' }, 'the page behind outvotes the colour of the text');
+  assert.deepEqual(read([PAPER, PAPER, PAPER, NAVY, NAVY], null, WHITE), { tone: 'light', by: 'behind' }, 'a light page with a dark block of code under two corners');
+  assert.deepEqual(read([NAVY, NAVY, NAVY, PAPER, null], null, WHITE), { tone: 'dark', by: 'behind' });
+  assert.deepEqual(read([null, null, null, null, null], [255, 255, 255, 1], WHITE), { tone: 'dark', by: 'text' }, 'white text on a photo stands on something dark');
+  assert.deepEqual(read([null, null, null, null, null], [31, 35, 40, 1], CHROME_DARK), { tone: 'light', by: 'text' });
+  assert.deepEqual(read([NAVY, PAPER, null, null, null], [255, 255, 255, 1], WHITE), { tone: 'dark', by: 'text' }, 'a tie goes to the text');
+  assert.deepEqual(read([null, null, null, null, null], [128, 128, 128, 1], CHROME_DARK), { tone: 'dark', by: 'scheme' }, 'grey text says nothing');
+  assert.deepEqual(read([null, null, null, null, null], [255, 255, 255, 0], CHROME_DARK), { tone: 'dark', by: 'scheme' }, 'nor does text that is not shown');
+  assert.deepEqual(read([null, null, null, null, null], null, WHITE), { tone: 'light', by: 'default' }, 'with nothing to go by, the card is as it always was');
+});
+
+test('a page that declares a dark scheme and paints nothing gets Chrome\'s dark canvas', () => {
+  assert.equal(darkCanvas('dark', false), true, 'only dark: dark whatever Chrome is in');
+  assert.equal(darkCanvas('light dark', true), true);
+  assert.equal(darkCanvas('light dark', false), false);
+  assert.equal(darkCanvas('dark light', true), true, 'the order of the two words does not matter');
+  assert.equal(darkCanvas('light', true), false);
+  assert.equal(darkCanvas('normal', true), false);
+  assert.equal(darkCanvas('', true), false, 'a page that declares nothing is light, even in a dark Chrome');
+  assert.equal(darkCanvas('only dark', false), true);
+});
+
+test('the background of the body is the background of the whole page', () => {
+  const night = layerOf('rgb(13, 17, 23)', 'none');
+  assert.deepEqual(spread(null, night), night, 'below a short body only the root is there, and it shows what the body paints');
+  assert.deepEqual(flatten([spread(null, night)], WHITE), NAVY);
+  assert.deepEqual(spread(layerOf('rgb(250, 246, 238)', 'none'), night), [250, 246, 238, 1], 'a root with a background of its own keeps it');
+  assert.equal(spread(null, layerOf('rgb(0, 0, 0)', 'url("stars.jpg")')), 'blind', 'a picture spread over the page cannot be read either');
+  assert.equal(spread(null, null), null, 'neither paints: the canvas shows');
+});

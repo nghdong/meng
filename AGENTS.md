@@ -18,14 +18,23 @@ When you add a component:
 - Components live in `packages/ui/src/components/<name>.tsx`. Apps import them through `@meng/ui/components/<name>`.
 - The shared stylesheet is `@meng/ui/globals.css`. It scans classes only in `packages/ui`, and each app's stylesheet adds an `@source` for that app's files.
 - Base UI draws popups through a portal. The layout root of each page needs `isolation: isolate` so that popups stay on top.
-- `globals.css` sets tokens on `:root` and base styles on `*` and `body`, so the content script cannot use it as it is. Inserting it into a page would change the page's styles. The content script uses no React and no Tailwind. Its popup is plain DOM in a closed shadow root, styled from `PAGE_STYLE` of `@meng/ui/themes`, in `apps/extension/src/content/popup.ts`.
+- `globals.css` sets tokens on `:root` and base styles on `*` and `body`, so the content script cannot use it as it is. Inserting it into a page would change the page's styles. The content script uses no React and no Tailwind. Its popup is plain DOM in a closed shadow root, styled from a `PageStyle` of `@meng/ui/themes` (`PAGE_STYLE`, and `NIGHT_STYLE` on a dark page), in `apps/extension/src/content/popup.ts`.
 
 ## The Meng 2 look
 
-Every screen of the extension and the webapp is the Product surface of the Meng 2 design system: light only, calm. The tokens are on `:root` in `globals.css` (`bg-paper`, `bg-sunk`, `bg-cream`, `border-hair`, `text-ink-soft`, `shadow-float` and so on, next to shadcn's names).
+Every screen of the extension and the webapp is the Product surface of the Meng 2 design system: calm, on warm paper. The tokens are on `:root` in `globals.css` (`bg-paper`, `bg-sunk`, `bg-cream`, `border-hair`, `text-ink-soft`, `shadow-float` and so on, next to shadcn's names).
+
+Meng is a guest, so it dresses as its host does. The four pages in Chrome's frame (side panel, options, quick lookup, report) carry `data-meng-scheme="auto"` on `<html>` and follow Chrome's Light or Dark: when Chrome is dark the same token names take their night values (`MENG_NIGHT`), warm like the paper, not Chrome's grey. Meng PDF, the webapp and the landing page are Meng's own house and stay as by day. What the content script draws on a page follows that page (`toneBehind`), not Chrome.
+
+- Night is a second set of values, not a second set of classes. Never write `dark:` and never put `.dark` on an element; a component written with named colours needs nothing more.
+- On those pages write a colour by its name, never as `[#hex]`, `white` or `black`: a colour written out has one value and breaks at night. `apps/extension/test/scheme.test.ts` fails on one and says what to write.
+- Red has two roles. As a fill it is `bg-red-deep` (`bg-primary`), `bg-primary-active` under the pointer, with `text-white` on it, the same by day and by night. As text or an icon it is `text-red-ink` (a link, a mark) or `text-red-press` (an error, what deletes), which turn light at night.
+- Yellow is the same by day and by night, so what is written on it is `text-on-yellow`, never `text-ink`. What is written on `bg-night` (the tooltip) is `text-on-night`.
+- More names with a night value: `border-line` (a dashed frame, the edge of a key), `bg-well` (a band set into a sheet), `bg-note` with `border-note-line` (a yellow notice), `border-red-line`, `text-bronze`, `bg-raised` (the picked side of a segmented control), `bg-pick` with `text-on-pick` (a picked word), `bg-knob`, `bg-scrim`, `bg-surface-hover`.
+- A new colour is a new name with both values, in `globals.css` and in `MENG_COLORS` and `MENG_NIGHT`; `packages/ui/test/globals.test.ts` keeps the two files alike and checks the contrast of each pair in both.
 
 - 1px hairlines; soft shadows only on floating things (popover, menu, dialog, the M button). Buttons have no border: `secondary` is the sunk fill, `default` the red-deep primary, at most one per screen.
-- Text and headings are Allo (`font-sans`, `font-heading`). Dela Gothic One belongs to the landing page only. What the content script draws on someone else's page uses the system font (`PAGE_STYLE`).
+- Text and headings are Allo (`font-sans`, `font-heading`). Dela Gothic One belongs to the landing page only. What the content script draws on someone else's page uses the system font (`PageStyle.font`).
 - Icons are Lucide at 16px and a 2.5px stroke: wrap a page's root in `IconProvider` (`@meng/ui/components/icon-provider`). The content script draws them with `iconSvg` of `@meng/ui/icons`.
 - While the AI answers, show `AiWait` (`@meng/ui/components/ai-wait`), or `aiWait` with `AI_WAIT_CSS` in a shadow root. A wait on anything else is not the sparkle.
 - The chim Lạc (`Mascot`, five poses) appears only on empty, waiting and offline screens, one per screen, never on someone else's page, save one exception: while Meng reads text in an image and right after, the bird stands on that image (`createBird`, Đông 18/12/2026). `Logo` draws the bird with "Meng", or the bird alone with `mark`.

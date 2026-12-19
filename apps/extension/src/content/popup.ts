@@ -5,9 +5,12 @@ import { DEFAULT_LOCALE, altShortcut, providerText, translator } from '@meng/ui/
 import { AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
 import { emphasisOf } from '@meng/ui/lib/emphasis';
 import type { PageStyle } from '@meng/ui/themes';
-import { PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
+import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
+import { ours } from './images.ts';
+import type { ToneBox } from './tone.ts';
+import { styleBehind, toneBehind } from './tone.ts';
 
 export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload' | 'report';
 export interface PopupModel {
@@ -298,10 +301,10 @@ svg { display: block; flex: none; }
 .btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; }
 .btn.primary:hover { background: ${tokens.primaryHover}; }
 .btn.ghost { background: transparent; }
-.btn.ghost:hover { background: rgba(255, 255, 255, .55); }
+.btn.ghost:hover { background: ${tokens.veilHover}; }
 .cap { flex: none; margin-top: 8px; color: ${tokens.faintForeground}; font: 12px/16px ${tokens.font}; }
 .foot { flex: none; margin-top: 8px; font-size: 13px; line-height: 18px; color: ${tokens.mutedForeground}; }
-.link { color: ${tokens.primary}; font: 700 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
+.link { color: ${tokens.link}; font: 700 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
 /* The dot and the bloomed M stand at the left of the box, which starts after the selection, so the M grows rightwards and never covers the selected text. */
 .m { position: absolute; left: 0; top: 0; width: 28px; height: 28px; display: grid; align-items: center; justify-items: start; }
 .mv { width: 10px; height: 10px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: ${tokens.primary}; color: ${tokens.primaryForeground};
@@ -313,7 +316,7 @@ svg { display: block; flex: none; }
 .m:focus-visible .mv { outline: 2px solid ${tokens.focusRing}; outline-offset: 2px; }
 /* The tooltip hangs right under the M, its left edge on the M's, so it covers the line below the selection, not the selection. */
 .mtip { position: absolute; top: calc(100% - 2px); left: 0; display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 1px solid ${tokens.border}; border-radius: 6px;
-  background: rgba(255, 255, 255, .96); color: ${tokens.faintForeground}; font: 500 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none;
+  background: ${tokens.hint}; color: ${tokens.faintForeground}; font: 500 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none;
   box-shadow: 0 1px 2px rgba(16,16,20,.08); visibility: hidden; opacity: 0; translate: 0 -3px;
   transition: opacity 120ms ease-out, translate 120ms ease-out, visibility 0s linear 120ms; }
 .m.flip .mtip { left: auto; right: 8px; }
@@ -376,6 +379,8 @@ const viewport = (clippers: Element[]): Viewport =>
 
 
 const CARD_WIDTH = 320;
+/** Most cards are about this high: enough of the box to read the page behind it before the card is drawn. */
+const CARD_HEIGHT = 260;
 /** The card's text column starts this far in from its edge (the line and the padding), so the card sits this far left of the word. */
 const CARD_INSET = 16;
 /** The M button rests as a 10px dot and blooms to 20px under the pointer; either way it takes clicks in a 28px box, so a click a little off still lands. */
@@ -387,6 +392,8 @@ const DOT_GAP = 3;
 const DOT_LIFT = 3;
 /** Room the tooltip needs below the M's box; with less, it opens above the M. */
 const TIP_ROOM = 26;
+/** About how wide the tooltip is. */
+const TIP_WIDTH = 200;
 /** The tooltip beside the bloomed M waits this long under the pointer, so a pointer that only passes over the dot does not flash it. */
 const TIP_DELAY_MS = 600;
 
@@ -480,25 +487,72 @@ export function createPopup(handlers: PopupHandlers) {
   popup.element.dataset.mengPopup = 'closed';
   popup.sheet.replaceSync(popupCss(PAGE_STYLE));
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
+  const nearOf = (anchor: Anchor): Element | null => {
+    const start = anchor.commonAncestorContainer;
+    return start instanceof Element ? start : start.parentElement;
+  };
   /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or lies over that player,
    *  as a word read from the picture of its video does, whose layer sits at the end of the page. */
-  let dark = false;
-  const dress = (anchor: Anchor): void => {
-    const start = anchor.commonAncestorContainer;
+  const inPlayer = (anchor: Anchor): boolean => {
+    if (nearOf(anchor)?.closest('[data-meng-home]') != null) return true;
     const homes = document.querySelectorAll('[data-meng-home]');
-    let next = (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
-    if (!next && homes.length > 0) {
-      const word = anchor.getBoundingClientRect();
-      const x = word.left + word.width / 2;
-      const y = word.top + word.height / 2;
-      next = [...homes].some((home) => {
-        const box = home.getBoundingClientRect();
-        return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
-      });
+    if (homes.length === 0) return false;
+    const word = anchor.getBoundingClientRect();
+    const x = word.left + word.width / 2;
+    const y = word.top + word.height / 2;
+    return [...homes].some((home) => {
+      const box = home.getBoundingClientRect();
+      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    });
+  };
+  /** The element whose text colour speaks for the page around the anchor. A word read from a picture lies in Meng's own layer over it, which has no colour
+   *  of the page: there the picture under the word stands in, with the colour the page gives the text around it. */
+  const besideOf = (anchor: Anchor): Element | null => {
+    const near = nearOf(anchor);
+    const root = near?.getRootNode();
+    if (near === null || !ours(root instanceof ShadowRoot ? root.host : near)) return near;
+    const word = anchor.getBoundingClientRect();
+    return document.elementsFromPoint(word.left + word.width / 2, word.top + word.height / 2).find((element) => !ours(element)) ?? null;
+  };
+  /** The box the card is about to take, where `toneBehind` reads the page. A card that has no spot yet keeps what it wore. */
+  const cardBox = (): ToneBox | null => {
+    if (at === null) return null;
+    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), at.clear === null ? null : clearBox(at.clear));
+    if (spot === null) return null;
+    const height = Math.min(CARD_HEIGHT, spot.maxHeight);
+    const top = spot.top ?? window.innerHeight - (spot.bottom ?? 0) - height;
+    return { left: spot.left, right: spot.left + CARD_WIDTH, top, bottom: top + height };
+  };
+  /** The card is a guest on the page it opens on, so it dresses for that place each time it opens: as the player inside a video player, and anywhere else
+   *  light on a light page and dark on a dark one (`NIGHT_STYLE`), whatever scheme Chrome itself is in. */
+  let worn: PageStyle = PAGE_STYLE;
+  const dress = (anchor: Anchor): void => {
+    let next = worn;
+    if (inPlayer(anchor)) {
+      next = VIDEO_STYLE;
+      popup.element.dataset.mengTone = 'video';
+    } else {
+      const box = cardBox();
+      if (box !== null) {
+        const read = toneBehind(box, besideOf(anchor));
+        next = read.tone === 'dark' ? NIGHT_STYLE : PAGE_STYLE;
+        popup.element.dataset.mengTone = `${read.tone} ${read.by}`;
+      }
     }
-    if (next === dark) return;
-    dark = next;
-    popup.sheet.replaceSync(popupCss(dark ? VIDEO_STYLE : PAGE_STYLE));
+    if (next === worn) return;
+    worn = next;
+    popup.sheet.replaceSync(popupCss(worn));
+  };
+  /** The M is the same red dot on every page. Its hint and its focus ring are not, so they dress for the page when the pointer or the keyboard reaches the
+   *  M, not on every selection. */
+  let bubbleWorn: PageStyle = PAGE_STYLE;
+  const dressBubble = (button: HTMLElement): void => {
+    if (bubbleAt === null) return;
+    const box = button.getBoundingClientRect();
+    const next = styleBehind({ left: box.left, right: box.left + TIP_WIDTH, top: box.top, bottom: box.bottom + TIP_ROOM }, besideOf(bubbleAt.anchor));
+    if (next === bubbleWorn) return;
+    bubbleWorn = next;
+    bubble.sheet.replaceSync(popupCss(bubbleWorn));
   };
 
   /** A page in fullscreen shows only what lies inside its fullscreen element, so the card and the M go in there with it. A video or a frame in fullscreen draws no
@@ -937,6 +991,8 @@ export function createPopup(handlers: PopupHandlers) {
         button.addEventListener('mouseleave', stop);
         button.addEventListener('blur', stop);
       }
+      button.addEventListener('mouseenter', () => dressBubble(button));
+      button.addEventListener('focus', () => dressBubble(button));
       button.addEventListener('mousedown', (event) => event.preventDefault());
       button.addEventListener('click', (event) => { if (event.isTrusted) handlers.bubble(); });
       bubble.root.replaceChildren(button);
