@@ -298,7 +298,6 @@ export function createLayers(host: LayerHost): Layers {
   const countOf = (layer: Layer): number => layer.words.length;
   /** Opens or closes one frame: an open one takes the presses on its image, and shows its ring and its M. */
   const setLive = (layer: Layer, live: boolean, fresh = false): void => {
-    if (live && !layer.live) stage.opening('frame');
     layer.live = live;
     if (!live && chosen?.layer === layer) choose(null);
     home();
@@ -629,7 +628,11 @@ export function createLayers(host: LayerHost): Layers {
   const reopen = (image: Element, held: Layer, at?: { x: number; y: number }): Promise<boolean> | boolean => {
     if (held.live && held.seen !== null && unseen(held.seen, seenOf(rectOf(image), innerHeight)) !== null) return readImages([image], at === undefined ? 'key' : 'click', at, held.seen);
     const was = held.live;
-    if (!was) setLive(held, true, true);
+    if (!was) {
+      // Opening the frame again is a press of the reader's. A frame that opens as a read ends is not: the reader may have opened a card meanwhile.
+      stage.opening('frame');
+      setLive(held, true, true);
+    }
     if (at === undefined) {
       flash(held);
       if (was) tell(image, 'done', [t('ocr.again')], AGAIN_MS);
