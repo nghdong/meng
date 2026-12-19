@@ -561,11 +561,12 @@ try {
 
   await scenario('youtube', async () => {
     const hasVideo = existsSync(join(extDir, 'youtube.js'));
-    // Meng's subtitles start off; the run turns them on in the stored prefs, and puts the prefs back at the end.
+    // The page starts with its captions on, as for a viewer who left CC on. Meng's subtitles follow CC since 0.4.0 (`meng`); a build from before showed them
+    // only once turned on (`on`), so the run sets both in the stored prefs, and puts the prefs back at the end.
     const prefs = await worker.run(async () => (await (globalThis as unknown as Extension).chrome.storage.local.get('extensionPrefs')).extensionPrefs ?? {});
     const setPrefs = (stored: Record<string, unknown>): Promise<void> =>
       worker.run(async (value: Record<string, unknown>) => { await (globalThis as unknown as Extension).chrome.storage.local.set({ extensionPrefs: value }); }, stored);
-    await setPrefs({ ...prefs, video: { on: true, vietnamese: 'paused', view: 'sentence' } });
+    await setPrefs({ ...prefs, video: { on: true, meng: true, vietnamese: 'paused', view: 'sentence' } });
     const samples: Record<string, number[]> = {};
     const add = (key: string, value: number): void => { (samples[key] ??= []).push(value); };
     const subtitled = (tab: Session): Promise<boolean> => tab.run(() => {

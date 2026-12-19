@@ -335,15 +335,33 @@ const outside = (rect: Box, box: Box): boolean => rect.bottom < box.top || rect.
 const offScreen = (rect: DOMRect, view: Viewport): boolean =>
   (rect.width === 0 && rect.height === 0) || outside(rect, { top: 0, left: 0, bottom: view.height, right: view.width })
   || (view.clips ?? []).some((clip) => outside(rect, clip));
+/** One ancestor of the anchor, as `clipping` reads it: its tag, its computed `overflow-x` and `overflow-y`, and whether it is the fullscreen element. */
+export interface Ancestor { tag: string; overflow: readonly [string, string]; fullscreen: boolean }
+const hides = (overflow: readonly [string, string]): boolean => overflow[0] !== 'visible' || overflow[1] !== 'visible';
+/** Which ancestors, nearest first and `<html>` left out, clip the anchor. `<body>` hands its overflow to the viewport while `<html>` keeps the default,
+ *  so then it clips nothing the viewport does not: YouTube's body hides its overflow and is 0px high, and counting it hid every card. Nothing above
+ *  the fullscreen element clips it, since the fullscreen element is drawn on top of the page. */
+export const clipping = (chain: readonly Ancestor[], root: readonly [string, string]): boolean[] => {
+  let above = false;
+  return chain.map((at) => {
+    if (above) return false;
+    if (at.fullscreen) above = true;
+    if (at.tag === 'BODY' && !hides(root)) return false;
+    return hides(at.overflow);
+  });
+};
 /** Read once per anchor: which ancestors clip rarely changes, where they are changes on every scroll. */
 const clippersOf = (anchor: Anchor): Element[] => {
-  const found: Element[] = [];
+  const chain: Element[] = [];
   const start = anchor.commonAncestorContainer;
-  for (let at = start instanceof Element ? start : start.parentElement; at !== null && at !== document.documentElement; at = at.parentElement) {
-    const { overflowX, overflowY } = getComputedStyle(at);
-    if (overflowX !== 'visible' || overflowY !== 'visible') found.push(at);
-  }
-  return found;
+  for (let at = start instanceof Element ? start : start.parentElement; at !== null && at !== document.documentElement; at = at.parentElement) chain.push(at);
+  const overflow = (element: Element): [string, string] => {
+    const { overflowX, overflowY } = getComputedStyle(element);
+    return [overflowX, overflowY];
+  };
+  const full = document.fullscreenElement;
+  const clips = clipping(chain.map((at) => ({ tag: at.tagName, overflow: overflow(at), fullscreen: at === full })), overflow(document.documentElement));
+  return chain.filter((_, index) => clips[index]);
 };
 /** The box the card stays out of, marked by whoever drew the text (`data-meng-clear`). */
 const clearOf = (anchor: Anchor): Element | null => {
@@ -461,10 +479,12 @@ export function createPopup(handlers: PopupHandlers) {
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
 
   /** A page in fullscreen shows only what lies inside its fullscreen element, so the card and the M go in there with it. A video or a frame in fullscreen draws no
-   *  children, and there they stay on the page. */
+   *  children, and there they stay on the page. A host that draws text of its own marks the element that holds it with `data-meng-home` (the player under Meng's
+   *  subtitles): in fullscreen the card goes in there, beside that text, whatever element the site put in fullscreen around it. */
   const home = (): Element => {
     const full = document.fullscreenElement;
-    return full === null || /^(VIDEO|IFRAME|IMG|CANVAS|EMBED|OBJECT)$/.test(full.tagName) ? document.documentElement : full;
+    if (full === null || /^(VIDEO|IFRAME|IMG|CANVAS|EMBED|OBJECT)$/.test(full.tagName)) return document.documentElement;
+    return full.matches('[data-meng-home]') ? full : full.querySelector('[data-meng-home]') ?? full;
   };
   const attach = (element: HTMLElement): void => { if (element.parentNode !== home()) home().append(element); };
   const placeCard = (): void => {

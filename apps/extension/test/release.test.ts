@@ -23,7 +23,10 @@ test('the manifest asks for the eight permissions of design.md 3.5, none with an
   assert.deepEqual([...manifest.host_permissions].sort(), [...CALLED].sort(), 'the two AI providers and the three dictionary sources, nothing else');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*'], 'only a self-hosted backend is asked for at run time');
   assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'", 'WebAssembly for the bundled text reader, and no other source');
-  assert.deepEqual(manifest.web_accessible_resources, [{ resources: ['layers.js'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true }], 'only the image layer, which the content script loads, at an address no page can guess');
+  assert.deepEqual(manifest.web_accessible_resources, [
+    { resources: ['layers.js'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true },
+    { resources: ['video-panel.js'], matches: ['https://www.youtube.com/*'], use_dynamic_url: true },
+  ], 'only the image layer and the settings panel on YouTube, which the content scripts load, at an address no page can guess');
   assert.deepEqual((manifest.commands as Record<string, { suggested_key: { default: string } }>)['look-up']?.suggested_key, { default: 'Alt+M' });
 });
 

@@ -128,6 +128,8 @@ export interface Settings { out: string; define: Record<string, string> }
 export const CONTENT_MESSAGES = ['popup.', 'error.', 'failure.', 'provider.', 'action.', 'signIn.again', 'signIn.failedTitle', 'signIn.offlineTitle', 'signIn.refusedTitle'];
 /** The messages `youtube.js` ships: Meng's subtitles on a video, which no other page shows. */
 export const VIDEO_MESSAGES = ['video.'];
+/** The messages `video-panel.js` ships: the settings panel on a video, loaded on the first press of its M button. */
+export const VIDEO_PANEL_MESSAGES = ['video.', 'videoPanel.'];
 export const keeps = (keep: readonly string[], key: string): boolean => keep.some((one) => (one.endsWith('.') ? key.startsWith(one) : key === one));
 
 const I18N = fileURLToPath(new URL('../../packages/ui/src/i18n.ts', import.meta.url));
@@ -158,7 +160,7 @@ export function droppedMessagesIn(js: string, keep: readonly string[]): string[]
 }
 export function refuseDroppedMessages(js: string, keep: readonly string[], file = 'content.js'): void {
   const found = droppedMessagesIn(js, keep);
-  const list = keep === VIDEO_MESSAGES ? 'VIDEO_MESSAGES' : 'CONTENT_MESSAGES';
+  const list = keep === VIDEO_MESSAGES ? 'VIDEO_MESSAGES' : keep === VIDEO_PANEL_MESSAGES ? 'VIDEO_PANEL_MESSAGES' : 'CONTENT_MESSAGES';
   if (found.length > 0) throw new Error(`${file} uses messages it does not ship: ${found.join(', ')}. Add them to ${list} in apps/extension/release.ts`);
 }
 

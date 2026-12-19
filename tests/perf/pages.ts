@@ -125,7 +125,7 @@ export function youtube(id: string, seconds: number, comments: number, seed = 0x
 <div id="movie_player" class="html5-video-player"><video class="video-stream html5-main-video" src="/video.webm" muted playsinline preload="auto"></video>
 <div class="ytp-caption-window-container"></div>
 <div class="ytp-chrome-bottom"><div class="ytp-left-controls"><span class="ytp-time-current">0:00</span> / <span class="ytp-time-duration">${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}</span></div>
-<div class="ytp-right-controls"><button class="ytp-subtitles-button ytp-button" aria-pressed="false">CC</button><button class="ytp-settings-button ytp-button">⚙</button></div></div></div>
+<div class="ytp-right-controls"><button class="ytp-subtitles-button ytp-button" aria-pressed="true">CC</button><button class="ytp-settings-button ytp-button">⚙</button></div></div></div>
 <h1>${title}</h1><div id="description"><p>${escape(sentence())} ${escape(sentence())}</p></div>
 <div id="comments">${written.map((text, n) => `<div class="comment"><div class="author">@viewer${n}</div><p>${escape(text)}</p></div>`).join('')}</div>
 </div></div><script src="/player.js"></script></body></html>`;
@@ -140,12 +140,15 @@ player.getPlayerResponse = () => ({ videoDetails: { videoId: id, isLive: false }
 const cc = player.querySelector('.ytp-subtitles-button');
 const shown = player.querySelector('.ytp-caption-window-container');
 let cues = [];
+const load = () => fetch('/api/timedtext?v=' + id + '&lang=en&pot=perf' + Date.now() + '&c=WEB&fmt=json3').then((r) => r.json()).then((body) => { cues = body.events; });
 cc.addEventListener('click', () => {
   const on = cc.getAttribute('aria-pressed') !== 'true';
   cc.setAttribute('aria-pressed', String(on));
   if (!on) { shown.textContent = ''; return; }
-  fetch('/api/timedtext?v=' + id + '&lang=en&pot=perf' + Date.now() + '&c=WEB&fmt=json3').then((r) => r.json()).then((body) => { cues = body.events; });
+  load();
 });
+// As on YouTube for a viewer who left captions on: the player asks for them as the page loads.
+load();
 const time = player.querySelector('.ytp-time-current');
 video.addEventListener('timeupdate', () => {
   const t = Math.floor(video.currentTime);

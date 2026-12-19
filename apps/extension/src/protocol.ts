@@ -1,4 +1,4 @@
-import type { Capture, LookupId, MengError, PageKey, PageRef, ReportKind, TextQuoteAnchor } from '@meng/domain';
+import type { Capture, LookupId, MengError, PageKey, PageRef, ReportDetail, ReportId, ReportKind, TextQuoteAnchor } from '@meng/domain';
 import type { Meng, PageMarks } from '@meng/client';
 import type { Locale } from '@meng/ui/i18n';
 
@@ -13,26 +13,39 @@ export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: P
 export type VietnameseMode = 'paused' | 'always' | 'off';
 /** How Meng's subtitles show a sentence: whole, with the part being said bright, for a learner; or a part of at most two lines at a time, as film subtitles do. */
 export type VideoView = 'sentence' | 'short';
-/** Meng's subtitles on YouTube. `on` is set by the M button of the player and kept for every later video. */
-export interface VideoPrefs { on: boolean; vietnamese: VietnameseMode; view: VideoView }
-/** Meng's subtitles wait for the reader to ask for them once, on the player's M button. The Vietnamese shows only while the video is paused, so the ear and the eye stay
- *  on the English. A sentence shows whole: Meng is for learners, who read the sentence to follow it (Đông, 18/12/2026). */
-export const DEFAULT_VIDEO_PREFS: VideoPrefs = { on: false, vietnamese: 'paused', view: 'sentence' };
+/** What lies behind the subtitle's text: a dark box, a light one, or none, with a shadow around the letters. */
+export type VideoBackground = 'dark' | 'soft' | 'none';
+/** The four steps of the subtitle's size (Nhỏ, Vừa, Lớn, Rất lớn), as shares of the size YouTube itself gives captions on a player of that size. */
+export const VIDEO_SIZES = [0.65, 0.78, 0.9, 1] as const;
+/** Meng's subtitles on YouTube. They show when the video's own captions are on (its CC button or the C key): Meng never turns captions on or off itself
+ *  (Đông, 18/12/2026). `meng`: Meng's subtitles in place of YouTube's own captions. It is not named `on`, which meant
+ *  "subtitles turned on with M" before (off by default), so a stored `on: false` from then is not read as the reader choosing YouTube's captions. `size`: an index into `VIDEO_SIZES`. `hoverPause`: a pointer that rests on the
+ *  subtitle pauses the video; off, the video plays on and the sentence under the pointer stays put. `replay`: closing a lookup's card plays its sentence again. */
+export interface VideoPrefs { meng: boolean; vietnamese: VietnameseMode; view: VideoView; size: number; hoverPause: boolean; background: VideoBackground; replay: boolean }
+/** The Vietnamese shows only while the video is paused, so the ear and the eye stay on the English. A sentence shows whole: Meng is for learners, who read the
+ *  sentence to follow it (Đông, 18/12/2026). The size is "Vừa": a whole sentence at film size was too big (Đông, 18/12/2026). */
+export const DEFAULT_VIDEO_PREFS: VideoPrefs = { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true };
 const VIETNAMESE_MODES: readonly unknown[] = ['paused', 'always', 'off'] satisfies VietnameseMode[];
 const VIDEO_VIEWS: readonly unknown[] = ['sentence', 'short'] satisfies VideoView[];
+const VIDEO_BACKGROUNDS: readonly unknown[] = ['dark', 'soft', 'none'] satisfies VideoBackground[];
 /** The one reading of `VideoPrefs`, on both sides of a message: prefs stored by an older version lack a field, and a newer one may write a value this one does not
  *  know. Each falls back to its default. */
 export const videoPrefsOf = (stored: unknown): VideoPrefs => {
-  const { on, vietnamese, view } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
+  const { meng, vietnamese, view, size, hoverPause, background, replay } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
+  const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
   return {
-    on: on === true,
+    meng: flag(meng, DEFAULT_VIDEO_PREFS.meng),
     vietnamese: VIETNAMESE_MODES.includes(vietnamese) ? vietnamese as VietnameseMode : DEFAULT_VIDEO_PREFS.vietnamese,
     view: VIDEO_VIEWS.includes(view) ? view as VideoView : DEFAULT_VIDEO_PREFS.view,
+    size: typeof size === 'number' && Number.isInteger(size) && size >= 0 && size < VIDEO_SIZES.length ? size : DEFAULT_VIDEO_PREFS.size,
+    hoverPause: flag(hoverPause, DEFAULT_VIDEO_PREFS.hoverPause),
+    background: VIDEO_BACKGROUNDS.includes(background) ? background as VideoBackground : DEFAULT_VIDEO_PREFS.background,
+    replay: flag(replay, DEFAULT_VIDEO_PREFS.replay),
   };
 };
 
 /** A part of the options page that opens by itself when the page's URL ends with `#` and its name. */
-export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help';
+export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help' | 'video' | 'quick';
 
 /** The code a content script gives itself once the extension has been updated or reloaded under it: Chrome cut it off, so every call fails until the page reloads.
  *  Not a code of the server (`ERRORS`). */
@@ -62,6 +75,9 @@ export type ContentRequest =
   | { type: 'pin'; tab: PopupTab | null }
   | { type: 'm_tip_shown' }
   | { type: 'video_prefs'; patch: Partial<VideoPrefs> }
+  /** "Báo phụ đề sai" in the settings panel on a video: the lines the panel showed before sending, sent as a report of kind `bug`. */
+  | { type: 'video_report'; message: string; details: ReportDetail[] }
+  | { type: 'video_report_withdraw'; id: ReportId }
   | { type: 'update' }
   | { type: 'log_error'; code: string; surface: ReportSurface }
   | { type: 'open_report'; opening: ReportOpening }

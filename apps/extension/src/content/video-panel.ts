@@ -1,0 +1,440 @@
+import type { ReportReceipt } from '@meng/domain';
+import type { Locale, Translate } from '@meng/ui/i18n';
+import { translator } from '@meng/ui/i18n';
+import { iconSvg } from '@meng/ui/icons';
+import { MENG_COLORS, PAGE_STYLE } from '@meng/ui/themes';
+import type { VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
+import { VIDEO_SIZES } from '../protocol.ts';
+
+/** The settings panel that Meng's M button opens on a YouTube player: Apple-style zones, the most changed settings on the first page and the rest one step in,
+ *  back with the arrow at the top (Đông, 18/12/2026). Drawn as plain DOM in a closed shadow root, in the calm colours of the Meng 2 product.
+ *  Built as its own file (`video-panel.js`), which `youtube.js` loads on the first press of the M button: a video that is only watched never pays for it. */
+
+const C = MENG_COLORS;
+const PANEL_CSS = `
+.panel { width: 316px; max-width: var(--meng-yt-panel-max, 316px); max-height: var(--meng-yt-room, 400px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+  padding: 10px; display: flex; flex-direction: column; gap: 8px; border: 1px solid ${C.hair}; border-radius: 14px; background: ${C.paper}; color: ${C.ink};
+  font: 400 14px/20px ${PAGE_STYLE.font}; text-align: left; box-shadow: 0 2px 6px rgba(0,0,0,.28), 0 14px 34px rgba(0,0,0,.36); cursor: default; }
+button { font: inherit; color: inherit; }
+button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
+.head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 2px; }
+.badge { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: ${C.redDeep}; color: #fff; }
+.name { flex: 1; font-size: 16px; line-height: 22px; font-weight: 800; }
+.title { display: flex; align-items: center; gap: 4px; min-height: 32px; }
+.title span { font-size: 15px; line-height: 20px; font-weight: 800; }
+.note { margin: 0; padding: 0 4px; font-size: 12px; line-height: 17px; color: ${C.inkSoft}; }
+.cream { padding: 8px 10px; border: 1px solid ${C.creamLine}; border-radius: 10px; background: ${C.cream}; font-size: 13px; line-height: 18px; }
+.group { flex: none; display: flex; flex-direction: column; border: 1px solid ${C.hair}; border-radius: 10px; background: ${C.surface}; overflow: hidden; }
+.group > * + * { border-top: 1px solid ${C.hairSoft}; }
+.row { display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 7px 10px; }
+.stack { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 9px; }
+.label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.label b { font-weight: 700; }
+.label.tight b { white-space: nowrap; }
+.label small { font-size: 12px; line-height: 16px; color: ${C.inkSoft}; }
+.nav { all: unset; display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 6px 8px 6px 10px; font-weight: 600; cursor: pointer; }
+.nav:hover, .pick:hover { background: ${C.cream}; }
+.nav:focus-visible, .pick:focus-visible, .switch:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
+.tile { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: ${C.sunk}; color: ${C.ink}; }
+.nav .text { flex: 1; min-width: 0; }
+.nav .value, .nav .chev { flex: none; color: ${C.inkMuted}; font-size: 13px; display: flex; }
+.switch { all: unset; position: relative; flex: none; width: 40px; height: 24px; border-radius: 999px; background: ${C.fieldLine}; cursor: pointer; transition: background-color .16s ease-out; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(31,11,5,.3); transition: translate .16s ease-out; }
+.switch[aria-checked="true"] { background: ${C.redDeep}; }
+.switch[aria-checked="true"]::after { translate: 16px 0; }
+.seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: ${C.sunk}; }
+.seg.tight { flex: none; }
+.seg button { all: unset; flex: 1; min-height: 30px; padding: 0 6px; border-radius: 7px; color: ${C.inkSoft}; font-size: 13px; line-height: 18px; font-weight: 600; text-align: center; white-space: nowrap; cursor: pointer; box-sizing: border-box; }
+.seg.tight button { flex: none; padding: 0 5px; min-width: 32px; }
+.seg button[aria-pressed="true"] { background: #fff; color: ${C.ink}; font-weight: 700; box-shadow: 0 1px 2px rgba(31,11,5,.14); }
+.seg button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
+.btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 8px;
+  font-size: 14px; font-weight: 700; cursor: pointer; transition: background-color .15s ease-out, scale .15s ease-out; }
+.btn:active { scale: .97; }
+.btn:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
+.btn.icon { width: 32px; height: 32px; padding: 0; }
+.btn.secondary { background: ${C.sunk}; color: ${C.ink}; }
+.btn.secondary:hover { background: ${C.sunkHover}; }
+.btn.primary { background: ${C.redDeep}; color: ${C.onRed}; }
+.btn.primary:hover { background: ${C.redPress}; }
+.btn.ghost { background: transparent; color: ${C.ink}; }
+.btn.ghost:hover { background: ${C.sunkHover}; }
+.btn.destructive { background: transparent; color: ${C.redPress}; }
+.btn.destructive:hover { background: ${C.redSoft}; }
+.btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover { background: ${C.sunk}; color: ${C.inkMuted}; cursor: not-allowed; scale: 1; }
+.btn.wide { flex: 1; }
+.size-a { font-weight: 800; line-height: 1; }
+.size-a.small { font-size: 12px; } .size-a.big { font-size: 17px; }
+.dots { display: flex; align-items: center; gap: 4px; }
+.dots span { width: 6px; height: 6px; border-radius: 50%; background: ${C.hair}; }
+.dots span.on { background: ${C.ink}; }
+kbd { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid #d8c9b0; border-bottom-width: 2px; border-radius: 6px; background: #fff; font: 800 12px/1 ${PAGE_STYLE.font}; }
+.word { all: unset; display: flex; align-items: baseline; gap: 8px; min-height: 38px; box-sizing: border-box; padding: 8px 10px; cursor: pointer; }
+.word:hover { background: ${C.cream}; }
+.word:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
+.word b { flex: none; font-weight: 700; text-decoration: underline wavy ${C.red} 1.5px; text-underline-offset: 4px; }
+.word span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ${C.inkSoft}; }
+.word time { flex: none; color: ${C.inkMuted}; font-size: 12px; font-weight: 600; }
+.pick { all: unset; display: flex; align-items: center; gap: 10px; min-height: 36px; box-sizing: border-box; padding: 0 10px; font-weight: 600; cursor: pointer; }
+.pick[aria-checked="true"] { background: ${C.cream}; font-weight: 700; }
+.pick .mark { flex: none; display: flex; opacity: 0; }
+.pick[aria-checked="true"] .mark { opacity: 1; }
+.pick span:first-child { flex: 1; }
+.fact { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; background: #fbf8f3; font-size: 13px; line-height: 18px; }
+.fact span:first-child { flex: none; width: 70px; color: ${C.inkSoft}; }
+.fact span:last-child { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.peek { all: unset; display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 6px 8px 6px 10px; cursor: pointer; }
+.peek[aria-expanded="true"] { background: ${C.cream}; }
+.peek .chev { flex: none; display: flex; color: ${C.inkMuted}; transition: rotate .16s ease-out; }
+.peek[aria-expanded="true"] .chev { rotate: 180deg; }
+.peek:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
+.done { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 12px 14px; text-align: center; }
+.done .ok { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: ${C.jadeSoft}; color: ${C.jade}; }
+.done b { font-size: 15px; font-weight: 800; }
+.done small { font-size: 13px; line-height: 18px; color: ${C.inkSoft}; }
+.pair { display: flex; gap: 8px; }
+.alert { margin: 0; padding: 0 4px; font-size: 13px; font-weight: 700; color: ${C.redPress}; }
+.all { all: unset; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; color: ${C.inkSoft}; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 6px; }
+.all:hover { color: ${C.ink}; }
+.all:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::after, .btn, .peek .chev { transition: none; } }
+`;
+
+type IconNode = Parameters<typeof iconSvg>[0];
+const P = (d: string): IconNode[number] => ['path', { d }];
+/** Lucide icons drawn in the panel, as the mockup has them. */
+const PANEL_ICONS = {
+  chevronRight: [P('m9 18 6-6-6-6')],
+  chevronLeft: [P('m15 18-6-6 6-6')],
+  chevronDown: [P('m6 9 6 6 6-6')],
+  list: [P('M3 12h.01'), P('M3 18h.01'), P('M3 6h.01'), P('M8 12h13'), P('M8 18h13'), P('M8 6h13')],
+  type: [P('M4 7V4h16v3'), P('M9 20h6'), P('M12 4v16')],
+  pointer: [P('M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z')],
+  info: [['circle', { cx: '12', cy: '12', r: '10' }], P('M12 16v-4'), P('M12 8h.01')] as IconNode,
+  flag: [P('M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z'), P('M4 22v-7')],
+  out: [P('M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6'), P('m21 3-9 9'), P('M15 3h6v6')],
+  check: [P('M20 6 9 17l-5-5')],
+  m: [P('M6 17.5V6.5l6 7 6-7v11')],
+} satisfies Record<string, IconNode>;
+type PanelIcon = keyof typeof PANEL_ICONS;
+const icon = (name: PanelIcon, size = 16): SVGSVGElement => iconSvg(PANEL_ICONS[name], { size });
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: Array<Node | string | null | false>): HTMLElementTagNameMap[K] => {
+  const element = document.createElement(tag);
+  if (className !== '') element.className = className;
+  for (const child of children) if (child !== null && child !== false) element.append(child);
+  return element;
+};
+/** A trusted click only: the page's scripts cannot press Meng's buttons. */
+const onPress = <T extends HTMLElement>(element: T, run: () => void): T => {
+  element.addEventListener('click', (event) => { if (event.isTrusted) run(); });
+  return element;
+};
+const button = (className: string, run: () => void, ...children: Array<Node | string | null | false>): HTMLButtonElement => {
+  const one = el('button', className, ...children);
+  one.type = 'button';
+  return onPress(one, run);
+};
+const toggle = (label: string, on: boolean, run: () => void): HTMLButtonElement => {
+  const one = button('switch', run);
+  one.setAttribute('role', 'switch');
+  one.setAttribute('aria-checked', String(on));
+  one.setAttribute('aria-label', label);
+  return one;
+};
+/** A segmented control: one of a few values, each a button that says whether it is the one chosen. */
+const segmented = <V extends string>(label: string, options: ReadonlyArray<readonly [V, string]>, value: V, pick: (value: V) => void, tight = false): HTMLDivElement => {
+  const wrap = el('div', tight ? 'seg tight' : 'seg');
+  wrap.setAttribute('role', 'group');
+  wrap.setAttribute('aria-label', label);
+  for (const [one, text] of options) {
+    const choice = button('', () => pick(one), text);
+    choice.setAttribute('aria-pressed', String(one === value));
+    wrap.append(choice);
+  }
+  return wrap;
+};
+const label = (title: string, sub?: string): HTMLSpanElement => el('span', 'label', el('b', '', title), sub === undefined ? null : el('small', '', sub));
+const row = (...children: Array<Node | string | null | false>): HTMLDivElement => el('div', 'row', ...children);
+const group = (...children: Array<Node | null | false>): HTMLDivElement => el('div', 'group', ...children);
+const note = (text: string): HTMLParagraphElement => el('p', 'note', text);
+const nav = (tile: PanelIcon, text: string, value: string, run: () => void): HTMLButtonElement =>
+  button('nav', run, el('span', 'tile', icon(tile, 15)), el('span', 'text', text), value === '' ? null : el('span', 'value', value), el('span', 'chev', icon('chevronRight', 15)));
+/** The top of a page one step in: the arrow back, or nothing when there is no way back (a report just sent), and the page's name. */
+const title = (text: string, back: { label: string; run: () => void } | null): HTMLDivElement => {
+  const head = el('div', 'title');
+  if (back !== null) {
+    const arrow = button('btn ghost icon', back.run, icon('chevronLeft', 18));
+    arrow.setAttribute('aria-label', back.label);
+    head.append(arrow);
+  }
+  head.append(el('span', '', text));
+  return head;
+};
+const kbd = (key: string): HTMLElement => el('kbd', '', key);
+
+const MODES: readonly VietnameseMode[] = ['paused', 'always', 'off'];
+const VIEWS: readonly VideoView[] = ['sentence', 'short'];
+const BACKGROUNDS: readonly VideoBackground[] = ['dark', 'soft', 'none'];
+/** What a report of wrong subtitles can say. The code goes in the report's details for the people who read reports. */
+const REPORT_KINDS = ['split', 'vietnamese', 'timing', 'other'] as const;
+type ReportKindCode = typeof REPORT_KINDS[number];
+/** The pages of the panel: the first one, its four zones, and the two steps of a report of wrong subtitles. */
+type Page = 'main' | 'words' | 'display' | 'controls' | 'about' | 'report' | 'sent';
+
+export const clock = (ms: number): string => {
+  const all = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(all / 3600);
+  const minutes = Math.floor((all % 3600) / 60);
+  const seconds = String(all % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
+};
+
+/** A sentence of the subtitle, as the panel shows it and a report sends it. */
+export interface PanelSentence { index: number; from: number; to: number; english: string; vietnamese: string }
+/** What `youtube.js` tells the panel and does for it. `state`: how Meng's subtitles stand (`youtube.ts`). `track`: where the subtitle came from, or null before
+ *  Meng has joined the captions. `places`: the words looked up in this video, in the order they are said. */
+export interface PanelHost {
+  videoId: string;
+  locale(): Locale;
+  prefs(): VideoPrefs;
+  save(patch: Partial<VideoPrefs>): void;
+  state(): 'off' | 'preparing' | 'on' | 'failed' | 'none';
+  cc(): boolean;
+  track(): { heard: boolean; translated: boolean; written: boolean } | null;
+  places(): Array<{ lookupId: string; text: string; meaning: string | null; from: number }>;
+  /** Goes to the sentence of a looked-up place, paused, with the place's card open. */
+  jump(lookupId: string): void;
+  /** The sentence on screen, or the one the video is in, or that sentence by its index. */
+  sentence(index?: number): PanelSentence | null;
+  pause(): void;
+  retry(): void;
+  /** Sends a request to the background and waits for its answer. */
+  ask<T>(request: { type: 'video_report'; message: string; details: Array<{ key: string; value: string }> } | { type: 'video_report_withdraw'; id: ReportReceipt['id'] }): Promise<T>;
+  openOptions(): void;
+  say(text: string, ms: number): void;
+  close(): void;
+}
+export interface Panel { draw(): void; reset(): void }
+
+/** Draws the panel into `root`, from its first page. `draw` again whenever what it shows may have changed; `reset` takes it back to its first page. */
+export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(PANEL_CSS);
+  root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+  let t: Translate = translator(host.locale());
+  let page: Page = 'main';
+  /** The report of wrong subtitles being written: the sentence it is about, the kind picked, whether the lines it sends are unfolded, and how sending went. */
+  let report: { sentence: PanelSentence; kind: ReportKindCode | null; facts: boolean; phase: 'form' | 'sending' | 'failed' } | null = null;
+  let sent: { id: ReportReceipt['id']; sentence: PanelSentence } | null = null;
+
+  const goTo = (next: Page): void => {
+    const keyboard = root.activeElement !== null;
+    page = next;
+    draw();
+    // The first control of the new page takes the focus when the reader came by keyboard, as a menu does.
+    if (keyboard) root.querySelector<HTMLElement>('button')?.focus();
+  };
+  const back = (to: Page) => ({ label: t('videoPanel.back'), run: () => goTo(to) });
+  const sourceLine = (): string => {
+    const track = host.track();
+    const parts = [t(track?.heard === true ? 'videoPanel.report.source.heard' : 'videoPanel.report.source.written')];
+    if (track?.translated === true) parts.push(t(track.written ? 'videoPanel.report.source.viWritten' : 'videoPanel.report.source.viMachine'));
+    parts.push(t(`video.view.${host.prefs().view}`));
+    return parts.join(' · ');
+  };
+  const pageMain = (): Node[] => {
+    const prefs = host.prefs();
+    const track = host.track();
+    const state = host.state();
+    const head = el('div', 'head', el('span', 'badge', icon('m', 16)), el('span', 'name', t('video.button')), toggle(t('videoPanel.switch'), prefs.meng, () => host.save({ meng: !prefs.meng })));
+    if (!prefs.meng) return [head, note(t('videoPanel.original'))];
+    const dots = el('span', 'dots');
+    VIDEO_SIZES.forEach((_, at) => dots.append(el('span', at <= prefs.size ? 'on' : '')));
+    const step = (by: -1 | 1): HTMLButtonElement => {
+      const end = by < 0 ? prefs.size === 0 : prefs.size === VIDEO_SIZES.length - 1;
+      const one = button('btn secondary icon', () => { if (!end) host.save({ size: prefs.size + by }); }, el('span', `size-a ${by < 0 ? 'small' : 'big'}`, 'A'));
+      one.setAttribute('aria-label', t(by < 0 ? 'videoPanel.size.down' : 'videoPanel.size.up'));
+      if (end) one.setAttribute('aria-disabled', 'true');
+      return one;
+    };
+    const settings = group(
+      row(label(t('videoPanel.size'), t(`videoPanel.size.${prefs.size}` as 'videoPanel.size.0')), step(-1), dots, step(1)),
+      track === null || !track.translated ? null
+        : row(el('span', 'label tight', el('b', '', t('video.menu.vietnamese'))), segmented(t('video.menu.vietnamese'), MODES.map((mode) => [mode, t(`video.vietnamese.${mode}`)] as const), prefs.vietnamese, (vietnamese) => host.save({ vietnamese }), true)),
+      row(label(t('videoPanel.hover'), t(prefs.hoverPause ? 'videoPanel.hover.on' : 'videoPanel.hover.off')), toggle(t('videoPanel.hover'), prefs.hoverPause, () => host.save({ hoverPause: !prefs.hoverPause }))),
+    );
+    const zones = group(
+      nav('list', t('videoPanel.zone.words'), track === null ? '' : String(host.places().length), () => goTo('words')),
+      nav('type', t('videoPanel.zone.display'), t(`video.view.${prefs.view}`), () => goTo('display')),
+      nav('pointer', t('videoPanel.zone.controls'), 'A · S · D', () => goTo('controls')),
+      nav('info', t('videoPanel.zone.about'), '', () => goTo('about')),
+    );
+    const all = button('all', host.openOptions, t('videoPanel.allSettings'), icon('out', 13));
+    const notes: Node[] = [];
+    if (state === 'none') notes.push(el('div', 'cream', t('video.button.none')));
+    if (state === 'failed') notes.push(el('div', 'cream', t('video.failed')), button('btn secondary', host.retry, t('videoPanel.retry')));
+    return [head, note(t('videoPanel.cc')), ...notes, settings, zones, all];
+  };
+  const pageWords = (): Node[] => {
+    const words = host.places();
+    const list = group(...words.map((word) => button('word', () => host.jump(word.lookupId), el('b', '', word.text), el('span', '', word.meaning?.split('\n')[0] ?? ''), el('time', '', clock(word.from)))));
+    return [title(t('videoPanel.zone.words'), back('main')), ...(words.length === 0 ? [el('div', 'cream', t('videoPanel.words.none'))] : [list, note(t('videoPanel.words.note'))])];
+  };
+  const pageDisplay = (): Node[] => {
+    const prefs = host.prefs();
+    return [
+      title(t('videoPanel.zone.display'), back('main')),
+      group(
+        el('div', 'stack', label(t('video.menu.view'), t(`videoPanel.view.${prefs.view}.note` as 'videoPanel.view.sentence.note')),
+          segmented(t('video.menu.view'), VIEWS.map((view) => [view, t(`video.view.${view}`)] as const), prefs.view, (view) => host.save({ view }))),
+        el('div', 'stack', el('span', 'label', el('b', '', t('videoPanel.background'))),
+          segmented(t('videoPanel.background'), BACKGROUNDS.map((one) => [one, t(`videoPanel.background.${one}`)] as const), prefs.background, (background) => host.save({ background }))),
+      ),
+      note(t('videoPanel.display.note')),
+    ];
+  };
+  const pageControls = (): Node[] => {
+    const prefs = host.prefs();
+    return [
+      title(t('videoPanel.zone.controls'), back('main')),
+      group(
+        row(label(t('videoPanel.hover'), t('videoPanel.controls.hoverOff')), toggle(t('videoPanel.hover'), prefs.hoverPause, () => host.save({ hoverPause: !prefs.hoverPause }))),
+        row(label(t('videoPanel.replay.title'), t('videoPanel.replay.note')), toggle(t('videoPanel.replay.title'), prefs.replay, () => host.save({ replay: !prefs.replay }))),
+      ),
+      group(
+        row(kbd('A'), el('span', '', t('videoPanel.key.previous'))),
+        row(kbd('S'), el('span', '', t('videoPanel.key.replay'))),
+        row(kbd('D'), el('span', '', t('videoPanel.key.next'))),
+      ),
+      note(t('videoPanel.controls.note')),
+    ];
+  };
+  const pageAbout = (): Node[] => {
+    const track = host.track();
+    const now = host.sentence();
+    const sources = group(
+      row(label(t('videoPanel.about.english'), t(track === null ? 'videoPanel.about.english.none' : track.heard ? 'videoPanel.about.english.heard' : 'videoPanel.about.english.written'))),
+      row(label(t('video.menu.vietnamese'), t(track?.translated !== true ? 'videoPanel.about.vietnamese.none' : track.written ? 'videoPanel.about.vietnamese.written' : 'videoPanel.about.vietnamese.machine'))),
+    );
+    const flag = now === null ? null : group(nav('flag', t('videoPanel.report'), t('videoPanel.report.at', { time: clock(now.from) }), () => {
+      report = { sentence: now, kind: null, facts: false, phase: 'form' };
+      host.pause();
+      goTo('report');
+    }));
+    return [title(t('videoPanel.zone.about'), back('main')), sources, ...(flag === null ? [] : [flag]), note(t('videoPanel.about.note'))];
+  };
+  const reportLines = (sentence: PanelSentence): Array<{ key: string; label: string; value: string }> => [
+    { key: 'video', label: t('videoPanel.report.fact.video'), value: `https://www.youtube.com/watch?v=${host.videoId}&t=${Math.floor(sentence.from / 1000)}s` },
+    { key: 'time', label: t('videoPanel.report.fact.time'), value: t('videoPanel.report.timeRange', { from: clock(sentence.from), to: clock(sentence.to) }) },
+    { key: 'english', label: t('videoPanel.report.fact.english'), value: sentence.english },
+    { key: 'vietnamese', label: t('videoPanel.report.fact.vietnamese'), value: sentence.vietnamese },
+    { key: 'source', label: t('videoPanel.report.fact.source'), value: sourceLine() },
+  ];
+  const sendReport = (): void => {
+    if (report === null || report.kind === null || report.phase === 'sending') return;
+    const mine = report;
+    const kind = report.kind;
+    mine.phase = 'sending';
+    draw();
+    const details = [
+      { key: 'surface', value: 'youtube_subtitles' },
+      { key: 'problem', value: kind },
+      ...reportLines(mine.sentence).map(({ key, value }) => ({ key, value })),
+      { key: 'meng', value: chrome.runtime.getManifest().version },
+    ];
+    host.ask<ReportReceipt>({ type: 'video_report', message: t('videoPanel.report.message', { kind: t(`videoPanel.report.kind.${kind}`) }), details }).then((receipt) => {
+      if (report !== mine) return;
+      report = null;
+      sent = { id: receipt.id, sentence: mine.sentence };
+      goTo('sent');
+    }, () => {
+      if (report !== mine) return;
+      mine.phase = 'failed';
+      draw();
+    });
+  };
+  const pageReport = (): Node[] => {
+    if (report === null) return pageAbout();
+    const mine = report;
+    const picks = el('div', 'group');
+    picks.setAttribute('role', 'radiogroup');
+    picks.setAttribute('aria-label', t('videoPanel.report.question'));
+    for (const kind of REPORT_KINDS) {
+      const one = button('pick', () => {
+        mine.kind = kind;
+        if (mine.phase === 'failed') mine.phase = 'form';
+        draw();
+      }, el('span', '', t(`videoPanel.report.kind.${kind}`)), el('span', 'mark', icon('check', 16)));
+      one.setAttribute('role', 'radio');
+      one.setAttribute('aria-checked', String(mine.kind === kind));
+      picks.append(one);
+    }
+    const peek = button('peek', () => {
+      mine.facts = !mine.facts;
+      draw();
+    }, label(t('videoPanel.report.attached'), t('videoPanel.report.peek', { at: t('videoPanel.report.at', { time: clock(mine.sentence.from) }) })), el('span', 'chev', icon('chevronDown', 16)));
+    peek.setAttribute('aria-expanded', String(mine.facts));
+    const attached = group(peek, ...(mine.facts ? reportLines(mine.sentence).map((line) => el('div', 'fact', el('span', '', line.label), el('span', '', line.value))) : []));
+    const go = button('btn primary', sendReport, t(mine.phase === 'sending' ? 'videoPanel.report.sending' : 'videoPanel.report.send'));
+    if (mine.kind === null || mine.phase === 'sending') go.setAttribute('aria-disabled', 'true');
+    return [
+      title(t('videoPanel.report'), back('about')),
+      el('span', 'label', el('b', '', t('videoPanel.report.question'))),
+      picks,
+      attached,
+      go,
+      ...(mine.phase === 'failed' ? [el('p', 'alert', t('videoPanel.report.failed'))] : []),
+      note(t('videoPanel.report.privacy')),
+    ];
+  };
+  const pageSent = (): Node[] => {
+    if (sent === null) return pageAbout();
+    const mine = sent;
+    return [
+      title(t('videoPanel.report'), null),
+      group(el('div', 'done', el('span', 'ok', icon('check', 18)), el('b', '', t('videoPanel.report.sent')), el('small', '', t('videoPanel.report.code', { id: mine.id, time: clock(mine.sentence.from) })))),
+      el('div', 'pair',
+        button('btn secondary wide', () => {
+          sent = null;
+          goTo('main');
+        }, t('videoPanel.report.done')),
+        button('btn destructive wide', () => {
+          host.ask<null>({ type: 'video_report_withdraw', id: mine.id }).then(() => {
+            if (sent !== mine) return;
+            sent = null;
+            goTo('about');
+          }, () => { if (sent === mine) host.say(t('videoPanel.report.withdrawFailed'), 5000); });
+        }, t('videoPanel.report.withdraw'))),
+      note(t('videoPanel.report.kept')),
+    ];
+  };
+  const PAGES: Record<Page, () => Node[]> = { main: pageMain, words: pageWords, display: pageDisplay, controls: pageControls, about: pageAbout, report: pageReport, sent: pageSent };
+  const draw = (): void => {
+    if (t.locale !== host.locale()) t = translator(host.locale());
+    const before = root.querySelector<HTMLElement>('.panel');
+    const same = before?.dataset.page === page;
+    const scroll = before?.scrollTop ?? 0;
+    const buttons = [...root.querySelectorAll('button')];
+    const focused = root.activeElement instanceof HTMLButtonElement ? buttons.indexOf(root.activeElement) : -1;
+    const panel = el('div', 'panel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', t('video.button'));
+    panel.dataset.page = page;
+    if (!host.cc()) panel.append(el('div', 'cream', t('videoPanel.ccOff')));
+    panel.append(...PAGES[page]());
+    root.replaceChildren(panel);
+    if (!same) return;
+    panel.scrollTop = scroll;
+    // A redraw keeps the focus on the same control, so a switch pressed from the keyboard can be pressed again.
+    if (focused !== -1) root.querySelectorAll('button')[focused]?.focus();
+  };
+  return {
+    draw,
+    reset: () => {
+      page = 'main';
+      report = null;
+      sent = null;
+    },
+  };
+}
