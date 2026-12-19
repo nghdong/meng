@@ -162,7 +162,7 @@ export const verdict = (points: ReadonlyArray<Rgb | null>, text: Rgba | null, ca
 
 /**
  * What shows under every layer the points can see: the canvas in the top frame, nothing a frame can read (null). Chrome's white canvas is not taken at its
- * word when the text beside the box is light and nothing it sits in paints a background (`backed` false): a page can paint its backdrop where no point looks,
+ * word when the text beside the box is light and nothing it sits in paints what explains it (`backed` false, see `backs`): a page can paint its backdrop where no point looks,
  * as a `body::before` or a layer that takes no pointer, and that light text stands on it, not on white. Such points then say nothing, and the text decides.
  * Light text in a block that paints its own dark (a block of code, a dark header bar, a chip of code in a line) is explained by that block, and the white page
  * around it still votes. A dark canvas is the page's own declared scheme, so it always counts.
@@ -213,10 +213,13 @@ const layersAt = (x: number, y: number): Layer[] => {
   return layers;
 };
 
-/** Whether `element` or anything it sits in, up to `<html>` and across shadow roots, paints a background of its own. */
+/** Whether one paint explains light text on it: a picture, or a colour that is dark and mostly opaque. A glassy card, white at 6% over a dark backdrop, or a
+ *  light block explains nothing, and the backdrop no point sees still speaks through the text. */
+export const backs = (layer: Layer): boolean => layer === 'blind' || (layer !== null && layer[3] >= 0.5 && luminance(layer) < DARK_BELOW);
+/** Whether `element` or anything it sits in, up to `<html>` and across shadow roots, paints what explains light text (`backs`). */
 const backedAt = (element: Element | null): boolean => {
   for (let at = element; at !== null; at = at.parentElement ?? (at.parentNode instanceof ShadowRoot ? at.parentNode.host : null)) {
-    if (paintOf(at) !== null) return true;
+    if (backs(paintOf(at))) return true;
   }
   return false;
 };
