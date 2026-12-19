@@ -4,20 +4,19 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const badgeVariants = cva(
-  "group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-4xl border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3!",
+  "group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-md border px-1.5 text-xs font-medium whitespace-nowrap tabular-nums transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 [&>svg]:pointer-events-none [&>svg]:size-3!",
   {
     variants: {
       variant: {
-        default: "bg-sunk font-bold text-ink-soft [a]:hover:bg-sunk-hover",
-        secondary:
-          "bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80",
-        destructive:
-          "bg-destructive/10 text-destructive focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:focus-visible:ring-destructive/40 [a]:hover:bg-destructive/20",
-        outline:
-          "border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
-        ghost:
-          "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
-        link: "text-red-ink underline-offset-4 hover:underline",
+        default: "border-hair bg-well text-ink-soft [a]:hover:bg-sunk",
+        secondary: "border-hair bg-well text-ink-soft [a]:hover:bg-sunk",
+        success: "border-jade/30 bg-jade-soft text-jade",
+        live: "border-jade/30 bg-jade-soft text-jade before:size-1.5 before:rounded-full before:bg-current",
+        destructive: "border-red-line bg-red-soft text-red-ink",
+        note: "border-note-line bg-note text-bronze",
+        outline: "border-line bg-transparent text-foreground [a]:hover:bg-well",
+        ghost: "border-transparent hover:bg-muted hover:text-muted-foreground",
+        link: "border-transparent text-red-ink underline-offset-4 hover:underline",
       },
     },
     defaultVariants: {

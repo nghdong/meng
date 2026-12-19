@@ -33,10 +33,15 @@ test('body carries the font and its size itself, since Chrome gives extension pa
   assert.match(body, /font-size: 14px;/);
 });
 
-test('Meng 2 uses only its three soft shadows, and night is a second set of values, never a `.dark` class', () => {
+test('Meng 2 uses only its resting shadow and its three floating ones, and night is a second set of values, never a `.dark` class', () => {
   assert.doesNotMatch(css, /\n\.dark \{/);
-  assert.deepEqual([...css.matchAll(/--shadow-([a-z-]+):/g)].map(([, name]) => name), ['float', 'dialog', 'bubble']);
-  assert.match(css, /h1, h2, h3 \{\n    font-family: var\(--font-heading\);\n    font-weight: 800;/);
+  assert.deepEqual([...css.matchAll(/--shadow-([a-z-]+):/g)].map(([, name]) => name), ['xs', 'float', 'dialog', 'bubble']);
+});
+
+test('the product has three weights: 400, medium at 550 and semibold at 650, which headings take', () => {
+  assert.match(css, /--font-weight-medium: 550;/);
+  assert.match(css, /--font-weight-semibold: 650;/);
+  assert.match(css, /h1, h2, h3 \{\n    font-family: var\(--font-heading\);\n    font-weight: 650;/);
 });
 
 test('the stylesheet and themes.ts hold the same colours by day and by night', () => {

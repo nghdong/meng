@@ -1,8 +1,8 @@
 import type { IconNode } from 'lucide';
 import { BookOpen, Check, Hourglass, Languages, Lightbulb, PanelRight, Pin, RotateCcw, RotateCw, SkipBack, SkipForward, Trash, TriangleAlert } from 'lucide';
 
-/** Every Lucide icon in Meng: 2.5px strokes, 16px inside a control, 20px on its own, in the colour of the text beside it. */
-export const ICON = { stroke: 2.5, size: 16, large: 20 } as const;
+/** Every Lucide icon in Meng's product: 2px strokes, 16px inside a control, 20px on its own, in the colour of the text beside it. */
+export const ICON = { stroke: 2, size: 16, large: 20 } as const;
 
 const SVG = 'http://www.w3.org/2000/svg';
 
