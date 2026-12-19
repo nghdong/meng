@@ -90,7 +90,7 @@ export const startModel = (capture: Capture): PopupModel =>
 /** The popup's `apply`, as a pure step: React draws from the model it returns. */
 export function applyEvent(model: PopupModel, event: ClientLookupEvent): PopupModel {
   if (event.type === 'dictionary') return { ...model, dictionary: event.entry };
-  if (event.type === 'fallback') return { ...model, fallbacks: [...(model.fallbacks ?? []), { from: event.from, to: event.to }] };
+  if (event.type === 'fallback') return { ...model, fallbacks: [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key }] };
   if (event.type === 'section') {
     const held = model.sections.some((section) => section.key === event.key);
     return {
