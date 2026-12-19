@@ -60,9 +60,10 @@ describe('BYOK with two keys, tried in the user order', () => {
   test('a key refused before any text hands the lookup to the next key, says so once, and the receipt names the provider that answered', async () => {
     const { meng, calls } = lane(['anthropic', 'google'], { anthropic: rejects, google: answers }, KEYS);
     const events = await collect(meng.lookup(capture('ran')));
-    assert.deepEqual(fallbacks(events), [{ type: 'fallback', from: 'anthropic', to: 'google', code: 'key_rejected' }]);
+    assert.deepEqual(fallbacks(events), [{ type: 'fallback', from: 'anthropic', to: 'google', code: 'key_rejected', key: 'anthropic' }]);
     const settled = settledOf(events);
     assert.equal(settled.error, null);
+    assert.equal(settled.key, 'google', 'the settled event names the key that answered');
     assert.deepEqual([settled.item.receipt?.payer, settled.item.receipt?.provider, settled.item.receipt?.model], ['byok', 'google', googleAdapter.defaultModel]);
     assert.deepEqual(calls, [{ provider: 'anthropic', apiKey: 'sk-ant-a' }, { provider: 'google', apiKey: 'g-key' }]);
   });
@@ -71,7 +72,7 @@ describe('BYOK with two keys, tried in the user order', () => {
     const order: ByokChoice[] = [{ id: 'anthropic', provider: 'anthropic', model: null }, { id: 'anthropic-2', provider: 'anthropic', model: null }];
     const { meng, calls } = lane(order, { anthropic: answers, 'sk-ant-old': rejects }, { anthropic: 'sk-ant-old', 'anthropic-2': 'sk-ant-new' });
     const events = await collect(meng.lookup(capture('ran')));
-    assert.deepEqual(fallbacks(events), [{ type: 'fallback', from: 'anthropic', to: 'anthropic', code: 'key_rejected' }]);
+    assert.deepEqual(fallbacks(events), [{ type: 'fallback', from: 'anthropic', to: 'anthropic', code: 'key_rejected', key: 'anthropic' }]);
     assert.equal(settledOf(events).error, null);
     assert.deepEqual(calls.map((call) => call.apiKey), ['sk-ant-old', 'sk-ant-new']);
   });
@@ -87,18 +88,27 @@ describe('BYOK with two keys, tried in the user order', () => {
   test('a key that fails after text arrived ends the lookup there, so an answer never mixes two providers', async () => {
     const { meng, calls } = lane(['anthropic', 'google'], { anthropic: breaksMidway, google: answers }, KEYS);
     const events = await collect(meng.lookup(capture('ran')));
-    assert.deepEqual(fallbacks(events), [{ type: 'fallback', from: 'anthropic', to: null, code: 'provider_unavailable' }]);
+    assert.deepEqual(fallbacks(events), [{ type: 'fallback', from: 'anthropic', to: null, code: 'provider_unavailable', key: 'anthropic' }]);
     assert.equal(settledOf(events).error?.code, 'provider_unavailable');
     assert.deepEqual(calls.map((call) => call.provider), ['anthropic']);
   });
 
-  test('when every key fails, the lookup ends with the last key error, after one note per handover and one that no key is left', async () => {
-    const { meng, calls } = lane(['anthropic', 'google'], { anthropic: rejects, google: busy }, KEYS);
+  test('when every key fails and none was refused, the lookup ends with the last key error, after one note per handover and one that no key is left', async () => {
+    const { meng, calls } = lane(['anthropic', 'google'], { anthropic: busy, google: busy }, KEYS);
     const events = await collect(meng.lookup(capture('ran')));
-    assert.deepEqual(fallbacks(events).map((event) => event.type === 'fallback' && [event.from, event.to]), [['anthropic', 'google'], ['google', null]]);
+    assert.deepEqual(fallbacks(events).map((event) => event.type === 'fallback' && [event.from, event.to, event.key]), [['anthropic', 'google', 'anthropic'], ['google', null, 'google']]);
     assert.deepEqual(calls.map((call) => call.provider), ['anthropic', 'google'], 'the Meng quota is not used by itself');
     const settled = settledOf(events);
     assert.equal(settled.error?.code, 'provider_unavailable');
+    assert.equal(settled.item.answer, null);
+  });
+
+  test('when every key fails and one was refused, a busy last key does not hide it: the lookup asks to fix the key', async () => {
+    const { meng } = lane(['anthropic', 'google'], { anthropic: rejects, google: busy }, KEYS);
+    const events = await collect(meng.lookup(capture('ran')));
+    assert.deepEqual(fallbacks(events).map((event) => event.type === 'fallback' && event.code), ['key_rejected', 'provider_unavailable'], 'each note keeps its own key error');
+    const settled = settledOf(events);
+    assert.equal(settled.error?.code, 'key_rejected');
     assert.equal(settled.item.answer, null);
   });
 

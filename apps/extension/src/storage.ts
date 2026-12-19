@@ -13,7 +13,7 @@ import { DEFAULT_VIDEO_PREFS, videoPrefsOf } from './protocol.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -84,6 +84,20 @@ export const readByokKey = async (id: string): Promise<string | null> => (await 
 export const writeByokKeys = async (keys: Partial<Record<string, string>>): Promise<void> => {
   await chrome.storage.local.set({ [KEYS.byokKeys]: keys });
   await chrome.storage.local.remove(KEYS.byok);
+};
+/** The ids of the saved keys a provider refused during a lookup. A key leaves the list once it answers a lookup, or is saved again or removed.
+ *  The check of the options page does not clear it: a key can pass that check and still be refused on a lookup. */
+export const readRefusedKeys = async (): Promise<string[]> => {
+  const held = await read<unknown>(KEYS.byokRefused);
+  return Array.isArray(held) ? held.filter((one): one is string => typeof one === 'string') : [];
+};
+export const markKeyRefused = async (id: string): Promise<void> => {
+  const held = await readRefusedKeys();
+  if (!held.includes(id)) await chrome.storage.local.set({ [KEYS.byokRefused]: [...held, id] });
+};
+export const clearKeyRefused = async (id: string): Promise<void> => {
+  const held = await readRefusedKeys();
+  if (held.includes(id)) await chrome.storage.local.set({ [KEYS.byokRefused]: held.filter((one) => one !== id) });
 };
 export const readConfig = async (): Promise<RemoteConfig | null> => (await read<RemoteConfig>(KEYS.config)) ?? null;
 export const readSecrets = async (): Promise<DeviceSecrets> => ({ ...NO_SECRETS, ...(await read<Partial<DeviceSecrets>>(KEYS.secrets)) });
