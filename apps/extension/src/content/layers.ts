@@ -97,6 +97,8 @@ const within = <T>(promise: Promise<T>, ms: number): Promise<T> => new Promise<T
     reject(error instanceof Error ? error : new Error(String(error)));
   });
 });
+/** What a player lays over its picture for the reader to press: its buttons, links, sliders and menus. */
+const CONTROLS = 'button, a[href], input, select, textarea, label, summary, [role="button"], [role="slider"], [role="menu"], [role="menuitem"], [role="link"]';
 /** Resolves once the page has painted what changed before it. */
 const painted = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 /** Resolves once the width of the window has not changed for a moment, or after about a second. */
@@ -213,7 +215,7 @@ export function createLayers(host: LayerHost): Layers {
       layer.element.style.top = `${rect.top - origin.top}px`;
       layer.element.style.width = `${rect.width}px`;
       layer.element.style.height = `${rect.height}px`;
-      // On a video only the words are Meng's: a press between them reaches the player, its controls and its play button.
+      // On a video only the words take a press here: the player's controls over the picture stay pressable (`onFramedVideo` keeps clicks on the picture).
       layer.element.style.pointerEvents = layer.live && !moving(layer.source) ? 'auto' : 'none';
       const size = `${Math.round(rect.width)}x${Math.round(rect.height)}`;
       if (size === layer.size) return;
@@ -481,6 +483,28 @@ export function createLayers(host: LayerHost): Layers {
     dragging = { layer, at: at === -1 ? null : at, boxes: layer.words.map((word) => word.span.getBoundingClientRect()) };
   }
   addEventListener('mousedown', (event) => { if (event.isTrusted && (holder === null || event.target !== holder)) choose(null); }, true);
+  /** While its frame is open the picture of a video is Meng's, as an image's is: a click or a double click on it, between the words or on one Meng missed, is the
+   *  reader reading, so the player does not take it as play or full screen (real YouTube, 19/12/2026: a double click went full screen and the frame closed).
+   *  The player's own controls laid over the picture, and text drawn over it such as Meng's subtitles, still take their presses; Esc, Xong, Space or the play
+   *  button give the video back. */
+  const onFramedVideo = (event: MouseEvent): boolean => {
+    const target = event.target;
+    if (!event.isTrusted || !(target instanceof Element) || ours(target) || target.closest(CONTROLS) !== null) return false;
+    const { clientX: x, clientY: y } = event;
+    if (textIn(target, x, y)) return false;
+    return openFrames().some((layer) => {
+      if (!moving(layer.source)) return false;
+      const box = layer.source.getBoundingClientRect();
+      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    });
+  };
+  for (const type of ['click', 'dblclick'] as const) {
+    addEventListener(type, (event) => {
+      if (!onFramedVideo(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  }
   addEventListener('mousemove', (event) => {
     if (dragging === null || !event.isTrusted) return;
     if ((event.buttons & 1) === 0) {
