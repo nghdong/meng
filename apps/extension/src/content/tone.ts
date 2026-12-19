@@ -161,16 +161,17 @@ export const verdict = (points: ReadonlyArray<Rgb | null>, text: Rgba | null, ca
 };
 
 /**
- * What shows under every layer the points can see: the canvas in the top frame, nothing a frame can read (null). Chrome's white canvas is taken at its word
- * only while the text beside the box is not light: a page can paint its backdrop where no point looks, as a `body::before` or a layer that takes no pointer,
- * and light text there stands on that dark backdrop, not on white. Such points then say nothing, and the text decides. A dark canvas is the page's own
- * declared scheme, so it always counts.
+ * What shows under every layer the points can see: the canvas in the top frame, nothing a frame can read (null). Chrome's white canvas is not taken at its
+ * word when the text beside the box is light and nothing it sits in paints a background (`backed` false): a page can paint its backdrop where no point looks,
+ * as a `body::before` or a layer that takes no pointer, and that light text stands on it, not on white. Such points then say nothing, and the text decides.
+ * Light text in a block that paints its own dark (a block of code, a dark header bar, a chip of code in a line) is explained by that block, and the white page
+ * around it still votes. A dark canvas is the page's own declared scheme, so it always counts.
  */
-export const canvasUnder = (canvas: Rgb, text: Rgba | null, top: boolean): Rgb | null => {
+export const canvasUnder = (canvas: Rgb, text: Rgba | null, top: boolean, backed: () => boolean): Rgb | null => {
   if (!top) return null;
   if (luminance(canvas) < DARK_BELOW) return canvas;
   const shade = shadeOf(text);
-  return shade !== null && shade > LIGHT_TEXT ? null : canvas;
+  return shade !== null && shade > LIGHT_TEXT && !backed() ? null : canvas;
 };
 
 /** Whether the canvas is dark, from the scheme a page declares (`declared`: the computed `color-scheme` of `<html>`, or the content of its
@@ -212,6 +213,14 @@ const layersAt = (x: number, y: number): Layer[] => {
   return layers;
 };
 
+/** Whether `element` or anything it sits in, up to `<html>` and across shadow roots, paints a background of its own. */
+const backedAt = (element: Element | null): boolean => {
+  for (let at = element; at !== null; at = at.parentElement ?? (at.parentNode instanceof ShadowRoot ? at.parentNode.host : null)) {
+    if (paintOf(at) !== null) return true;
+  }
+  return false;
+};
+
 export interface ToneBox { left: number; top: number; right: number; bottom: number }
 /** The tone of the page behind `box`, in viewport coordinates. `near` is the element whose text colour breaks a tie: the one that holds the word looked up,
  *  or the image a label sits on. */
@@ -222,7 +231,7 @@ export const toneBehind = (box: ToneBox, near: Element | null): ToneReading => {
   const height = document.documentElement.clientHeight;
   // A holder of Meng's own carries no colour of the page.
   const text = near === null || near.localName === 'meng-root' ? null : parseColor(getComputedStyle(near).color);
-  const under = canvasUnder(canvas, text, window === window.top);
+  const under = canvasUnder(canvas, text, window === window.top, () => backedAt(near));
   const points = SPOTS.map(([x, y]) => flatten(layersAt(within(box.left + (box.right - box.left) * x, width), within(box.top + (box.bottom - box.top) * y, height)), under));
   return verdict(points, text, canvas);
 };

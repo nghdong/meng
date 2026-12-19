@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Layer, Rgb } from '../src/content/tone.ts';
+import type { Layer, Rgb, Rgba } from '../src/content/tone.ts';
 import { canvasUnder, DARK_BELOW, darkCanvas, flatten, layerOf, luminance, parseColor, spread, verdict } from '../src/content/tone.ts';
 
 const WHITE: Rgb = [255, 255, 255];
@@ -110,18 +110,30 @@ test('the background of the body is the background of the whole page', () => {
   assert.equal(spread(null, null), null, 'neither paints: the canvas shows');
 });
 
-test('Chrome\'s white canvas counts only while the text beside the box is not light', () => {
-  assert.deepEqual(canvasUnder(WHITE, [31, 35, 40, 1], true), WHITE, 'dark text on a page that paints nothing: the canvas is white');
-  assert.deepEqual(canvasUnder(WHITE, null, true), WHITE);
-  assert.deepEqual(canvasUnder(WHITE, [128, 128, 128, 1], true), WHITE, 'grey text says nothing against it');
-  assert.equal(canvasUnder(WHITE, [230, 230, 230, 1], true), null, 'light text stands on a backdrop no point sees, such as body::before');
-  assert.deepEqual(canvasUnder(CHROME_DARK, [31, 35, 40, 1], true), CHROME_DARK, 'a scheme the page declares dark always counts');
-  assert.equal(canvasUnder(WHITE, [31, 35, 40, 1], false), null, 'a frame never sees a canvas');
-  const backdrop = canvasUnder(WHITE, [230, 230, 230, 1], true);
+test('Chrome\'s white canvas gives way only to light text that nothing it sits in explains', () => {
+  const bare = (): boolean => false;
+  const backed = (): boolean => true;
+  const LIGHT_INK: Rgba = [230, 230, 230, 1];
+  const DARK_INK: Rgba = [31, 35, 40, 1];
+  assert.deepEqual(canvasUnder(WHITE, DARK_INK, true, bare), WHITE, 'dark text on a page that paints nothing: the canvas is white');
+  assert.deepEqual(canvasUnder(WHITE, null, true, bare), WHITE);
+  assert.deepEqual(canvasUnder(WHITE, [128, 128, 128, 1], true, bare), WHITE, 'grey text says nothing against it');
+  assert.equal(canvasUnder(WHITE, LIGHT_INK, true, bare), null, 'light text that nothing backs stands on a backdrop no point sees, such as body::before');
+  assert.deepEqual(canvasUnder(WHITE, LIGHT_INK, true, backed), WHITE, 'light text in a dark block of code: the block explains it, the page is still white');
+  assert.deepEqual(canvasUnder(CHROME_DARK, DARK_INK, true, bare), CHROME_DARK, 'a scheme the page declares dark always counts');
+  assert.equal(canvasUnder(WHITE, DARK_INK, false, bare), null, 'a frame never sees a canvas');
+  let asked = 0;
+  canvasUnder(WHITE, DARK_INK, true, () => { asked += 1; return false; });
+  assert.equal(asked, 0, 'what backs the text is looked up only for light text');
+
+  const backdrop = canvasUnder(WHITE, LIGHT_INK, true, bare);
   const points = [flatten([], backdrop), flatten([null], backdrop), flatten([], backdrop), flatten([], backdrop), flatten([], backdrop)];
-  assert.deepEqual(verdict(points, [230, 230, 230, 1], WHITE), { tone: 'dark', by: 'text' }, 'light text over a backdrop drawn by body::before');
-  const page = canvasUnder(WHITE, [31, 35, 40, 1], true);
-  const code = [flatten([], page), flatten([], page), flatten([], page), flatten([[13, 17, 23, 1]], page), flatten([[13, 17, 23, 1]], page)];
-  assert.deepEqual(verdict(code, [31, 35, 40, 1], WHITE), { tone: 'light', by: 'behind' }, 'a light page that paints nothing, a dark block under two corners');
+  assert.deepEqual(verdict(points, LIGHT_INK, WHITE), { tone: 'dark', by: 'text' }, 'light text over a backdrop drawn by body::before');
+  const page = canvasUnder(WHITE, LIGHT_INK, true, backed);
+  const code = [flatten([[13, 17, 23, 1]], page), flatten([], page), flatten([], page), flatten([], page), flatten([], page)];
+  assert.deepEqual(verdict(code, LIGHT_INK, WHITE), { tone: 'light', by: 'behind' }, 'a word in a dark block of code on a white page that paints nothing');
+  const plain = canvasUnder(WHITE, DARK_INK, true, bare);
+  const corners = [flatten([], plain), flatten([], plain), flatten([], plain), flatten([[13, 17, 23, 1]], plain), flatten([[13, 17, 23, 1]], plain)];
+  assert.deepEqual(verdict(corners, DARK_INK, WHITE), { tone: 'light', by: 'behind' }, 'a light page that paints nothing, a dark block under two corners');
   assert.deepEqual(flatten([[0, 0, 0, 0.8]], null), [0, 0, 0], 'what covers most of a point still speaks for it');
 });
