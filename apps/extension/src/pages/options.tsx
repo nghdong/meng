@@ -426,7 +426,7 @@ function Tiles({ t, hero, loading, limited, keys, faults, open, onOpenKeys }: He
         {free}
         {!open && <div className="-mx-5 -mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-hair bg-well px-5 py-3 text-[13px] text-ink-soft max-sm:-mx-4 max-sm:-mb-4 max-sm:px-4" data-meng-tile="more">
           <span>{t('options.tile.more')}</span>
-          <Button variant="link" size="sm" className="h-auto px-0 font-medium text-ink underline underline-offset-3 hover:text-red-ink" onClick={onOpenKeys('google')} data-meng-add-key>{t('options.tile.moreCta')}<ChevronRight /></Button>
+          <Button variant="link" size="sm" className="h-auto px-0" onClick={onOpenKeys('google')} data-meng-add-key>{t('options.tile.moreCta')}<ChevronRight /></Button>
         </div>}
       </div>
     );
@@ -876,7 +876,7 @@ function VideoPage({ t, video, onBack }: { t: Translate; video: VideoPrefs; onBa
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5" data-meng-video-page>
       <div className="grid justify-items-start gap-2.5">
-        <Button variant="ghost" size="sm" className="-ml-2 pr-3 pl-1.5 text-ink-soft" onClick={onBack} data-meng-back><ChevronLeft className="size-[18px]!" />{t('options.badge')}</Button>
+        <Button variant="ghost" size="sm" className="-ml-2 pr-3 pl-1.5" onClick={onBack} data-meng-back><ChevronLeft className="size-[18px]!" />{t('options.badge')}</Button>
         <div className="flex items-center gap-3.5">
           <RowIcon open><Video /></RowIcon>
           <h2 className="text-xl leading-7 font-semibold tracking-[-0.01em]">{t('options.video')}</h2>

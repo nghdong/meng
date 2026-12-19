@@ -12,6 +12,7 @@ import { Switch } from '@meng/ui/components/switch';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
+import { SEGMENT } from '@meng/ui/lib/segment';
 import type { ReportOpening } from '../protocol.ts';
 import { readDevicePrefs, readErrorLog, takeReportOpening } from '../storage.ts';
 import { call, codeOf, startPage, usePrefs, useTranslate } from './call.ts';
@@ -215,17 +216,17 @@ function Report() {
               <div className="grid gap-2">
                 <p><b className="text-red-press">{failedTitle}</b> {STOPS.has(phase.code) ? '' : t(phase.code === 'offline' ? 'report.failed.offlineBody' : 'report.failed.body')}</p>
                 <div className="flex flex-wrap gap-2">
-                  {!NO_RETRY.has(phase.code) && <Button size="sm" variant="secondary" className="bg-surface" onClick={send}><RefreshCw />{t('report.retry')}</Button>}
-                  <Button size="sm" variant="secondary" className="bg-surface" onClick={() => setPreview(true)}><Copy />{t('report.copyForEmail')}</Button>
+                  {!NO_RETRY.has(phase.code) && <Button size="sm" variant="secondary" onClick={send}><RefreshCw />{t('report.retry')}</Button>}
+                  <Button size="sm" variant="secondary" onClick={() => setPreview(true)}><Copy />{t('report.copyForEmail')}</Button>
                 </div>
               </div>
             </div>
           )}
 
-          <div role="group" aria-label={t('report.kinds')} className="flex flex-wrap gap-2">
+          <div role="group" aria-label={t('report.kinds')} className={cn(SEGMENT.group, 'w-fit max-w-full flex-wrap')}>
             {KINDS.map(([one, icon]) => (
               <button key={one} type="button" aria-pressed={kind === one} onClick={() => setKind(one)} data-meng-report-kind={one}
-                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] font-medium text-ink-soft shadow-xs transition-colors hover:bg-well hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface [&_svg]:size-[14px]">
+                className={cn(SEGMENT.item, 'inline-flex items-center gap-1.5 [&_svg]:size-[14px]')}>
                 {icon}{t(`report.kind.${one}`)}
               </button>
             ))}

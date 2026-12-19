@@ -392,7 +392,7 @@ function Reply({ hook, onClick, children }: { hook: string; onClick(): void; chi
   return (
     <div className="flex justify-end">
       <button type="button" onClick={onClick} {...{ [hook]: '' }}
-        className="min-h-8 cursor-pointer rounded-full border border-line bg-surface px-3.5 text-[13px] leading-[18px] font-medium text-ink shadow-xs hover:bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{children}</button>
+        className="min-h-8 cursor-pointer rounded-lg border border-line bg-surface px-3.5 text-[13px] leading-[18px] font-medium text-ink shadow-xs hover:bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{children}</button>
     </div>
   );
 }

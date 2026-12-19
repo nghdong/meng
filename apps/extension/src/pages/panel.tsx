@@ -711,7 +711,7 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
   }, [open]);
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="text-ink-soft" aria-label={t('panel.menu')} data-meng-menu />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={t('panel.menu')} data-meng-menu />}>
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={9} finalFocus={(how) => how === 'keyboard'} className="meng-drop w-[calc(100vw-2rem)] overflow-visible rounded-xl rounded-tr-none p-1 shadow-none" data-meng-menu-content>
@@ -823,7 +823,7 @@ function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate;
         <div className={`flex flex-wrap justify-end gap-1.5 ${bird ? 'pl-16' : ''}`}>
           {choices.map((key) => (
             <button key={key} type="button" onClick={() => setAnswer(key)} data-meng-chat-choice={key}
-              className="min-h-8 cursor-pointer rounded-full border border-line bg-surface px-3.5 text-[13px] leading-[18px] font-medium text-ink shadow-xs hover:bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+              className="min-h-8 cursor-pointer rounded-lg border border-line bg-surface px-3.5 text-[13px] leading-[18px] font-medium text-ink shadow-xs hover:bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
               {t(ANSWER[key])}
             </button>
           ))}
@@ -872,7 +872,7 @@ function Trouble({ t, code, onRetry }: { t: Translate; code: string; onRetry: ()
       <div className="flex-1">
         <p className="font-medium text-red-press">{t.maybe(`error.${code}`) ?? t('panel.trouble')}</p>
         <p className="text-ink-soft">{t('panel.tryLater')}</p>
-        <Button size="sm" variant="secondary" className="mt-2 bg-surface hover:bg-surface-hover" onClick={onRetry} data-meng-retry>{t('panel.retry')}</Button>
+        <Button size="sm" variant="secondary" className="mt-2" onClick={onRetry} data-meng-retry>{t('panel.retry')}</Button>
       </div>
     </div>
   );
