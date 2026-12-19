@@ -7,7 +7,7 @@ import { EXTENSION_RELOADED } from '../protocol.ts';
 import { pageAddress } from './address.ts';
 import type { FrameMessage } from './frames.ts';
 import { surfaceHost } from './host.ts';
-import { ROOT, imageAt } from './images.ts';
+import { ROOT, imageAt, moving } from './images.ts';
 import type { Layers } from './layers.ts';
 import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
@@ -82,7 +82,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
     images: top ? {
       at: (x, y) => {
         const image = imageAt(x, y);
-        return image !== null && (layers?.fresh(image) ?? true) ? image : null;
+        return image !== null && !moving(image) && (layers?.fresh(image) ?? true) ? image : null;
       },
       under: (x, y) => imageAt(x, y),
       scan: (image, at) => loadLayers(surface).then((loaded) => loaded.scan(image, at), () => false),

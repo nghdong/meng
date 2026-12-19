@@ -15,6 +15,7 @@ import { createMarker, litLookup } from './marks.ts';
 import type { Anchor, PopupAction } from './popup.ts';
 import { createPopup, markModel } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
+import { stageOf } from './stage.ts';
 import type { Surface, TextIndex } from './surface.ts';
 import { editableAt, editingQuiet, movesSelection, onSelection, quietAt } from './surface.ts';
 
@@ -47,7 +48,7 @@ export interface SurfaceDeps {
   lastEdit?(): number | null;
   /** Text in images (`layers.ts`), on web pages only. */
   images?: {
-    /** The image under a point that a double click would read, or null. */
+    /** The image under a point that a double click would read, or null: never a video or a canvas, which only Alt+M reads. */
     at(x: number, y: number): Element | null;
     /** The image under a point, read or not, or null. */
     under(x: number, y: number): Element | null;
@@ -92,6 +93,12 @@ export const sameLine = (a: Pick<Range, 'getBoundingClientRect'>, b: Pick<Range,
   return overlap > Math.min(one.height, two.height) / 2;
 };
 
+/** Whether a place lies in text a host draws for Meng, marked `data-meng-home` (the player under Meng's subtitles). */
+const inHome = (range: Pick<Range, 'commonAncestorContainer'>): boolean => {
+  const start = range.commonAncestorContainer;
+  return (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
+};
+
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
 const typing = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement);
@@ -101,6 +108,7 @@ const INTERRUPTED = { code: 'interrupted', message: 'the background closed the l
 
 export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const { surface } = deps;
+  const stage = stageOf();
   let prefs: ExtensionPrefs | null = null;
   let offered: { capture: Capture; anchor: Anchor } | null = null;
   /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. `held`: a card a host opened on a place
@@ -147,6 +155,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const guest = frames !== undefined && !deps.top && window.parent === window.top ? guestCard((message) => frames.relay('top', message), { open: (...args) => popup.open(...args), apply: (event) => popup.apply(event), fail: (error) => popup.fail(error), signIn: (state) => popup.signIn(state), close: () => popup.close(), isOpen: () => popup.isOpen() }) : null;
   let card: Card = { open: () => {}, apply: () => {}, fail: () => {}, signIn: () => {}, close: () => {}, isOpen: () => false };
   const openCard = (anchor: Anchor, model: Parameters<Card['open']>[1]): void => {
+    stage.opening('card');
     const next: Card = guest !== null && tooSmall({ width: window.innerWidth, height: window.innerHeight }) ? guest : popup;
     if (next !== card) card.close();
     card = next;
@@ -255,6 +264,17 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     mTipShown: () => { send({ type: 'm_tip_shown' }).catch(() => {}); },
   });
   card = popup;
+  stage.join('card', {
+    open: () => card.isOpen() || (host?.frame() ?? null) !== null,
+    close: () => {
+      closeCard();
+      host?.close();
+      // Forgetting the card lets the pointer that rests on the same underline open it again, as after a click elsewhere.
+      shown = null;
+      lightUp();
+    },
+  });
+  stage.join('mDot', { open: () => popup.bubbleShown(), close: () => popup.hideBubble() });
   /** The top frame's second card, for the lookups of small frames (`guestHost`), made when the first one asks. */
   let host: GuestHost | null = null;
   const tokens = deps.top && frames !== undefined ? frameTokens() : null;
@@ -290,6 +310,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       case 'card_opened':
         if (from === frames.self) return false;
         cardIn = from;
+        // One card in the tab: a card in another frame is a card that opens here too, so this frame's acts give way as to its own.
+        if (host?.frame() !== from) stage.opening('card');
         shutCard();
         popup.hideBubble();
         if (host !== null && host.frame() !== from) host.close();
@@ -299,6 +321,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         return false;
       case 'card':
         if (!deps.top) return false;
+        // The card of a small frame's lookup shows in this frame (`guestHost`): an act of this frame's stage like its own card.
+        // A second lookup of the frame whose card already shows here keeps that card: closing it would tell the frame its card closed.
+        if (heard.call.op === 'open' && host?.frame() !== from) stage.opening('card');
         void hostFor().heard(from, heard.call).then(respond, () => respond(false));
         return true;
       case 'card_event':
@@ -361,8 +386,11 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     const now = read();
     offered = now === null ? null : { capture: now.capture, anchor: now.anchor };
     const beside = pointer !== undefined && clicks >= 2 && now !== null && !onSelection(now.anchor.getClientRects(), pointer.x, pointer.y);
-    if (now === null || now.quiet || beside || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null))) popup.hideBubble();
-    else popup.showBubble(now.anchor, pointer);
+    if (now === null || now.quiet || beside || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null)) || !stage.may('mDot')) popup.hideBubble();
+    else {
+      stage.opening('mDot');
+      popup.showBubble(now.anchor, pointer);
+    }
   };
   // On the window and in the capture phase, so a page that stops these events on their way up (an editor, a drag library) does not keep the M dot away.
   window.addEventListener('mouseup', (event) => {
@@ -426,17 +454,12 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     }
     // Without the shortcut (the user removed it in chrome://extensions/shortcuts), the page sees Alt+M itself.
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat && altM(event.target)) event.preventDefault();
-    // Esc closes one layer of Meng's at a time, from the inside out: a card first, then the frames on images, then the red dots and the note. Only an Esc
-    // that closes none of them goes on to the page, which may close its lightbox with it. So the reader who closes a card can pick the next word of the
-    // same image.
+    // Esc closes one layer of Meng's at a time, from the inside out (`Stage.escape`): a panel, a card, then the frames on images; then the note. Only an Esc
+    // that closes none of them goes on to the page, which may close its lightbox with it. So the reader who closes a card can pick the
+    // next word of the same image.
     if (event.key === 'Escape') {
-      const busy = card.isOpen() || (host?.frame() ?? null) !== null;
-      closeCard();
-      host?.close();
-      // Forgetting the card lets the pointer that rests on the same underline open it again, as after a click elsewhere.
-      if (busy) shown = null;
+      escaped = stage.escape() || (deps.images?.off() ?? false);
       lightUp();
-      escaped = busy || (deps.images?.off() ?? false);
       if (escaped) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -507,7 +530,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     closing = null;
   };
   let checking = false;
-  const quiet = (): boolean => offered !== null || (deps.busy?.() ?? false);
+  const quiet = (): boolean => offered !== null || (deps.busy?.() ?? false) || !stage.may('card');
   const check = (target: EventTarget | null): void => {
     const hit = hoverAt === null || prefs === null || popup.contains(target) ? null : marker.at(hoverAt.x, hoverAt.y);
     pointed = (hit?.mark.lookupId ?? null) as Capture['id'] | null;
@@ -527,9 +550,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopClosing();
       return;
     }
-    // From one card of a looked-up place to the next place on the same line, the card follows at once: only the first card waits for the pointer to rest.
-    // A place on another line keeps the wait, because the pointer crosses those lines on its way to the card.
-    if (hit !== null && shown !== null && shown.capture === null && !quiet() && sameLine(shown.anchor, hit.range)) {
+    // In a host's own text, a video's subtitle, the card follows at once from one looked-up place to the next on the same line: only the first card waits
+    // for the pointer to rest. A place on another line keeps the wait, because the pointer crosses those lines on its way to the card. On any other page a
+    // line holds many places, and a pointer on its way to the card's buttons crosses them: there every card waits (break test of 19/12/2026).
+    if (hit !== null && shown !== null && shown.capture === null && !quiet() && inHome(hit.range) && sameLine(shown.anchor, hit.range)) {
       stopOpening();
       stopClosing();
       shown = { capture: null, lookupId: hit.mark.lookupId, anchor: hit.range, range: hit.range };
@@ -564,6 +588,11 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       }, HOVER_CLOSE_MS);
     }
   };
+  // Chrome takes the first Esc of a page in fullscreen to leave fullscreen, and the page never hears it: Meng answers that Esc as it would its own, so the
+  // card or the panel the reader meant to close does not stay open on the page left behind (break test of 19/12/2026).
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement === null) stage.escape();
+  });
   document.documentElement.addEventListener('mouseleave', () => {
     hoverAt = null;
     unpoint();

@@ -1,6 +1,7 @@
-import { PAGE_STYLE } from '@meng/ui/themes';
+import type { PageStyle } from '@meng/ui/themes';
+import { PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import { floatOf, mount } from './float.ts';
-import { ours } from './images.ts';
+import { inPlayer, ours } from './images.ts';
 
 /** What Meng shows on one image: reading it, its text ready to pick (`fresh`: just read, so its bar opens by itself for a moment), or a red dot on an image it
  *  can read, until a time or while the pointer is on the image. `rest` marks an image read only in part whose other part now shows: a red dot to read the rest
@@ -41,6 +42,11 @@ export interface ReadingUi {
   /** Takes away the note and the dots: what Esc closes once no frame is open. The answer is whether the note was shown: a dot alone, such as the one of an
    *  image under the pointer, leaves that Esc to the page, whose lightbox it may close. */
   quiet(): boolean;
+  /** Whether a red dot shows on an image, from Alt+M or the pointer. */
+  dotted(): boolean;
+  /** Whether the note shows, and takes it away. */
+  chipShown(): boolean;
+  hush(): void;
   /** The red M at the pointer that answers Alt+M at once, whatever comes next. The pointer is taken to rest there until it moves. */
   ack(x: number, y: number): void;
   /** Hides everything for a moment, or shows it again: nothing of Meng's may be in a picture of the tab. */
@@ -53,25 +59,34 @@ export interface ReadingUi {
 export const FRESH_MS = 2_600;
 const LEAVE_MS = 380;
 /** The M sits this far inside the top right corner of the image, the bar's edge 5 px from it: text in images starts at the top left, and the chim Lạc stands
- *  at the bottom left. Nothing of a frame sits outside its image, so no text of the page is covered. */
+ *  at the bottom left, or in a video player at the top left, off its controls. Nothing of a frame sits outside its image, so no text of the page is covered. */
 const PIN = 5;
 const TAB = 30;
 const CHIP = { width: 292, height: 150, gap: 14 };
 
+/** The colours a frame, a dot or the chim Lạc's words wear, as custom properties of their shadow root: the page's paper, or inside a video player the player's
+ *  dark (`VIDEO_STYLE`), as the card does there. */
+export const wear = (style: PageStyle): string => [
+  `--bg: ${style.background}`, `--fg: ${style.foreground}`, `--line: ${style.border}`, `--hover: ${style.hover}`, `--muted: ${style.muted}`,
+  `--muted-hover: ${style.mutedHover}`, `--soft: ${style.mutedForeground}`, `--faint: ${style.faintForeground}`, `--shadow: ${style.shadow}`,
+  `--backdrop: ${style.backdrop}`,
+].join('; ');
+
 const SHEET = `
-:host { all: initial; }
+:host { all: initial; ${wear(PAGE_STYLE)} }
+.video { ${wear(VIDEO_STYLE)} }
 * { box-sizing: border-box; }
 button { all: unset; box-sizing: border-box; cursor: pointer; }
-button:focus-visible { outline: 2px solid ${PAGE_STYLE.foreground}; outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .ring { position: fixed; pointer-events: none; border-radius: 5px; box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(20, 20, 22, 0.62), 0 10px 30px rgba(20, 20, 22, 0.2);
   animation: meng-in 180ms ease-out; transition: box-shadow 220ms ease-out; }
 .ring.rest { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.92), 0 0 0 2px rgba(20, 20, 22, 0.3), 0 0 0 rgba(20, 20, 22, 0); }
-.tab, .label { position: fixed; translate: -100% 0; display: flex; flex-direction: row-reverse; align-items: center; height: ${TAB}px; border: 1px solid ${PAGE_STYLE.border};
-  border-radius: ${PAGE_STYLE.controlRadius}; background: ${PAGE_STYLE.background}; box-shadow: ${PAGE_STYLE.shadow}; color: ${PAGE_STYLE.foreground};
-  font: 500 13px/1 ${PAGE_STYLE.font}; white-space: nowrap; animation: meng-in 180ms ease-out; }
+.tab, .label { position: fixed; translate: -100% 0; display: flex; flex-direction: row-reverse; align-items: center; height: ${TAB}px; border: 1px solid var(--line);
+  border-radius: ${PAGE_STYLE.controlRadius}; background: var(--bg); box-shadow: var(--shadow); color: var(--fg);
+  backdrop-filter: var(--backdrop); font: 500 13px/1 ${PAGE_STYLE.font}; white-space: nowrap; animation: meng-in 180ms ease-out; }
 .tab { gap: 8px; padding: 0 5px 0 10px; }
 .label { gap: 7px; padding: 0 9px 0 11px; font-weight: 700; transition: background-color 160ms ease-out; }
-.label:hover { background: ${PAGE_STYLE.hover}; }
+.label:hover { background: var(--hover); }
 .tab.min, .label.min, .label.min:hover { width: ${TAB}px; padding: 0; gap: 0; justify-content: center; border-color: transparent; background: none; box-shadow: none; }
 .tab.min > :not(.m), .label.min > :not(.dot) { display: none; }
 .m { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: ${PAGE_STYLE.primary}; color: ${PAGE_STYLE.primaryForeground};
@@ -79,20 +94,20 @@ button:focus-visible { outline: 2px solid ${PAGE_STYLE.foreground}; outline-offs
 .tab.min .m { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); }
 .tab.busy .m { animation: meng-busy 1s ease-in-out infinite; }
 .tab b { font-weight: 700; }
-.tab .mu { color: ${PAGE_STYLE.faintForeground}; font-weight: 500; }
-.x { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: 6px; background: ${PAGE_STYLE.muted};
+.tab .mu { color: var(--faint); font-weight: 500; }
+.x { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--muted);
   font: 700 12px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
-.x:hover { background: ${PAGE_STYLE.mutedHover}; }
-.kc { padding: 0 4px; border: 1px solid ${PAGE_STYLE.border}; border-radius: 4px; background: #fff; font: 600 10px/13px ${PAGE_STYLE.font}; }
+.x:hover { background: var(--muted-hover); }
+.kc { padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font: 600 10px/13px ${PAGE_STYLE.font}; }
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(20, 20, 22, 0.12); }
 .label.min .dot { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); animation: meng-pulse 1.1s ease-out 2; }
-.chip { position: fixed; width: ${CHIP.width}px; padding: 10px 12px 11px; border: 1px solid ${PAGE_STYLE.border}; border-radius: 10px; background: ${PAGE_STYLE.background};
-  box-shadow: ${PAGE_STYLE.shadow}; color: ${PAGE_STYLE.foreground}; font: 13.5px/19px ${PAGE_STYLE.font}; animation: meng-up 180ms ease-out; }
+.chip { position: fixed; width: ${CHIP.width}px; padding: 10px 12px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  box-shadow: var(--shadow); color: var(--fg); font: 13.5px/19px ${PAGE_STYLE.font}; animation: meng-up 180ms ease-out; }
 .chip b { display: block; font-weight: 700; }
-.chip span { color: ${PAGE_STYLE.mutedForeground}; }
-.chip button { display: inline-flex; align-items: center; height: 28px; margin-top: 8px; padding: 0 11px; border-radius: ${PAGE_STYLE.controlRadius}; background: ${PAGE_STYLE.muted};
+.chip span { color: var(--soft); }
+.chip button { display: inline-flex; align-items: center; height: 28px; margin-top: 8px; padding: 0 11px; border-radius: ${PAGE_STYLE.controlRadius}; background: var(--muted);
   font: 700 13px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
-.chip button:hover { background: ${PAGE_STYLE.mutedHover}; }
+.chip button:hover { background: var(--muted-hover); }
 .ack { position: fixed; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff;
   pointer-events: none; animation: meng-ackout 800ms ease-out forwards; }
 .ack::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid ${PAGE_STYLE.primary}; animation: meng-ring 650ms ease-out forwards; }
@@ -222,7 +237,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
         root.append(item.tab);
       }
       const open = item.over || Date.now() < item.openUntil;
-      item.tab.className = `tab${open ? '' : ' min'}${mark.kind === 'reading' ? ' busy' : ''}`;
+      item.tab.className = `tab${open ? '' : ' min'}${mark.kind === 'reading' ? ' busy' : ''}${inPlayer(image) ? ' video' : ''}`;
       const m = document.createElement('span');
       m.className = 'm';
       m.textContent = 'M';
@@ -272,7 +287,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       root.append(label);
     }
     const text = rest ? t.readRest : t.readThis;
-    item.label.className = `label${!rest && item.over ? '' : ' min'}`;
+    item.label.className = `label${!rest && item.over ? '' : ' min'}${inPlayer(item.image) ? ' video' : ''}`;
     item.label.setAttribute('aria-label', text);
     const dot = document.createElement('span');
     dot.className = 'dot';
@@ -428,6 +443,9 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       for (const item of dots) remove(item);
       return hideChip();
     },
+    dotted: () => [...items.values()].some((item) => item.mark.kind === 'dot'),
+    chipShown: () => chip !== null,
+    hush: () => { hideChip(); },
     ack(x, y) {
       pointer = { x, y };
       show(null);
