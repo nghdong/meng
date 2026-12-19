@@ -8,6 +8,7 @@ import type { PageStyle } from '@meng/ui/themes';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
+import { mount, overlayOf } from './float.ts';
 import { ROOT, ours } from './images.ts';
 import type { ToneBox } from './tone.ts';
 import { styleBehind, toneBehind } from './tone.ts';
@@ -434,6 +435,9 @@ export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Bo
 function host(kind: 'popup' | 'bubble'): { element: HTMLElement; root: ShadowRoot; sheet: CSSStyleSheet; place: CSSStyleSheet } {
   const element = document.createElement('meng-root');
   element.dataset.mengRoot = kind;
+  // Inside a page's dialog or popover the root is a popover itself (`mount`), and the browser's own rules for one (a border, a margin that centres it) must
+  // not reach it, nor the page's rules for `[popover]`. Nothing here changes the root on the page, where it has no box of its own.
+  element.style.cssText = 'all: initial; margin: 0; padding: 0; border: 0; inset: auto; overflow: visible; background: none; width: 0; height: 0;';
   const root = element.attachShadow({ mode: 'closed' });
   const sheet = new CSSStyleSheet();
   const place = new CSSStyleSheet();
@@ -468,11 +472,34 @@ const TAB_HOVER_MS = 100;
 /** The red "Bỏ?" goes back to the bin icon after this long away from it. */
 const CONFIRM_MS = 3000;
 
+/** The presses on Meng's card and M that the page never hears. Many pages close a menu or a popover on a press outside it (a mousedown, a pointerdown or a
+ *  click on the document), and a press on the M for a word of that menu is no press outside it. */
+const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu'];
+
 export interface PopupHandlers { action(action: PopupAction): void; bubble(): void; pin(tab: PopupTab | null): void; mTipShown(): void }
 
 export function createPopup(handlers: PopupHandlers) {
   const popup = host('popup');
   const bubble = host('bubble');
+  // The M stops them at the window, before any listener of the page, even one that listens while the press goes down; so its click is run here. It takes
+  // no focus either: the editor or the menu the word is in keeps it, and so does the selection.
+  for (const type of STOPPED) {
+    addEventListener(type, (event) => {
+      if (event.target !== bubble.element) return;
+      event.stopImmediatePropagation();
+      if (type === 'mousedown') event.preventDefault();
+      if (type === 'click' && event.isTrusted) handlers.bubble();
+    }, true);
+  }
+  // The card's buttons run on their own listeners, so the card stops these on their way up, at its shadow root: a page that listens in the capture phase
+  // hears them still. A press on a button keeps the focus where it was, in the editor the word came from or in the page's menu, which may close when it
+  // loses it. Only a listener inside the closed root sees which button was pressed.
+  for (const type of STOPPED) {
+    popup.root.addEventListener(type, (event) => {
+      event.stopPropagation();
+      if (type === 'mousedown' && event.composedPath().some((one) => one instanceof HTMLButtonElement || (one instanceof HTMLElement && one.role === 'tab'))) event.preventDefault();
+    });
+  }
   let model: PopupModel | null = null;
   /** A sign-in started from the card's notice: the card says it waits for the Google window, then that it looks the word up again. */
   let signing: PopupSignIn = null;
@@ -567,7 +594,18 @@ export function createPopup(handlers: PopupHandlers) {
     if (full === null || /^(VIDEO|IFRAME|IMG|CANVAS|EMBED|OBJECT)$/.test(full.tagName)) return document.documentElement;
     return full.matches('[data-meng-home]') ? full : full.querySelector('[data-meng-home]') ?? full;
   };
-  const attach = (element: HTMLElement): void => { if (element.parentNode !== home()) home().append(element); };
+  /** A word in a page's modal dialog or popover lies in the top layer, above every layer of the page: the card and the M for it go into that dialog or
+   *  popover and the top layer too (`mount`), or the dialog would cover them and take their clicks. A modal dialog makes everything outside it inert. */
+  const attach = (element: HTMLElement, anchor: Anchor | null): void => {
+    const near = anchor === null ? null : nearOf(anchor);
+    const overlay = near === null || !near.isConnected ? null : overlayOf(near);
+    if (overlay !== null) {
+      if (element.parentNode !== overlay || !element.matches(':popover-open')) mount(element, near);
+      return;
+    }
+    if (element.hasAttribute('popover')) element.removeAttribute('popover');
+    if (element.parentNode !== home()) home().append(element);
+  };
   const placeCard = (): void => {
     if (card === null || at === null) return;
     const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), (at.clear === null ? null : clearBox(at.clear)));
@@ -603,7 +641,8 @@ export function createPopup(handlers: PopupHandlers) {
   window.addEventListener('scroll', follow, { capture: true, passive: true });
   window.addEventListener('resize', follow, { passive: true });
   document.addEventListener('fullscreenchange', () => {
-    for (const element of [popup.element, bubble.element]) if (element.isConnected) attach(element);
+    if (popup.element.isConnected) attach(popup.element, model === null ? null : at?.anchor ?? null);
+    if (bubble.element.isConnected) attach(bubble.element, bubbleAt?.anchor ?? null);
     follow();
   });
 
@@ -805,7 +844,6 @@ export function createPopup(handlers: PopupHandlers) {
     const fresh = card === null;
     const focused = (popup.root.activeElement as HTMLElement | null)?.dataset.focus;
     card ??= make('div', still ? 'card' : 'card enter');
-    if (fresh) card.addEventListener('mousedown', (event) => event.stopPropagation());
     const parts: Node[] = [head(view)];
     if (view.lemma !== null) parts.push(lemmaLine(view.lemma));
     if (view.meaning === 'waiting') parts.push(make('span', 'skel'));
@@ -891,7 +929,7 @@ export function createPopup(handlers: PopupHandlers) {
     popup.element.dataset.mengTab = view.open ?? '';
     if (model.error === null) delete popup.element.dataset.mengError;
     else popup.element.dataset.mengError = String(model.error.code);
-    attach(popup.element);
+    attach(popup.element, at.anchor);
   };
 
   return {
@@ -953,12 +991,13 @@ export function createPopup(handlers: PopupHandlers) {
       stopConfirm();
       popup.element.dataset.mengPopup = 'closed';
       popup.root.replaceChildren();
+      if (popup.element.hasAttribute('popover')) attach(popup.element, null);
     },
     mark(count: number, underlined: number, ignored: boolean): void {
       popup.element.dataset.mengMarks = String(count);
       popup.element.dataset.mengUnderlined = String(underlined);
       popup.element.dataset.mengIgnored = String(ignored);
-      if (count > 0 || ignored) attach(popup.element);
+      if ((count > 0 || ignored) && !popup.element.isConnected) attach(popup.element, null);
     },
     /** Follows a sign-in the card's notice started. `done` lasts until the lookup that follows it ends. */
     signIn(next: PopupSignIn): void {
@@ -997,8 +1036,6 @@ export function createPopup(handlers: PopupHandlers) {
       }
       button.addEventListener('mouseenter', () => dressBubble(button));
       button.addEventListener('focus', () => dressBubble(button));
-      button.addEventListener('mousedown', (event) => event.preventDefault());
-      button.addEventListener('click', (event) => { if (event.isTrusted) handlers.bubble(); });
       bubble.root.replaceChildren(button);
       bubbleAt = { anchor, clippers: clippersOf(anchor) };
       const spot = bubbleSpot(endRect(anchor), viewport(bubbleAt.clippers));
@@ -1008,7 +1045,7 @@ export function createPopup(handlers: PopupHandlers) {
       }
       placeBubble();
       bubble.element.dataset.mengBubble = 'shown';
-      attach(bubble.element);
+      attach(bubble.element, anchor);
     },
     bubbleShown: (): boolean => bubbleAt !== null,
     hideBubble(): void {
