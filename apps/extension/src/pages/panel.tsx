@@ -362,6 +362,8 @@ function Panel() {
 
   const pdf = state?.page.kind === 'pdf';
   /** Only on a page Meng reads, where the plain "Meng PDF" button stands and no other bird talks; a show counts only once it is on screen. */
+  // A guest's sign-in is the panel's one red button, so the PDF tip's own button steps back to secondary while it shows.
+  const guestFoot = loaded && session === 'none' && (signIn.state.kind === 'idle' || signIn.state.kind === 'opening');
   const showPdfHint = loaded && pdfHintsLeft > 0 && state !== null && !pdf && !inReader;
   const countPdfHint = (): void => {
     if (hintCounted.current) return;
@@ -400,7 +402,7 @@ function Panel() {
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-5 *:flex-none" data-meng-panel-body>
           <QuickLookup t={t} prefs={prefs} surface="panel" onActive={setAsking} />
-          {!asking && showPdfHint && <PdfHint t={t} bird={birdFree} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
+          {!asking && showPdfHint && <PdfHint t={t} bird={birdFree} quiet={guestFoot} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
           <SignInCard t={t} state={signIn.state} library={library} onRetry={signIn.start} onProceed={signIn.proceed} onExport={openOptions('advanced')} onDismiss={signIn.dismiss} onChangeServer={openOptions('advanced')} onOpenOptions={openOptions('account')} />
           {!asking && (
             <>
@@ -465,12 +467,12 @@ function Panel() {
             </>
           )}
         </div>
-        {loaded && session === 'none' && (signIn.state.kind === 'idle' || signIn.state.kind === 'opening') && (
-          <footer className="flex items-center gap-3 border-t border-hair bg-well py-2.5 pr-3 pl-4 text-[13px] leading-[18px] text-ink-soft" data-meng-guest>
+        {guestFoot && (
+          <footer className="flex items-center gap-3 border-t border-hair bg-surface py-2.5 pr-3 pl-4 text-[13px] leading-[18px] text-ink-soft" data-meng-guest>
             <span className="min-w-0 flex-1">{t('panel.guest')}</span>
             {signingIn(signIn.state)
-              ? <Button size="sm" variant="secondary" disabled data-meng-sign-in-opening>{t('signIn.opening')} <span className="meng-dots" aria-hidden><i /><i /><i /></span></Button>
-              : <Button size="sm" variant="secondary" onClick={signIn.start} data-meng-sign-in>{t('panel.signIn')}</Button>}
+              ? <Button disabled data-meng-sign-in-opening>{t('signIn.opening')} <span className="meng-dots" aria-hidden><i /><i /><i /></span></Button>
+              : <Button onClick={signIn.start} data-meng-sign-in>{t('panel.signIn')}</Button>}
           </footer>
         )}
         <EraseDialog t={t} erasing={erasing} onCancel={() => { if (erasing?.progress === null) setErasing(null); }} onErase={erase} />
@@ -681,7 +683,7 @@ function ReaderButton({ t, file, onOpen }: { t: Translate; file: PdfTab | null; 
 
 /** The bird's tip at the top of the body, the first `PDF_HINTS` times the panel shows the "Meng PDF" button. It pushes the list down rather than float over it,
  *  so the word the popup's Chi tiết opened is never under it. */
-function PdfHint({ t, bird, onShown, onTry, onDismiss }: { t: Translate; bird: boolean; onShown: () => void; onTry: () => void; onDismiss: () => void }) {
+function PdfHint({ t, bird, quiet, onShown, onTry, onDismiss }: { t: Translate; bird: boolean; quiet: boolean; onShown: () => void; onTry: () => void; onDismiss: () => void }) {
   useEffect(() => { onShown(); }, [onShown]);
   return (
     <Chat data="pdf-hint">
@@ -689,7 +691,7 @@ function PdfHint({ t, bird, onShown, onTry, onDismiss }: { t: Translate; bird: b
         <Bubble>
           {withParts(t('panel.pdfTip'), { button: <b className="font-medium">{t('panel.readPdf')}</b> })}
           <Do>
-            <Button size="sm" onClick={onTry} data-meng-pdf-hint-try>{t('panel.pdfNewTry')}</Button>
+            <Button size="sm" variant={quiet ? 'secondary' : 'default'} onClick={onTry} data-meng-pdf-hint-try>{t('panel.pdfNewTry')}</Button>
             <Button size="sm" variant="ghost" onClick={onDismiss} data-meng-pdf-hint-later>{t('panel.pdfNewLater')}</Button>
           </Do>
         </Bubble>
