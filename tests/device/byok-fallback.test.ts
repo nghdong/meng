@@ -63,6 +63,7 @@ describe('BYOK with two keys, tried in the user order', () => {
     assert.deepEqual(fallbacks(events), [{ type: 'fallback', from: 'anthropic', to: 'google', code: 'key_rejected', key: 'anthropic' }]);
     const settled = settledOf(events);
     assert.equal(settled.error, null);
+    assert.equal(settled.key, 'google', 'the settled event names the key that answered');
     assert.deepEqual([settled.item.receipt?.payer, settled.item.receipt?.provider, settled.item.receipt?.model], ['byok', 'google', googleAdapter.defaultModel]);
     assert.deepEqual(calls, [{ provider: 'anthropic', apiKey: 'sk-ant-a' }, { provider: 'google', apiKey: 'g-key' }]);
   });

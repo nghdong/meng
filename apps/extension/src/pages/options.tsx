@@ -93,21 +93,27 @@ function Options() {
   const [trouble, setTrouble] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
   const checked = useRef(false);
+  /** Reloads may overlap (a save, then the storage events it causes): only the latest one shows. */
+  const turn = useRef(0);
   const shortcut = useQuickShortcut();
   useEffect(() => { if (trouble !== null) logError(trouble, 'options'); }, [trouble]);
 
   const reload = useCallback(async () => {
+    const mine = ++turn.current;
     const [device, saved, pending, config, held] = await Promise.all([
       readDevicePrefs(), readByokKeys(), call('pending'), call('config').catch(() => null), readRefusedKeys(),
     ]);
+    if (mine !== turn.current) return;
     setLoaded({ device, saved, pending, config });
     setRefused(held);
     if (pending.session === 'expired') setMe(null);
     else {
       call('account.me').then((read) => {
+        if (mine !== turn.current) return;
         setMeLimited(false);
         setMe(read);
       }, (error: unknown) => {
+        if (mine !== turn.current) return;
         setMeLimited(codeOf(error) === 'guest_grant_limited');
         setMe(null);
       });
@@ -124,11 +130,18 @@ function Options() {
   useEffect(() => { reload().catch((error: unknown) => setTrouble(codeOf(error))); }, [reload]);
   // Another options tab, or a lookup, changed the keys: show them, so a save here never writes over what this tab has not seen.
   useEffect(() => {
+    // One save writes several keys of the storage: one reload for all of them.
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area === 'local' && (KEYS.device in changes || KEYS.byokKeys in changes || KEYS.byok in changes || KEYS.byokRefused in changes)) void reload().catch(() => {});
+      if (area !== 'local' || !(KEYS.device in changes || KEYS.byokKeys in changes || KEYS.byok in changes || KEYS.byokRefused in changes)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void reload().catch(() => {}), RELOAD_MS);
     };
     chrome.storage.onChanged.addListener(changed);
-    return () => chrome.storage.onChanged.removeListener(changed);
+    return () => {
+      clearTimeout(timer);
+      chrome.storage.onChanged.removeListener(changed);
+    };
   }, [reload]);
   useEffect(() => { document.title = t('options.title'); }, [t]);
   useEffect(() => {
@@ -596,6 +609,8 @@ function KeySteps({ t, provider }: { t: Translate; provider: KeyProvider }) {
 
 /** Matches the transition of `.meng-reveal` in the shared stylesheet of `@meng/ui`. */
 const REVEAL_MS = 240;
+/** How long Options waits after a change to the storage before it reads again, so the keys one save writes cost one read. */
+const RELOAD_MS = 120;
 
 /** True while `open`, and for one closing transition after it: the body of a fold stays mounted until it has folded shut. */
 function useLinger(open: boolean): boolean {

@@ -85,7 +85,8 @@ export const writeByokKeys = async (keys: Partial<Record<string, string>>): Prom
   await chrome.storage.local.set({ [KEYS.byokKeys]: keys });
   await chrome.storage.local.remove(KEYS.byok);
 };
-/** The ids of the saved keys a provider refused during a lookup. A key saved again or removed leaves the list, and so does one the options page finds working. */
+/** The ids of the saved keys a provider refused during a lookup. A key leaves the list once it answers a lookup, or is saved again or removed.
+ *  The check of the options page does not clear it: a key can pass that check and still be refused on a lookup. */
 export const readRefusedKeys = async (): Promise<string[]> => {
   const held = await read<unknown>(KEYS.byokRefused);
   return Array.isArray(held) ? held.filter((one): one is string => typeof one === 'string') : [];

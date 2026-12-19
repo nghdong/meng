@@ -109,8 +109,8 @@ test('quick lookup: the card follows the stream like the popup, without changing
   assert.deepEqual(start.sections, [], 'React compares models, so each step returns a new one');
   assert.deepEqual(one.sections, [{ key: 'meaning', text: 'lũy ' }]);
   assert.deepEqual(three.sections, [{ key: 'meaning', text: 'lũy đẳng' }, { key: 'explanation', text: 'Làm lại nhiều lần' }]);
-  const fallen = applyEvent(three, { type: 'fallback', from: 'google', to: 'anthropic' } as ClientLookupEvent);
-  assert.deepEqual(fallen.fallbacks, [{ from: 'google', to: 'anthropic' }]);
+  const fallen = applyEvent(three, { type: 'fallback', from: 'google', to: 'anthropic', code: 'key_rejected', key: 'google' });
+  assert.deepEqual(fallen.fallbacks, [{ from: 'google', to: 'anthropic', key: 'google' }]);
   const settled = applyEvent(fallen, { type: 'settled', item: { answer: null }, recalled: null, error: null } as unknown as ClientLookupEvent);
   assert.equal(settled.state, 'settled');
   assert.equal(settled.dictionary, null, 'a dictionary that never answered stops waiting');

@@ -22,6 +22,8 @@ export interface HubChrome {
   countOcrTip(): Promise<void>;
   /** A provider refused a saved key during a lookup (its id): the options page marks that row, even when the key passed the check on saving. */
   keyRefused?(id: string): Promise<void>;
+  /** A saved key answered a lookup: whatever a provider said about it before no longer holds. */
+  keyAnswered?(id: string): Promise<void>;
   /** The reader turned Meng's subtitles on or off, or chose when their Vietnamese shows. The store checks the values, since a page's content script sent them. */
   saveVideo(patch: Partial<VideoPrefs>): Promise<void>;
   /** Installs a newer version of Meng if Chrome has one, else opens its store page. */
@@ -272,6 +274,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         void (async () => {
           for await (const event of meng.lookup(capture, { force, ...(quota === true ? { payer: 'quota' as const } : {}) })) {
             if (event.type === 'fallback' && event.code === 'key_rejected') void chrome.keyRefused?.(event.key).catch(() => {});
+            if (event.type === 'settled' && event.key !== undefined) void chrome.keyAnswered?.(event.key).catch(() => {});
             if (open) port.post(event);
           }
         })().catch(() => {});

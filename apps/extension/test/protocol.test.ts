@@ -431,14 +431,16 @@ test('a "Bỏ" on a word counts its lookups on the page, then erases them all in
   assert.ok(progress.every((one) => (one as { key: string; total: number }).key === key && (one as { total: number }).total === LOOKUPS));
 });
 
-test('a key refused during a lookup is noted by its id, so Options marks that row; the event still reaches the card', async () => {
+test('a key refused during a lookup is noted by its id, so Options marks that row, and a key that answers is cleared; the events still reach the card', async () => {
   const events = [
     { type: 'fallback', from: 'google', to: 'google', code: 'key_rejected', key: 'google' },
-    { type: 'fallback', from: 'google', to: null, code: 'provider_unavailable', key: 'google-2' },
+    { type: 'fallback', from: 'google', to: 'anthropic', code: 'provider_unavailable', key: 'google-2' },
+    { type: 'settled', item: {}, recalled: null, error: null, key: 'anthropic' },
   ];
   const meng = { ...fakeMeng().meng, lookup: async function* () { yield* events; } } as unknown as Meng;
   const refused: string[] = [];
-  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, keyRefused: async (id) => { refused.push(id); }, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+  const answered: string[] = [];
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, keyRefused: async (id) => { refused.push(id); }, keyAnswered: async (id) => { answered.push(id); }, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
     async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const posted: unknown[] = [];
   let send: (message: unknown) => void = () => {};
@@ -446,5 +448,6 @@ test('a key refused during a lookup is noted by its id, so Options marks that ro
   send({ capture: {}, force: false });
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(refused, ['google'], 'only the refused key, not the busy one');
+  assert.deepEqual(answered, ['anthropic']);
   assert.deepEqual(posted, events);
 });

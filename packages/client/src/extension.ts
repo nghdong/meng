@@ -326,8 +326,9 @@ async function lookUp(deps: LookupDeps, capture: Capture, { force, quota }: { fo
     emit({ type: 'settled', item: draftItem({ capture, result: none }, keys.mode, 'ready', null), recalled: null, error: errorOf(null, finish(none)) });
     return;
   }
+  let answeredBy: string | null = null;
   const outcome: Explained = recall.kind === 'reuse' ? finish({ kind: 'reused', from: recall.from, answer: recall.answer })
-    : explainer.kind === 'byok' ? finish(await explained(explainer, capture, keys, emit))
+    : explainer.kind === 'byok' ? finish(await explained(explainer, capture, keys, emit, (id) => { answeredBy = id; }))
     : explainer.kind === 'quota' ? (owner === 'guest' ? await quotaExplained(deps.guest, capture, force, emit) : await accountExplained(deps, store, owner, capture, force, emit))
     : unanswered(explainer.kind === 'unusable' ? explainer.code : null);
   if (outcome.kind === 'finish') {
@@ -347,7 +348,10 @@ async function lookUp(deps: LookupDeps, capture: Capture, { force, quota }: { fo
   }
   const held = outcome.kind === 'finish' ? draftItem({ capture, result: outcome.result }, keys.mode, 'ready', null)
     : draftItem({ capture, result: { kind: 'none', aiError: null } }, keys.mode, 'open', null);
-  emit({ type: 'settled', item: item ?? held, recalled: recall.kind === 'reuse' ? 'reuse' : outcome.kind === 'server' ? outcome.recalled : null, error: errorOf(item, outcome) });
+  emit({
+    type: 'settled', item: item ?? held, recalled: recall.kind === 'reuse' ? 'reuse' : outcome.kind === 'server' ? outcome.recalled : null, error: errorOf(item, outcome),
+    ...(answeredBy === null ? {} : { key: answeredBy }),
+  });
   if (outcome.kind === 'finish' && item !== null) await deps.push(false).catch(() => {});
 }
 
@@ -376,12 +380,15 @@ async function within<T>(ms: number, cut: AbortController, run: (signal: AbortSi
  *  The key that ends the lookup with an error emits `fallback` with `to` null, so the popup can offer the Meng quota. It never switches by itself.
  *  When every key failed before any text and one of them was refused, the lookup ends as `key_rejected` whatever the last key said: the reader has
  *  a key to fix, and a busy last key (429) must not hide that behind "Meng is having trouble". */
-async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void): Promise<DraftResult> {
+async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void, answered: (id: string) => void): Promise<DraftResult> {
   let failed: DraftResult = { kind: 'none', aiError: 'provider_unavailable' };
   let refused = false;
   for (const [index, key] of explainer.keys.entries()) {
     const attempt = await explainedWith(key, capture, keys, emit);
-    if (attempt.kind === 'answered') return attempt.result;
+    if (attempt.kind === 'answered') {
+      answered(key.id);
+      return attempt.result;
+    }
     failed = attempt.result;
     const code = attempt.result.kind === 'none' ? attempt.result.aiError : null;
     if (code === 'key_rejected') refused = true;
