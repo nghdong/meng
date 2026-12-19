@@ -27,6 +27,11 @@ export const newKeyId = (provider: KeyProvider, taken: ReadonlySet<string>): str
   while (taken.has(`${provider}-${n}`)) n++;
   return `${provider}-${n}`;
 };
+/** The row, from 1, that already holds `draft` under another id than `id` (the key being edited), or null. A key saved twice would only be tried twice. */
+export const duplicateRow = (keys: readonly SavedKey[], draft: string, id: string | null): number | null => {
+  const at = keys.findIndex((one) => one.key === draft && one.id !== id);
+  return at === -1 ? null : at + 1;
+};
 
 /** What the status card says, from the most urgent down: a key that fails, an ended session, keys in use, then the free lookups. */
 export type HeroKind = 'fault' | 'expired' | 'own' | 'none' | 'unknown' | 'out' | 'trial_out' | 'guest' | 'user';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Me, Timestamp } from '@meng/domain';
-import { heroOf, moveFirst, newKeyId, savedKeysOf, showsKeyTile } from '../src/pages/options-state.ts';
+import { duplicateRow, heroOf, moveFirst, newKeyId, savedKeysOf, showsKeyTile } from '../src/pages/options-state.ts';
 
 const guest = (used: number): Me => ({ principal: { kind: 'guest' }, funds: [{ owner: 'guest', used, limit: 30, resetsAt: null }] });
 const user = (used: number): Me => ({ principal: { kind: 'user', email: 'linh@example.test' }, funds: [{ owner: 'personal', used, limit: 1000, resetsAt: 1 as Timestamp }] });
@@ -55,4 +55,12 @@ test('saved keys follow the order of the choices, skip a choice with no key, and
   assert.deepEqual(savedKeysOf(byok, { anthropic: 'sk-ant-1', 'google-2': 'AIza-2' }), [{ id: 'anthropic', provider: 'anthropic', key: 'sk-ant-1' }, { id: 'google-2', provider: 'google', key: 'AIza-2' }]);
   assert.equal(newKeyId('google', new Set()), 'google');
   assert.equal(newKeyId('google', new Set(['google', 'google-2'])), 'google-3');
+});
+
+test('a key already saved under another row is refused, and editing a key may keep its own value', () => {
+  const keys = [{ id: 'google', provider: 'google', key: 'AIza-one' }, { id: 'anthropic', provider: 'anthropic', key: 'sk-ant-two' }] as const;
+  assert.equal(duplicateRow(keys, 'sk-ant-two', null), 2);
+  assert.equal(duplicateRow(keys, 'sk-ant-two', 'anthropic'), null);
+  assert.equal(duplicateRow(keys, 'AIza-one', 'anthropic'), 1);
+  assert.equal(duplicateRow(keys, 'AIza-three', null), null);
 });

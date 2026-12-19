@@ -25,7 +25,7 @@ import { SUPPORT_URL } from './report-state.ts';
 import { SignInCard, useSignIn } from './sign-in.tsx';
 import { lostAtSignIn } from './sign-in-state.ts';
 import type { Hero, KeyProvider, SavedKey } from './options-state.ts';
-import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, heroOf, maskOf, moveFirst, newKeyId, savedKeysOf, showsKeyTile, unsentOf } from './options-state.ts';
+import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, duplicateRow, heroOf, maskOf, moveFirst, newKeyId, savedKeysOf, showsKeyTile, unsentOf } from './options-state.ts';
 import './styles.css';
 
 const SECTIONS: readonly OptionsSection[] = ['keys', 'account', 'lookup', 'advanced', 'help', 'video', 'quick'];
@@ -69,9 +69,10 @@ interface Loaded {
   config: RemoteConfig | null;
 }
 /** `id` null: a new key. */
-type Form = { id: string | null; provider: KeyProvider; draft: string; reveal: boolean; checking: boolean; error: 'empty' | 'rejected' | null };
+type Form = { id: string | null; provider: KeyProvider; draft: string; reveal: boolean; checking: boolean; error: 'empty' | 'rejected' | { duplicate: number } | null };
 /** What a key button opens: a saved key to change, a provider to add a key of, or the list. */
 type KeyTarget = SavedKey | KeyProvider | null;
+const blankForm = (provider: KeyProvider, id: string | null = null): Form => ({ id, provider, draft: '', reveal: false, checking: false, error: null });
 type Sticker = 'saved' | null;
 
 function Options() {
@@ -151,9 +152,7 @@ function Options() {
   const openKeys = (target: KeyTarget) => () => {
     setOpen('keys');
     setSticker(null);
-    setForm(target === null ? null : typeof target === 'string'
-      ? { id: null, provider: target, draft: '', reveal: false, checking: false, error: null }
-      : { id: target.id, provider: target.provider, draft: '', reveal: false, checking: false, error: null });
+    setForm(target === null ? null : typeof target === 'string' ? blankForm(target) : blankForm(target.provider, target.id));
   };
   const fold = (section: OptionsSection) => (next: boolean) => { setOpen(next ? section : null); setForm(null); };
   const signIn = () => {
@@ -170,6 +169,8 @@ function Options() {
   const saveKey = async (current: Form) => {
     const draft = current.draft.trim();
     if (draft === '') return setForm({ ...current, error: 'empty' });
+    const same = duplicateRow(keys, draft, current.id);
+    if (same !== null) return setForm({ ...current, error: { duplicate: same } });
     setForm({ ...current, checking: true, error: null });
     const verdict: KeyCheck = await call('checkKey', current.provider, draft).catch(() => 'unreachable' as const);
     if (verdict === 'key_rejected') return setForm({ ...current, checking: false, error: 'rejected' });
@@ -236,7 +237,7 @@ function Options() {
             </span>
           </Setting>
           <Setting id="meng-ai-words" hook="ai-words" title={t('options.lookup.ai')} body={t('options.lookup.aiBody')} checked={device.aiForWords} onChange={(on) => onDevice({ aiForWords: on })} />
-          <Setting id="meng-video-on" hook="video-on" title={t('options.video.home')} body={t('videoPanel.cc')} checked={prefs.video.meng} onChange={(meng) => void writeVideoPrefs({ meng })} />
+          <Setting id="meng-video-on" hook="video-on" title={t('options.video.home')} body={t('options.video.homeBody')} checked={prefs.video.meng} onChange={(meng) => void writeVideoPrefs({ meng })} />
         </Group>
         <Label>{t('options.zone.lookup')}</Label>
         <Group>
@@ -442,7 +443,9 @@ const Count = ({ n }: { n: number }) => <span className="grid size-5 shrink-0 pl
 
 function KeyEditor({ t, keys, faults, form, unchecked, onClose, onForm, onSave, onMoveFirst, onRemove, onOpenKeys }: HeroProps) {
   const own = keys.length > 0;
-  const adding = form !== null && form.id === null;
+  // With no key yet, the section is the add form: opened from the popup's "Dùng key riêng" it must not stop at the heading.
+  const shown = form ?? (own ? null : blankForm('google'));
+  const adding = shown !== null && shown.id === null;
   const full = keys.length >= BYOK_MAX;
   // A second key is most often of the other provider: offer it first.
   const next = keys.at(-1)?.provider === 'google' ? 'anthropic' : 'google';
@@ -483,7 +486,7 @@ function KeyEditor({ t, keys, faults, form, unchecked, onClose, onForm, onSave, 
       {own && !full && form === null && (
         <Button variant="secondary" size="sm" className="justify-self-start" onClick={onOpenKeys(next)} data-meng-add-backup><Plus />{t('options.keys.addBackup')}</Button>
       )}
-      {form !== null && <KeyForm t={t} form={form} adding={adding} onForm={onForm} onSave={onSave} onCancel={() => (own ? onForm(null) : onClose())} />}
+      {shown !== null && <KeyForm t={t} form={shown} adding={adding} onForm={onForm} onSave={onSave} onCancel={() => (own ? onForm(null) : onClose())} />}
     </div>
   );
 }
@@ -525,8 +528,9 @@ function KeyForm({ t, form, adding, onForm, onSave, onCancel }: {
             onClick={() => onForm({ ...form, reveal: !form.reveal })}>{form.reveal ? <EyeOff /> : <Eye />}</Button>
         </div>
         {form.error !== null && (
-          <span className="flex items-start gap-1.5 text-sm text-red-press" data-meng-key-error={form.error}>
-            <CircleAlert className="mt-0.5 shrink-0" aria-hidden />{form.error === 'empty' ? t('options.keys.errEmpty') : t('options.keys.errRejected', { name })}
+          <span className="flex items-start gap-1.5 text-sm text-red-press" data-meng-key-error={typeof form.error === 'string' ? form.error : 'duplicate'}>
+            <CircleAlert className="mt-0.5 shrink-0" aria-hidden />
+            {form.error === 'empty' ? t('options.keys.errEmpty') : form.error === 'rejected' ? t('options.keys.errRejected', { name }) : t('options.keys.errDuplicate', { n: form.error.duplicate })}
           </span>
         )}
         {form.provider === 'google' && <span className="text-xs text-ink-soft">{t('options.keys.googleFree')}</span>}
@@ -590,8 +594,8 @@ function useLinger(open: boolean): boolean {
 }
 
 /** The name of a zone of settings, above its group. */
-const Label = ({ id, children }: { id?: string; children: ReactNode }) => (
-  <h2 id={id} className="-mb-2.5 mt-1 ml-1 scroll-mt-4 text-[13px] leading-[18px] font-extrabold text-ink-soft">{children}</h2>
+const Label = ({ id, muted = false, children }: { id?: string; muted?: boolean; children: ReactNode }) => (
+  <h2 id={id} className={cn('-mb-2.5 mt-1 ml-1 scroll-mt-4 text-[13px] leading-[18px] font-extrabold', muted ? 'text-ink-muted' : 'text-ink-soft')}>{children}</h2>
 );
 /** One card that holds the rows of a zone, with a hairline between rows. */
 const Group = ({ children }: { children: ReactNode }) => (
@@ -604,7 +608,7 @@ const RowIcon = ({ open = false, children }: { open?: boolean; children: ReactNo
 const RowText = ({ title, sub }: { title: string; sub: ReactNode }) => (
   <span className="min-w-0 flex-1">
     <span className="block text-base leading-5.5 font-extrabold">{title}</span>
-    <span className="block truncate text-sm text-ink-soft">{sub}</span>
+    <span className="block text-sm text-ink-soft">{sub}</span>
   </span>
 );
 const KBD = 'inline-block rounded-md border border-b-2 border-[#d8c9b0] bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink';
@@ -639,12 +643,14 @@ function Fold({ id, icon, title, sub, badge = null, open, onToggle, children }: 
 }
 
 /** The kit's segmented control: one choice of a few, each a short word. */
-function Segmented<T extends string>({ label, value, options, onPick, hook }: { label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick(value: T): void; hook: string }) {
+function Segmented<T extends string>({ label, value, options, onPick, hook, disabled = false }: {
+  label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick(value: T): void; hook: string; disabled?: boolean;
+}) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex shrink-0 gap-0.5 rounded-[10px] bg-sunk p-[3px]">
+    <div role="radiogroup" aria-label={label} aria-disabled={disabled} className="flex shrink-0 gap-0.5 rounded-[10px] bg-sunk p-[3px]">
       {options.map(([one, name]) => (
-        <button key={one} type="button" role="radio" aria-checked={value === one} onClick={() => onPick(one)} {...{ [`data-meng-${hook}`]: one }}
-          className="min-h-[30px] rounded-[7px] px-3 text-sm font-semibold whitespace-nowrap text-ink-soft outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-surface aria-checked:font-bold aria-checked:text-ink aria-checked:shadow-[0_1px_2px_rgba(31,11,5,.14)]">
+        <button key={one} type="button" role="radio" aria-checked={value === one} disabled={disabled} onClick={() => onPick(one)} {...{ [`data-meng-${hook}`]: one }}
+          className="min-h-[30px] rounded-[7px] px-3 text-sm font-semibold whitespace-nowrap text-ink-soft outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-surface aria-checked:font-bold aria-checked:text-ink aria-checked:shadow-[0_1px_2px_rgba(31,11,5,.14)] disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:text-ink-muted disabled:aria-checked:bg-sunk-press disabled:aria-checked:text-ink-muted disabled:aria-checked:shadow-none">
           {name}
         </button>
       ))}
@@ -740,13 +746,16 @@ function AccountBody({ t, pending, email, quota, kept, offerSignIn, library, onS
 }
 
 /** A row of a group: its name and one line about it on the left, `control` on the right. `children` go under the line. */
-/** `bare`: inside the opened content of a fold, which has its own padding. */
-function Row({ title, body, control, labelFor, bare = false, children }: { title: string; body?: string; control: ReactNode; labelFor?: string; bare?: boolean; children?: ReactNode }) {
+/** `bare`: inside the opened content of a fold, which has its own padding. `muted`: the row cannot be changed now, in the kit's disabled colours.
+ *  On a narrow window a wide control goes under the text rather than squeeze it into a column. */
+function Row({ title, body, control, labelFor, bare = false, muted = false, children }: {
+  title: string; body?: string; control: ReactNode; labelFor?: string; bare?: boolean; muted?: boolean; children?: ReactNode;
+}) {
   return (
-    <div className={cn('flex items-center gap-4', !bare && 'min-h-13 px-4 py-3')}>
-      <div className="grid min-w-0 flex-1 justify-items-start gap-0.5">
+    <div className={cn('flex flex-wrap items-center justify-end gap-x-4 gap-y-2.5', !bare && 'min-h-13 px-4 py-3', muted && 'text-ink-muted')} data-meng-muted={muted || undefined}>
+      <div className="grid min-w-[min(100%,15rem)] flex-1 basis-0 justify-items-start gap-0.5">
         {labelFor === undefined ? <span className="font-extrabold">{title}</span> : <label id={`${labelFor}-title`} htmlFor={labelFor} className="font-extrabold">{title}</label>}
-        {body !== undefined && body !== '' && <span className="text-sm text-ink-soft">{body}</span>}
+        {body !== undefined && body !== '' && <span className={cn('text-sm', muted ? 'text-ink-muted' : 'text-ink-soft')}>{body}</span>}
         {children}
       </div>
       {control}
@@ -754,11 +763,12 @@ function Row({ title, body, control, labelFor, bare = false, children }: { title
   );
 }
 
-function Setting({ id, title, body, checked, onChange, hook, bare, children }: {
-  id: string; title: string; body: string; checked: boolean; onChange(on: boolean): void; hook: string; bare?: boolean; children?: ReactNode;
+function Setting({ id, title, body, checked, onChange, hook, bare, disabled = false, children }: {
+  id: string; title: string; body: string; checked: boolean; onChange(on: boolean): void; hook: string; bare?: boolean; disabled?: boolean; children?: ReactNode;
 }) {
   return (
-    <Row title={title} body={body} labelFor={id} bare={bare} control={<Switch id={id} checked={checked} onCheckedChange={onChange} aria-labelledby={`${id}-title`} {...{ [`data-meng-${hook}`]: '' }} />}>
+    <Row title={title} body={body} labelFor={id} bare={bare} muted={disabled}
+      control={<Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} aria-labelledby={`${id}-title`} {...{ [`data-meng-${hook}`]: '' }} />}>
       {children}
     </Row>
   );
@@ -823,8 +833,10 @@ const SIZE_NAMES = ['videoPanel.size.0', 'videoPanel.size.1', 'videoPanel.size.2
 function VideoPage({ t, video, onBack }: { t: Translate; video: VideoPrefs; onBack(): void }) {
   const set = (patch: Partial<VideoPrefs>) => void writeVideoPrefs(patch);
   const sizes = VIDEO_SIZES.length - 1;
+  // Meng's subtitles off: the settings below stay readable in the kit's disabled colours, and cannot be changed.
+  const off = !video.meng;
   const stepper = (step: -1 | 1) => (
-    <Button variant="secondary" size="icon-sm" aria-label={t(step < 0 ? 'videoPanel.size.down' : 'videoPanel.size.up')} disabled={step < 0 ? video.size <= 0 : video.size >= sizes}
+    <Button variant="secondary" size="icon-sm" aria-label={t(step < 0 ? 'videoPanel.size.down' : 'videoPanel.size.up')} disabled={off || (step < 0 ? video.size <= 0 : video.size >= sizes)}
       onClick={() => set({ size: video.size + step })} className={cn('font-extrabold', step < 0 ? 'text-xs' : 'text-lg')} data-meng-video-size={step < 0 ? 'down' : 'up'}>A</Button>
   );
   return (
@@ -840,37 +852,37 @@ function VideoPage({ t, video, onBack }: { t: Translate; video: VideoPrefs; onBa
         <Setting id="meng-video-switch" hook="video-switch" title={t('video.button')} body={t('options.video.switchBody')} checked={video.meng} onChange={(meng) => set({ meng })} />
       </Group>
       <p className="-mt-2 mx-1 text-sm text-ink-soft">{t('options.video.ccNote')}</p>
-      <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-5 transition-opacity duration-150 ease-out', !video.meng && 'opacity-45')} inert={!video.meng} data-meng-video-settings>
-        <Label>{t('options.zone.often')}</Label>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5" inert={off} data-meng-video-settings data-meng-off={off || undefined}>
+        <Label muted={off}>{t('options.zone.often')}</Label>
         <Group>
-          <Row title={t('videoPanel.size')} body={t(SIZE_NAMES[video.size] ?? 'videoPanel.size.1')} control={(
+          <Row muted={off} title={t('videoPanel.size')} body={t(SIZE_NAMES[video.size] ?? 'videoPanel.size.1')} control={(
             <span className="flex shrink-0 items-center gap-2.5">
               {stepper(-1)}
-              <span aria-hidden className="flex items-center gap-1">{VIDEO_SIZES.map((_, index) => <span key={index} className={cn('size-1.5 rounded-full', index <= video.size ? 'bg-ink' : 'bg-[#d8c9b0]')} />)}</span>
+              <span aria-hidden className="flex items-center gap-1">{VIDEO_SIZES.map((_, index) => <span key={index} className={cn('size-1.5 rounded-full', index <= video.size ? (off ? 'bg-ink-muted' : 'bg-ink') : 'bg-[#d8c9b0]')} />)}</span>
               {stepper(1)}
             </span>
           )} />
-          <Row title={t('video.menu.vietnamese')} body={t('options.video.vietnameseBody')} control={(
-            <Segmented label={t('video.menu.vietnamese')} value={video.vietnamese} hook="video-vietnamese" onPick={(vietnamese) => set({ vietnamese })}
+          <Row muted={off} title={t('video.menu.vietnamese')} body={t('options.video.vietnameseBody')} control={(
+            <Segmented disabled={off} label={t('video.menu.vietnamese')} value={video.vietnamese} hook="video-vietnamese" onPick={(vietnamese) => set({ vietnamese })}
               options={[['paused', t('video.vietnamese.paused')], ['always', t('video.vietnamese.always')], ['off', t('video.vietnamese.off')]]} />
           )} />
-          <Setting id="meng-video-hover" hook="video-hover" title={t('videoPanel.hover')} body={t(video.hoverPause ? 'videoPanel.hover.on' : 'videoPanel.hover.off')} checked={video.hoverPause} onChange={(hoverPause) => set({ hoverPause })} />
+          <Setting disabled={off} id="meng-video-hover" hook="video-hover" title={t('videoPanel.hover')} body={t(video.hoverPause ? 'videoPanel.hover.on' : 'videoPanel.hover.off')} checked={video.hoverPause} onChange={(hoverPause) => set({ hoverPause })} />
         </Group>
-        <Label>{t('videoPanel.zone.display')}</Label>
+        <Label muted={off}>{t('videoPanel.zone.display')}</Label>
         <Group>
-          <Row title={t('video.menu.view')} body={t(`videoPanel.view.${video.view}.note`)} control={(
-            <Segmented label={t('video.menu.view')} value={video.view} hook="video-view" onPick={(view) => set({ view })}
+          <Row muted={off} title={t('video.menu.view')} body={t(`videoPanel.view.${video.view}.note`)} control={(
+            <Segmented disabled={off} label={t('video.menu.view')} value={video.view} hook="video-view" onPick={(view) => set({ view })}
               options={[['sentence', t('video.view.sentence')], ['short', t('video.view.short')]]} />
           )} />
-          <Row title={t('videoPanel.background')} control={(
-            <Segmented label={t('videoPanel.background')} value={video.background} hook="video-background" onPick={(background) => set({ background })}
+          <Row muted={off} title={t('videoPanel.background')} control={(
+            <Segmented disabled={off} label={t('videoPanel.background')} value={video.background} hook="video-background" onPick={(background) => set({ background })}
               options={[['dark', t('videoPanel.background.dark')], ['soft', t('videoPanel.background.soft')], ['none', t('videoPanel.background.none')]]} />
           )} />
         </Group>
-        <Label>{t('videoPanel.zone.controls')}</Label>
+        <Label muted={off}>{t('videoPanel.zone.controls')}</Label>
         <Group>
-          <Setting id="meng-video-replay" hook="video-replay" title={t('videoPanel.replay.title')} body={t('videoPanel.replay.note')} checked={video.replay} onChange={(replay) => set({ replay })} />
-          <Row title={t('options.video.keys')} body={t('options.video.keysBody')} control={<span className="flex shrink-0 gap-1.5">{VIDEO_KEYS.map((key) => <kbd key={key} className={KBD}>{key}</kbd>)}</span>} />
+          <Setting disabled={off} id="meng-video-replay" hook="video-replay" title={t('videoPanel.replay.title')} body={t('videoPanel.replay.note')} checked={video.replay} onChange={(replay) => set({ replay })} />
+          <Row muted={off} title={t('options.video.keys')} body={t('options.video.keysBody')} control={<span className="flex shrink-0 gap-1.5">{VIDEO_KEYS.map((key) => <kbd key={key} className={cn(KBD, off && 'text-ink-muted')}>{key}</kbd>)}</span>} />
         </Group>
       </div>
       <p className="-mt-2 mx-1 text-sm text-ink-soft">{t('options.video.shared')}</p>

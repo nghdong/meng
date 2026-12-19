@@ -36,7 +36,7 @@ async function factsOf(locale: string): Promise<Facts> {
     version: manifest.version, channel: 'update_url' in manifest ? 'store' : 'unpacked', browser, locale, screen: `${screen.width}×${screen.height}`,
     account: me === null ? (pending === null ? null : pending.session === 'none' ? { kind: 'guest' } : { kind: 'user', email: null }) : me.principal,
     funds: fund === undefined ? null : { used: fund.used, limit: fund.limit, daily: fund.owner === 'personal' },
-    keys: device.byok.map((one) => one.provider),
+    keys: [...new Set(device.byok.map((one) => one.provider))],
     sync: pending === null || pending.session === 'none' ? null : { at: syncedAt, changes: pending.changes.queued, lookups: pending.drafts.ready + pending.drafts.open },
     errors,
   };
