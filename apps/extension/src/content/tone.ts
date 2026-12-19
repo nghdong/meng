@@ -1,5 +1,5 @@
 /**
- * Whether the page behind a box is dark, read from the page's own styles. Meng takes no screenshot for this and reads no pixel: where a picture, a video or
+ * Whether the page behind a box is dark, read from the page's own styles. Meng takes no screenshot for this and reads no pixel of the page: where a picture, a video or
  * a frame covers a point, that point says nothing.
  */
 import type { PageStyle } from '@meng/ui/themes';
@@ -11,10 +11,8 @@ export type Tone = 'light' | 'dark';
 /** `by` is what decided: the page behind the box, the colour of the text beside it, the scheme the page declares, or nothing at all. */
 export interface ToneReading { tone: Tone; by: 'behind' | 'text' | 'scheme' | 'default' }
 
-const linear = (channel: number): number => {
-  const part = channel / 255;
-  return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-};
+const decode = (part: number): number => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4);
+const linear = (channel: number): number => decode(channel / 255);
 /** WCAG relative luminance. */
 export const luminance = ([r, g, b]: Rgb | Rgba): number => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 /** Below this, white text reads better on a colour than black text does: that is what "dark" means here. */
@@ -22,14 +20,91 @@ export const DARK_BELOW = 0.179;
 /** Text lighter than this stands on something dark. Between the two, a colour of text says nothing. */
 const LIGHT_TEXT = 0.5;
 
-const alphaOf = (text: string | undefined): number => (text === undefined ? 1 : text.endsWith('%') ? Number(text.slice(0, -1)) / 100 : Number(text));
-/** Reads `rgb()`, `rgba()` and `color(srgb …)`, the forms a computed style comes in. */
+type Triple = readonly [number, number, number];
+const times = (m: readonly number[], [x, y, z]: Triple): Triple => [m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z];
+/** Linear light to an sRGB channel of 0 to 255, clipped to what a screen of sRGB shows. */
+const encode = (light: number): number => {
+  const part = Math.min(Math.max(light, 0), 1);
+  return 255 * (part <= 0.0031308 ? 12.92 * part : 1.055 * part ** (1 / 2.4) - 0.055);
+};
+// The matrices of CSS Color 4, from each space to linear sRGB.
+const FROM_XYZ65 = [3.2409699, -1.5373832, -0.4986108, -0.9692436, 1.8759675, 0.0415551, 0.0556301, -0.2039770, 1.0569715];
+const FROM_XYZ50 = [3.1341359, -1.6173860, -0.4906622, -0.9787955, 1.9162544, 0.0334429, 0.0719554, -0.2289768, 1.4053860];
+const FROM_P3 = [1.2249402, -0.2249402, 0, -0.0420570, 1.0420570, 0, -0.0196376, -0.0786360, 1.0982736];
+const OKLAB_LMS = [1, 0.3963377774, 0.2158037573, 1, -0.1055613458, -0.0638541728, 1, -0.0894841775, -1.291485548];
+const FROM_LMS = [4.0767416621, -3.3077115913, 0.2309699292, -1.2684380046, 2.6097574011, -0.3413193965, -0.0041960863, -0.7034186147, 1.707614701];
+const fromOklab = (lab: Triple): Triple => {
+  const [l, m, s] = times(OKLAB_LMS, lab);
+  return times(FROM_LMS, [l ** 3, m ** 3, s ** 3]);
+};
+const KAPPA = 24389 / 27;
+const EPSILON = 216 / 24389;
+const fromLab = ([l, a, b]: Triple): Triple => {
+  const fy = (l + 16) / 116;
+  const cube = (f: number): number => (f ** 3 > EPSILON ? f ** 3 : (116 * f - 16) / KAPPA);
+  // The white of D50, as CSS gives it.
+  return times(FROM_XYZ50, [cube(fy + a / 500) * 0.9642957, l > KAPPA * EPSILON ? fy ** 3 : l / KAPPA, cube(fy - b / 200) * 0.8251046]);
+};
+const polar = ([l, c, h]: Triple): Triple => [l, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)];
+/** For each function, what 100% of each channel is, and how its channels become linear sRGB (null: they are sRGB already, 0 to `scale`). */
+const SPACES: Record<string, { scale: Triple; light: ((values: Triple) => Triple) | null }> = {
+  rgb: { scale: [255, 255, 255], light: null },
+  rgba: { scale: [255, 255, 255], light: null },
+  oklab: { scale: [1, 0.4, 0.4], light: fromOklab },
+  oklch: { scale: [1, 0.4, 1], light: (values) => fromOklab(polar(values)) },
+  lab: { scale: [100, 125, 125], light: fromLab },
+  lch: { scale: [100, 150, 1], light: (values) => fromLab(polar(values)) },
+  srgb: { scale: [1, 1, 1], light: null },
+  'srgb-linear': { scale: [1, 1, 1], light: (values) => values },
+  'display-p3': { scale: [1, 1, 1], light: (values) => times(FROM_P3, [decode(values[0]), decode(values[1]), decode(values[2])]) },
+  xyz: { scale: [1, 1, 1], light: (values) => times(FROM_XYZ65, values) },
+  'xyz-d65': { scale: [1, 1, 1], light: (values) => times(FROM_XYZ65, values) },
+  'xyz-d50': { scale: [1, 1, 1], light: (values) => times(FROM_XYZ50, values) },
+};
+const valueOf = (token: string, scale: number): number => (token === 'none' ? 0 : token.endsWith('%') ? (Number(token.slice(0, -1)) / 100) * scale : Number(token));
+
+/** Colours of a form Meng does not work out itself, painted once each on a pixel of its own. */
+const painted = new Map<string, Rgba | null>();
+let pen: OffscreenCanvasRenderingContext2D | null | undefined;
+/** The canvas does the work for any other form: the getter of `fillStyle` gives back what it was given, so only the painted pixel tells. No canvas, no colour. */
+const paint = (text: string): Rgba | null => {
+  const known = painted.get(text);
+  if (known !== undefined) return known;
+  pen ??= typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+  if (pen === null) return null;
+  let read: Rgba | null = null;
+  if (CSS.supports('color', text)) {
+    pen.clearRect(0, 0, 1, 1);
+    pen.fillStyle = text;
+    pen.fillRect(0, 0, 1, 1);
+    const [r = 0, g = 0, b = 0, a = 0] = pen.getImageData(0, 0, 1, 1).data;
+    read = [r, g, b, a / 255];
+  }
+  if (painted.size >= 256) painted.clear();
+  painted.set(text, read);
+  return read;
+};
+
+/** Reads a computed colour. Chrome keeps the form an author wrote: `rgb()` for hex, names and `hsl()`, but `oklch()`, `lab()` or `color(display-p3 …)` as
+ *  written, which is how Tailwind 4 and shadcn write theirs. Null for a colour that cannot be read, which then says nothing, rather than read as black. */
 export const parseColor = (text: string): Rgba | null => {
-  const rgb = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/.exec(text);
-  if (rgb !== null) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), alphaOf(rgb[4])];
-  const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)/.exec(text);
-  if (srgb !== null) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255, alphaOf(srgb[4])];
-  return null;
+  const call = /^\s*([a-z]+)\(\s*([^()]*)\)\s*$/i.exec(text);
+  if (call === null) return null;
+  const [values = '', alpha] = (call[2] ?? '').split('/');
+  const tokens = values.trim().split(/[\s,]+/);
+  const name = (call[1] ?? '').toLowerCase() === 'color' ? (tokens.shift() ?? '') : (call[1] ?? '').toLowerCase();
+  const space = SPACES[name];
+  // Legacy rgba(r, g, b, a) puts its alpha with the channels.
+  const opacity = alpha ?? (tokens.length === 4 ? tokens.pop() : undefined);
+  if (space === undefined || tokens.length !== 3 || tokens.some((token) => !/^(-?[\d.]+(e[-+]?\d+)?%?|none)$/i.test(token))) return paint(text);
+  const raw: Triple = [valueOf(tokens[0] ?? '', space.scale[0]), valueOf(tokens[1] ?? '', space.scale[1]), valueOf(tokens[2] ?? '', space.scale[2])];
+  const shown = opacity === undefined ? 1 : valueOf(opacity.trim(), 1);
+  if (space.light === null) {
+    const unit = 255 / space.scale[0];
+    return [raw[0] * unit, raw[1] * unit, raw[2] * unit, shown];
+  }
+  const [r, g, b] = space.light(raw);
+  return [encode(r), encode(g), encode(b), shown];
 };
 
 /** What one element paints behind a point: a colour, nothing that can be read (`blind`: a picture as its background), or nothing at all (null). */
@@ -41,7 +116,7 @@ export const layerOf = (backgroundColor: string, backgroundImage: string): Layer
     return color === null || color[3] === 0 ? null : color;
   }
   if (!backgroundImage.includes('gradient(') || backgroundImage.includes('url(')) return 'blind';
-  const stops = [...backgroundImage.matchAll(/rgba?\([^)]*\)|color\(srgb[^)]*\)/g)].map((match) => parseColor(match[0])).filter((stop) => stop !== null);
+  const stops = [...backgroundImage.matchAll(/(?:rgba?|oklch|oklab|lch|lab|color)\([^()]*\)/g)].map((match) => parseColor(match[0])).filter((stop) => stop !== null);
   if (stops.length === 0) return 'blind';
   const mean = (at: 0 | 1 | 2 | 3): number => stops.reduce((sum, stop) => sum + stop[at], 0) / stops.length;
   return [mean(0), mean(1), mean(2), mean(3)];
@@ -50,7 +125,8 @@ export const layerOf = (backgroundColor: string, backgroundImage: string): Layer
 /** Enough of a point is covered for the layers above a picture to speak for it: a dark sheet at 70% over a photo is dark. */
 const COVERED = 0.6;
 /** The colour a page shows at a point: its layers there laid over each other, the top one first, on the canvas. Null when a layer that cannot be read
- *  shows through. A frame inside a page has no canvas of its own (`canvas` null): the page around it shows through, which the frame cannot read either. */
+ *  shows through. Under a frame inside a page lies the page around it, which the frame cannot read, and under the top frame may lie a backdrop no point
+ *  sees (`canvas` null, see `canvasUnder`): there only what covers most of a point speaks for it. */
 export const flatten = (layers: readonly Layer[], canvas: Rgb | null): Rgb | null => {
   let seen: Rgb = [0, 0, 0];
   let cover = 0;
@@ -72,15 +148,29 @@ export const flatten = (layers: readonly Layer[], canvas: Rgb | null): Rgb | nul
  * The points vote, and the side with more of them wins; a point that could not be read (null) has no vote. With no winner the text beside the box decides,
  * since light text stands on something dark, then the canvas: what Chrome paints under a page that declares a dark scheme and paints nothing itself.
  */
+const shadeOf = (text: Rgba | null): number | null => (text === null || text[3] <= 0.5 ? null : luminance(text));
 export const verdict = (points: ReadonlyArray<Rgb | null>, text: Rgba | null, canvas: Rgb): ToneReading => {
   const read = points.filter((point) => point !== null);
   const dark = read.filter((point) => luminance(point) < DARK_BELOW).length;
   const light = read.length - dark;
   if (dark !== light) return { tone: dark > light ? 'dark' : 'light', by: 'behind' };
-  const shade = text === null || text[3] <= 0.5 ? null : luminance(text);
+  const shade = shadeOf(text);
   if (shade !== null && shade > LIGHT_TEXT) return { tone: 'dark', by: 'text' };
   if (shade !== null && shade < DARK_BELOW) return { tone: 'light', by: 'text' };
   return luminance(canvas) < DARK_BELOW ? { tone: 'dark', by: 'scheme' } : { tone: 'light', by: 'default' };
+};
+
+/**
+ * What shows under every layer the points can see: the canvas in the top frame, nothing a frame can read (null). Chrome's white canvas is taken at its word
+ * only while the text beside the box is not light: a page can paint its backdrop where no point looks, as a `body::before` or a layer that takes no pointer,
+ * and light text there stands on that dark backdrop, not on white. Such points then say nothing, and the text decides. A dark canvas is the page's own
+ * declared scheme, so it always counts.
+ */
+export const canvasUnder = (canvas: Rgb, text: Rgba | null, top: boolean): Rgb | null => {
+  if (!top) return null;
+  if (luminance(canvas) < DARK_BELOW) return canvas;
+  const shade = shadeOf(text);
+  return shade !== null && shade > LIGHT_TEXT ? null : canvas;
 };
 
 /** Whether the canvas is dark, from the scheme a page declares (`declared`: the computed `color-scheme` of `<html>`, or the content of its
@@ -130,10 +220,10 @@ export const toneBehind = (box: ToneBox, near: Element | null): ToneReading => {
   const within = (value: number, most: number): number => Math.min(Math.max(value, 1), most - 2);
   const width = document.documentElement.clientWidth;
   const height = document.documentElement.clientHeight;
-  const under = window === window.top ? canvas : null;
-  const points = SPOTS.map(([x, y]) => flatten(layersAt(within(box.left + (box.right - box.left) * x, width), within(box.top + (box.bottom - box.top) * y, height)), under));
   // A holder of Meng's own carries no colour of the page.
   const text = near === null || near.localName === 'meng-root' ? null : parseColor(getComputedStyle(near).color);
+  const under = canvasUnder(canvas, text, window === window.top);
+  const points = SPOTS.map(([x, y]) => flatten(layersAt(within(box.left + (box.right - box.left) * x, width), within(box.top + (box.bottom - box.top) * y, height)), under));
   return verdict(points, text, canvas);
 };
 

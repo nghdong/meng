@@ -516,7 +516,7 @@ export function createPopup(handlers: PopupHandlers) {
     const word = anchor.getBoundingClientRect();
     return document.elementsFromPoint(word.left + word.width / 2, word.top + word.height / 2).find((element) => !ours(element)) ?? null;
   };
-  /** The box the card is about to take, where `toneBehind` reads the page. A card that has no spot yet keeps what it wore. */
+  /** The box the card is about to take, where `toneBehind` reads the page. Null while the card has no spot. */
   const cardBox = (): ToneBox | null => {
     if (at === null) return null;
     const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), at.clear === null ? null : clearBox(at.clear));
@@ -529,17 +529,13 @@ export function createPopup(handlers: PopupHandlers) {
    *  light on a light page and dark on a dark one (`NIGHT_STYLE`), whatever scheme Chrome itself is in. */
   let worn: PageStyle = PAGE_STYLE;
   const dress = (anchor: Anchor): void => {
-    let next = worn;
-    if (inPlayer(anchor)) {
-      next = VIDEO_STYLE;
-      popup.element.dataset.mengTone = 'video';
-    } else {
-      const box = cardBox();
-      if (box !== null) {
-        const read = toneBehind(box, besideOf(anchor));
-        next = read.tone === 'dark' ? NIGHT_STYLE : PAGE_STYLE;
-        popup.element.dataset.mengTone = `${read.tone} ${read.by}`;
-      }
+    let next: PageStyle = VIDEO_STYLE;
+    if (inPlayer(anchor)) popup.element.dataset.mengTone = 'video';
+    else {
+      // A card with no spot yet reads the page around its word, so it never keeps the look of the card before, the player's included.
+      const read = toneBehind(cardBox() ?? anchor.getBoundingClientRect(), besideOf(anchor));
+      next = read.tone === 'dark' ? NIGHT_STYLE : PAGE_STYLE;
+      popup.element.dataset.mengTone = `${read.tone} ${read.by}`;
     }
     if (next === worn) return;
     worn = next;
