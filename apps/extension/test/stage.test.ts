@@ -162,6 +162,26 @@ test('a voice of a lasting state that a notice silenced speaks again once the vo
   assert.equal(runs.length, 0, 'a voice that was not speaking does not wait');
 });
 
+test('a surface that leaves takes its parts off the stage, and only its own', () => {
+  const stage = createStage();
+  let menu = true;
+  const leaveHost = stage.host('youtube', { seat: 'player-menu', open: () => menu, close: () => { menu = false; } });
+  assert.equal(stage.may('card'), false, 'a host menu is open');
+  leaveHost();
+  assert.equal(stage.may('card'), true, 'the menu of a player that left holds nothing back');
+  const first = stage.join('videoPanel', { open: () => true, close: () => {} });
+  stage.join('videoPanel', { open: () => true, close: () => {} });
+  first();
+  assert.deepEqual(stage.open(), ['videoPanel'], 'the part that took its place stays');
+  let pill = true;
+  const runs: (() => void)[] = [];
+  const voiced = createStage({ later: (run) => { runs.push(run); } });
+  const leavePill = voiced.voice('pill', { open: () => pill, close: () => { pill = false; }, resume: () => assert.fail('a voice that left speaks no more') });
+  voiced.saying('toast');
+  leavePill();
+  runs.shift()?.();
+});
+
 test('every act that is not ink and every voice is joined by a surface, and every act a surface opens is one it declared', async () => {
   const { readFileSync, readdirSync } = await import('node:fs');
   const dir = new URL('../src/content/', import.meta.url);

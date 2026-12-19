@@ -93,6 +93,12 @@ export const sameLine = (a: Pick<Range, 'getBoundingClientRect'>, b: Pick<Range,
   return overlap > Math.min(one.height, two.height) / 2;
 };
 
+/** Whether a place lies in text a host draws for Meng, marked `data-meng-home` (the player under Meng's subtitles). */
+const inHome = (range: Pick<Range, 'commonAncestorContainer'>): boolean => {
+  const start = range.commonAncestorContainer;
+  return (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
+};
+
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
 const typing = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement);
@@ -449,7 +455,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     // Without the shortcut (the user removed it in chrome://extensions/shortcuts), the page sees Alt+M itself.
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat && altM(event.target)) event.preventDefault();
     // Esc closes one layer of Meng's at a time, from the inside out (`Stage.escape`): a panel, a card, then the frames on images; then the note. Only an Esc
-    // that closes none of them goes on to the page, which may close its lightbox or leave fullscreen with it. So the reader who closes a card can pick the
+    // that closes none of them goes on to the page, which may close its lightbox with it. So the reader who closes a card can pick the
     // next word of the same image.
     if (event.key === 'Escape') {
       escaped = stage.escape() || (deps.images?.off() ?? false);
@@ -544,9 +550,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopClosing();
       return;
     }
-    // From one card of a looked-up place to the next place on the same line, the card follows at once: only the first card waits for the pointer to rest.
-    // A place on another line keeps the wait, because the pointer crosses those lines on its way to the card.
-    if (hit !== null && shown !== null && shown.capture === null && !quiet() && sameLine(shown.anchor, hit.range)) {
+    // In a host's own text, a video's subtitle, the card follows at once from one looked-up place to the next on the same line: only the first card waits
+    // for the pointer to rest. A place on another line keeps the wait, because the pointer crosses those lines on its way to the card. On any other page a
+    // line holds many places, and a pointer on its way to the card's buttons crosses them: there every card waits (break test of 19/12/2026).
+    if (hit !== null && shown !== null && shown.capture === null && !quiet() && inHome(hit.range) && sameLine(shown.anchor, hit.range)) {
       stopOpening();
       stopClosing();
       shown = { capture: null, lookupId: hit.mark.lookupId, anchor: hit.range, range: hit.range };
@@ -581,6 +588,11 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       }, HOVER_CLOSE_MS);
     }
   };
+  // Chrome takes the first Esc of a page in fullscreen to leave fullscreen, and the page never hears it: Meng answers that Esc as it would its own, so the
+  // card or the panel the reader meant to close does not stay open on the page left behind (break test of 19/12/2026).
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement === null) stage.escape();
+  });
   document.documentElement.addEventListener('mouseleave', () => {
     hoverAt = null;
     unpoint();

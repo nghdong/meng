@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CaptionEvent, Sentence } from '../src/content/captions.ts';
 import { pageAddress } from '../src/content/address.ts';
-import { LINE, PAGE, SNAP, captionsUrl, dropAt, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
+import { LINE, NUDGE, PAGE, SNAP, captionsUrl, dropAt, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
 
 /** A machine-heard track the way YouTube sends it: lines of `perLine` words, one `segs` entry per word with its offset, and an `aAppend` event after each line.
  *  A `|` in `text` is a silence of `pauseMs`. Each word takes 300 ms. */
@@ -275,4 +275,5 @@ test('a dragged subtitle dropped near its own place goes back to it, and never s
   assert.deepEqual(dropAt(SNAP.x + 1, 0), { x: SNAP.x + 1, y: 0 }, 'sideways along its own line');
   assert.deepEqual(dropAt(12, 8), { x: 12, y: 0 }, 'not below home');
   assert.deepEqual(dropAt(0, -SNAP.y - 1), { x: 0, y: -SNAP.y - 1 }, 'straight up, past the snap');
+  for (const [x, y] of [[0, -NUDGE], [-NUDGE, 0], [NUDGE, 0]] as const) assert.deepEqual(dropAt(x, y), { x, y }, `one arrow key from home, ${x} ${y}, moves it`);
 });
