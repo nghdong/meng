@@ -562,9 +562,10 @@ export function createLayers(host: LayerHost): Layers {
     // Vietnamese line and its tools: they hide too, and the picture waits for the page to paint without them.
     bird.hide(true);
     ui.veil(true);
-    stage.picturing(true);
+    const gone = stage.picturing(true);
     const first = sources[0]!;
     try {
+      await gone;
       await painted();
       const measure = (): { width: number; targets: OcrTarget[] } => ({
         width: innerWidth,
@@ -585,7 +586,7 @@ export function createLayers(host: LayerHost): Layers {
         }
       } catch {
         ui.veil(false);
-        stage.picturing(false);
+        void stage.picturing(false);
         // Chrome lets a click take a picture only once Alt+M or the image menu opened the page to Meng.
         if (at !== undefined) tell(first, 'hint', [t('ocr.hint')], HINT_MS);
         else tell(first, 'failed', [t('ocr.blocked')], BIRD_MS);
@@ -594,7 +595,7 @@ export function createLayers(host: LayerHost): Layers {
       // Only now that the picture is taken: the frame, the bird and its veil must not be read with the image. The note and the other dots have done their part.
       ui.quiet();
       ui.veil(false);
-      stage.picturing(false);
+      void stage.picturing(false);
       const asks = new Map(sources.map((source) => [source, { stopped: false }]));
       for (const [source, ask] of asks) {
         reading.set(source, ask);
@@ -659,7 +660,7 @@ export function createLayers(host: LayerHost): Layers {
       return pickAt(on.source === first ? on : undefined, at);
     } finally {
       ui.veil(false);
-      stage.picturing(false);
+      void stage.picturing(false);
       scanning = false;
       for (const source of sources) if (liveFor(source) === undefined) giveBack(source);
     }

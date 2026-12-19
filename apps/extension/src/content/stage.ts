@@ -48,7 +48,11 @@ export interface Part { open(): boolean; close(): void }
  *  if its state still holds, which `resume` checks. */
 export interface VoicePart extends Part { resume?(): void }
 /** A menu or a dialog of the page's own, where the page has one Meng knows of (YouTube's ⚙ menu). */
-export interface HostPart extends Part { seat: ActSpec['seat'] }
+export interface HostPart extends Part {
+  seat: ActSpec['seat'];
+  /** Whether any of it still shows: a menu that closes may fade out after `open` says false. Without it, `open`. */
+  shown?(): boolean;
+}
 
 /** Takes a part off the stage, unless a later part took its place. */
 export type Leave = () => void;
@@ -74,8 +78,9 @@ export interface Stage {
   /** A surface hides what it draws while Meng takes a picture of the page, and shows it again after. */
   veil(hide: (hidden: boolean) => void): Leave;
   /** Meng takes a picture of the page, to read an image or a video (`true`), or has taken it (`false`). Every menu of the host closes and every surface hides
-   *  what it draws, so neither is read as the image's words (rule 7). */
-  picturing(on: boolean): void;
+   *  what it draws, so neither is read as the image's words (rule 7). The answer settles once no menu of the host shows any more, a fading one included,
+   *  or after `GONE_MS`. */
+  picturing(on: boolean): Promise<void>;
   /** The acts open now, the top one first, for tests and for the order of Esc. */
   open(): ActName[];
 }
@@ -83,6 +88,9 @@ export interface Stage {
 const rank = (name: ActName): number => TIERS.indexOf(ACTS[name].tier);
 /** How often a silenced voice of a lasting state looks whether the voices are quiet again. */
 export const RESUME_MS = 500;
+/** The longest a picture waits for a menu of the host to finish fading out; YouTube's fades in about 100 ms. */
+export const GONE_MS = 400;
+const GONE_STEP_MS = 20;
 
 export interface StageOptions {
   /** Where a part that throws is told of. A broken surface must not stop the others, nor go unseen. */
@@ -173,6 +181,21 @@ export function createStage(options: StageOptions = {}): Stage {
     picturing(on) {
       if (on) for (const host of hosts.values()) shut(host);
       for (const one of veils) guard(one, () => one.hide(on), undefined);
+      if (!on) return Promise.resolve();
+      const showing = (): boolean => [...hosts.values()].some((host) => guard(host, () => (host.shown ?? host.open).call(host), false));
+      return new Promise((resolve) => {
+        let waited = 0;
+        const look = (): void => {
+          if (!showing() || waited >= GONE_MS) {
+            resolve();
+            return;
+          }
+          waited += GONE_STEP_MS;
+          later(look, GONE_STEP_MS);
+        };
+        // The host closes its menus once the press is done (`HostPart.close`), so the first look waits a step.
+        later(look, 0);
+      });
     },
     opening(name) {
       const act = ACTS[name];
@@ -218,5 +241,23 @@ export function createStage(options: StageOptions = {}): Stage {
 }
 
 const KEY = '__mengStage';
+const shared = globalThis as unknown as Record<string, Stage | undefined>;
 /** The page's one stage, made by the first script of the page that asks for it. */
-export const stageOf = (): Stage => ((globalThis as unknown as Record<string, Stage | undefined>)[KEY] ??= createStage());
+export const stageOf = (): Stage => (shared[KEY] ??= createStage());
+const leave: Leave = () => {};
+/** Stands in where Meng's content script does not run, so nothing of Meng's is on the page to give way to. */
+const ALONE: Stage = {
+  join: () => leave,
+  voice: () => leave,
+  host: () => leave,
+  opening: () => {},
+  hostOpened: () => {},
+  may: () => true,
+  escape: () => false,
+  saying: () => {},
+  veil: () => leave,
+  picturing: () => Promise.resolve(),
+  open: () => [],
+};
+/** The stage `content.js` made, for a script the manifest loads after it on the same page (`youtube.js`), which so carries no second copy of the stage. */
+export const pageStage = (): Stage => shared[KEY] ?? ALONE;

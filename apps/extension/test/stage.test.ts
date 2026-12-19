@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActName, ActSpec, Stage, StageOptions, VoiceName } from '../src/content/stage.ts';
-import { ACTS, TIERS, VOICES, createStage } from '../src/content/stage.ts';
+import { ACTS, GONE_MS, TIERS, VOICES, createStage, pageStage, stageOf } from '../src/content/stage.ts';
 
 /** A stage with every declared act and voice joined as a plain flag, and one host menu in the seat of the player's menu, as YouTube's ⚙ menu is. */
 function rig(options: StageOptions = {}): { stage: Stage; shown: Set<string>; press(name: ActName): void; hostOpens(): void } {
@@ -179,6 +179,54 @@ test('a picture of the page closes the host\'s menus and hides every surface unt
   leave();
   stage.picturing(true);
   assert.deepEqual(hidden, [true, false]);
+});
+
+test('a picture waits for a menu of the host to finish fading out, and no longer than GONE_MS', async () => {
+  const runs: (() => void)[] = [];
+  const stage = createStage({ later: (run) => { runs.push(run); } });
+  let open = true;
+  let fading = 3;
+  stage.host('page', { seat: 'player-menu', open: () => open, close: () => { open = false; }, shown: () => open || fading > 0 });
+  let taken = false;
+  const gone = stage.picturing(true).then(() => { taken = true; });
+  assert.equal(open, false);
+  for (let step = 0; step < 3; step++) {
+    runs.shift()!();
+    await Promise.resolve();
+    assert.equal(taken, false, 'the menu still shows as it fades');
+    fading--;
+  }
+  runs.shift()!();
+  await gone;
+  assert.equal(taken, true);
+
+  let stuck = false;
+  const late = stage.picturing(true).then(() => { stuck = true; });
+  stage.host('page', { seat: 'player-menu', open: () => false, close: () => {}, shown: () => true });
+  let steps = 0;
+  while (runs.length > 0 && steps < 1000) {
+    runs.shift()!();
+    steps++;
+  }
+  await late;
+  assert.equal(stuck, true);
+  assert.ok(steps <= GONE_MS / 20 + 2, `a menu that never goes stops the picture only GONE_MS: ${steps} steps`);
+});
+
+test('youtube.js takes the stage content.js made, which the manifest loads first, and with no content script on the page decides nothing', async () => {
+  const global = globalThis as unknown as Record<string, unknown>;
+  delete global.__mengStage;
+  const alone = pageStage();
+  assert.equal(alone.may('card'), true);
+  assert.equal(alone.escape(), false);
+  await alone.picturing(true);
+  const made = stageOf();
+  assert.equal(pageStage(), made);
+  delete global.__mengStage;
+  const { readFileSync } = await import('node:fs');
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')) as { content_scripts: Array<{ js: string[] }> };
+  const at = (file: string): number => manifest.content_scripts.findIndex((entry) => entry.js.includes(file));
+  assert.ok(at('content.js') >= 0 && at('content.js') < at('youtube.js'), 'content.js loads before youtube.js');
 });
 
 test('a surface that leaves takes its parts off the stage, and only its own', () => {
