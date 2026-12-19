@@ -289,7 +289,7 @@ async function explainerFor(deps: LookupDeps, prefs: DevicePrefs, keys: LookupKe
   for (const choice of prefs.byok) {
     const adapter = deps.providers[choice.provider];
     const apiKey = await deps.prefs.byokKey(choice.id);
-    if (adapter !== undefined && apiKey !== null && apiKey !== '') usable.push({ adapter, apiKey, model: choice.model ?? adapter.defaultModel });
+    if (adapter !== undefined && apiKey !== null && apiKey !== '') usable.push({ id: choice.id, adapter, apiKey, model: choice.model ?? adapter.defaultModel });
   }
   return usable.length === 0 ? { kind: 'unusable', code: 'key_rejected' } : { kind: 'byok', keys: usable };
 }
@@ -373,20 +373,24 @@ async function within<T>(ms: number, cut: AbortController, run: (signal: AbortSi
 
 /** Tries each key in the user's order. A key that fails before the provider streamed any text hands the lookup to the next one,
  *  with a `fallback` event. A key that fails after text arrived ends the lookup, so one answer never mixes two providers and is never paid twice.
- *  The key that ends the lookup with an error emits `fallback` with `to` null, so the popup can offer the Meng quota. It never switches by itself. */
+ *  The key that ends the lookup with an error emits `fallback` with `to` null, so the popup can offer the Meng quota. It never switches by itself.
+ *  When every key failed before any text and one of them was refused, the lookup ends as `key_rejected` whatever the last key said: the reader has
+ *  a key to fix, and a busy last key (429) must not hide that behind "Meng is having trouble". */
 async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void): Promise<DraftResult> {
   let failed: DraftResult = { kind: 'none', aiError: 'provider_unavailable' };
+  let refused = false;
   for (const [index, key] of explainer.keys.entries()) {
     const attempt = await explainedWith(key, capture, keys, emit);
     if (attempt.kind === 'answered') return attempt.result;
     failed = attempt.result;
     const code = attempt.result.kind === 'none' ? attempt.result.aiError : null;
+    if (code === 'key_rejected') refused = true;
     const next = explainer.keys[index + 1];
     if (attempt.kind === 'streamed' || next === undefined) {
-      emit({ type: 'fallback', from: key.adapter.id, to: null, code });
-      return failed;
+      emit({ type: 'fallback', from: key.adapter.id, to: null, code, key: key.id });
+      return attempt.kind === 'silent' && refused ? { kind: 'none', aiError: 'key_rejected' } : failed;
     }
-    emit({ type: 'fallback', from: key.adapter.id, to: next.adapter.id, code });
+    emit({ type: 'fallback', from: key.adapter.id, to: next.adapter.id, code, key: key.id });
   }
   return failed;
 }
@@ -1155,7 +1159,7 @@ export interface AuthDriver {
 export interface DevicePrefs { backendUrl: string; byok: ByokChoice[]; aiForWords: boolean; reportUsage: boolean }
 /** `id` names the saved key, so one provider can hold several. A key saved when there was one per provider has its provider's id as its `id`. */
 export interface ByokChoice { id: string; provider: ProviderId; model: string | null }
-interface ByokKey { adapter: ProviderAdapter; apiKey: string; model: string }
+interface ByokKey { id: string; adapter: ProviderAdapter; apiKey: string; model: string }
 export interface PrefsDriver {
   read(): Promise<DevicePrefs>;
   byokKey(id: string): Promise<string | null>;
