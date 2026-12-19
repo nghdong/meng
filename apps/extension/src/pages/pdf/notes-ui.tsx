@@ -180,7 +180,7 @@ function NotesWhere({ t, save }: { t: Translate; save: SaveWay }) {
     <div className="flex items-center gap-2 rounded-lg border border-hair bg-well py-1.5 pr-1.5 pl-2.5 text-xs font-medium text-ink-soft" data-meng-notes-where="unsaved">
       <span className="size-2 shrink-0 rounded-full bg-[#9a5b12]" aria-hidden="true" />
       <span className="min-w-0 flex-1">{t('viewer.notesUnsaved')}</span>
-      <Button size="sm" variant="secondary" className="shrink-0 bg-surface hover:bg-paper" onClick={save.onSave} data-meng-notes-save>
+      <Button size="sm" variant="secondary" className="shrink-0" onClick={save.onSave} data-meng-notes-save>
         <Save data-icon="inline-start" />{t(save.inPlace ? 'viewer.saveShort' : 'viewer.saveAsShort')}
       </Button>
     </div>

@@ -359,13 +359,13 @@ export function StatusPill({ t, notice, low, step, inline = false }: { t: Transl
     );
   }
   return (
-    <div className={`${base} rounded-[20px] bg-red-soft pr-2`} role="alert" data-meng-error>
+    <div className={`${base} rounded-xl bg-red-soft pr-2`} role="alert" data-meng-error>
       <CircleAlert className="size-4 shrink-0 text-red-press" />
       <b className="font-medium text-red-press">{notice.text}</b>
       {notice.hint !== null && <span className="max-w-[min(560px,60vw)] whitespace-normal">{notice.hint}</span>}
-      {notice.actions.map((action) => <Button key={action.label} size="sm" variant="secondary" className="bg-surface hover:bg-paper" onClick={action.run} data-meng-error-action="">{action.label}</Button>)}
-      {notice.onRetry !== null && <Button size="sm" variant="secondary" className="bg-surface hover:bg-paper" onClick={notice.onRetry} data-meng-error-retry="">{t('viewer.retry')}</Button>}
-      <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose}><X /></Button>
+      {notice.actions.map((action) => <Button key={action.label} size="sm" variant="secondary" onClick={action.run} data-meng-error-action="">{action.label}</Button>)}
+      {notice.onRetry !== null && <Button size="sm" variant="secondary" onClick={notice.onRetry} data-meng-error-retry="">{t('viewer.retry')}</Button>}
+      <Button size="icon-sm" variant="ghost" aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose}><X /></Button>
     </div>
   );
 }
@@ -378,7 +378,7 @@ export function EmptyScreen({ t, dragging, ways, notice }: { t: Translate; dragg
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-auto px-6 py-8">
       <span className="flex-1" />
       {notice !== null && <div className="mb-4 flex max-w-full justify-center"><StatusPill t={t} notice={notice} low={false} inline /></div>}
-      <div className={`grid w-[min(540px,100%)] shrink-0 justify-items-center gap-3 rounded-2xl border-2 border-dashed bg-surface px-8 pt-7 pb-5 text-center ${dragging ? 'border-ink-muted bg-cream' : 'border-hair'}`} data-meng-drop>
+      <div className={`grid w-[min(540px,100%)] shrink-0 justify-items-center gap-3 rounded-xl border-2 border-dashed bg-surface px-8 pt-7 pb-5 text-center ${dragging ? 'border-ink-muted bg-cream' : 'border-hair'}`} data-meng-drop>
         <Mascot pose="normal" size={88} />
         <h1 className="text-xl leading-7">{t('viewer.dropTitle')}</h1>
         <p className="max-w-100 text-base text-ink-soft">{t('viewer.hint')}</p>
@@ -403,7 +403,7 @@ export function PasswordForm({ t, name, wrong, onAnswer }: { t: Translate; name:
   const [typed, setTyped] = useState('');
   return (
     <div className="absolute inset-0 z-30 grid place-items-center overflow-auto bg-paper px-6 py-8" data-meng-pdf-password={wrong ? 'wrong' : 'asked'}>
-      <form className="grid w-[min(440px,100%)] justify-items-center gap-3 rounded-[20px] border border-hair bg-surface px-8 pt-7 pb-6 text-center shadow-float"
+      <form className="grid w-[min(440px,100%)] justify-items-center gap-3 rounded-xl border border-hair bg-surface px-8 pt-7 pb-6 text-center shadow-float"
         onSubmit={(event) => {
           event.preventDefault();
           if (typed !== '') onAnswer(typed);
