@@ -22,7 +22,7 @@
 @font-face {
   font-family: "Allo Fallback";
   src: local("Arial"), local("Liberation Sans"), local("Arimo");
-  font-weight: 100 549;
+  font-weight: 100 599;
   size-adjust: 103.0%;
   ascent-override: 94.1%;
   descent-override: 23.4%;
@@ -31,7 +31,7 @@
 @font-face {
   font-family: "Allo Fallback";
   src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
-  font-weight: 550 900;
+  font-weight: 600 900;
   size-adjust: 98.8%;
   ascent-override: 98.1%;
   descent-override: 24.4%;
