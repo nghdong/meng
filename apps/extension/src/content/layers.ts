@@ -366,6 +366,8 @@ export function createLayers(host: LayerHost): Layers {
   const makeToast = (): NonNullable<typeof toast> => {
     const holder = document.createElement('meng-root');
     holder.dataset.mengRoot = 'toast';
+    // In full screen `mount` makes the holder a popover, whose own box the browser draws with a border at the middle of the window: an empty fixed box instead.
+    holder.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483647; display: block;';
     const shadow = holder.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`.t { position: fixed; z-index: 2147483647; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; max-width: min(520px, calc(100vw - 32px));
@@ -379,8 +381,13 @@ export function createLayers(host: LayerHost): Layers {
     box.hidden = true;
     shadow.append(box);
     let timer: ReturnType<typeof setTimeout> | null = null;
+    /** A notice gone leaves nothing in the top layer, where it would outlast the full screen it was shown in. */
+    const off = (): void => {
+      box.hidden = true;
+      if (holder.matches(':popover-open')) holder.hidePopover();
+    };
     // The reader acting on the page, a double click on a word included, has read the notice.
-    addEventListener('mousedown', (event) => { if (event.isTrusted && !box.hidden && scanning === false) box.hidden = true; }, true);
+    addEventListener('mousedown', (event) => { if (event.isTrusted && !box.hidden && scanning === false) off(); }, true);
     return {
       shown: () => !box.hidden,
       show(key, count, ms) {
@@ -389,11 +396,9 @@ export function createLayers(host: LayerHost): Layers {
         box.textContent = t(key, count === undefined ? {} : { count });
         box.hidden = false;
         if (timer !== null) clearTimeout(timer);
-        timer = ms === undefined ? null : setTimeout(() => { box.hidden = true; }, ms);
+        timer = ms === undefined ? null : setTimeout(off, ms);
       },
-      hide() {
-        box.hidden = true;
-      },
+      hide: off,
     };
   };
 
