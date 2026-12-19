@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActName, ActSpec, Stage, StageOptions, VoiceName } from '../src/content/stage.ts';
-import { ACTS, TIERS, VOICES, createStage } from '../src/content/stage.ts';
+import { PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
+import { inPlayer } from '../src/content/images.ts';
+import { wear } from '../src/content/reading.ts';
+import { ACTS, GONE_MS, TIERS, VOICES, createStage, pageStage, stageOf } from '../src/content/stage.ts';
 
 /** A stage with every declared act and voice joined as a plain flag, and one host menu in the seat of the player's menu, as YouTube's ⚙ menu is. */
 function rig(options: StageOptions = {}): { stage: Stage; shown: Set<string>; press(name: ActName): void; hostOpens(): void } {
@@ -181,6 +184,54 @@ test('a picture of the page closes the host\'s menus and hides every surface unt
   assert.deepEqual(hidden, [true, false]);
 });
 
+test('a picture waits for a menu of the host to finish fading out, and no longer than GONE_MS', async () => {
+  const runs: (() => void)[] = [];
+  const stage = createStage({ later: (run) => { runs.push(run); } });
+  let open = true;
+  let fading = 3;
+  stage.host('page', { seat: 'player-menu', open: () => open, close: () => { open = false; }, shown: () => open || fading > 0 });
+  let taken = false;
+  const gone = stage.picturing(true).then(() => { taken = true; });
+  assert.equal(open, false);
+  for (let step = 0; step < 3; step++) {
+    runs.shift()!();
+    await Promise.resolve();
+    assert.equal(taken, false, 'the menu still shows as it fades');
+    fading--;
+  }
+  runs.shift()!();
+  await gone;
+  assert.equal(taken, true);
+
+  let stuck = false;
+  const late = stage.picturing(true).then(() => { stuck = true; });
+  stage.host('page', { seat: 'player-menu', open: () => false, close: () => {}, shown: () => true });
+  let steps = 0;
+  while (runs.length > 0 && steps < 1000) {
+    runs.shift()!();
+    steps++;
+  }
+  await late;
+  assert.equal(stuck, true);
+  assert.ok(steps <= GONE_MS / 20 + 2, `a menu that never goes stops the picture only GONE_MS: ${steps} steps`);
+});
+
+test('youtube.js takes the stage content.js made, which the manifest loads first, and with no content script on the page decides nothing', async () => {
+  const global = globalThis as unknown as Record<string, unknown>;
+  delete global.__mengStage;
+  const alone = pageStage();
+  assert.equal(alone.may('card'), true);
+  assert.equal(alone.escape(), false);
+  await alone.picturing(true);
+  const made = stageOf();
+  assert.equal(pageStage(), made);
+  delete global.__mengStage;
+  const { readFileSync } = await import('node:fs');
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')) as { content_scripts: Array<{ js: string[] }> };
+  const at = (file: string): number => manifest.content_scripts.findIndex((entry) => entry.js.includes(file));
+  assert.ok(at('content.js') >= 0 && at('content.js') < at('youtube.js'), 'content.js loads before youtube.js');
+});
+
 test('a surface that leaves takes its parts off the stage, and only its own', () => {
   const stage = createStage();
   let menu = true;
@@ -211,4 +262,38 @@ test('every act that is not ink and every voice is joined by a surface, and ever
   for (const name of VOICES) assert.ok(named('voice').has(name), `no surface speaks with ${name}`);
   for (const name of named('opening')) assert.ok(joined.has(name), `${name} opens but no surface joins it`);
   for (const name of named('may')) assert.ok(name in ACTS, `${name} is asked about but not declared`);
+});
+
+test('inside a video player the reading frame and the chim Lac wear the player\'s dark', async () => {
+  const { readFileSync } = await import('node:fs');
+  const real = (globalThis as { HTMLVideoElement?: unknown }).HTMLVideoElement;
+  class Video { closest(): null { return null; } }
+  (globalThis as { HTMLVideoElement?: unknown }).HTMLVideoElement = Video;
+  try {
+    assert.equal(inPlayer(new Video() as unknown as Element), true, 'a video of any site is a player');
+    assert.equal(inPlayer({ closest: (query: string) => (query === '[data-meng-home]' ? {} : null) } as unknown as Element), true, 'inside the player a host marks');
+    assert.equal(inPlayer({ closest: () => null } as unknown as Element), false, 'an image of the page');
+  } finally {
+    (globalThis as { HTMLVideoElement?: unknown }).HTMLVideoElement = real;
+  }
+  for (const [style, name] of [[PAGE_STYLE, 'page'], [VIDEO_STYLE, 'video']] as const) {
+    for (const value of [style.background, style.foreground, style.border, style.shadow, style.backdrop]) assert.ok(wear(style).includes(value), `${name}: ${value}`);
+  }
+  for (const file of ['reading.ts', 'bird.ts']) {
+    const code = readFileSync(new URL(`../src/content/${file}`, import.meta.url), 'utf8');
+    assert.match(code, /\.video \{ \$\{wear\(VIDEO_STYLE\)\} \}/, `${file} has the player's dress`);
+    assert.doesNotMatch(code, /PAGE_STYLE\.(background|foreground|border|muted|mutedHover|mutedForeground|faintForeground|hover|shadow)\b/, `${file} paints a colour the player cannot change`);
+  }
+});
+
+test('every holder that can float into the top layer draws no box of its own there', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const dir = new URL('../src/content/', import.meta.url);
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('.ts') && name !== 'float.ts')) {
+    const code = readFileSync(new URL(file, dir), 'utf8');
+    if (!/\bmount\(/.test(code)) continue;
+    const holders = code.match(/createElement\(('meng-root'|ROOT)\)/g)?.length ?? 0;
+    const reset = code.match(/style\.cssText = 'all: initial;[^']*width: 0; height: 0;/g)?.length ?? 0;
+    assert.ok(reset >= holders, `${file}: a holder that mount() may make a popover keeps the browser's popover box, a bordered square at the middle of the window`);
+  }
 });
