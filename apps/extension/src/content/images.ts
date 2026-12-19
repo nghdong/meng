@@ -17,6 +17,9 @@ export function lettersOf(text: string): { start: number; end: number } {
   const tail = [...text.matchAll(/[\p{L}\p{N}]/gu)].at(-1)!;
   return { start, end: tail.index + tail[0].length };
 }
+/** A video or a canvas: its picture changes under the reader, and it is the page's own show. Meng offers nothing on one by itself, no red dot and no double click
+ *  read: only Alt+M reads its picture (Đông, 19/12/2026). */
+export const moving = (element: Element): boolean => element instanceof HTMLVideoElement || element instanceof HTMLCanvasElement;
 export const ours = (element: Element): boolean => element.closest(`${ROOT},meng-root`) !== null;
 
 /** Whether the element draws text of the page's own at a point: a text node with letters, among its children, whose box holds the point. */

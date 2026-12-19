@@ -26,19 +26,24 @@ const SAID = 'meng-yt-said';
 const AWAY = 'meng-yt-away';
 const MORE = 'meng-yt-more';
 const DARK = 'rgba(8, 8, 8, .78)';
+/** The gap kept between the subtitle and the player's edge or an open panel; the width Meng's panel takes with its margin; the least room a subtitle steps aside into. */
+const EDGE = 12;
+const PANEL_ROOM = 316 + EDGE;
+const ASIDE_MIN = 200;
 /** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size. */
 const PAGE_CSS = `
 #movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
-.meng-yt-box { position: absolute; left: 50%; bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content; max-width: 94%;
+.meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
+  max-width: var(--meng-yt-max, 94%); transition: left .2s ease-out, max-width .2s ease-out;
   box-sizing: border-box; padding: .2em .6em .28em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #fff; font: 500 1em/1.32 ${PAGE_STYLE.font}; letter-spacing: 0;
   text-align: center; text-shadow: var(--meng-yt-shadow, none); pointer-events: auto; cursor: pointer; user-select: text; -webkit-user-select: text; }
 .meng-yt-box[hidden] { display: none; }
 .meng-yt-s, .meng-yt-u { display: none; margin: 0; padding: 0; }
 .meng-yt-s.${NOW}, .meng-yt-u.${NOW}, .meng-yt-l { display: block; }
 .meng-yt-l { overflow-wrap: anywhere; text-wrap: balance; }
-.meng-yt-box.${WHOLE} { font-size: .9em; max-width: min(86%, 38em); }
+.meng-yt-box.${WHOLE} { font-size: .9em; max-width: min(var(--meng-yt-max, 86%), 38em); }
 .${WHOLE} .meng-yt-s.${NOW} { overflow-wrap: anywhere; text-wrap: pretty; }
 .${WHOLE} .meng-yt-u.${NOW}, .${WHOLE} .meng-yt-u, .${WHOLE} .meng-yt-l { display: inline; }
 .${WHOLE} .meng-yt-u { color: rgba(255, 255, 255, .56); transition: color .12s linear; }
@@ -47,7 +52,7 @@ const PAGE_CSS = `
 .${WHOLE} .meng-yt-u.${AWAY} { display: none; }
 .${WHOLE}.meng-yt-held .meng-yt-u.${AWAY} { display: inline; }
 .${WHOLE}:not(.meng-yt-held) .meng-yt-u.${MORE}::after { content: '…'; }
-@media (prefers-reduced-motion: reduce) { .${WHOLE} .meng-yt-u { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .${WHOLE} .meng-yt-u, .meng-yt-box { transition: none; } }
 .meng-yt-en ::selection { background: rgba(255, 210, 63, .55); color: #fff; }
 .meng-yt-en::highlight(meng-yt-word), .meng-yt-en *::highlight(meng-yt-word) { background-color: rgba(255, 255, 255, .22); }
 .meng-yt-en::highlight(meng-mark), .meng-yt-en *::highlight(meng-mark) { text-decoration: underline wavy #ff8f7d 1.5px; text-underline-offset: .2em; }
@@ -237,12 +242,41 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     const bar = player.querySelector('.ytp-chrome-bottom')?.clientHeight ?? 48;
     layer.style.setProperty('--meng-yt-size', `${Math.max(11, film * (VIDEO_SIZES[prefs.size] ?? 1)).toFixed(1)}px`);
     layer.style.setProperty('--meng-yt-bar', `${bar}px`);
-    layer.style.setProperty('--meng-yt-wide', `${Math.round(width * 0.94)}px`);
     layer.style.setProperty('--meng-yt-room', `${Math.max(120, height - bar - 20)}px`);
     layer.style.setProperty('--meng-yt-panel-max', `${Math.max(220, width - 24)}px`);
     const { fill, shadow } = BACKGROUNDS[prefs.background];
     layer.style.setProperty('--meng-yt-bg', fill);
     layer.style.setProperty('--meng-yt-shadow', shadow);
+    aside();
+  };
+  /** YouTube's own menus on the player (⚙, the right-click menu, the share panel), each a `.ytp-popup` that YouTube hides with `display: none`: the open one, or null. */
+  const hostMenu = (): HTMLElement | null => [...document.querySelectorAll<HTMLElement>('.ytp-popup')].find((one) => one.checkVisibility()) ?? null;
+  const settingsButton = (): HTMLElement | null => player.querySelector<HTMLElement>('.ytp-settings-button');
+  /** Closes YouTube's ⚙ menu, as a click outside it would: its own button toggles it. Another menu of YouTube's is left to YouTube. */
+  const closeHostMenu = (): void => {
+    if (hostMenu()?.classList.contains('ytp-settings-menu') === true) settingsButton()?.click();
+  };
+  /** The subtitle steps aside from a panel open on the player, Meng's or YouTube's ⚙ menu, rather than run under it: it keeps to the room left of the panel.
+   *  Where that room is too narrow for a line, as on a small player, it stays where it is. */
+  const aside = (): void => {
+    const { width } = player.getBoundingClientRect();
+    const open = panelOpen ? menu.host : hostMenu();
+    let room = -1;
+    if (open !== null && open.isConnected && player.contains(open)) {
+      const rect = open.getBoundingClientRect();
+      // Meng's panel is loaded on its first press: until it draws, it takes the width it will have.
+      const left = (rect.width > 0 ? rect.left : player.getBoundingClientRect().right - PANEL_ROOM) - player.getBoundingClientRect().left;
+      room = left - 2 * EDGE;
+    }
+    if (room >= ASIDE_MIN) {
+      layer.style.setProperty('--meng-yt-left', `${(EDGE + room / 2).toFixed(1)}px`);
+      layer.style.setProperty('--meng-yt-max', `${Math.round(room)}px`);
+      layer.style.setProperty('--meng-yt-wide', `${Math.round(room)}px`);
+    } else {
+      layer.style.removeProperty('--meng-yt-left');
+      layer.style.removeProperty('--meng-yt-max');
+      layer.style.setProperty('--meng-yt-wide', `${Math.round(width * 0.94)}px`);
+    }
   };
 
   const ad = (): boolean => player.classList.contains('ad-showing');
@@ -447,7 +481,10 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     event.stopPropagation();
     if (!event.isTrusted || event.button !== 0 || event.detail > 1 || !english.contains(event.target as Node) || selecting()) return;
     const word = wordAt(event.clientX, event.clientY);
-    if (word !== null) surface.lookUpAt(word);
+    if (word === null) return;
+    // YouTube never hears this click, so its ⚙ menu would stay open over the card.
+    closeHostMenu();
+    surface.lookUpAt(word);
   }, { signal });
   box.addEventListener('dblclick', (event) => event.stopPropagation(), { signal });
 
@@ -611,18 +648,22 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   const drawPanel = (): void => {
     mButton.setAttribute('aria-expanded', String(panelOpen));
-    if (panelOpen) panel?.draw();
+    if (!panelOpen) return;
+    panel?.draw();
+    aside();
   };
   const closePanel = (): void => {
     panelOpen = false;
     menu.host.remove();
     panel?.reset();
     drawPanel();
+    aside();
   };
   const loadPanel = (): Promise<Panel> => (loadingPanel ??= (import(/* @vite-ignore */ chrome.runtime.getURL('video-panel.js')) as Promise<typeof import('./video-panel.ts')>)
     .then((module) => (panel = module.createPanel(menu.root, panelHost))));
+  // The click goes on to the page, so YouTube closes its ⚙ menu as it does on any click outside it: Meng's panel sits where that menu sits, and only one of
+  // them is open at a time (Đông, 19/12/2026). Should YouTube keep it open, Meng closes it once the click is done.
   mButton.addEventListener('click', (event) => {
-    event.stopPropagation();
     if (!event.isTrusted) return;
     if (panelOpen) {
       closePanel();
@@ -631,6 +672,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     panelOpen = true;
     layer.append(menu.host);
     drawPanel();
+    aside();
+    setTimeout(() => { if (panelOpen) closeHostMenu(); }, 0);
     void loadPanel().then(drawPanel, () => {
       // The extension was reloaded under the page, which cannot load its files any more.
       loadingPanel = null;
@@ -800,12 +843,32 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     apply();
   });
   ccWatch.observe(player.querySelector('.ytp-right-controls') ?? player, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed'] });
+  // YouTube's menus open and close by their style. A menu of YouTube's that opens closes Meng's panel, and the subtitle steps aside from it. YouTube makes some
+  // menus only when first asked, so the children of the player and of the body are watched for new ones.
+  let hostWas = hostMenu() !== null;
+  const watchMenus = (): void => {
+    for (const one of document.querySelectorAll('.ytp-popup')) hostWatch.observe(one, { attributes: true, attributeFilter: ['style', 'class', 'aria-hidden'] });
+  };
+  const hostWatch = new MutationObserver((records) => {
+    if (records.some((record) => record.type === 'childList')) watchMenus();
+    const open = hostMenu() !== null;
+    if (open === hostWas) return;
+    hostWas = open;
+    if (open && panelOpen) closePanel();
+    aside();
+  });
+  hostWatch.observe(player, { childList: true });
+  // The right-click menu is a child of the page's body, made on the first right click.
+  hostWatch.observe(document.body, { childList: true });
+  watchMenus();
 
   setState('off');
   apply();
   return {
     id, player,
     guest: {
+      // The hover card waits while a panel is open on the player, Meng's or YouTube's: the reader is busy with that panel.
+      busy: () => panelOpen || hostMenu() !== null,
       onLookup: (anchor) => {
         if (track === null || !english.contains(anchor.commonAncestorContainer)) return;
         lookedUp = shown === -1 ? null : track.units[shown]!.sentence;
@@ -841,6 +904,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       stop.abort();
       sized.disconnect();
       ccWatch.disconnect();
+      hostWatch.disconnect();
       delete player.dataset.mengHome;
       for (const timer of [entering, leaving, pillTimer]) if (timer !== null) clearTimeout(timer);
       CSS.highlights.delete('meng-yt-word');

@@ -9,7 +9,7 @@ import type { TextIndex } from './surface.ts';
 import { indexText, offsetOf } from './surface.ts';
 import type { Elsewhere } from './marks.ts';
 import { markCss } from './marks.ts';
-import { ROOT, foreignAt, imageAt, keyOf, lettersOf, ours, textIn } from './images.ts';
+import { ROOT, foreignAt, imageAt, keyOf, lettersOf, moving, ours, textIn } from './images.ts';
 import type { BirdMood } from './bird.ts';
 import { createBird } from './bird.ts';
 import { floatOf, mount } from './float.ts';
@@ -607,7 +607,7 @@ export function createLayers(host: LayerHost): Layers {
   };
 
   /** Once Alt+M was pressed on the page, an image Meng can read shows its red dot while the pointer is on it, and so does a big image that comes up over the
-   *  page, as a lightbox does. The pointer is looked under only when it enters another element. */
+   *  page, as a lightbox does. Never a video or a canvas (`moving`). The pointer is looked under only when it enters another element. */
   let hovering = false;
   let under: EventTarget | null = null;
   addEventListener('mousemove', (event) => {
@@ -618,7 +618,7 @@ export function createLayers(host: LayerHost): Layers {
     requestAnimationFrame(() => {
       hovering = false;
       const image = imageAt(clientX, clientY);
-      if (image === null || ui.get(image) !== null || !unread(image) || scanning) return;
+      if (image === null || moving(image) || ui.get(image) !== null || !unread(image) || scanning) return;
       const rect = image.getBoundingClientRect();
       if (rect.width >= DOT_MIN.width && rect.height >= DOT_MIN.height) ui.set(image, { kind: 'dot', until: 'hover' });
     });
@@ -636,7 +636,7 @@ export function createLayers(host: LayerHost): Layers {
     }
     if (!armed || scanning) return;
     const middle = imageAt(innerWidth / 2, innerHeight / 2);
-    if (middle === null || offered.has(middle) || ui.get(middle) !== null || !unread(middle) || !over(middle)) return;
+    if (middle === null || moving(middle) || offered.has(middle) || ui.get(middle) !== null || !unread(middle) || !over(middle)) return;
     const rect = middle.getBoundingClientRect();
     if (rect.width * rect.height < innerWidth * innerHeight * 0.2) return;
     offered.add(middle);

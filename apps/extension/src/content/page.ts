@@ -47,7 +47,7 @@ export interface SurfaceDeps {
   lastEdit?(): number | null;
   /** Text in images (`layers.ts`), on web pages only. */
   images?: {
-    /** The image under a point that a double click would read, or null. */
+    /** The image under a point that a double click would read, or null: never a video or a canvas, which only Alt+M reads. */
     at(x: number, y: number): Element | null;
     /** The image under a point, read or not, or null. */
     under(x: number, y: number): Element | null;
@@ -90,6 +90,12 @@ export const sameLine = (a: Pick<Range, 'getBoundingClientRect'>, b: Pick<Range,
   const two = b.getBoundingClientRect();
   const overlap = Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top);
   return overlap > Math.min(one.height, two.height) / 2;
+};
+
+/** Whether a place lies in text a host draws for Meng, marked `data-meng-home` (the player under Meng's subtitles). */
+const inHome = (range: Pick<Range, 'commonAncestorContainer'>): boolean => {
+  const start = range.commonAncestorContainer;
+  return (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
 };
 
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
@@ -527,9 +533,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopClosing();
       return;
     }
-    // From one card of a looked-up place to the next place on the same line, the card follows at once: only the first card waits for the pointer to rest.
-    // A place on another line keeps the wait, because the pointer crosses those lines on its way to the card.
-    if (hit !== null && shown !== null && shown.capture === null && !quiet() && sameLine(shown.anchor, hit.range)) {
+    // In a host's own text, a video's subtitle, the card follows at once from one looked-up place to the next on the same line: only the first card waits
+    // for the pointer to rest. A place on another line keeps the wait, because the pointer crosses those lines on its way to the card. On any other page a
+    // line holds many places, and a pointer on its way to the card's buttons crosses them: there every card waits (break test of 19/12/2026).
+    if (hit !== null && shown !== null && shown.capture === null && !quiet() && inHome(hit.range) && sameLine(shown.anchor, hit.range)) {
       stopOpening();
       stopClosing();
       shown = { capture: null, lookupId: hit.mark.lookupId, anchor: hit.range, range: hit.range };
