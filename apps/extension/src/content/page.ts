@@ -47,7 +47,7 @@ export interface SurfaceDeps {
   lastEdit?(): number | null;
   /** Text in images (`layers.ts`), on web pages only. */
   images?: {
-    /** The image under a point that a double click would read, or null. */
+    /** The image under a point that a double click would read, or null: never a video or a canvas, which only Alt+M reads. */
     at(x: number, y: number): Element | null;
     /** The image under a point, read or not, or null. */
     under(x: number, y: number): Element | null;
