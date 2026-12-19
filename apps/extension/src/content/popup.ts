@@ -480,11 +480,22 @@ export function createPopup(handlers: PopupHandlers) {
   popup.element.dataset.mengPopup = 'closed';
   popup.sheet.replaceSync(popupCss(PAGE_STYLE));
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
-  /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`). */
+  /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or lies over that player,
+   *  as a word read from the picture of its video does, whose layer sits at the end of the page. */
   let dark = false;
   const dress = (anchor: Anchor): void => {
     const start = anchor.commonAncestorContainer;
-    const next = (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
+    const homes = document.querySelectorAll('[data-meng-home]');
+    let next = (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
+    if (!next && homes.length > 0) {
+      const word = anchor.getBoundingClientRect();
+      const x = word.left + word.width / 2;
+      const y = word.top + word.height / 2;
+      next = [...homes].some((home) => {
+        const box = home.getBoundingClientRect();
+        return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+      });
+    }
     if (next === dark) return;
     dark = next;
     popup.sheet.replaceSync(popupCss(dark ? VIDEO_STYLE : PAGE_STYLE));
