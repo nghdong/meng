@@ -482,12 +482,12 @@ export function createPopup(handlers: PopupHandlers) {
   popup.sheet.replaceSync(popupCss(PAGE_STYLE));
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
   /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or is a word read from the
-   *  picture of a video, whose layer (`ROOT`) sits at the end of the page, over that player. A word of the page's header that a scroll laid over the player is
-   *  the page's own, and keeps the page's look. */
+   *  picture of a video, whose layer (`ROOT`) sits at the end of the page, over that player or that `<video>`, as the reading frame and the chim Lạc on it do
+   *  (`inPlayer`). A word of the page's header that a scroll laid over the player is the page's own, and keeps the page's look. */
   let dark = false;
   const dress = (anchor: Anchor): void => {
     const start = anchor.commonAncestorContainer;
-    const homes = document.querySelectorAll('[data-meng-home]');
+    const homes = document.querySelectorAll('[data-meng-home], video');
     let next = (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
     const root = start.getRootNode();
     if (!next && homes.length > 0 && root instanceof ShadowRoot && root.host.localName === ROOT) {

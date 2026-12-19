@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActName, ActSpec, Stage, StageOptions, VoiceName } from '../src/content/stage.ts';
+import { PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
+import { inPlayer } from '../src/content/images.ts';
+import { wear } from '../src/content/reading.ts';
 import { ACTS, GONE_MS, TIERS, VOICES, createStage, pageStage, stageOf } from '../src/content/stage.ts';
 
 /** A stage with every declared act and voice joined as a plain flag, and one host menu in the seat of the player's menu, as YouTube's ⚙ menu is. */
@@ -259,4 +262,26 @@ test('every act that is not ink and every voice is joined by a surface, and ever
   for (const name of VOICES) assert.ok(named('voice').has(name), `no surface speaks with ${name}`);
   for (const name of named('opening')) assert.ok(joined.has(name), `${name} opens but no surface joins it`);
   for (const name of named('may')) assert.ok(name in ACTS, `${name} is asked about but not declared`);
+});
+
+test('inside a video player the reading frame and the chim Lac wear the player\'s dark', async () => {
+  const { readFileSync } = await import('node:fs');
+  const real = (globalThis as { HTMLVideoElement?: unknown }).HTMLVideoElement;
+  class Video { closest(): null { return null; } }
+  (globalThis as { HTMLVideoElement?: unknown }).HTMLVideoElement = Video;
+  try {
+    assert.equal(inPlayer(new Video() as unknown as Element), true, 'a video of any site is a player');
+    assert.equal(inPlayer({ closest: (query: string) => (query === '[data-meng-home]' ? {} : null) } as unknown as Element), true, 'inside the player a host marks');
+    assert.equal(inPlayer({ closest: () => null } as unknown as Element), false, 'an image of the page');
+  } finally {
+    (globalThis as { HTMLVideoElement?: unknown }).HTMLVideoElement = real;
+  }
+  for (const [style, name] of [[PAGE_STYLE, 'page'], [VIDEO_STYLE, 'video']] as const) {
+    for (const value of [style.background, style.foreground, style.border, style.shadow, style.backdrop]) assert.ok(wear(style).includes(value), `${name}: ${value}`);
+  }
+  for (const file of ['reading.ts', 'bird.ts']) {
+    const code = readFileSync(new URL(`../src/content/${file}`, import.meta.url), 'utf8');
+    assert.match(code, /\.video \{ \$\{wear\(VIDEO_STYLE\)\} \}/, `${file} has the player's dress`);
+    assert.doesNotMatch(code, /PAGE_STYLE\.(background|foreground|border|muted|mutedHover|mutedForeground|faintForeground|hover|shadow)\b/, `${file} paints a colour the player cannot change`);
+  }
 });
