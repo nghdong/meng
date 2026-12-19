@@ -272,8 +272,10 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     aside();
     place();
   };
-  /** YouTube's own menus on the player (⚙, the right-click menu, the share panel), each a `.ytp-popup` that YouTube hides with `display: none`: the open one, or null. */
-  const hostMenu = (): HTMLElement | null => [...document.querySelectorAll<HTMLElement>('.ytp-popup')].find((one) => one.checkVisibility()) ?? null;
+  /** YouTube's own menus on this player (⚙, the share panel) and its right-click menu, each a `.ytp-popup` that YouTube hides with `display: none`: the open
+   *  one, or null. A popup of another player on the page, such as the mini player's, is not this player's. */
+  const hostMenu = (): HTMLElement | null => [...player.querySelectorAll<HTMLElement>('.ytp-popup'), ...document.querySelectorAll<HTMLElement>('.ytp-contextmenu')]
+    .find((one) => one.checkVisibility()) ?? null;
   const settingsButton = (): HTMLElement | null => player.querySelector<HTMLElement>('.ytp-settings-button');
   /** Closes YouTube's ⚙ menu, as a click outside it would: its own button toggles it. Another menu of YouTube's is left to YouTube. */
   const closeHostMenu = (): void => {

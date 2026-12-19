@@ -125,3 +125,15 @@ test('a part that throws, as a script of an extension reloaded under the page, c
   stage.saying('toast');
   assert.deepEqual(voices, ['bird']);
 });
+
+test('every act that is not ink and every voice is joined by a surface, and every act a surface opens is one it declared', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const dir = new URL('../src/content/', import.meta.url);
+  const code = readdirSync(dir).filter((file) => file.endsWith('.ts') && file !== 'stage.ts').map((file) => readFileSync(new URL(file, dir), 'utf8')).join('\n');
+  const named = (call: string): Set<string> => new Set([...code.matchAll(new RegExp(`stage\\.${call}\\('(\\w+)'`, 'g'))].map((match) => match[1]!));
+  const joined = named('join');
+  for (const name of LAYERS) assert.ok(joined.has(name), `no surface joins ${name}: declared in ACTS but never wired`);
+  for (const name of VOICES) assert.ok(named('voice').has(name), `no surface speaks with ${name}`);
+  for (const name of named('opening')) assert.ok(joined.has(name), `${name} opens but no surface joins it`);
+  for (const name of named('may')) assert.ok(name in ACTS, `${name} is asked about but not declared`);
+});

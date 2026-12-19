@@ -304,6 +304,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       case 'card_opened':
         if (from === frames.self) return false;
         cardIn = from;
+        // One card in the tab: a card in another frame is a card that opens here too, so this frame's acts give way as to its own.
+        if (host?.frame() !== from) stage.opening('card');
         shutCard();
         popup.hideBubble();
         if (host !== null && host.frame() !== from) host.close();
@@ -313,6 +315,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         return false;
       case 'card':
         if (!deps.top) return false;
+        // The card of a small frame's lookup shows in this frame (`guestHost`): an act of this frame's stage like its own card.
+        // A second lookup of the frame whose card already shows here keeps that card: closing it would tell the frame its card closed.
+        if (heard.call.op === 'open' && host?.frame() !== from) stage.opening('card');
         void hostFor().heard(from, heard.call).then(respond, () => respond(false));
         return true;
       case 'card_event':
