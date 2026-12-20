@@ -6,6 +6,7 @@ import { hrefOf } from '../route.ts';
 import { Chevron, Loading, LookupRow, PagedFooter, Reveal, Said, Sheet, Trouble, dayWord } from '../show.tsx';
 import { useT } from '../locale.tsx';
 import { useFail, usePaged, useWeb } from '../use.ts';
+import { Badge } from '@meng/ui/components/badge';
 
 type Loaded = { kind: 'loading' } | { kind: 'missing' } | { kind: 'error'; code: string } | { kind: 'word'; detail: WordDetail };
 
@@ -35,7 +36,7 @@ export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
   const changed = () => { setOpen(null); load(); setTurn((n) => n + 1); };
 
   const back = (
-    <a className="inline-flex w-fit items-center gap-1.5 rounded-md text-sm font-bold text-ink-soft hover:text-ink" href={hrefOf({ screen: 'words' })} data-meng-back>
+    <a className="inline-flex w-fit items-center gap-1.5 rounded-md text-sm font-medium text-ink-soft hover:text-ink" href={hrefOf({ screen: 'words' })} data-meng-back>
       <ArrowLeft size={16} aria-hidden />{t('web.word.back')}
     </a>
   );
@@ -47,7 +48,7 @@ export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
         {back}
         <Said pose="think" title={t('web.word.missingTitle')} data="word-missing">
           <p>{t('web.word.missingBody')}</p>
-          <a className="font-bold text-red-press underline-offset-4 hover:underline" href={hrefOf({ screen: 'words' })}>{t('web.word.toList')}</a>
+          <a className="font-medium text-red-press underline-offset-4 hover:underline" href={hrefOf({ screen: 'words' })}>{t('web.word.toList')}</a>
         </Said>
       </section>
     );
@@ -64,29 +65,29 @@ export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
       {back}
       <div className="grid gap-2">
         <h1 className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="meng-wavy text-[34px] leading-[44px] font-extrabold tracking-[-0.01em]">{summary.word.lemma}</span>
+          <span className="meng-wavy text-[28px] leading-9 font-semibold tracking-[-0.01em]">{summary.word.lemma}</span>
           {phonetic !== null && <span className="text-base font-normal text-ink-soft">{phonetic}</span>}
         </h1>
-        {summary.meaning !== null && <p className="text-lg leading-7 font-semibold whitespace-pre-wrap">{summary.meaning}</p>}
+        {summary.meaning !== null && <p className="text-base leading-6 font-medium whitespace-pre-wrap">{summary.meaning}</p>}
         <p className="text-[15px] leading-[22px] text-ink-soft" data-meng-word-stats>{met}</p>
         {others.length > 0 && (
           <p className="flex flex-wrap items-center gap-1.5 text-sm text-ink-soft">
             <span>{t('web.word.forms')}</span>
-            {others.map((form) => <span key={form} className="rounded-full border border-hair bg-surface px-2 py-px text-[13px] font-bold text-ink">{form}</span>)}
+            {others.map((form) => <Badge key={form} variant="outline">{form}</Badge>)}
           </p>
         )}
       </div>
 
       {entries.length > 0 && (
-        <div className="rounded-xl border border-hair bg-surface">
+        <div className="rounded-xl border border-hair bg-surface shadow-xs">
           <button type="button" aria-expanded={dictionary} onClick={() => setDictionary(!dictionary)} data-meng-dictionary-fold
-            className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left text-sm font-bold text-ink-soft outline-none hover:text-ink focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink">
+            className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2.5 text-left text-sm font-medium text-ink-soft outline-none hover:text-ink focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink">
             <BookOpen size={16} aria-hidden />{t('panel.dictionary')}
             <span className="flex-1" />
             <Chevron open={dictionary} />
           </button>
           <Reveal open={dictionary} keep>
-            <div className="grid gap-4 border-t border-hair-soft px-4 py-3">
+            <div className="grid gap-4 border-t border-hair-soft px-3.5 py-3">
               {entries.map((entry) => <Entry key={entry.wordKey} entry={entry} />)}
             </div>
           </Reveal>
@@ -94,7 +95,7 @@ export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
       )}
 
       <div className="grid gap-3">
-        <h2 className="text-[17px] leading-6 font-extrabold">{t('web.word.sentences')}</h2>
+        <h2 className="text-[15px] leading-6 font-semibold">{t('web.word.sentences')}</h2>
         {lookups.items.length > 0 && (
           <Sheet data="word-lookups">
             {lookups.items.map((lookup) => (
@@ -114,14 +115,14 @@ function Entry({ entry }: { entry: DictionaryEntry }) {
   return (
     <div className="grid gap-1" data-meng-dictionary={entry.wordKey}>
       <p className="flex flex-wrap items-baseline gap-x-2">
-        <b className="font-extrabold">{entry.wordKey}</b>
+        <b className="font-semibold">{entry.wordKey}</b>
         {entry.phonetic !== null && <span className="text-ink-soft">{entry.phonetic}</span>}
       </p>
       {entry.translation !== null && <p className="font-semibold">{entry.translation}</p>}
-      {entry.senses.map((sense, i) => <p key={`s${i}`}><span className="mr-1.5 font-semibold text-ink-muted">{sense.pos}</span>{sense.terms.join(', ')}</p>)}
+      {entry.senses.map((sense, i) => <p key={`s${i}`}><span className="mr-1.5 font-medium text-ink-muted">{sense.pos}</span>{sense.terms.join(', ')}</p>)}
       {entry.definitions.map((definition, i) => (
         <p key={`d${i}`}>
-          <span className="mr-1.5 font-semibold text-ink-muted">{definition.pos}</span>{definition.gloss}
+          <span className="mr-1.5 font-medium text-ink-muted">{definition.pos}</span>{definition.gloss}
           {definition.example !== null && <span className="block text-ink-soft italic">{definition.example}</span>}
         </p>
       ))}
