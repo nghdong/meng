@@ -103,6 +103,41 @@ const inHome = (range: Pick<Range, 'commonAncestorContainer'>): boolean => {
 const typing = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement);
 
+/** An editor or a field that had the focus when its word was looked up, and how to give it back, with the selection it held. */
+interface Writing { element: HTMLElement; restore(): void }
+/** The editor (`contenteditable`) or field the anchor's word was looked up in, while it has the focus. */
+/** The element that has the focus, inside the open shadow roots of the page's web components too. */
+const deepActive = (): Element | null => {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement != null) active = active.shadowRoot.activeElement;
+  return active;
+};
+const writingOf = (anchor: Anchor): Writing | null => {
+  const active = deepActive();
+  const field = fieldOf(active);
+  if (field !== null) {
+    const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = field;
+    return {
+      element: field,
+      restore: () => {
+        field.focus({ preventScroll: true });
+        if (start !== null && end !== null) field.setSelectionRange(start, end, direction ?? undefined);
+      },
+    };
+  }
+  if (!(anchor instanceof Range) || !(active instanceof HTMLElement) || !active.isContentEditable || !active.contains(anchor.commonAncestorContainer)) return null;
+  const range = anchor.cloneRange();
+  return {
+    element: active,
+    restore: () => {
+      active.focus({ preventScroll: true });
+      const selection = document.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    },
+  };
+};
+
 const RELOADED = { code: EXTENSION_RELOADED, message: 'the extension was reloaded; reload the page' };
 const INTERRUPTED = { code: 'interrupted', message: 'the background closed the lookup' };
 
@@ -163,6 +198,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     announce();
   };
   const lookUp = (capture: Capture, anchor: Anchor, force: boolean, quota = false): void => {
+    // A lookup asked again from the card, whose focus it is, keeps the editor of the first one.
+    const from = writingOf(anchor);
+    if (from !== null || !popup.contains(deepActive())) writing = from;
     popup.hideBubble();
     deps.onLookup?.(anchor);
     const page = capture.page;
@@ -207,7 +245,18 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === EXTENSION_RELOADED) fail(RELOADED);
     throw error;
   });
+  /** The editor or field the open card's word came from (`writingOf`). */
+  let writing: Writing | null = null;
+  /** An Esc that closed the card gives the focus back to the editor its word came from, with the word still selected, unless the reader has gone on to
+   *  something else meanwhile: a click on the card's text takes the focus from the editor, and typing would then go nowhere. */
+  const giveBack = (to: Writing | null): void => {
+    if (to === null || !to.element.isConnected) return;
+    const active = deepActive();
+    if (active === to.element || (active !== null && active !== document.body && !popup.contains(active))) return;
+    to.restore();
+  };
   const closeCard = (): void => {
+    writing = null;
     const looked = card.isOpen() && shown !== null && shown.capture !== null;
     card.close();
     if (looked) deps.onCardClosed?.();
@@ -395,7 +444,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   // On the window and in the capture phase, so a page that stops these events on their way up (an editor, a drag library) does not keep the M dot away.
   window.addEventListener('mouseup', (event) => {
     // A right click, or a Ctrl click that opens the menu on a Mac, selects a word in some browsers: that word is for the menu, not for Meng.
-    if (!event.isTrusted || event.button !== 0 || event.ctrlKey || popup.contains(event.target)) return;
+    if (!event.isTrusted || event.button !== 0 || event.ctrlKey || popup.contains(event)) return;
     setTimeout(() => offer({ x: event.clientX, y: event.clientY }, event.detail), 0);
   }, true);
   window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) setTimeout(() => offer(), 0); }, true);
@@ -458,7 +507,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     // that closes none of them goes on to the page, which may close its lightbox with it. So the reader who closes a card can pick the
     // next word of the same image.
     if (event.key === 'Escape') {
+      const from = card.isOpen() ? writing : null;
       escaped = stage.escape() || (deps.images?.off() ?? false);
+      if (!card.isOpen()) giveBack(from);
       lightUp();
       if (escaped) {
         event.preventDefault();
@@ -480,7 +531,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   }, true);
   // A double click on a word of an image reads that image, as Alt+M would, then picks the word and offers the M dot, as a double click on the page's text does.
   window.addEventListener('dblclick', (event) => {
-    if (!event.isTrusted || event.button !== 0 || deps.images === undefined || popup.contains(event.target) || host?.contains(event.target) === true) return;
+    if (!event.isTrusted || event.button !== 0 || deps.images === undefined || popup.contains(event) || host?.contains(event) === true) return;
     const selection = document.getSelection();
     if (selection !== null && /\p{L}/u.test(selection.toString())) return;
     const image = deps.images.at(event.clientX, event.clientY);
@@ -502,7 +553,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) deps.images?.dragged(image);
   }, true);
   window.addEventListener('mousedown', (event) => {
-    if (!event.isTrusted || popup.contains(event.target) || host?.contains(event.target) === true) return;
+    if (!event.isTrusted || popup.contains(event) || host?.contains(event) === true) return;
     popup.hideBubble();
     if (card.isOpen()) closeCard();
     host?.close();
@@ -531,8 +582,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   };
   let checking = false;
   const quiet = (): boolean => offered !== null || (deps.busy?.() ?? false) || !stage.may('card');
-  const check = (target: EventTarget | null): void => {
-    const hit = hoverAt === null || prefs === null || popup.contains(target) ? null : marker.at(hoverAt.x, hoverAt.y);
+  const check = (onCard: boolean): void => {
+    const hit = hoverAt === null || prefs === null || onCard ? null : marker.at(hoverAt.x, hoverAt.y);
     pointed = (hit?.mark.lookupId ?? null) as Capture['id'] | null;
     lightUp();
     if (hoverAt === null || prefs === null || (shown !== null && shown.capture !== null)) {
@@ -540,7 +591,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopClosing();
       return;
     }
-    if (popup.contains(target)) {
+    if (onCard) {
       stopOpening();
       stopClosing();
       return;
@@ -609,10 +660,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     hoverAt = lastMove = { x: event.clientX, y: event.clientY };
     if (checking) return;
     checking = true;
-    const target = event.target;
+    const onCard = popup.contains(event);
     requestAnimationFrame(() => {
       checking = false;
-      check(target);
+      check(onCard);
     });
   }, { capture: true, passive: true });
   return Object.assign(channel, {
