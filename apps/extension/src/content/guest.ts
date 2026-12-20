@@ -176,7 +176,7 @@ export function guestHost(popup: Popup, elementFor: (token: string) => Promise<F
     },
     frame: (): number | null => guest?.frame ?? null,
     setPrefs: (locale: Parameters<Popup['setPrefs']>[0], pinned: Parameters<Popup['setPrefs']>[1]): void => popup.setPrefs(locale, pinned, 0),
-    contains: (target: EventTarget | null): boolean => popup.contains(target),
+    contains: (target: EventTarget | Event | null): boolean => popup.contains(target),
     /** A click elsewhere on the top page, Escape, or a card opening in another frame. */
     close: (): void => close(true),
   };
