@@ -1,19 +1,19 @@
-/** The Meng 2 palette by day. One look for every product surface: the extension pages, the content script and the webapp. `globals.css` holds the same
+/** The Meng 2 palette by day: a white-grey ground, as ReUI's (Đông chose it over the cream paper on 19/12/2026), with Meng's red, yellow and brown ink. One look for every product surface: the extension pages, the content script and the webapp. `globals.css` holds the same
  *  values under the same names. */
 export const MENG_COLORS = {
-  paper: '#f3eee6',
+  paper: '#f6f5f4',
   surface: '#ffffff',
-  cream: '#fdf4db',
-  creamLine: '#f0dfa8',
-  sunk: '#ece4d6',
-  sunkHover: '#e3d9c9',
-  sunkPress: '#d9cdba',
+  cream: '#f3f2f0',
+  creamLine: '#e0dfde',
+  sunk: '#ededeb',
+  sunkHover: '#e6e5e3',
+  sunkPress: '#dedddb',
   ink: '#1f0b05',
-  inkSoft: '#5c3a2a',
-  inkMuted: '#6f6154',
-  hair: '#e4dacb',
-  hairSoft: '#eee7dc',
-  fieldLine: '#958470',
+  inkSoft: '#4b413c',
+  inkMuted: '#656361',
+  hair: '#e7e6e4',
+  hairSoft: '#f0efed',
+  fieldLine: '#888785',
   red: '#e03523',
   redDeep: '#c62a1a',
   redPress: '#a3200f',
@@ -32,29 +32,29 @@ export const MENG_COLORS = {
   /** What is written on yellow: yellow is the same by day and by night, so this never turns light. */
   onYellow: '#1f0b05',
   /** A line that has to show more than a hairline: a dashed frame, the edge of a key. */
-  line: '#d8c9b0',
+  line: '#dbdad8',
   /** A band set into a sheet, a step below the surface. */
-  well: '#faf7f1',
+  well: '#fbfaf9',
   note: '#fff3c4',
   noteLine: '#f2d77a',
 } as const;
 
-/** The same names by night ("Đêm"), for Meng's pages in Chrome's frame when Chrome is dark: the side panel, the options, the quick lookup, the report. Warm
- *  like the paper, hue 55 in OKLCH with the lightness brought down, never Chrome's grey. Red and yellow as fills do not change; red as text turns light. */
+/** The same names by night ("Đêm"), for Meng's pages in Chrome's frame when Chrome is dark: the side panel, the options, the quick lookup, the report. White-grey
+ *  by day and charcoal by night, after ReUI (Đông, 19/12/2026), with a trace of warmth (chroma 0.003 in OKLCH) to sit with Meng's brown ink. Red and yellow as fills do not change; red as text turns light. */
 export const MENG_NIGHT: Record<keyof typeof MENG_COLORS, string> = {
-  paper: '#19130f',
-  surface: '#221b16',
-  cream: '#312517',
-  creamLine: '#4f3c24',
-  sunk: '#352c25',
-  sunkHover: '#40352e',
-  sunkPress: '#4c3f37',
+  paper: '#151413',
+  surface: '#1e1c1b',
+  cream: '#282726',
+  creamLine: '#41403e',
+  sunk: '#2f2e2c',
+  sunkHover: '#393736',
+  sunkPress: '#434241',
   ink: '#f0e8de',
-  inkSoft: '#ccbaaa',
-  inkMuted: '#a99888',
-  hair: '#3c322b',
-  hairSoft: '#312823',
-  fieldLine: '#8d7d6d',
+  inkSoft: '#c2bcb8',
+  inkMuted: '#9f9a96',
+  hair: '#353433',
+  hairSoft: '#2b2a29',
+  fieldLine: '#81807e',
   red: '#e03523',
   redDeep: '#c62a1a',
   /** By night the red of an error or of what deletes, as text. The pressed fill of the red button stays the day's `redPress`. */
@@ -71,8 +71,8 @@ export const MENG_NIGHT: Record<keyof typeof MENG_COLORS, string> = {
   redInk: '#fa8978',
   redLine: '#7d372d',
   onYellow: '#1f0b05',
-  line: '#5a4d42',
-  well: '#1e1713',
+  line: '#514f4e',
+  well: '#1a1817',
   note: '#3a2b11',
   noteLine: '#5f4920',
 };

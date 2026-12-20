@@ -26,7 +26,7 @@ export function HistoryScreen() {
   return (
     <section data-meng-screen="history" className="flex flex-col gap-6">
       <Lead title={t('web.history.title')} aside={(hasHidden || showHidden) && (
-        <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-soft">
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft">
           <Switch checked={showHidden} onCheckedChange={setShowHidden} data-meng-hidden-switch />
           {t('history.showHidden')}
         </label>
@@ -35,7 +35,7 @@ export function HistoryScreen() {
       </Lead>
       {byDay(lookups.items).map(({ key, at, items }) => (
         <div key={key} className="grid gap-2" data-meng-day={key}>
-          <h2 className="px-1 text-[13px] leading-5 font-bold text-ink-muted">{dayTitle(t, at)}</h2>
+          <h2 className="px-1 text-[13px] leading-5 font-medium text-ink-muted">{dayTitle(t, at)}</h2>
           <Sheet>
             {items.map((lookup) => (
               <LookupRow key={lookup.id} lookup={lookup} head="word" open={open === lookup.id}

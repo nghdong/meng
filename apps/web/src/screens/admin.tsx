@@ -11,6 +11,7 @@ import { useFail, usePaged, useWeb } from '../use.ts';
 import type { AdminView } from '../route.ts';
 import { hrefOf } from '../route.ts';
 import { AdminReports } from './admin-reports.tsx';
+import { SEGMENT } from '@meng/ui/lib/segment';
 
 const RANGES: Array<{ range: AdminRange; label: MessageKey }> = [
   { range: 'day', label: 'admin.range.day' }, { range: 'week', label: 'admin.range.week' }, { range: 'month', label: 'admin.range.month' },
@@ -26,13 +27,13 @@ export function AdminScreen({ view }: { view: AdminView }) {
   return (
     <section data-meng-screen="admin" data-meng-admin-tab={view.tab} className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
-        <h1 className="text-xl font-extrabold">{t('admin.title')}</h1>
+        <h1 className="text-xl font-semibold">{t('admin.title')}</h1>
         <nav className="flex gap-1" aria-label={t('admin.tabsLabel')}>
           {TABS.map(({ tab, label, icon: Icon }) => (
             <a
               key={tab} href={hrefOf(tab === 'numbers' ? { screen: 'admin', tab } : { screen: 'admin', tab, report: null })}
               aria-current={view.tab === tab ? 'page' : undefined} data-meng-admin-nav={tab}
-              className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-bold whitespace-nowrap text-ink-soft transition-colors pointer-coarse:h-11 hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink"
+              className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors pointer-coarse:h-11 hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink"
             >
               <Icon className="size-4" aria-hidden />{t(label)}
             </a>
@@ -102,11 +103,11 @@ function Numbers() {
 function Segmented({ value, onChange }: { value: AdminRange; onChange: (range: AdminRange) => void }) {
   const t = useT();
   return (
-    <div role="radiogroup" aria-label={t('admin.rangeLabel')} className="inline-flex rounded-lg bg-sunk p-0.5" data-meng-range={value}>
+    <div role="radiogroup" aria-label={t('admin.rangeLabel')} className={`${SEGMENT.group} w-fit`} data-meng-range={value}>
       {RANGES.map(({ range, label }) => (
         <button
           key={range} type="button" role="radio" aria-checked={value === range} onClick={() => onChange(range)} data-meng-range-option={range}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${value === range ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(31,11,5,0.08)]' : 'text-ink-soft hover:text-ink'}`}
+          className={SEGMENT.item}
         >
           {t(label)}
         </button>
@@ -142,9 +143,9 @@ function Tiles({ overview }: { overview: AdminOverview }) {
 
 function Tile({ label, value, detail, name, children }: { label: string; value: string; detail: string; name: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1 rounded-lg border border-hair bg-surface p-3" data-meng-tile={name}>
+    <div className="flex flex-col gap-1 rounded-xl border border-hair bg-surface shadow-xs p-3" data-meng-tile={name}>
       <span className="text-xs font-medium text-ink-soft">{label}</span>
-      <span className="text-2xl font-extrabold tabular-nums leading-tight">{value}</span>
+      <span className="text-2xl font-semibold tabular-nums leading-tight">{value}</span>
       {children}
       <span className="text-xs text-ink-muted">{detail}</span>
     </div>
@@ -173,9 +174,9 @@ function Chart({ overview }: { overview: AdminOverview }) {
   const label = (bucket: AdminBucket) => (range === 'day' ? hourText(t, bucket.start) : dayShort(t, bucket.start));
   const tipAt = hovered === null ? null : buckets[hovered];
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-hair bg-surface p-4" data-meng-chart={range}>
+    <div className="flex flex-col gap-3 rounded-xl border border-hair bg-surface shadow-xs p-4" data-meng-chart={range}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-bold">{t(range === 'day' ? 'admin.chart.hours' : 'admin.chart.days')}</h2>
+        <h2 className="font-medium">{t(range === 'day' ? 'admin.chart.hours' : 'admin.chart.days')}</h2>
         <div className="flex items-center gap-4 text-xs text-ink-soft">
           <span className="flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${USERS}`} />{t('admin.legend.users')}</span>
           <span className="flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${GUESTS}`} />{t('admin.legend.guests')}</span>
@@ -240,7 +241,7 @@ function Tip({ overview, bucket }: { overview: AdminOverview; bucket: AdminBucke
   const n = useNumber();
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="font-bold text-ink">{whenText(t, overview.range, bucket.start)}</span>
+      <span className="font-medium text-ink">{whenText(t, overview.range, bucket.start)}</span>
       <span className="flex items-center gap-1.5"><span className={`size-2 rounded-sm ${USERS}`} />{t('admin.tip.users', { lookups: n(bucket.lookups.users), people: n(bucket.people.users) })}</span>
       <span className="flex items-center gap-1.5"><span className={`size-2 rounded-sm ${GUESTS}`} />{t('admin.tip.guests', { lookups: n(bucket.lookups.guests), people: n(bucket.people.guests) })}</span>
       {bucket.guestsOwnKey > 0 && <span className="pl-3.5 text-ink-soft">{t('admin.tip.ownKey', { lookups: n(bucket.guestsOwnKey) })}</span>}
@@ -255,9 +256,9 @@ function People({ list, overview }: { list: ReturnType<typeof usePaged<AdminUser
   const n = useNumber();
   const top = Math.max(1, ...list.items.flatMap((item) => item.series));
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-hair bg-surface p-4" data-meng-people>
+    <div className="flex flex-col gap-3 rounded-xl border border-hair bg-surface shadow-xs p-4" data-meng-people>
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="font-bold">{t('admin.users.title')}</h2>
+        <h2 className="font-medium">{t('admin.users.title')}</h2>
         {overview !== null && <span className="text-xs text-ink-muted">{t('admin.users.count', { count: n(overview.accounts.total) })}</span>}
       </div>
       {list.items.length > 0 && (
@@ -303,7 +304,7 @@ function PersonRow({ person, overview, top }: { person: AdminUser; overview: Adm
         </div>
       </td>
       <td className="px-2 py-2.5 text-right tabular-nums">
-        <div className="font-bold">{n(person.lookups)}</div>
+        <div className="font-medium">{n(person.lookups)}</div>
         {person.ownKey > 0 && <div className="text-xs text-ink-muted">{t('admin.user.ownKey', { count: n(person.ownKey) })}</div>}
       </td>
       <td className="px-2 py-2.5">{overview !== null && <Spark series={person.series} overview={overview} top={top} />}</td>
