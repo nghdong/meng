@@ -52,7 +52,7 @@ export function WordsScreen() {
           <div role="radiogroup" aria-label={t('words.sort')} className={SEGMENT.group} data-meng-sort={sort}>
             {SORTS.map(([value, label]) => (
               <button key={value} type="button" role="radio" aria-checked={sort === value} onClick={() => setSort(value)} data-meng-sort-option={value}
-                className={SEGMENT.item}>
+                className={SEGMENT.fieldItem}>
                 {t(label)}
               </button>
             ))}

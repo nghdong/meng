@@ -330,21 +330,29 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     const boxes = [box, grip.host, tools.host, vietnamese.host].map((one) => one.getBoundingClientRect()).filter((one) => one.width > 0 && one.height > 0);
     return { left: Math.min(...boxes.map((one) => one.left)), right: Math.max(...boxes.map((one) => one.right)), top: Math.min(...boxes.map((one) => one.top)) };
   };
-  /** Draws the subtitle at its offset, kept with all that goes with it inside the picture and left of an open panel, above the player's controls and never
-   *  lower than its own place. Called again whenever the subtitle or the player changes size, so a longer sentence never runs out of the picture. */
-  const place = (): void => {
+  /** What `place` reads from the page: the player, where the subtitle's whole box would stand at its own place, and the right edge of its room. */
+  type Room = { frame: DOMRect; home: { left: number; right: number; top: number } | null; right: number };
+  const roomNow = (): Room | null => {
     const frame = player.getBoundingClientRect();
-    if (frame.width === 0 || frame.height === 0) return;
+    if (frame.width === 0 || frame.height === 0) return null;
+    if (box.hidden) return { frame, home: null, right: frame.width };
+    // Where it would stand at its own place, from where it stands now: the translate read is the one drawn, midway through its transition too.
+    const [nowX = 0, nowY = 0] = getComputedStyle(box).translate.split(' ').map((one) => Number.parseFloat(one) || 0);
+    const now = whole();
+    const home = { left: now.left - nowX - frame.left, right: now.right - nowX - frame.left, top: now.top - nowY - frame.top };
+    return { frame, home, right: Math.min(frame.width, panelLeft() ?? frame.width) - EDGE };
+  };
+  /** Draws the subtitle at its offset, kept with all that goes with it inside the picture and left of an open panel, above the player's controls and never
+   *  lower than its own place. Called again whenever the subtitle or the player changes size, so a longer sentence never runs out of the picture. A drag
+   *  passes the room it measured when it began, so a move of the pointer reads nothing from YouTube's heavy page. */
+  const place = (room = roomNow()): void => {
+    if (room === null) return;
+    const { frame, home } = room;
     let x = (offset.x / 100) * frame.width;
     let y = (offset.y / 100) * frame.height;
-    if (!box.hidden) {
-      // Where it would stand at its own place, from where it stands now: the translate read is the one drawn, midway through its transition too.
-      const [nowX = 0, nowY = 0] = getComputedStyle(box).translate.split(' ').map((one) => Number.parseFloat(one) || 0);
-      const now = whole();
-      const home = { left: now.left - nowX - frame.left, right: now.right - nowX - frame.left, top: now.top - nowY - frame.top };
-      const right = Math.min(frame.width, panelLeft() ?? frame.width) - EDGE;
+    if (home !== null) {
       // Too wide for the room, it keeps to the left edge.
-      x = Math.max(Math.min(x, right - home.right), EDGE - home.left);
+      x = Math.max(Math.min(x, room.right - home.right), EDGE - home.left);
       y = Math.min(Math.max(y, EDGE - home.top), 0);
     }
     if (Math.abs(x - drawn.x) < 0.5 && Math.abs(y - drawn.y) < 0.5) return;
@@ -354,8 +362,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     if (surface.cardOpen()) surface.moved();
   };
   /** Where it stands, in % of the player: a drag or a key starts from what the reader sees. */
-  const standing = (): { x: number; y: number } => {
-    const { width, height } = player.getBoundingClientRect();
+  const standing = (frame: DOMRect = player.getBoundingClientRect()): { x: number; y: number } => {
+    const { width, height } = frame;
     return width === 0 || height === 0 ? { ...offset } : { x: (drawn.x / width) * 100, y: (drawn.y / height) * 100 };
   };
   const moveTo = (x: number, y: number): void => {
@@ -365,15 +373,23 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   /** The drag itself is in `video-panel.js`, loaded once the pointer reaches the grip, so a video that is only watched never pays for it. `pressed` is the
    *  pointer of a press on the grip until its drag ends. */
   let pressed: number | null = null;
+  let dragRoom: Room | null = null;
   const subtitleDrag: SubtitleDrag = {
-    player, box, signal, standing,
+    box, signal,
+    begin: () => {
+      dragRoom = roomNow();
+      return dragRoom === null ? null : { ...standing(dragRoom.frame), width: dragRoom.frame.width, height: dragRoom.frame.height };
+    },
     move: (x, y) => {
       offset.x = x;
       offset.y = y;
-      place();
+      place(dragRoom ?? undefined);
     },
     drop: () => moveTo(offset.x, offset.y),
-    done: () => { pressed = null; },
+    done: () => {
+      pressed = null;
+      dragRoom = null;
+    },
   };
   grip.host.addEventListener('pointerenter', () => { void panelModule().catch(() => {}); }, { signal });
   gripButton.addEventListener('pointerdown', (event) => {
@@ -389,8 +405,12 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     if (step === undefined && event.key !== 'Home') return;
     event.preventDefault();
     const from = standing();
+    // A key moves it at once: a held arrow repeats faster than the slide, which would trail behind the hand.
+    box.style.transition = 'none';
     if (step === undefined) moveTo(0, 0);
     else moveTo(from.x + step[0]!, from.y + step[1]!);
+    void getComputedStyle(box).translate;
+    box.style.transition = '';
   });
   // A press on the grip is not a lookup, nor the player's play or pause.
   for (const type of ['click', 'dblclick', 'mousedown', 'keydown']) grip.host.addEventListener(type, (event) => { if (type !== 'keydown' || (event as KeyboardEvent).key !== 'Escape') event.stopPropagation(); });

@@ -684,7 +684,7 @@ function Segmented<T extends string>({ label, value, options, onPick, hook, disa
     <div role="radiogroup" aria-label={label} aria-disabled={disabled} className="flex shrink-0 gap-0.5 rounded-lg bg-sunk p-[3px]">
       {options.map(([one, name]) => (
         <button key={one} type="button" role="radio" aria-checked={value === one} disabled={disabled} onClick={() => onPick(one)} {...{ [`data-meng-${hook}`]: one }}
-          className="min-h-[26px] rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap text-ink-soft outline-none pointer-coarse:min-h-10 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-raised aria-checked:text-ink aria-checked:shadow-xs disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:text-ink-muted disabled:aria-checked:bg-sunk-press disabled:aria-checked:text-ink-muted disabled:aria-checked:shadow-none">
+          className="min-h-[26px] rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap text-ink-soft outline-none pointer-coarse:min-h-11 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-raised aria-checked:text-ink aria-checked:shadow-xs disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:text-ink-muted disabled:aria-checked:bg-sunk-press disabled:aria-checked:text-ink-muted disabled:aria-checked:shadow-none">
           {name}
         </button>
       ))}

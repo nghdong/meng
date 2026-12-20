@@ -75,7 +75,8 @@ function Numbers() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-sm text-ink-soft">
           {t('admin.subtitle')}
-          {shown !== null && <> · {t('admin.updated', { time: clock(t, shown.now) })}</>}
+          {/* Held in place, empty, while the numbers load, so the line does not wrap later and push the page down. */}
+          <span className={shown === null ? 'invisible' : undefined}> · {t('admin.updated', { time: clock(t, shown?.now ?? (Date.now() as Timestamp)) })}</span>
         </p>
         <div className="flex items-center gap-2">
           <Segmented value={range} onChange={setRange} />
@@ -85,11 +86,11 @@ function Numbers() {
         </div>
       </div>
       {error !== null && <ErrorNote code={error} />}
-      {shown === null && error === null && <div className="flex justify-center p-8"><Spinner /></div>}
-      {shown !== null && (
+      {/* While the numbers load, the tiles and the chart stand empty at their size, so the table of people does not jump down when they land. */}
+      {(shown !== null || error === null) && (
         <>
           <Tiles overview={shown} />
-          <Chart overview={shown} />
+          <Chart overview={shown} range={range} />
         </>
       )}
       <People list={people} overview={shown} />
@@ -116,9 +117,20 @@ function Segmented({ value, onChange }: { value: AdminRange; onChange: (range: A
   );
 }
 
-function Tiles({ overview }: { overview: AdminOverview }) {
+const TILE_NAMES = ['people', 'lookups', 'seen', 'cost', 'budget', 'accounts'] as const;
+
+function Tiles({ overview }: { overview: AdminOverview | null }) {
   const t = useT();
   const n = useNumber();
+  if (overview === null) {
+    return (
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6" data-meng-tiles="loading" aria-busy>
+        {TILE_NAMES.map((name) => (
+          <Tile key={name} label={'\u00a0'} value={'\u00a0'} detail={'\u00a0'} name={name}>{name === 'budget' && <Meter used={0} limit={1} />}</Tile>
+        ))}
+      </div>
+    );
+  }
   const { totals, seenToday, budget, accounts } = overview;
   const lookups = totals.lookups.users + totals.lookups.guests + totals.guestsOwnKey;
   return (
@@ -162,26 +174,27 @@ function Meter({ used, limit }: { used: number; limit: number }) {
   );
 }
 
-function Chart({ overview }: { overview: AdminOverview }) {
+function Chart({ overview, range }: { overview: AdminOverview | null; range: AdminRange }) {
   const t = useT();
   const n = useNumber();
   const [hovered, setHovered] = useState<number | null>(null);
-  const { buckets, range } = overview;
+  const buckets = overview?.buckets ?? [];
   const totalOf = (bucket: AdminBucket) => bucket.lookups.users + bucket.lookups.guests + bucket.guestsOwnKey;
   const top = niceTop(Math.max(0, ...buckets.map(totalOf)));
-  const empty = buckets.every((bucket) => totalOf(bucket) === 0);
+  const empty = overview !== null && buckets.every((bucket) => totalOf(bucket) === 0);
   const every = range === 'day' ? 3 : range === 'week' ? 1 : 5;
   const label = (bucket: AdminBucket) => (range === 'day' ? hourText(t, bucket.start) : dayShort(t, bucket.start));
   const tipAt = hovered === null ? null : buckets[hovered];
+  if (overview === null) {
+    return (
+      <ChartFrame range={range}>
+        <div className="flex h-44 items-center justify-center" data-meng-chart-wait><Spinner /></div>
+        <div className="h-4" aria-hidden />
+      </ChartFrame>
+    );
+  }
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-hair bg-surface shadow-xs p-4" data-meng-chart={range}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">{t(range === 'day' ? 'admin.chart.hours' : 'admin.chart.days')}</h2>
-        <div className="flex items-center gap-4 text-xs text-ink-soft">
-          <span className="flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${USERS}`} />{t('admin.legend.users')}</span>
-          <span className="flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${GUESTS}`} />{t('admin.legend.guests')}</span>
-        </div>
-      </div>
+    <ChartFrame range={range}>
       <div className="relative flex gap-2">
         <div className="flex h-44 w-8 flex-col justify-between text-right text-[11px] tabular-nums text-ink-muted" aria-hidden>
           <span>{n(top)}</span><span>{n(top / 2)}</span><span>0</span>
@@ -232,6 +245,23 @@ function Chart({ overview }: { overview: AdminOverview }) {
           );
         })}
       </div>
+    </ChartFrame>
+  );
+}
+
+/** The white card of the chart with its title and legend, the same while the numbers load. */
+function ChartFrame({ range, children }: { range: AdminRange; children: ReactNode }) {
+  const t = useT();
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-hair bg-surface shadow-xs p-4" data-meng-chart={range}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium">{t(range === 'day' ? 'admin.chart.hours' : 'admin.chart.days')}</h2>
+        <div className="flex items-center gap-4 text-xs text-ink-soft">
+          <span className="flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${USERS}`} />{t('admin.legend.users')}</span>
+          <span className="flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${GUESTS}`} />{t('admin.legend.guests')}</span>
+        </div>
+      </div>
+      {children}
     </div>
   );
 }

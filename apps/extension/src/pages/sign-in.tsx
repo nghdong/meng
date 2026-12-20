@@ -157,8 +157,10 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
     );
   }
   if (state.kind === 'done') {
+    // In the options card the welcome is one row of the card, under it the line above the free lookups: no box of its own inside the card (Đông, 20/12/2026).
     return (
-      <section role="status" className={`${frame} meng-rise flex-col items-center border border-cream-line bg-cream text-center ${hero ? 'sm:flex-row sm:text-left' : ''}`} data-meng-sign-in-state="done">
+      <section role="status" className={hero ? 'meng-sign-in meng-rise flex items-center gap-5 max-sm:flex-col max-sm:items-start'
+        : `${frame} meng-rise flex-col items-center border border-cream-line bg-cream text-center`} data-meng-sign-in-state="done">
         <Mascot pose="cheer" size={hero ? 96 : 88} />
         <div className="min-w-0 flex-1">
           <h2 className={`font-semibold ${title}`}>{t('signIn.doneTitle')}</h2>
@@ -167,8 +169,8 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
             state.kept !== undefined ? t('signIn.doneKept', { kept: state.kept }) : state.brought > 0 ? t('signIn.doneBrought', { n: state.brought }) : t('signIn.doneBroughtNone'),
             extra,
           ].filter((part) => part !== null).join(' ')}</p>
-          <div className={`mt-2.5 flex gap-2 ${hero ? 'justify-center sm:justify-start' : 'justify-center'}`}>
-            {library !== null && <Button size="sm" variant="secondary" className={white} render={<a href={`${library}/`} target="_blank" rel="noopener" />} nativeButton={false}>{t('signIn.openLibrary')}</Button>}
+          <div className={`mt-2.5 flex gap-2 ${hero ? 'justify-start' : 'justify-center'}`}>
+            {library !== null && <Button size="sm" variant="secondary" className={hero ? undefined : white} render={<a href={`${library}/`} target="_blank" rel="noopener" />} nativeButton={false}>{t('signIn.openLibrary')}</Button>}
             <Button size="sm" variant="ghost" onClick={onDismiss}>{t('signIn.close')}</Button>
           </div>
         </div>

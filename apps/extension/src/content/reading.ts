@@ -113,9 +113,9 @@ button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .ring.rest { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.92), 0 0 0 2px rgba(20, 20, 22, 0.3), 0 0 0 rgba(20, 20, 22, 0); }
 .tab, .label { position: fixed; translate: -100% 0; display: flex; flex-direction: row-reverse; align-items: center; height: ${TAB}px; border: 1px solid var(--line);
   border-radius: ${PAGE_STYLE.controlRadius}; background: var(--bg); box-shadow: var(--shadow); color: var(--fg);
-  backdrop-filter: var(--backdrop); font: 500 13px/1 ${PAGE_STYLE.font}; white-space: nowrap; animation: meng-in 180ms ease-out; }
+  backdrop-filter: var(--backdrop); font: 550 13px/1 ${PAGE_STYLE.font}; white-space: nowrap; animation: meng-in 180ms ease-out; }
 .tab { gap: 8px; padding: 0 5px 0 10px; }
-.label { gap: 7px; padding: 0 9px 0 11px; font-weight: 550; transition: background-color 160ms ease-out; }
+.label { gap: 7px; padding: 0 9px 0 11px; transition: background-color 160ms ease-out, scale 160ms ease-out; }
 .label:hover { background: var(--hover); }
 .tab.min, .label.min, .label.min:hover { width: ${TAB}px; padding: 0; gap: 0; justify-content: center; border-color: transparent; background: none; box-shadow: none; }
 .tab.min > :not(.m), .label.min > :not(.dot) { display: none; }
@@ -124,10 +124,11 @@ button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .tab.min .m { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); }
 .tab.busy .m { animation: meng-busy 1s ease-in-out infinite; }
 .tab b { font-weight: 650; }
-.tab .mu { color: var(--faint); font-weight: 500; }
+.tab .mu { color: var(--faint); }
 .x { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--muted);
-  font: 550 12px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
+  font: 550 12px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out, scale 160ms ease-out; }
 .x:hover { background: var(--muted-hover); }
+.label:active, .x:active, .chip button:active { scale: .97; }
 .kc { padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font: 550 10px/13px ${PAGE_STYLE.font}; }
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(20, 20, 22, 0.12); }
 .label.min .dot { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); animation: meng-pulse 1.1s ease-out 2; }
@@ -136,7 +137,7 @@ button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .chip b { display: block; font-weight: 650; }
 .chip span { color: var(--soft); }
 .chip button { display: inline-flex; align-items: center; height: 28px; margin-top: 8px; padding: 0 11px; border-radius: ${PAGE_STYLE.controlRadius}; background: var(--muted);
-  font: 550 13px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
+  font: 550 13px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out, scale 160ms ease-out; }
 .chip button:hover { background: var(--muted-hover); }
 .ack { position: fixed; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff;
   pointer-events: none; animation: meng-ackout 800ms ease-out forwards; }
