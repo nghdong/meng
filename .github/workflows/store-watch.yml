@@ -1,0 +1,61 @@
+# Every 30 minutes, ask the Chrome Web Store where the extension stands, with a read-only token. When a version changes
+# state, rewrite the first line of its ext-v<version> release (in review, approved and staged, live since … for N% of
+# users, rejected, replaced by …), mark the newest one latest once it is live, and comment on the open PRs labelled
+# wait-for-store, which is how the work waiting for the store hears about it. An answer that changes nothing writes nothing.
+name: store watch
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only print what would change'
+        type: boolean
+        default: false
+
+concurrency:
+  group: store-watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only this environment may act as meng-cws (deploy/gcp/setup-ci.sh). No deployment record: this is not a deploy,
+    # and one every 30 minutes would bury the real ones.
+    environment:
+      name: chrome-web-store
+      deployment: false
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: auth
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CWS_SA }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore.readonly
+      - name: Ask the Chrome Web Store
+        env:
+          CWS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID || 'akgeekfdaeghhjnjcdbfoggoomdbhnkh' }}
+        run: deploy/chrome-web-store/status.sh > "$RUNNER_TEMP/status.json"
+      - name: Mark the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: bun tools/release.ts store --status "$RUNNER_TEMP/status.json" $DRY_RUN

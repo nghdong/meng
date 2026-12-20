@@ -64,6 +64,18 @@ From a laptop signed in to Docker Hub, `deploy/gcp/release.sh` checks, tests and
 
 The image on Docker Hub is public, so it holds no secret: they reach the container only through `/run/meng`. Build in GitHub or on the laptop, not on the VM: the e2-micro has 1 GB of memory.
 
+### After the store approves
+
+The **store watch** workflow (`.github/workflows/store-watch.yml`) asks the Chrome Web Store every 30 minutes where the extension stands, with [`status.sh`](../chrome-web-store/status.sh) and a read-only token of `meng-cws`, and writes only when something changed:
+
+- The first line of each `ext-v<version>` release says what the store says now: `in review since …`, `approved and staged since …` (publish it in the dashboard), `live since … for N% of users`, `rejected on …` (the reason is only in the store's email and the dashboard), `replaced by <version> on …`. The time is when the watch first saw that state, so it can be up to 30 minutes late (GitHub may delay a scheduled run further). Run the workflow by hand to look now, with "dry run" to only print.
+- When the newest extension goes live, its release becomes the latest of the repository, until the next server release takes that back.
+- When the newest extension changes state (not when it enters review), it comments on every open PR labelled `wait-for-store`. Label the PR that launches what waits for the store, such as a landing page about the new version, when the extension is submitted. A comment only says to look: read the release again before acting on it.
+
+What follows a live extension, in order: merge the launch PRs that were reviewed (the landing deploys from main by itself), check the landing and the version the store shows, then the server steps that wait for the new extension, if the release needs them: a server release or redeploy, turning on the lookup cap ([below](#turn-on-the-lookup-cap)), and, at least 3 days after it went live and only after a breaking change, raising `MENG_MIN_EXTENSION` on the VM. Đông approves those server steps once, with the extension release itself; a step that was not named then still asks.
+
+GitHub turns off a scheduled workflow after 60 days without a commit in a public repository: if the watch stops, turn it on again in the Actions tab.
+
 ### When a deploy breaks
 
 If the previous image fails too, most likely because the new one ran a migration, the job fails with `broken` and the name of the backup taken in step 4. The server is down. There are two ways out:
