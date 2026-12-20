@@ -2,6 +2,7 @@ import type { Capture, LookupId, PageKey } from '@meng/domain';
 import { LIMITS } from '@meng/domain';
 import type { Locale, MessageKey } from '@meng/ui/i18n';
 import { altShortcut, translator } from '@meng/ui/i18n';
+import type { PageStyle } from '@meng/ui/themes';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, OcrBox, OcrLayers, OcrTarget, OcrText } from '../protocol.ts';
 import { OCR_TARGETS } from '../protocol.ts';
@@ -17,6 +18,7 @@ import type { Seen } from './partial.ts';
 import { fragmentsOnly, joined, mergeRead, partial, seenOf, unseen } from './partial.ts';
 import { createReadingUi } from './reading.ts';
 import { stageOf } from './stage.ts';
+import { styleBehind } from './tone.ts';
 
 /** The text Meng read in images, laid over each image as invisible text the reader selects like any other: a double click or a drag, the M dot, the card.
  *  Built as its own file (`layers.js`), which `content.js` loads only on the first Alt+M on an image, or on a page that has a lookup made in an image.
@@ -400,10 +402,12 @@ export function createLayers(host: LayerHost): Layers {
     holder.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483647; display: block;';
     const shadow = holder.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(`.t { position: fixed; z-index: 2147483647; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; max-width: min(520px, calc(100vw - 32px));
-      padding: 10px 14px; border: 1px solid ${PAGE_STYLE.border}; border-radius: ${PAGE_STYLE.radius}; background: ${PAGE_STYLE.background}; color: ${PAGE_STYLE.foreground};
-      font: 14px/20px ${PAGE_STYLE.font}; box-shadow: ${PAGE_STYLE.shadow}; pointer-events: none; }
-      .t[hidden] { display: none; }`);
+    const sheetOf = (style: PageStyle): string => `.t { position: fixed; z-index: 2147483647; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; max-width: min(520px, calc(100vw - 32px));
+      padding: 10px 14px; border: 1px solid ${style.border}; border-radius: ${style.radius}; background: ${style.background}; color: ${style.foreground};
+      font: 14px/20px ${style.font}; box-shadow: ${style.shadow}; pointer-events: none; }
+      .t[hidden] { display: none; }`;
+    let worn: PageStyle = PAGE_STYLE;
+    sheet.replaceSync(sheetOf(worn));
     shadow.adoptedStyleSheets = [sheet];
     const box = document.createElement('div');
     box.className = 't';
@@ -425,6 +429,12 @@ export function createLayers(host: LayerHost): Layers {
         mount(holder, null);
         box.textContent = t(key, count === undefined ? {} : { count });
         box.hidden = false;
+        // A notice on a dark page is dark, like the card.
+        const style = styleBehind(box.getBoundingClientRect(), null);
+        if (style !== worn) {
+          worn = style;
+          sheet.replaceSync(sheetOf(worn));
+        }
         if (timer !== null) clearTimeout(timer);
         timer = ms === undefined ? null : setTimeout(off, ms);
       },

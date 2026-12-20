@@ -348,7 +348,7 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
                 {tokens.map((token) => (!token.word ? <Fragment key={token.start}>{token.text}</Fragment> : (
                   <button key={token.start} type="button" data-meng-quick-token={token.text} aria-pressed={word?.token?.start === token.start}
                     className={cn('cursor-pointer rounded-[4px] outline-none hover:bg-cream focus-visible:bg-cream focus-visible:outline-2 focus-visible:outline-ink',
-                      word?.token?.start === token.start && 'bg-yellow/55 hover:bg-yellow/55')}
+                      word?.token?.start === token.start && 'bg-pick text-on-pick hover:bg-pick')}
                     onClick={() => pick(token)}>{token.text}</button>
                 )))}
               </p>
@@ -460,7 +460,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
       {view.backup !== null && (
         <p className="flex flex-wrap items-center gap-x-1.5 pt-1 text-xs text-ink-muted" data-meng-backup>
           <KeyRound className="size-3.5 flex-none text-amber" aria-hidden />{t(view.backup.from === view.backup.to ? 'popup.fallbackSame' : 'popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })}
-          <button type="button" className="font-bold text-red-deep underline underline-offset-2" onClick={() => onAct('open_keys')}>{t('popup.fixKey')}</button>
+          <button type="button" className="font-bold text-red-ink underline underline-offset-2" onClick={() => onAct('open_keys')}>{t('popup.fixKey')}</button>
         </p>
       )}
       {view.wait !== null && (
@@ -490,7 +490,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
       {view.footer === 'nothing' && <p className="pt-2 text-[13px] text-ink-soft">{t('popup.nothing')}</p>}
       {view.footer === 'noAnswer' && (
         <p className="pt-2 text-[13px] text-ink-soft">{t('popup.noAnswer')}{' '}
-          <button type="button" className="font-bold text-red-deep underline underline-offset-2" onClick={() => onAct('again')}>{t('popup.again')}</button></p>
+          <button type="button" className="font-bold text-red-ink underline underline-offset-2" onClick={() => onAct('again')}>{t('popup.again')}</button></p>
       )}
       {signing === 'done' && model.state === 'loading' ? (
         <div className="mt-2.5 flex items-start gap-2 rounded-lg bg-jade-soft px-2.5 py-2 text-[13px] leading-[18px] font-semibold text-jade" role="status" data-meng-sign-in="done"><Check className="mt-px flex-none" aria-hidden />{t('popup.signedIn')}</div>
@@ -506,7 +506,7 @@ function NoticeBox({ t, notice, onAct }: { t: Translate; notice: Notice; onAct(a
   return (
     <div className={cn('mt-2.5 grid gap-2 rounded-lg px-2.5 pt-2 pb-2.5 text-[13px] leading-[18px]', notice.kind === 'limit' ? 'bg-cream' : 'bg-red-soft')} role="status" data-meng-notice={notice.kind}>
       <div className="flex items-start gap-2">
-        {notice.kind === 'limit' ? <Hourglass className="mt-px flex-none" aria-hidden /> : <TriangleAlert className="mt-px flex-none text-[#b42318]" aria-hidden />}
+        {notice.kind === 'limit' ? <Hourglass className="mt-px flex-none" aria-hidden /> : <TriangleAlert className="mt-px flex-none text-red-press" aria-hidden />}
         <span>{t(notice.text, notice.vars)}</span>
       </div>
       {notice.buttons.length > 0 && (

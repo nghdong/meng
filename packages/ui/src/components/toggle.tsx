@@ -10,7 +10,7 @@ const toggleVariants = cva(
     variants: {
       variant: {
         default: "bg-transparent aria-pressed:bg-muted data-[state=on]:bg-muted",
-        outline: "bg-secondary hover:bg-sunk-hover aria-pressed:bg-card aria-pressed:ring-1 aria-pressed:ring-border data-[state=on]:bg-card",
+        outline: "bg-secondary hover:bg-sunk-hover aria-pressed:bg-raised aria-pressed:ring-1 aria-pressed:ring-border data-[state=on]:bg-raised",
       },
       size: {
         default:

@@ -111,7 +111,7 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
   const title = hero ? 'text-xl leading-[26px]' : 'text-base leading-[22px]';
   const frame = `meng-sign-in flex gap-3 rounded-xl px-4 py-4 ${hero ? 'gap-[18px] px-5 py-5' : ''}`;
   const beside = hero ? 'items-center' : 'items-start';
-  const white = 'bg-surface hover:bg-[#fff7f4]';
+  const white = 'bg-surface hover:bg-surface-hover';
 
   if (state.kind === 'confirm') {
     return (
@@ -142,7 +142,7 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
             {(['signIn.stepOpen', 'signIn.stepPick', 'signIn.stepBring'] as const).map((key, index) => (
               <li key={key} className={`flex items-center gap-2.5 ${index < at ? 'text-jade' : index > at ? 'text-ink-muted' : ''}`} data-meng-sign-in-step={index < at ? 'done' : index === at ? 'now' : 'later'}>
                 {index < at ? <span className="meng-pop grid size-5 place-items-center rounded-full bg-jade-soft"><Check className="size-3" aria-hidden /></span>
-                  : index === at ? <span className="grid size-5 place-items-center rounded-full bg-yellow"><span className="meng-dots scale-[.6]" aria-hidden><i /><i /><i /></span></span>
+                  : index === at ? <span className="grid size-5 place-items-center rounded-full bg-yellow [&_i]:bg-on-yellow"><span className="meng-dots scale-[.6]" aria-hidden><i /><i /><i /></span></span>
                   : <span className="size-5 rounded-full border border-line" />}
                 {t(key)}
                 {index === 2 && at === 2 && state.brought > 0 && <BringCount t={t} total={state.brought} />}

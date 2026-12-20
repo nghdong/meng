@@ -1,4 +1,5 @@
-/** The Meng 2 palette, light only. One look for every product surface: the extension pages, the content script and the webapp. */
+/** The Meng 2 palette by day. One look for every product surface: the extension pages, the content script and the webapp. `globals.css` holds the same
+ *  values under the same names. */
 export const MENG_COLORS = {
   paper: '#f3eee6',
   surface: '#ffffff',
@@ -23,8 +24,58 @@ export const MENG_COLORS = {
   jade: '#1d6b55',
   jadeSoft: '#d9eedf',
   night: '#2e1309',
+  onNight: '#ffffff',
   bronze: '#9a5b12',
+  /** Red as text or an icon on a surface. As a fill (`redDeep`, `redPress`) red is the same by day and by night, with white on it. */
+  redInk: '#c62a1a',
+  redLine: '#efb7a8',
+  /** What is written on yellow: yellow is the same by day and by night, so this never turns light. */
+  onYellow: '#1f0b05',
+  /** A line that has to show more than a hairline: a dashed frame, the edge of a key. */
+  line: '#d8c9b0',
+  /** A band set into a sheet, a step below the surface. */
+  well: '#faf7f1',
+  note: '#fff3c4',
+  noteLine: '#f2d77a',
 } as const;
+
+/** The same names by night ("Đêm"), for Meng's pages in Chrome's frame when Chrome is dark: the side panel, the options, the quick lookup, the report. Warm
+ *  like the paper, hue 55 in OKLCH with the lightness brought down, never Chrome's grey. Red and yellow as fills do not change; red as text turns light. */
+export const MENG_NIGHT: Record<keyof typeof MENG_COLORS, string> = {
+  paper: '#19130f',
+  surface: '#221b16',
+  cream: '#312517',
+  creamLine: '#4f3c24',
+  sunk: '#352c25',
+  sunkHover: '#40352e',
+  sunkPress: '#4c3f37',
+  ink: '#f0e8de',
+  inkSoft: '#ccbaaa',
+  inkMuted: '#a99888',
+  hair: '#3c322b',
+  hairSoft: '#312823',
+  fieldLine: '#8d7d6d',
+  red: '#e03523',
+  redDeep: '#c62a1a',
+  /** By night the red of an error or of what deletes, as text. The pressed fill of the red button stays the day's `redPress`. */
+  redPress: '#fa8978',
+  redSoft: '#461d17',
+  onRed: '#ffffff',
+  yellow: '#ffd23f',
+  amber: '#f0a820',
+  jade: '#84d1af',
+  jadeSoft: '#193429',
+  night: '#ebe3d8',
+  onNight: '#1f0b05',
+  bronze: '#e3ac64',
+  redInk: '#fa8978',
+  redLine: '#7d372d',
+  onYellow: '#1f0b05',
+  line: '#5a4d42',
+  well: '#1e1713',
+  note: '#3a2b11',
+  noteLine: '#5f4920',
+};
 
 export const MENG_SHADOWS = {
   float: '0 1px 2px rgba(31,11,5,.06), 0 8px 24px rgba(31,11,5,.12)',
@@ -99,10 +150,18 @@ export interface PageStyle {
   focusRing: string;
   /** The background of the place the side panel points at. */
   focusBackground: string;
+  /** A link in the card: red as text. */
+  link: string;
+  /** The hover fill of a see-through button on a notice. */
+  veilHover: string;
+  /** The small sheet of the hint under the M. */
+  hint: string;
 }
 
+/** The font of everything Meng draws on someone's page: the system's own, since a page's fonts are not Meng's to load. */
+export const PAGE_FONT = 'system-ui, sans-serif';
 export const PAGE_STYLE: PageStyle = {
-  font: 'system-ui, sans-serif',
+  font: PAGE_FONT,
   headwordFont: 'ui-serif, serif',
   radius: '12px',
   controlRadius: '8px',
@@ -135,6 +194,9 @@ export const PAGE_STYLE: PageStyle = {
   pendingHot: { color: MENG_COLORS.bronze, style: 'dotted', thickness: '2px', background: 'rgba(154, 91, 18, 0.07)' },
   focusRing: PAGE_GREYS.ink,
   focusBackground: 'rgba(255, 210, 63, 0.45)',
+  link: MENG_COLORS.redDeep,
+  veilHover: 'rgba(255, 255, 255, .55)',
+  hint: 'rgba(255, 255, 255, .96)',
 };
 /** The card inside a video player wears the player's clothes: dark and frosted like YouTube's own menus, with Meng's red M and red marks kept (Đông,
  *  19/12/2026, canvas "Meng làm khách trên trang": on someone else's page the card is Meng's paper, inside the host's player it is the host's). */
@@ -159,4 +221,55 @@ export const VIDEO_STYLE: PageStyle = {
   shadow: '0 8px 28px rgba(0, 0, 0, .4)',
   backdrop: 'blur(16px)',
   focusRing: '#fff',
+  link: '#ff8f7d',
+  veilHover: 'rgba(255, 255, 255, .1)',
+  hint: 'rgba(40, 40, 40, .96)',
 };
+
+/** The greys of `PAGE_GREYS` turned over, for a dark page. Neutral for the same reason: the page behind is not Meng's, and Meng's warm night would read as a
+ *  brown film on it. */
+export const NIGHT_GREYS = {
+  card: '#232427',
+  ink: '#f1f1f3',
+  inkSoft: '#c5c5cc',
+  inkMuted: '#9d9da6',
+  sunk: '#34353b',
+  sunkHover: '#404148',
+  hover: '#2c2d32',
+  line: '#3d3e45',
+  lineSoft: '#303136',
+  quiet: '#2c2d32',
+  redSoft: '#3f1f1b',
+  redAlert: '#ff9482',
+  red: '#ff6b57',
+  jade: '#7ad7a6',
+  jadeSoft: '#1b3529',
+  tip: '#4a4b53',
+} as const;
+/** What Meng draws on a dark page: a card is a guest on the page it opens on, so it follows that page, light on a light one and dark on a dark one, whatever
+ *  Chrome's own scheme is (`toneBehind` in the content script reads the page). The red M, the red marks and the red button stay.
+ *  Made in a call marked pure, so a bundle that draws no card (the YouTube script, close to its size budget) does not carry it. */
+export const NIGHT_STYLE: PageStyle = /* @__PURE__ */ (() => ({
+  ...PAGE_STYLE,
+  background: NIGHT_GREYS.card,
+  foreground: NIGHT_GREYS.ink,
+  muted: NIGHT_GREYS.sunk,
+  mutedHover: NIGHT_GREYS.sunkHover,
+  mutedForeground: NIGHT_GREYS.inkSoft,
+  faintForeground: NIGHT_GREYS.inkMuted,
+  hover: NIGHT_GREYS.hover,
+  border: NIGHT_GREYS.line,
+  divider: NIGHT_GREYS.lineSoft,
+  error: NIGHT_GREYS.redAlert,
+  limitBackground: NIGHT_GREYS.quiet,
+  errorBackground: NIGHT_GREYS.redSoft,
+  success: NIGHT_GREYS.jade,
+  successBackground: NIGHT_GREYS.jadeSoft,
+  tooltipBackground: NIGHT_GREYS.tip,
+  accent: NIGHT_GREYS.red,
+  shadow: '0 0 0 1px rgba(0, 0, 0, .5), 0 1px 2px rgba(0, 0, 0, .4), 0 14px 36px rgba(0, 0, 0, .55)',
+  focusRing: '#fff',
+  link: NIGHT_GREYS.redAlert,
+  veilHover: 'rgba(255, 255, 255, .08)',
+  hint: 'rgba(44, 45, 50, .96)',
+}))();

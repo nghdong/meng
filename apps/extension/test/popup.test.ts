@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PAGE_STYLE } from '@meng/ui/themes';
+import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { MarkView } from '@meng/client';
 import { translator } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi } from '../src/content/popup.ts';
@@ -18,6 +18,21 @@ test('the popup and the M button drawn on a page use only generic font families'
   const families = familiesOf(popupCss(PAGE_STYLE));
   assert.ok(families.length >= 3, 'the card, the buttons and the M button each set a font');
   assert.deepEqual(families.filter((family) => !GENERIC.has(family)), [], 'a named family, which a page\'s @font-face can redefine');
+});
+
+test('on a dark page the card is a neutral dark sheet with the same red M, red button and red line under the open tab', () => {
+  const day = popupCss(PAGE_STYLE);
+  const night = popupCss(NIGHT_STYLE);
+  assert.deepEqual(familiesOf(night).filter((family) => !GENERIC.has(family)), []);
+  assert.match(night, /\.card \{[^}]*color: #f1f1f3; background: #232427; border: 1px solid #3d3e45/);
+  assert.match(night, /\.btn\.primary \{ background: #c62a1a; color: #ffffff/);
+  assert.match(night, /\.mv \{[^}]*background: #c62a1a/, 'the M is the same red dot on every page');
+  assert.match(night, /\.link \{ color: #ff9482/, 'red as text turns light, as a red-deep link would sink into the dark sheet');
+  assert.match(day, /\.link \{ color: #c62a1a/);
+  for (const css of [night, popupCss(VIDEO_STYLE)]) {
+    assert.doesNotMatch(css, /rgba\(255, 255, 255, \.(?:96|55)\)/, 'no white sheet left on a dark card: the hint under the M and the hover of a button on a notice');
+    assert.doesNotMatch(css, /#141416|#4a4a52|#6b6b73/, 'no day ink on a dark card');
+  }
 });
 
 test('the popup is the calm Meng 2 frame in neutral greys: a 1px hairline, a soft shadow, the red-deep primary and the AI wait sparkle', () => {

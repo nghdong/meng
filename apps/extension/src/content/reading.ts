@@ -1,7 +1,9 @@
 import type { PageStyle } from '@meng/ui/themes';
-import { PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
+import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import { floatOf, mount } from './float.ts';
 import { inPlayer, ours } from './images.ts';
+import type { ToneBox } from './tone.ts';
+import { toneBehind } from './tone.ts';
 
 /** What Meng shows on one image: reading it, its text ready to pick (`fresh`: just read, so its bar opens by itself for a moment), or a red dot on an image it
  *  can read, until a time or while the pointer is on the image. `rest` marks an image read only in part whose other part now shows: a red dot to read the rest
@@ -64,8 +66,9 @@ const PIN = 5;
 const TAB = 30;
 const CHIP = { width: 292, height: 150, gap: 14 };
 
-/** The colours a frame, a dot or the chim Lạc's words wear, as custom properties of their shadow root: the page's paper, or inside a video player the player's
- *  dark (`VIDEO_STYLE`), as the card does there. */
+/** The colours a frame, a dot or the chim Lạc's words wear, as custom properties: the page's paper on the shadow root, and on each part that sits elsewhere
+ *  its own, as the card does: `NIGHT_STYLE` on a dark page (`.night`), the player's dark inside a video player (`.video`). Each bar, dot and note dresses on its
+ *  own, so a dark photo at the head of an article and a light figure in its text each get theirs. */
 export const wear = (style: PageStyle): string => [
   `--bg: ${style.background}`, `--fg: ${style.foreground}`, `--line: ${style.border}`, `--hover: ${style.hover}`, `--muted: ${style.muted}`,
   `--muted-hover: ${style.mutedHover}`, `--soft: ${style.mutedForeground}`, `--faint: ${style.faintForeground}`, `--shadow: ${style.shadow}`,
@@ -74,6 +77,7 @@ export const wear = (style: PageStyle): string => [
 
 const SHEET = `
 :host { all: initial; ${wear(PAGE_STYLE)} }
+.night { ${wear(NIGHT_STYLE)} }
 .video { ${wear(VIDEO_STYLE)} }
 * { box-sizing: border-box; }
 button { all: unset; box-sizing: border-box; cursor: pointer; }
@@ -131,7 +135,7 @@ const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'point
 
 interface Item {
   image: Element; mark: Mark; ring: HTMLDivElement | null; tab: HTMLDivElement | null; label: HTMLButtonElement | null; openUntil: number; over: boolean;
-  leaving: ReturnType<typeof setTimeout> | null; covered: boolean;
+  leaving: ReturnType<typeof setTimeout> | null; covered: boolean; night: boolean;
 }
 
 /** The reading frames, red dots and notes Meng draws over images, in a closed shadow root of their own: a ring around each image Meng reads, with one red M
@@ -144,6 +148,9 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(SHEET);
   root.adoptedStyleSheets = [sheet];
+  /** A frame and a note are guests on the page, so they dress for it when they come: dark on a dark page. They sit on a picture, which Meng does not read,
+   *  so mostly the colour of the page's text decides. */
+  const dark = (box: ToneBox, near: Element | null): boolean => toneBehind(box, near).tone === 'dark';
   const actions = new WeakMap<Element, () => void>();
   // Meng's own presses stop at the window, before any listener of the page, even one that listens while the press goes down: a click runs its button here.
   for (const type of STOPPED) {
@@ -237,7 +244,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
         root.append(item.tab);
       }
       const open = item.over || Date.now() < item.openUntil;
-      item.tab.className = `tab${open ? '' : ' min'}${mark.kind === 'reading' ? ' busy' : ''}${inPlayer(image) ? ' video' : ''}`;
+      item.tab.className = `tab${open ? '' : ' min'}${mark.kind === 'reading' ? ' busy' : ''}${inPlayer(image) ? ' video' : item.night ? ' night' : ''}`;
       const m = document.createElement('span');
       m.className = 'm';
       m.textContent = 'M';
@@ -287,7 +294,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       root.append(label);
     }
     const text = rest ? t.readRest : t.readThis;
-    item.label.className = `label${!rest && item.over ? '' : ' min'}${inPlayer(item.image) ? ' video' : ''}`;
+    item.label.className = `label${!rest && item.over ? '' : ' min'}${inPlayer(item.image) ? ' video' : item.night ? ' night' : ''}`;
     item.label.setAttribute('aria-label', text);
     const dot = document.createElement('span');
     dot.className = 'dot';
@@ -400,7 +407,9 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
         return;
       }
       show(image);
-      const next: Item = item ?? { image, mark, ring: null, tab: null, label: null, openUntil: 0, over: false, leaving: null, covered: false };
+      const next: Item = item ?? {
+        image, mark, ring: null, tab: null, label: null, openUntil: 0, over: false, leaving: null, covered: false, night: dark(image.getBoundingClientRect(), image),
+      };
       next.mark = mark;
       if (mark.kind === 'ready' && mark.fresh) next.openUntil = Date.now() + FRESH_MS;
       if (mark.kind === 'reading') next.openUntil = 0;
@@ -436,6 +445,7 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       root.append(element);
       chip = { element, at, timer: setTimeout(hideChip, ms) };
       placeChip();
+      element.classList.toggle('night', dark(element.getBoundingClientRect(), at === null ? null : document.elementFromPoint(at.x, at.y)));
       tick();
     },
     quiet() {

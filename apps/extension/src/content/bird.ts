@@ -1,10 +1,11 @@
 import happySvg from '@meng/ui/assets/mascot/chim-lac-happy.svg?raw';
 import normalSvg from '@meng/ui/assets/mascot/chim-lac-normal.svg?raw';
 import thinkSvg from '@meng/ui/assets/mascot/chim-lac-think.svg?raw';
-import { PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
+import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import { mount } from './float.ts';
 import { inPlayer } from './images.ts';
 import { wear } from './reading.ts';
+import { toneBehind } from './tone.ts';
 
 /** What the bird says about one image: reading it, done, nothing found, a failure, or how to start. */
 export type BirdMood = 'reading' | 'done' | 'none' | 'failed' | 'hint';
@@ -49,6 +50,7 @@ function poseOf(source: string): { svg: SVGElement; css: string } {
 
 const SHEET = `
 :host { all: initial; ${wear(PAGE_STYLE)} }
+.night { ${wear(NIGHT_STYLE)} }
 .video { ${wear(VIDEO_STYLE)} }
 .veil { position: fixed; z-index: 2147482999; box-sizing: border-box; pointer-events: none; overflow: hidden; border-radius: 4px;
   background: rgba(20, 20, 22, 0.14); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55); animation: meng-fade 180ms ease-out; }
@@ -173,7 +175,9 @@ export function createBird(): Bird {
       const veil = mood === 'reading' ? document.createElement('div') : null;
       if (veil !== null) veil.className = 'veil';
       const bird = document.createElement('div');
-      bird.className = `bird ${mood}${inPlayer(image) ? ' video' : ''}`;
+      // Its words are dark on a dark page, as the card is.
+      const look = inPlayer(image) ? ' video' : toneBehind(image.getBoundingClientRect(), image).tone === 'dark' ? ' night' : '';
+      bird.className = `bird ${mood}${look}`;
       const say = document.createElement('div');
       say.className = 'say';
       lines.forEach((line, at) => {
