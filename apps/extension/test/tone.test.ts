@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Layer, Rgb, Rgba } from '../src/content/tone.ts';
-import { backs, canvasUnder, DARK_BELOW, darkCanvas, flatten, groundOf, layerOf, luminance, parseColor, spread, verdict } from '../src/content/tone.ts';
+import type { Layer, Rgb, Rgba, ToneSignals } from '../src/content/tone.ts';
+import { backs, canvasUnder, DARK_BELOW, darkCanvas, flatten, groundOf, layerOf, luminance, parseColor, RETONE_AGAIN_MS, spread, verdict, watchTone } from '../src/content/tone.ts';
 
 const WHITE: Rgb = [255, 255, 255];
 const CHROME_DARK: Rgb = [18, 18, 18];
@@ -162,4 +162,42 @@ test('where pictures hide every point, what the page paints under everything dec
   assert.deepEqual(verdict(blind, null, CHROME_DARK, groundOf(null, CHROME_DARK)), { tone: 'dark', by: 'scheme' });
   assert.equal(groundOf('blind', WHITE), null, 'a picture as the page\'s own background says nothing either');
   assert.deepEqual(groundOf(layerOf('rgba(0, 0, 0, 0.5)', 'none'), WHITE), [127.5, 127.5, 127.5], 'a veil the page paints lies on the canvas');
+});
+
+test('a card left open follows the page between dark and light: once a frame at most, again once the colours settle, and never after it closes', () => {
+  let page: (() => void) | null = null;
+  let scheme: (() => void) | null = null;
+  const frames: Array<() => void> = [];
+  const timers = new Map<number, () => void>();
+  let next = 0;
+  const stopped: string[] = [];
+  const signals: ToneSignals = {
+    page: (then) => { page = then; return () => { stopped.push('page'); }; },
+    scheme: (then) => { scheme = then; return () => { stopped.push('scheme'); }; },
+    frame: (run) => { frames.push(run); },
+    later: (run, ms) => {
+      assert.equal(ms, RETONE_AGAIN_MS);
+      const id = next++;
+      timers.set(id, run);
+      return () => { timers.delete(id); };
+    },
+  };
+  let reads = 0;
+  const stop = watchTone(() => { reads++; }, signals);
+  assert.equal(reads, 0, 'nothing is read until the page changes');
+  page!();
+  page!();
+  scheme!();
+  assert.equal(frames.length, 1, 'three changes in one frame are one read');
+  frames.shift()!();
+  assert.equal(reads, 1);
+  assert.equal(timers.size, 1, 'one more read once a transition is over, the last change\'s');
+  [...timers.values()][0]!();
+  assert.equal(reads, 2);
+  scheme!();
+  stop();
+  frames.shift()?.();
+  for (const run of timers.values()) run();
+  assert.equal(reads, 2, 'a card that closed reads nothing');
+  assert.deepEqual(stopped.sort(), ['page', 'scheme']);
 });

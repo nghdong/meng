@@ -431,6 +431,45 @@ test('a "Bỏ" on a word counts its lookups on the page, then erases them all in
   assert.ok(progress.every((one) => (one as { key: string; total: number }).key === key && (one as { total: number }).total === LOOKUPS));
 });
 
+test('the card\'s "Bỏ" erases every lookup of its word on the page through the side panel\'s erase, then syncs; a lookup no mark holds goes alone', async () => {
+  const ids = ['01900000-0000-7000-8000-000000000001', '01900000-0000-7000-8000-000000000002', '01900000-0000-7000-8000-000000000003'];
+  const other = '01900000-0000-7000-8000-a00000000001';
+  const lone = '01900000-0000-7000-8000-b00000000001';
+  const mark = (lookupId: string, text: string) => ({ lookupId, mode: 'word', text });
+  const discarded: string[] = [];
+  const searched: string[] = [];
+  let syncs = 0;
+  const meng = {
+    ...fakeMeng().meng,
+    // The newest lookup is still a draft the search has not indexed yet: the card names it, so it goes too.
+    pageMarks: async (page: PageRef) => ({ pageKey: pageKeyOf(page), ignoredBy: [], marks: [mark(ids[0]!, 'Timeout'), mark(ids[1]!, 'timeout'), mark(ids[2]!, 'timeout '), mark(other, 'timeouts')] }),
+    history: async ({ search, page }: { search: string; page: string }) => {
+      searched.push(`${page} ${search}`);
+      return { items: [{ id: ids[0], text: 'Timeout' }, { id: ids[1], text: 'timeout' }, { id: other, text: 'timeouts' }], next: null };
+    },
+    discard: async (id: string) => { discarded.push(id); },
+    sync: async () => { syncs++; return { pulled: 0, pushed: 0, reachable: true }; },
+  } as unknown as Meng;
+  const progress: unknown[] = [];
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: (notice) => { progress.push(notice); }, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+    async () => FIRST);
+  const send = (message: unknown) => new Promise<Reply<unknown> | undefined>((resolve) => {
+    if (!hub.message(message, { tabId: 3, page: false }, resolve)) setTimeout(() => resolve(undefined), 0);
+  });
+
+  assert.deepEqual(await send({ type: 'erase_word', id: ids[2], page: STORY }), { ok: true, value: { count: 3 } });
+  assert.deepEqual(searched, [`${pageKeyOf(STORY)} timeout `], 'the word as the lookup holds it, on the card\'s page');
+  assert.deepEqual(discarded, [ids[0], ids[1], ids[2]], 'each lookup of the word once, the other word untouched');
+  assert.equal(syncs, 1, 'the erase leaves the device at once');
+  assert.ok(progress.some((one) => (one as { key: string }).key === wordEraseKey(pageKeyOf(STORY), 'word', 'timeout')), 'an open side panel follows the same erase');
+
+  discarded.length = 0;
+  assert.deepEqual(await send({ type: 'erase_word', id: lone, page: STORY }), { ok: true, value: { count: 1 } });
+  assert.deepEqual(discarded, [lone]);
+  assert.equal(syncs, 2);
+  assert.equal((await send({ type: 'discard', id: lone }))?.ok, undefined, 'a content script has no single discard any more');
+});
+
 test('a key refused during a lookup is noted by its id, so Options marks that row, and a key that answers is cleared; the events still reach the card', async () => {
   const events = [
     { type: 'fallback', from: 'google', to: 'google', code: 'key_rejected', key: 'google' },
