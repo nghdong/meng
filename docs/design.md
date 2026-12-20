@@ -120,7 +120,7 @@ Three rules are enough to make a correct change without reading the whole repo:
 const meng = createMeng({ store: openIdbStore, auth: chromeAuth(), prefs: chromePrefs(), dictionary: dictionaryPort(config, sources), providers: { anthropic: anthropicAdapter, google: googleAdapter } });
 
 for await (const event of meng.lookup(capture)) port.postMessage(event);          // look up, streamed
-reply(await meng.pageMarks(page)); void meng.sync({ maxAge: 30_000 });             // underlines: answer from the device at once, then pull in the background
+reply(await meng.pageMarks(page, { details: false })); void meng.sync({ maxAge: 30_000 });   // underlines: answer from the device at once, then pull in the background
 meng.onChange((notice) => broadcast({ type: 'marks_changed', pages: notice.pages }));   // to every tab and every extension page
 ```
 
@@ -432,7 +432,7 @@ Each `store-idb` transaction does `await` only on its own IndexedDB requests. An
 
 | Access pattern | Path | Cost |
 |---|---|---|
-| Underlines on page open | content → `meng.pageMarks(page)` → one read-only transaction over `session`, `ignore`, `local`, `lookups` and `drafts` by `pageKey`, then `words` and `dictionary` by key | 0 requests |
+| Underlines on page open | content → `meng.pageMarks(page, { details: false })` → one read-only transaction over `session`, `ignore`, `local`, `lookups` and `drafts` by `pageKey`; then `meng.formsOf(lemmas)` on `lemmaForm` only for the quotes not found as saved, and `meng.markDictionary(id)` on `local` and `dictionary` when a card opens. The side panel and Meng PDF read the whole marks, with `words` and `dictionary` by key | 0 requests |
 | Recall, on the device | `reads.recall(keys)` → `lookups` and `drafts` by `placeKey` and `spotKey` → `decideRecall` | the number of lookups of that exact word |
 | Recall, on the server | `VaultTx.related(keys)`, one range on `ix_lookups_spot` plus `ix_lookups_place` | same as above |
 | Word list | `words(query)` of `LibraryReads`. On the server, it groups by `lemma` on `ix_lookups_lemma`, a covering index with enough columns to count without reading `facts`. It sorts and cuts the page with `wordPage`, then reads `meaning` only for the rows of the page, with one seek per word on `ix_lookups_meaning`. On the device, it reads the values of every lookup in the `lemma` index, because the index key does not give `spots` or the hidden flag, then uses the same `wordPage` | the number of lookups of that user |

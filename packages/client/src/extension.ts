@@ -1,6 +1,6 @@
 import type {
   AppendResult, Capture, Change, ChangeId, ChangeResult, DictionaryEntry, DraftResult, DraftVerdict, Entity, EntityRef, ErrorCode, ExportPage, GrantId, ImportEntity,
-  ImportResult, LibraryReads, LookupDraft, LookupId, LookupKeys, LookupOutcome, Me, MengError, Open, Page, PageRef, ProviderId, PushDraftsResult, RecallCandidate,
+  ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, LookupKeys, LookupOutcome, Me, MengError, Open, Page, PageRef, ProviderId, PushDraftsResult, RecallCandidate,
   RemoteConfig, ReportDraft, ReportReceipt, Rev, SyncCursor, Timestamp, UsageReport, UserId, VaultHead, WordKey,
 } from '@meng/domain';
 import { decideRecall, deriveKeys, newChangeId, replacesEntry } from '@meng/domain';
@@ -9,7 +9,7 @@ import type { ProviderAdapter } from '@meng/providers';
 import { explain } from '@meng/providers';
 import type { RouteName, Routes } from '@meng/wire';
 import { BATCH, buildRequest, chunk, decodeEvents, readResponse } from '@meng/wire';
-import type { ChangeNotice, ChangeOutcome, ClientLookupEvent, HistoryItem, HistoryQuery, Meng, PageMarks, PendingSummary } from './index.ts';
+import type { ChangeNotice, ChangeOutcome, ClientLookupEvent, HistoryItem, HistoryQuery, LemmaForms, Meng, PageMarks, PageMarksOptions, PendingSummary } from './index.ts';
 import { draftItem } from './index.ts';
 
 /** `version` goes in the `Meng-Client` header. `config` is the bundled `RemoteConfig`, used when none is stored and the server does not answer. */
@@ -88,7 +88,9 @@ export function createMeng(opts: {
       const discarded = (): boolean => running.get(capture.id) === true;
       return detached<ClientLookupEvent>((emit) => lookUp(deps, capture, { force: options?.force ?? false, quota: options?.payer === 'quota' }, discarded, emit).finally(() => running.delete(capture.id)));
     },
-    pageMarks: async (page) => (await store()).reads.pageMarks(page),
+    pageMarks: async (page, options) => (await store()).reads.pageMarks(page, options),
+    formsOf: async (lemmas) => (await store()).reads.formsOf(lemmas),
+    markDictionary: async (id) => (await store()).reads.markDictionary(id),
     history: async (query) => (await store()).reads.history(bounded(query)),
     discard: async (id) => {
       if (running.has(id)) running.set(id, true);
@@ -1137,7 +1139,9 @@ export interface DeviceStore {
   };
   usage: { push(report: UsageReport): Promise<void>; take(limit: number): Promise<UsageReport[]>; queued(): Promise<boolean>; clear(): Promise<void> };
   reads: LibraryReads & {
-    pageMarks(page: PageRef): Promise<PageMarks>;
+    pageMarks(page: PageRef, options?: PageMarksOptions): Promise<PageMarks>;
+    formsOf(lemmas: LemmaKey[]): Promise<LemmaForms[]>;
+    markDictionary(id: LookupId): Promise<Omit<DictionaryEntry, 'rev'> | null>;
     recall(keys: LookupKeys): Promise<RecallCandidate[]>;
     history(query: HistoryQuery): Promise<Page<HistoryItem>>;
     item(id: LookupId): Promise<HistoryItem | null>;

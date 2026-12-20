@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChangeNotice, Meng, PageMarks } from '@meng/client';
-import type { LookupId, PageRef } from '@meng/domain';
+import type { ChangeNotice, MarkView, Meng, PageMarks } from '@meng/client';
+import type { LemmaKey, LookupId, PageRef, WordKey } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
-import { MARKS_FRESH_MS, createHub, senderOf, sharedMarks } from '../src/background/hub.ts';
+import { MARKS_FRESH_MS, createHub, keptForms, senderOf, sharedMarks } from '../src/background/hub.ts';
 import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
 import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
@@ -38,11 +38,14 @@ function world() {
 }
 
 const marksOf = (page: PageRef): PageMarks => ({ pageKey: pageKeyOf(page), ignoredBy: [], marks: [] });
+/** A word read without its forms (`details: false`), as the hub reads every page's marks. */
+const WORD = { lookupId: '01900000-0000-7000-8000-0000000000aa', mode: 'word', lemma: 'run', forms: [] } as unknown as MarkView;
 function fakeMeng() {
   const listeners: Array<(notice: ChangeNotice) => void> = [];
   const meng = {
     onChange: (listener: (notice: ChangeNotice) => void) => { listeners.push(listener); },
-    pageMarks: async (page: PageRef) => marksOf(page),
+    pageMarks: async (page: PageRef) => ({ ...marksOf(page), marks: [WORD] }),
+    formsOf: async (lemmas: LemmaKey[]) => lemmas.map((lemma) => ({ lemma, forms: [`${lemma}s`, lemma] })),
     sync: async () => ({ pulled: 0, pushed: 0, reachable: true }),
   };
   return { meng: meng as unknown as Meng, fire: (notice: ChangeNotice) => { for (const listener of listeners) listener(notice); } };
@@ -56,6 +59,7 @@ function fakeView(page: PageRef) {
       view.states++;
       return { page, places: [{ lookupId: LOOKUP }], focused: view.focused };
     },
+    unsure: () => [],
     focus: (lookupId: LookupId) => { view.focused = { lookupId }; },
     unfocus: () => { view.focused = null; },
     last: null as LookupSnapshot | null,
@@ -197,6 +201,10 @@ test('Test 31: a frame below the top starts with the page of its tab and its mar
   assert.equal(started.frameId, 6);
   assert.deepEqual(started.page, STORY, 'the tab\'s page, which a frame from another origin cannot read');
   assert.deepEqual(started.marks?.pageKey, pageKeyOf(STORY));
+  assert.deepEqual(started.marks?.marks.map((mark) => mark.forms), [['runs', 'run']], 'a frame gets the forms with its marks');
+  const asTop = valueOf<PageMarks>(await x.net.runtime('tab3', { type: 'page_marks', page: STORY }, { ...sender, frameId: 0 }));
+  const asFrame = valueOf<PageMarks>(await x.net.runtime('tab3', { type: 'page_marks', page: STORY, forms: true }, sender));
+  assert.deepEqual([asTop.marks[0]?.forms, asFrame.marks[0]?.forms], [[], ['runs', 'run']], 'the top frame asks for forms only for the quotes it does not find');
   assert.deepEqual(started.prefs, FIRST);
   const hidden = valueOf<FrameStart>(await x.net.runtime('tab3', { type: 'frame_start' }, { ...sender, tab: null }));
   assert.equal(hidden.page, null, 'no tab URL, no page: the frame falls back on its own');
@@ -231,7 +239,7 @@ test('Test 31: only a page of the extension may send a PageCall; a content scrip
   assert.equal(fromContent.ok, false);
   assert.equal(!fromContent.ok && fromContent.error.code, 'forbidden');
   const fromPage = await x.net.runtime('panel', call) as Reply<PageMarks>;
-  assert.deepEqual(fromPage, { ok: true, value: marksOf(STORY) });
+  assert.deepEqual(fromPage, { ok: true, value: { ...marksOf(STORY), marks: [WORD] } });
 });
 
 test('Test 31: the background reads a content script from its sender, whatever id it carries: no PageCall, no change', async () => {
@@ -248,7 +256,7 @@ test('Test 31: the background reads a content script from its sender, whatever i
   const fromContent = await send(call, content);
   assert.equal(fromContent?.ok === false && fromContent.error.code, 'forbidden', 'a content script in a tab of a web page is refused');
   const fromViewer = await send(call, senderOf({ id: 'meng', tab: { id: 4 }, url: 'chrome-extension://meng/viewer.html' }, ours));
-  assert.deepEqual(fromViewer, { ok: true, value: marksOf(STORY) }, 'the PDF viewer, an extension page in a tab, may call');
+  assert.deepEqual(fromViewer, { ok: true, value: { ...marksOf(STORY), marks: [WORD] } }, 'the PDF viewer, an extension page in a tab, may call');
   assert.equal(await send({ type: 'change', bodies: [] }, content), undefined, 'a change from a content script gets no answer');
   assert.equal(changed, 0, 'and never reaches Meng');
 });
@@ -391,6 +399,29 @@ test('the frames of a tab share one read of its page marks, until the data chang
   await shared.read(page);
   assert.equal(reads, 6);
   await assert.rejects(shared.read({ kind: 'nope' } as unknown as PageRef));
+});
+
+test('the forms of a lemma are read once for every frame that asks, until the data changes; a failed read is tried again', async () => {
+  const reads: LemmaKey[][] = [];
+  let fail = false;
+  const forms = keptForms(async (lemmas) => {
+    reads.push([...lemmas]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (fail) throw new Error('store closed');
+    return lemmas.map((lemma) => ({ lemma, forms: [lemma as string as WordKey] }));
+  });
+  const run = 'run' as LemmaKey;
+  const walk = 'walk' as LemmaKey;
+  const first = await Promise.all(Array.from({ length: 24 }, () => forms.read([run, run])));
+  assert.deepEqual([reads, first[0]], [[[run]], [{ lemma: run, forms: ['run'] }]]);
+  assert.deepEqual(await forms.read([walk, run]), [{ lemma: walk, forms: ['walk'] }, { lemma: run, forms: ['run'] }]);
+  assert.deepEqual(reads, [[run], [walk]], 'only the lemma not read yet');
+  forms.changed();
+  fail = true;
+  await assert.rejects(forms.read([run]));
+  fail = false;
+  await forms.read([run]);
+  assert.deepEqual(reads, [[run], [walk], [run], [run]]);
 });
 
 test('a "Bỏ" on a word counts its lookups on the page, then erases them all in the background, and a second press joins the first', async () => {

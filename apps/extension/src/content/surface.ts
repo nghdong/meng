@@ -478,6 +478,23 @@ const edgeMatch = (text: string, from: number, step: 1 | -1, folded: string): nu
  * sentence are near them. A candidate below `QUOTE_THRESHOLD` is never returned.
  */
 export function findQuote(text: string, spot: Spot): [number, number] | null {
+  return placeQuote(text, spot).at;
+}
+/** The words of a text, for `formsMayPlace`. */
+export const wordSet = (text: string): Set<string> => new Set(wordsOf(text));
+/** Whether another form of the lemma could still place a lookup on a text whose words are `words`. A form's candidate scores at most `FORM_PENALTY` times
+ *  0.6 for its prefix and suffix plus 0.4 for the share of the sentence's words near it, and no more of them can be near it than are in the whole text: with
+ *  too few of them anywhere, no candidate reaches `QUOTE_THRESHOLD`, as in a frame that holds none of the page's sentences. */
+export function formsMayPlace(words: ReadonlySet<string>, sentence: string): boolean {
+  if (sentence.trim() === '') return true;
+  const wanted = wordsOf(sentence);
+  if (wanted.length === 0) return true;
+  const share = wanted.filter((word) => words.has(word)).length / wanted.length;
+  return FORM_PENALTY * (0.6 + 0.4 * share) >= QUOTE_THRESHOLD;
+}
+/** `findQuote`, and whether the place is the saved quote with its saved prefix and suffix around it. Such a place is found before any other form of the lemma
+ *  is tried, so the forms change nothing for it: a mark read without forms needs them only when `exact` is false. */
+export function placeQuote(text: string, spot: Spot): { at: [number, number] | null; exact: boolean } {
   const { anchor, sentence } = spot;
   const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
     { quote: anchor.exact, open: [LETTER_AT_EDGE.test(anchor.prefix.slice(-1)), LETTER_AT_EDGE.test(anchor.suffix.slice(0, 1))], weight: 1 },
@@ -497,11 +514,11 @@ export function findQuote(text: string, spot: Spot): [number, number] | null {
       sides ??= { prefix: fold(anchor.prefix).trimStart(), suffix: fold(anchor.suffix).trimEnd() };
       const { prefix, suffix } = sides;
       const edge = edgeMatch(text, start, -1, prefix) + edgeMatch(text, end, 1, suffix);
-      if (weight === 1 && edge === prefix.length + suffix.length && (edge > 0 || sentence.trim() === '')) return [start, end];
+      if (weight === 1 && edge === prefix.length + suffix.length && (edge > 0 || sentence.trim() === '')) return { at: [start, end], exact: true };
       candidates.push({ start, end, weight, edge });
     }
   }
-  if (sides === null) return null;
+  if (sides === null) return { at: null, exact: false };
   const { prefix, suffix } = sides;
   candidates.sort((a, b) => b.edge * b.weight - a.edge * a.weight || a.start - b.start);
   let best: [number, number] | null = null;
@@ -526,5 +543,5 @@ export function findQuote(text: string, spot: Spot): [number, number] | null {
       bestScore = score;
     }
   }
-  return best;
+  return { at: best, exact: false };
 }

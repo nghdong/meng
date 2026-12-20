@@ -1,5 +1,5 @@
-import type { ClientLookupEvent, PageMarks } from '@meng/client';
-import type { Capture } from '@meng/domain';
+import type { ClientLookupEvent, MarkView, PageMarks } from '@meng/client';
+import type { Capture, LookupId } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot, Relayed } from '../protocol.ts';
@@ -12,8 +12,8 @@ import type { Card, GuestHost } from './guest.ts';
 import { frameTokens, guestCard, guestHost, tooSmall } from './guest.ts';
 import type { Elsewhere, Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
-import type { Anchor, PopupAction } from './popup.ts';
-import { createPopup, markModel, wordLookupCount } from './popup.ts';
+import type { Anchor, MarkEntry, PopupAction } from './popup.ts';
+import { createPopup, markDictionary, markModel, wordLookupCount } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
 import { stageOf } from './stage.ts';
 import type { Surface, TextIndex } from './surface.ts';
@@ -206,6 +206,28 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     card.open(anchor, model);
     tellDiscards();
     announce();
+  };
+  /** The dictionary of a mark's card, which the marks of the page come without (`Link.dictionary`): read as the pointer starts resting on the mark, so it is
+   *  there by the time the card opens, and kept until the page's marks are read again. */
+  const dictionaries = new Map<LookupId, { entry: MarkEntry } | Promise<void>>();
+  const readDictionary = (mark: MarkView): void => {
+    const read = deps.link.dictionary;
+    if (read === undefined || mark.mode !== 'word' || dictionaries.has(mark.lookupId)) return;
+    const id = mark.lookupId;
+    dictionaries.set(id, read(id).then((entry) => { if (dictionaries.has(id)) dictionaries.set(id, { entry }); }, () => { dictionaries.delete(id); }));
+  };
+  /** Opens the card of a looked-up place. A dictionary still on its way fills the card when it comes, if the card still shows that place. */
+  const openMark = (anchor: Range, mark: MarkView): void => {
+    readDictionary(mark);
+    const held = dictionaries.get(mark.lookupId);
+    const model = markModel(mark, held === undefined || held instanceof Promise ? undefined : held.entry);
+    openCard(anchor, model);
+    if (!(held instanceof Promise)) return;
+    void held.then(() => {
+      const read = dictionaries.get(mark.lookupId);
+      if (read === undefined || read instanceof Promise || read.entry === null || shown?.capture !== null || shown.lookupId !== mark.lookupId) return;
+      card.apply({ type: 'dictionary', entry: markDictionary(mark, read.entry) });
+    });
   };
   /** How many lookups the open card's "Bỏ" erases (`wordLookupCount`). */
   const discardCount = (): number => {
@@ -422,11 +444,13 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       popup.setPrefs(next.locale, next.pinned, next.mTipsLeft);
       host?.setPrefs(next.locale, next.pinned);
       prefs = next;
+      if (marks !== drawn) dictionaries.clear();
       drawn = marks;
       marker.draw(marks);
       tellDiscards();
       popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
     },
+    unsure: () => marker.unsure(),
     state: () => (deps.images === undefined ? marker.state(surface.pageRef()) : { ...marker.state(surface.pageRef()), images: deps.images.lookups() }),
     altM: (blind?: boolean) => altM(blind === true && !document.hasFocus() ? null : document.activeElement, blind === true),
     lastLookup: () => last,
@@ -639,13 +663,14 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopOpening();
       stopClosing();
       shown = { capture: null, lookupId: hit.mark.lookupId, anchor: hit.range, range: hit.range };
-      openCard(hit.range, markModel(hit.mark));
+      openMark(hit.range, hit.mark);
       lightUp();
       return;
     }
     if (hit === null || quiet()) stopOpening();
     else if (opening?.lookupId !== hit.mark.lookupId) {
       stopOpening();
+      readDictionary(hit.mark);
       opening = {
         lookupId: hit.mark.lookupId,
         timer: setTimeout(() => {
@@ -654,7 +679,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
           if (still === null || still.mark.lookupId !== hit.mark.lookupId || (shown !== null && shown.capture !== null) || quiet()) return;
           stopClosing();
           shown = { capture: null, lookupId: still.mark.lookupId, anchor: still.range, range: still.range };
-          openCard(still.range, markModel(still.mark));
+          openMark(still.range, still.mark);
           lightUp();
         }, HOVER_OPEN_MS),
       };
@@ -708,7 +733,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopOpening();
       stopClosing();
       shown = { capture: null, lookupId: place.mark.lookupId, anchor: place.range, range: place.range, held: true };
-      openCard(place.range, markModel(place.mark));
+      openMark(place.range, place.mark);
       lightUp();
       return true;
     },

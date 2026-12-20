@@ -1,5 +1,5 @@
-import type { ClientLookupEvent, PageMarks } from '@meng/client';
-import type { Capture, PageRef } from '@meng/domain';
+import type { ClientLookupEvent, LemmaForms, PageMarks } from '@meng/client';
+import type { Capture, DictionaryEntry, PageRef } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import { DEFAULT_LOCALE } from '@meng/ui/i18n';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, FrameStart, OcrLayers, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Relayed, Reply, ShortcutNotice } from '../protocol.ts';
@@ -112,8 +112,10 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       marks: (asked) => {
         const held = marks;
         marks = null;
-        return held !== null && held.pageKey === pageKeyOf(asked) ? Promise.resolve(held) : ask<PageMarks>({ type: 'page_marks', page: asked });
+        return held !== null && held.pageKey === pageKeyOf(asked) ? Promise.resolve(held) : ask<PageMarks>({ type: 'page_marks', page: asked, ...(top ? {} : { forms: true }) });
       },
+      forms: (lemmas) => ask<LemmaForms[]>({ type: 'mark_forms', lemmas: [...lemmas] }),
+      dictionary: (lookupId) => ask<Omit<DictionaryEntry, 'rev'> | null>({ type: 'mark_dictionary', lookupId }),
       prefs: async () => {
         const held = prefs;
         prefs = null;

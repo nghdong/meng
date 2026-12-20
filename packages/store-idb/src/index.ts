@@ -286,6 +286,28 @@ function winner(replica: DictionaryEntry | null, local: Omit<DictionaryEntry, 'r
 const EXPORT_ORDER = ['lookup', 'word', 'dictionary', 'ignore'] as const satisfies readonly EntityFamily[];
 type ExportFamily = (typeof EXPORT_ORDER)[number];
 interface Exported { family: ExportFamily; key: IDBValidKey; entity: ImportEntity }
+/** The dictionary entry of `word` on this device: the replica's and the one kept in `local`, merged. */
+async function entryIn(tx: IDBTransaction, session: DeviceSession | null, word: WordKey): Promise<Omit<DictionaryEntry, 'rev'> | null> {
+  const [held, replica] = await Promise.all([
+    get<LocalRow>(tx.objectStore('local'), ['dictionary', word]),
+    replicaOf(session) ? get<DictionaryRow>(tx.objectStore('dictionary'), word) : undefined,
+  ]);
+  return winner(replica?.entity.value ?? null, held?.entity.type === 'dictionary' ? held.entity.value : null);
+}
+/** Up to `LIMITS.forms` surface forms of `lemma`, by the index `lemmaForm`: a 'nextunique' key cursor, one step per form, and no row is read. */
+function formsIn(lookups: IDBObjectStore, lemma: LemmaKey): Promise<WordKey[]> {
+  return new Promise<WordKey[]>((resolve, reject) => {
+    const found: WordKey[] = [];
+    const request = lookups.index('lemmaForm').openKeyCursor(IDBKeyRange.bound([lemma], [lemma, []]), 'nextunique');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor !== null) found.push((cursor.key as [LemmaKey, WordKey])[1]);
+      if (cursor === null || found.length >= LIMITS.forms) resolve(found);
+      else cursor.continue();
+    };
+  });
+}
 function exportCursorOf(cursor: string | null): [ExportFamily, IDBValidKey | null] {
   if (cursor === null) return ['lookup', null];
   let parsed: unknown;
@@ -1022,12 +1044,7 @@ function storeOn(db: IDBDatabase): DeviceStore {
         }
         return { value: undefined, pages: changed ? 'all' : [] };
       }),
-      dictionary: (word) => read(['session', 'dictionary', 'local'], async (tx) => {
-        const session = await sessionIn(tx);
-        const held = await get<LocalRow>(tx.objectStore('local'), ['dictionary', word]);
-        const replica = replicaOf(session) ? await get<DictionaryRow>(tx.objectStore('dictionary'), word) : undefined;
-        return winner(replica?.entity.value ?? null, held?.entity.type === 'dictionary' ? held.entity.value : null);
-      }),
+      dictionary: (word) => read(['session', 'dictionary', 'local'], async (tx) => entryIn(tx, await sessionIn(tx), word)),
       unsent: (user, limit) => read(['session', 'local'], async (tx) => {
         const taken: ImportEntity[] = [];
         if (!holds(await sessionIn(tx), user) || !(limit >= 1)) return taken;
@@ -1086,7 +1103,8 @@ function storeOn(db: IDBDatabase): DeviceStore {
         const next = entities.length === size && last !== null ? JSON.stringify([last.family, last.key]) : null;
         return { entities, next, complete: !replicaOf(session) || (await replicaStateIn(tx)).pulled };
       }),
-      pageMarks: (page) => read(['session', 'ignore', 'local', 'lookups', 'drafts', 'words', 'dictionary'], async (tx): Promise<PageMarks> => {
+      pageMarks: (page, options) => read(['session', 'ignore', 'local', 'lookups', 'drafts', 'words', 'dictionary'], async (tx): Promise<PageMarks> => {
+        const details = options?.details ?? true;
         const session = await sessionIn(tx);
         const pageKey = pageKeyOf(page);
         const lookups = tx.objectStore('lookups');
@@ -1115,39 +1133,22 @@ function storeOn(db: IDBDatabase): DeviceStore {
         const formsOf = (lemma: LemmaKey): Promise<WordKey[]> => {
           const known = forms.get(lemma);
           if (known !== undefined) return known;
-          const walked = new Promise<WordKey[]>((resolve, reject) => {
-            const found: WordKey[] = [];
-            const request = lookups.index('lemmaForm').openKeyCursor(IDBKeyRange.bound([lemma], [lemma, []]), 'nextunique');
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => {
-              const cursor = request.result;
-              if (cursor !== null) found.push((cursor.key as [LemmaKey, WordKey])[1]);
-              if (cursor === null || found.length >= LIMITS.forms) resolve(found);
-              else cursor.continue();
-            };
-          });
+          const walked = formsIn(lookups, lemma);
           forms.set(lemma, walked);
           return walked;
-        };
-        const entryOf = async (word: WordKey): Promise<Omit<DictionaryEntry, 'rev'> | null> => {
-          const [held, replica] = await Promise.all([
-            get<LocalRow>(tx.objectStore('local'), ['dictionary', word]),
-            replicaOf(session) ? get<DictionaryRow>(tx.objectStore('dictionary'), word) : undefined,
-          ]);
-          return winner(replica?.entity.value ?? null, held?.entity.type === 'dictionary' ? held.entity.value : null);
         };
         const base = (id: LookupId, keys: LookupKeys, capture: { text: string; anchor: MarkView['anchor']; page: Lookup['page']; context: Lookup['context'] }, answer: Answer | null) => ({
           lookupId: id, mode: keys.mode, text: capture.text, anchor: capture.anchor, pageIndex: capture.page.kind === 'pdf' ? capture.page.pageIndex : null,
           sentence: capture.context.sentence, meaning: meaningOf(answer), sections: sectionsOf(answer), answerLemma: answer?.kind === 'word' ? answer.lemma : null,
         });
         const dictionaryOf = async (keys: LookupKeys): Promise<Pick<MarkView, 'phonetic' | 'senses'>> => {
-          const entry = keys.mode === 'word' ? await entryOf(keys.wordKey) : null;
+          const entry = details && keys.mode === 'word' ? await entryIn(tx, session, keys.wordKey) : null;
           return { phonetic: entry?.phonetic ?? null, senses: entry?.senses ?? [] };
         };
         const mark = async (lookup: Lookup, keys: LookupKeys, pending: boolean): Promise<MarkView> => {
           const [word, lemmaForms, dictionary] = await Promise.all([
-            lookup.lemma === null ? undefined : get<WordRow>(tx.objectStore('words'), lookup.lemma),
-            lookup.lemma === null ? [] : formsOf(lookup.lemma),
+            !details || lookup.lemma === null ? undefined : get<WordRow>(tx.objectStore('words'), lookup.lemma),
+            !details || lookup.lemma === null ? [] : formsOf(lookup.lemma),
             dictionaryOf(keys),
           ]);
           return { ...base(lookup.id, keys, lookup, lookup.answer), pending, waiting: false, lemma: lookup.lemma, status: word?.entity.value.status ?? null, forms: lemmaForms, ...dictionary };
@@ -1159,6 +1160,20 @@ function storeOn(db: IDBDatabase): DeviceStore {
 
         const kept = bestPerPlace(placed).sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)).slice(0, PAGE_ROWS);
         return { pageKey, ignoredBy, marks: await Promise.all(kept.map((best) => best.build())) };
+      }),
+      formsOf: (lemmas) => read(['session', 'lookups'], async (tx) => {
+        const session = await sessionIn(tx);
+        const asked = [...new Set(lemmas)].slice(0, PAGE_ROWS);
+        if (!replicaOf(session)) return asked.map((lemma) => ({ lemma, forms: [] }));
+        const lookups = tx.objectStore('lookups');
+        return Promise.all(asked.map(async (lemma) => ({ lemma, forms: await formsIn(lookups, lemma) })));
+      }),
+      markDictionary: (id) => read(['session', 'lookups', 'drafts', 'local', 'dictionary'], async (tx) => {
+        const session = await sessionIn(tx);
+        const saved = replicaOf(session) ? await get<LookupRow>(tx.objectStore('lookups'), id) : undefined;
+        const draft = saved === undefined ? await get<DraftRow>(tx.objectStore('drafts'), id) : undefined;
+        const keys = saved?.entity.type === 'lookup' ? saved.keys : draft !== undefined && sees(session, draft.owner) ? draft.keys : undefined;
+        return keys?.mode === 'word' ? entryIn(tx, session, keys.wordKey) : null;
       }),
       recall: (keys) => read(['session', 'lookups', 'drafts'], async (tx): Promise<RecallCandidate[]> => {
         const session = await sessionIn(tx);
