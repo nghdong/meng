@@ -111,6 +111,7 @@ const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba
 .note svg { flex: none; width: 22px; height: 22px; }
 .meng-yt-f { fill: ${MENG_COLORS.redDeep}; stroke: ${MENG_COLORS.redDeep}; }
 .meng-yt-g { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+p { margin: 0; }
 b { display: block; font-weight: 650; }
 .note span { color: rgba(255, 255, 255, .78); font-weight: 400; }`;
 /** Meng's tooltip on its M button, drawn as YouTube draws its own: at once, dark, above the controls. */
@@ -721,7 +722,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     stage.saying('pill');
     if (body === undefined) pill.root.replaceChildren(make('div', '', text));
     else {
-      const words = make('div', '', '');
+      const words = make('p', '');
       words.append(make('b', '', text), make('span', '', body));
       const note = make('div', 'note');
       note.setAttribute('role', 'status');
