@@ -146,7 +146,8 @@
       var p = pair.split(':'); if (!(p[1] in VI)) VI[p[1]] = n.getAttribute(p[0]);
     });
   });
-  if (window.MENG_EN) Object.keys(window.MENG_EN).forEach(function (k) { EN[k] = window.MENG_EN[k]; });
+  /* remix.js sets MENG_EN; news.js's page data sets MENG_NEWS_EN. */
+  [window.MENG_EN, window.MENG_NEWS_EN].forEach(function (more) { if (more) Object.keys(more).forEach(function (k) { EN[k] = more[k]; }); });
   window.__missingEN = Object.keys(VI).filter(function (k) { return !(k in EN); });
 
   /* A Mac calls Alt Option and writes ⌥M, as Chrome's shortcut page does; the page is written with Windows' Alt+M. */

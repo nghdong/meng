@@ -10,8 +10,10 @@ import { openChannel } from '../src/content/channel.ts';
 import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
 import { wordEraseKey } from '../src/protocol.ts';
 import { REPORT_LIMITS } from '@meng/domain';
+import type { NewsState } from '../src/news.ts';
+import { NO_NEWS } from '../src/news.ts';
 
-const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {} };
+const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {}, news: async (change: (state: NewsState, now: number) => NewsState) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {} };
 
 type Listener = (message: unknown, sender: Sender, respond: (reply: unknown) => void) => boolean;
 function world() {

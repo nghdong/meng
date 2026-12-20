@@ -26,7 +26,7 @@ test('the side panel, the options, the quick lookup and the report follow Chrome
 
 /** The sources of the four pages, and the kit they are built from. On these a colour is a name that has a value by day and one by night. */
 const SOURCES = [
-  ...['panel.tsx', 'options.tsx', 'quick.tsx', 'quick-lookup.tsx', 'report.tsx', 'sign-in.tsx', 'panel.css', 'quick.css', 'styles.css'].map((name) => PAGES + name),
+  ...['panel.tsx', 'options.tsx', 'quick.tsx', 'quick-lookup.tsx', 'report.tsx', 'sign-in.tsx', 'news-view.tsx', 'panel.css', 'quick.css', 'styles.css'].map((name) => PAGES + name),
   ...readdirSync(new URL(KIT, import.meta.url)).map((name) => KIT + name),
 ];
 /** What breaks at night, and what to write in its place. */

@@ -35,3 +35,23 @@ test('the support page links home, the landing links to it, and it names the sup
   const missing = keys.filter((key) => !(key in JSON.parse(en)));
   assert.deepEqual(missing, [], 'every text has an English version');
 });
+
+test('the "Có gì mới" page links home, the landing links to it, and every text of both has an English version', () => {
+  const landing = readFileSync(new URL('apps/landing/index.html', root), 'utf8');
+  const news = readFileSync(new URL('apps/landing/co-gi-moi.html', root), 'utf8');
+  assert.ok(landing.includes('href="/co-gi-moi"'));
+  assert.ok(news.includes('href="/"'));
+  const english = (page: string): Record<string, string> => JSON.parse(page.match(/window\.MENG_NEWS_EN = (\{.*\});/)?.[1] ?? '{}');
+  const keysOf = (page: string): string[] => [...page.matchAll(/data-i18n="([^"]+)"/g), ...page.matchAll(/data-i18n-attr="[^":]+:([^"]+)"/g)].map((m) => m[1]!);
+  const newsEn = english(news);
+  assert.deepEqual(keysOf(news).filter((key) => !(key in newsEn)), [], 'every text of the page has an English version');
+  const homeEn = english(landing);
+  assert.deepEqual(keysOf(landing).filter((key) => (key.startsWith('news.') || key.startsWith('wn.')) && !(key in homeEn)), [], 'every news text of the landing has an English version');
+});
+
+test('the practice image of the "Có gì mới" page is served', () => {
+  const news = readFileSync(new URL('apps/landing/co-gi-moi.html', root), 'utf8');
+  const image = news.match(/id="chu-trong-anh"[\s\S]*?<img src="([^"]+)"/)?.[1];
+  assert.ok(image);
+  assert.ok(readFileSync(new URL(`apps/landing/${image}`, root)).length > 1000);
+});

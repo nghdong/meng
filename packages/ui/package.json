@@ -8,6 +8,7 @@
     "./themes": "./src/themes.ts",
     "./icons": "./src/icons.ts",
     "./i18n": "./src/i18n.ts",
+    "./whats-new": "./src/whats-new.ts",
     "./lib/*": "./src/lib/*.ts",
     "./components/*": "./src/components/*.tsx",
     "./hooks/*": "./src/hooks/*.ts",

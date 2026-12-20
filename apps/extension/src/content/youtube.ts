@@ -1117,6 +1117,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     guest: {
       onLookup: (anchor) => {
         if (track === null || !english.contains(anchor.commonAncestorContainer)) return;
+        // A word looked up in Meng's subtitle is what "Có gì mới" counts as having tried them.
+        send({ type: 'news_used', feature: 'youtube' });
         lookedUp = shown === -1 ? null : track.units[shown]!.sentence;
         if (entering !== null) clearTimeout(entering);
         if (!ad()) pause();
