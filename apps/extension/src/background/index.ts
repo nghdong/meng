@@ -11,7 +11,7 @@ import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } f
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
 import { createOcr } from './ocr.ts';
-import { openQuick } from './quick.ts';
+import { openQuick, watchQuick } from './quick.ts';
 
 const BUNDLED: RemoteConfig = {
   api: { version: 1, features: [] }, server: { version: 'bundled' }, minClient: { extension: '0.0.0' }, payers: { project: true },
@@ -107,6 +107,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   chrome.contextMenus.update(MENU, { title: menuTitle(prefs) }, () => void chrome.runtime.lastError);
 });
 chrome.commands.onCommand.addListener((command) => { if (command === QUICK_COMMAND) void openQuick().catch(() => {}); });
+watchQuick();
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === 'sync') meng.sync().catch(() => {}); });
 void chrome.alarms.get('sync').then((alarm) => { if (alarm === undefined) return chrome.alarms.create('sync', { periodInMinutes: 30 }); });

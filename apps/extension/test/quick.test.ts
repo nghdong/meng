@@ -196,3 +196,29 @@ test('quick lookup: the window wears the Product look as it comes, and names the
   assert.equal(pasteShortcut('Linux x86_64'), 'Ctrl+V');
   for (const messages of Object.values(MESSAGES)) assert.equal(messages['quick.held.unlikely'].length > 0 && messages['report.surface.quick'].length > 0, true);
 });
+
+test('the quick window keeps a place for each screen layout, and uses it only while most of it lies on a screen', async () => {
+  const { QUICK_MIN, boundsOf, keptPlace, layoutKey } = await import('../src/background/quick.ts');
+  const { QUICK_LAYOUTS, quickPlacesOf } = await import('../src/storage.ts');
+  const laptop = { bounds: { left: 0, top: 0, width: 1440, height: 900 }, workArea: { left: 0, top: 25, width: 1440, height: 800 } };
+  const external = { bounds: { left: 1440, top: -300, width: 2560, height: 1440 }, workArea: { left: 1440, top: -300, width: 2560, height: 1440 } };
+  assert.equal(layoutKey([laptop, external]), layoutKey([external, laptop]), 'the order Chrome lists the screens in does not matter');
+  assert.notEqual(layoutKey([laptop]), layoutKey([laptop, external]), 'plugging in a screen is another layout');
+
+  const onExternal = { left: 2400, top: 100, width: 600, height: 700 };
+  assert.deepEqual(keptPlace(onExternal, [laptop, external]), onExternal);
+  assert.equal(keptPlace(onExternal, [laptop]), null, 'unplugged: open over Chrome, keep the place for when the screen is back');
+  assert.equal(keptPlace(undefined, [laptop]), null);
+  assert.deepEqual(keptPlace({ left: 10, top: 40, width: 300, height: 300 }, [laptop]), { left: 10, top: 40, width: QUICK_MIN.width, height: QUICK_MIN.height }, 'never smaller than the least size');
+  assert.equal(keptPlace({ left: 1250, top: 40, width: 480, height: 560 }, [laptop]), null, 'more than half of it off the screen');
+  assert.deepEqual(keptPlace({ left: 1100, top: 40, width: 480, height: 560 }, [laptop]), { left: 1100, top: 40, width: 480, height: 560 }, 'a little over the edge is fine');
+
+  assert.deepEqual(boundsOf({ left: 1, top: 2, width: 480, height: 560, state: 'normal' }), { left: 1, top: 2, width: 480, height: 560 });
+  assert.equal(boundsOf({ left: 1, top: 2, width: 480, height: 560, state: 'minimized' }), null);
+  assert.equal(boundsOf({ left: 1, width: 480, height: 560 }), null);
+
+  assert.deepEqual(quickPlacesOf({ a: { left: 1, top: 2, width: 480, height: 560 }, b: { left: 'x' }, c: null, d: { left: 1, top: 2, width: 0, height: 560 } }), { a: { left: 1, top: 2, width: 480, height: 560 } });
+  assert.deepEqual(quickPlacesOf('junk'), {});
+  const many = Object.fromEntries(Array.from({ length: QUICK_LAYOUTS + 3 }, (_, at) => [`layout${at}`, { left: at, top: 0, width: 480, height: 560 }]));
+  assert.deepEqual(Object.keys(quickPlacesOf(many)), Object.keys(many).slice(-QUICK_LAYOUTS), 'the layouts used least recently go first');
+});

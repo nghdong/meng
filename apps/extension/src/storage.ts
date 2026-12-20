@@ -10,10 +10,11 @@ import { viewKey, viewOf } from './pages/pdf/view.ts';
 import type { LookupId, PageKey } from '@meng/domain';
 import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening, VideoPrefs } from './protocol.ts';
 import { DEFAULT_VIDEO_PREFS, videoPrefsOf } from './protocol.ts';
+import type { Bounds } from './background/quick.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', quickPlaces: 'quickPlaces' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -232,3 +233,25 @@ export const forgetOcrLayers = (): Promise<void> => ocrQueue(async () => {
   const all = await chrome.storage.local.get(null);
   await chrome.storage.local.remove([KEYS.ocrPages, ...Object.keys(all).filter((key) => key.startsWith('ocr:'))]);
 });
+
+/** Where the reader left the quick lookup window, by screen layout (`layoutKey`): kept on this device only, never synced nor exported. */
+export type QuickPlaces = Record<string, Bounds>;
+/** The most screen layouts remembered: a laptop taken to a few desks. The oldest goes first. */
+export const QUICK_LAYOUTS = 8;
+const whole = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value);
+export const quickPlacesOf = (stored: unknown): QuickPlaces => {
+  if (typeof stored !== 'object' || stored === null) return {};
+  const places: QuickPlaces = {};
+  for (const [key, value] of Object.entries(stored).slice(-QUICK_LAYOUTS)) {
+    const { left, top, width, height } = (typeof value === 'object' && value !== null ? value : {}) as Partial<Record<keyof Bounds, unknown>>;
+    if (whole(left) && whole(top) && whole(width) && whole(height) && width > 0 && height > 0) places[key] = { left, top, width, height };
+  }
+  return places;
+};
+export const readQuickPlaces = async (): Promise<QuickPlaces> => quickPlacesOf(await read<unknown>(KEYS.quickPlaces));
+/** The place of one layout goes last, so the layouts used least recently are the ones dropped past `QUICK_LAYOUTS`. */
+export const writeQuickPlace = async (layout: string, bounds: Bounds): Promise<void> => {
+  const { [layout]: _old, ...others } = await readQuickPlaces();
+  await chrome.storage.local.set({ [KEYS.quickPlaces]: quickPlacesOf({ ...others, [layout]: bounds }) });
+};
+export const forgetQuickPlaces = (): Promise<void> => chrome.storage.local.remove(KEYS.quickPlaces);

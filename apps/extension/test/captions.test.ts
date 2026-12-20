@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CaptionEvent, Sentence } from '../src/content/captions.ts';
 import { pageAddress } from '../src/content/address.ts';
-import { LINE, NUDGE, PAGE, SNAP, captionsUrl, dropAt, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
+import { LINE, NUDGE, PAGE, SNAP, captionsUrl, dropAt, languageName, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
 
 /** A machine-heard track the way YouTube sends it: lines of `perLine` words, one `segs` entry per word with its offset, and an `aAppend` event after each line.
  *  A `|` in `text` is a silence of `pauseMs`. Each word takes 300 ms. */
@@ -276,4 +276,23 @@ test('a dragged subtitle dropped near its own place goes back to it, and never s
   assert.deepEqual(dropAt(12, 8), { x: 12, y: 0 }, 'not below home');
   assert.deepEqual(dropAt(0, -SNAP.y - 1), { x: 0, y: -SNAP.y - 1 }, 'straight up, past the snap');
   for (const [x, y] of [[0, -NUDGE], [-NUDGE, 0], [NUDGE, 0]] as const) assert.deepEqual(dropAt(x, y), { x, y }, `one arrow key from home, ${x} ${y}, moves it`);
+});
+
+test('offerOf tells a video with English captions from one with only other languages, none at all, or a live stream', () => {
+  const track = (languageCode: string, kind: string | null = null) => ({ baseUrl: `https://www.youtube.com/api/timedtext?v=abc&lang=${languageCode}`, languageCode, kind, translatable: true });
+  const list = (tracks: ReturnType<typeof track>[], live = false) => ({ videoId: 'abc', live, tracks });
+  assert.deepEqual(offerOf(list([track('en'), track('vi')])), { kind: 'english' });
+  assert.deepEqual(offerOf(list([track('en', 'asr')])), { kind: 'english' }, 'English heard by a machine is joined too');
+  assert.deepEqual(offerOf(list([track('ja'), track('ja', 'asr')])), { kind: 'none', language: 'ja' });
+  assert.deepEqual(offerOf(list([track('ja'), track('ko')])), { kind: 'none', language: null }, 'several languages: none is named');
+  assert.deepEqual(offerOf(list([track('pt-BR'), track('pt-PT')])), { kind: 'none', language: 'pt' });
+  assert.deepEqual(offerOf(list([])), { kind: 'empty' }, 'no caption at all: YouTube locks CC, and the panel must not say "press CC"');
+  assert.deepEqual(offerOf(list([track('en', 'asr')], true)), { kind: 'live' }, 'a live stream is no video without English');
+});
+
+test('languageName names a language in the middle of a sentence, in the reader\'s language', () => {
+  assert.equal(languageName('ja', 'vi'), 'tiếng Nhật');
+  assert.equal(languageName('ja', 'en'), 'Japanese');
+  assert.equal(languageName('zz', 'vi'), null);
+  assert.equal(languageName('not a code!', 'en'), null);
 });

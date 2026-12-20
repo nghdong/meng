@@ -17,7 +17,7 @@ import { createPopup, markDictionary, markModel, wordLookupCount } from './popup
 import { snapshotOf } from './snapshot.ts';
 import { stageOf } from './stage.ts';
 import type { Surface, TextIndex } from './surface.ts';
-import { editableAt, editingQuiet, movesSelection, onSelection, quietAt } from './surface.ts';
+import { editableAt, editingQuiet, movesSelection, onSelection, quietAt, selectedRange } from './surface.ts';
 
 /** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
 export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }
@@ -475,9 +475,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     // The words chosen in the text read in images are not a selection of the page (`selected`).
     let range = deps.images?.selected() ?? null;
     if (range === null) {
-      const selection = document.getSelection();
-      if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
-      range = selection.getRangeAt(0);
+      range = selectedRange(document.getSelection());
+      if (range === null) return null;
     }
     const capture = deps.owns(range) ? surface.captureSelection(range) : null;
     // A copy, because the selection's own range changes with the next selection.
@@ -696,11 +695,6 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       }, HOVER_CLOSE_MS);
     }
   };
-  // Chrome takes the first Esc of a page in fullscreen to leave fullscreen, and the page never hears it: Meng answers that Esc as it would its own, so the
-  // card or the panel the reader meant to close does not stay open on the page left behind (break test of 19/12/2026).
-  document.addEventListener('fullscreenchange', () => {
-    if (document.fullscreenElement === null) stage.escape();
-  });
   document.documentElement.addEventListener('mouseleave', () => {
     hoverAt = null;
     unpoint();

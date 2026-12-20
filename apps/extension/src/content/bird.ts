@@ -3,6 +3,7 @@ import normalSvg from '@meng/ui/assets/mascot/chim-lac-normal.svg?raw';
 import thinkSvg from '@meng/ui/assets/mascot/chim-lac-think.svg?raw';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import { mount } from './float.ts';
+import { mascotOf } from './mascot.ts';
 import { inPlayer } from './images.ts';
 import { wear } from './reading.ts';
 import { toneBehind } from './tone.ts';
@@ -32,21 +33,6 @@ const MAX_SAY = 300;
 const MIN_SAY = 160;
 /** In a player the bird stands at the top left, beside the reading frame's bar at the top right, which takes about this much room once open. */
 const TAB_ROOM = 180;
-
-/** The style blocks of the mascot files go to the shadow root's own sheet, so neither the page's CSP on inline styles nor its own rules reach them. Drawn
- *  inline, the files' media queries would read the page's width: the `data-size="m"` rules give the outline the size 56 pixels need. */
-function poseOf(source: string): { svg: SVGElement; css: string } {
-  const parsed = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement as unknown as SVGElement;
-  const css = [...parsed.querySelectorAll('style')].map((style) => style.textContent ?? '').join('\n');
-  for (const extra of parsed.querySelectorAll('style, metadata, title')) extra.remove();
-  parsed.removeAttribute('role');
-  parsed.removeAttribute('aria-label');
-  parsed.setAttribute('aria-hidden', 'true');
-  parsed.setAttribute('data-size', 'm');
-  parsed.setAttribute('width', String(SIZE));
-  parsed.setAttribute('height', String(SIZE));
-  return { svg: parsed, css };
-}
 
 const SHEET = `
 :host { all: initial; ${wear(PAGE_STYLE)} }
@@ -98,7 +84,7 @@ export function createBird(): Bird {
     const source = POSE[mood];
     let made = poses.get(source);
     if (made === undefined) {
-      made = poseOf(source);
+      made = mascotOf(source, SIZE);
       poses.set(source, made);
     }
     return made.svg.cloneNode(true) as SVGElement;

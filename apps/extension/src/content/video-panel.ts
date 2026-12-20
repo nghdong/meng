@@ -1,10 +1,14 @@
 import type { ReportReceipt } from '@meng/domain';
+import birdSvg from '@meng/ui/assets/mascot/chim-lac-normal.svg?raw';
 import type { Locale, Translate } from '@meng/ui/i18n';
 import { altShortcut, translator } from '@meng/ui/i18n';
 import { iconSvg } from '@meng/ui/icons';
 import { MENG_COLORS, PAGE_STYLE } from '@meng/ui/themes';
 import type { VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
 import { VIDEO_SIZES } from '../protocol.ts';
+import type { Offer } from './captions.ts';
+import { languageName } from './captions.ts';
+import { mascotOf } from './mascot.ts';
 
 /** The settings panel that Meng's M button opens on a YouTube player: Apple-style zones, the most changed settings on the first page and the rest one step in,
  *  back with the arrow at the top (Đông, 18/12/2026). Drawn as plain DOM in a closed shadow root, in the calm colours of the Meng 2 product.
@@ -33,6 +37,10 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .title { display: flex; align-items: center; gap: 4px; min-height: 32px; }
 .title span { font-size: 15px; line-height: 20px; font-weight: 650; }
 .note { margin: 0; padding: 0 4px; font-size: 12px; line-height: 17px; color: ${C.inkSoft}; }
+.status { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 10px; background: ${C.hairSoft}; }
+.status svg { flex: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .25)); }
+.status > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; font-size: 13px; line-height: 18px; color: ${C.inkSoft}; }
+.status b { color: ${C.ink}; font-size: 14px; line-height: 19px; font-weight: 650; }
 .cream { padding: 8px 10px; border: 1px solid ${C.creamLine}; border-radius: 10px; background: ${C.cream}; font-size: 13px; line-height: 18px; }
 .group { flex: none; display: flex; flex-direction: column; border: 1px solid ${C.hair}; border-radius: 10px; background: ${C.surface}; overflow: hidden; }
 .group > * + * { border-top: 1px solid ${C.hairSoft}; }
@@ -211,6 +219,8 @@ export interface PanelHost {
   prefs(): VideoPrefs;
   save(patch: Partial<VideoPrefs>): void;
   state(): 'off' | 'preparing' | 'on' | 'failed' | 'none';
+  /** What the video's tracks give Meng, or null before the player's list is read. */
+  offer(): Offer | null;
   cc(): boolean;
   track(): { heard: boolean; translated: boolean; written: boolean } | null;
   places(): Array<{ lookupId: string; text: string; meaning: string | null; from: number }>;
@@ -287,7 +297,8 @@ export function dragSubtitle(press: PointerEvent, host: SubtitleDrag): void {
 /** Draws the panel into `root`, from its first page. `draw` again whenever what it shows may have changed; `reset` takes it back to its first page. */
 export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(PANEL_CSS);
+  const bird = mascotOf(birdSvg, 44);
+  sheet.replaceSync(`${bird.css}\n${PANEL_CSS}`);
   root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
   let t: Translate = translator(host.locale());
   let page: Page = 'main';
@@ -310,10 +321,32 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
     parts.push(t(`video.view.${host.prefs().view}`));
     return parts.join(' · ');
   };
+  /** Why Meng shows no subtitle on this video, told by the chim Lạc at the top of the panel, or null when it can. */
+  const why = (): 'none' | 'empty' | 'live' | 'failed' | null => {
+    const offer = host.offer();
+    if (offer !== null && offer.kind !== 'english') return offer.kind;
+    return host.state() === 'failed' ? 'failed' : null;
+  };
+  /** The panel of a video Meng has nothing to join for, or failed to: the chim Lạc says why and what still works; the settings that would do nothing hide. */
+  const pageWhy = (reason: 'none' | 'empty' | 'live' | 'failed'): Node[] => {
+    const offer = host.offer();
+    const code = offer?.kind === 'none' ? offer.language : null;
+    const language = code === null ? null : languageName(code, host.locale());
+    const key = altShortcut('M');
+    const body = reason === 'none' ? (language === null ? t('videoPanel.why.noneAny') : t('videoPanel.why.none', { language })) : t(`videoPanel.why.${reason}`, { key });
+    const words = el('div', '', el('b', '', reason === 'failed' ? t('videoPanel.failed') : t(`video.notice.${reason}`)), body,
+      reason === 'failed' ? button('btn secondary', host.retry, t('videoPanel.retry')) : null);
+    const status = el('div', 'status', bird.svg.cloneNode(true) as SVGElement, words);
+    const head = el('div', 'head', el('span', 'badge', icon('m', 16)), el('span', 'name', t('video.button')));
+    const frame = group(row(el('span', 'tile', icon('scan')), label(t('videoPanel.frame')), kbd(key)));
+    const all = button('all', host.openOptions, t('videoPanel.allSettings'), icon('out', 13));
+    return reason === 'none' || reason === 'empty' ? [head, status, note(t('videoPanel.why.tip')), frame, all] : [head, status, frame, all];
+  };
   const pageMain = (): Node[] => {
+    const reason = why();
+    if (reason !== null) return pageWhy(reason);
     const prefs = host.prefs();
     const track = host.track();
-    const state = host.state();
     const head = el('div', 'head', el('span', 'badge', icon('m', 16)), el('span', 'name', t('video.button')), toggle(t('videoPanel.switch'), prefs.meng, () => host.save({ meng: !prefs.meng })));
     if (!prefs.meng) return [head, note(t('videoPanel.original'))];
     const dots = el('span', 'dots');
@@ -340,10 +373,7 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
     // Text on a slide or a whiteboard is not in the captions: Alt+M on the video reads it. Meng never offers it by itself on a video, so the panel tells.
     const frame = group(row(el('span', 'tile', icon('scan')), label(t('videoPanel.frame'), t('videoPanel.frame.note', { key: altShortcut('M') })), kbd(altShortcut('M'))));
     const all = button('all', host.openOptions, t('videoPanel.allSettings'), icon('out', 13));
-    const notes: Node[] = [];
-    if (state === 'none') notes.push(el('div', 'cream', t('video.button.none')));
-    if (state === 'failed') notes.push(el('div', 'cream', t('video.failed')), button('btn secondary', host.retry, t('videoPanel.retry')));
-    return [head, note(t('videoPanel.cc')), ...notes, settings, zones, frame, all];
+    return [head, note(t('videoPanel.cc')), settings, zones, frame, all];
   };
   const pageWords = (): Node[] => {
     const words = host.places();
@@ -490,7 +520,8 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', t('video.button'));
     panel.dataset.page = page;
-    if (!host.cc()) panel.append(el('div', 'cream', t('videoPanel.ccOff')));
+    // On a video Meng has nothing to join for, turning CC on would not bring its subtitle back: the chim Lạc says so instead (`pageWhy`).
+    if (!host.cc() && (page !== 'main' || why() === null)) panel.append(el('div', 'cream', t('videoPanel.ccOff')));
     panel.append(...PAGES[page]());
     root.replaceChildren(panel);
     if (!same) return;

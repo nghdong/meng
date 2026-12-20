@@ -12,7 +12,7 @@ import type { Layers } from './layers.ts';
 import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
 import { createPacer } from './redraw.ts';
-import { bringsText, movesSelection, textSurface } from './surface.ts';
+import { bringsText, movesSelection, pageShadowOf, selectedRange, textSurface } from './surface.ts';
 
 /** Chrome cuts an old content script off when the extension is updated or reloaded: `chrome.runtime.id` goes away and every call throws "Extension context
  *  invalidated". The script stays on the page until it reloads, so its calls fail with `EXTENSION_RELOADED`, which the card turns into "reload the page". */
@@ -102,7 +102,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       regionOf: () => 0,
       reveal: () => {},
     },
-    owns: (range) => document.body.contains(range.commonAncestorContainer) || inLayer(range),
+    owns: (range) => document.body.contains(range.commonAncestorContainer) || inLayer(range) || pageShadowOf(range.commonAncestorContainer) !== null,
     top,
     tabId: null,
     where: 'popup',
@@ -241,8 +241,7 @@ async function startFrame(): Promise<void> {
   const selected = (): boolean => {
     const field = document.activeElement;
     if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.selectionStart !== null && field.selectionStart !== field.selectionEnd) return true;
-    const selection = document.getSelection();
-    return selection !== null && !selection.isCollapsed;
+    return selectedRange(document.getSelection()) !== null;
   };
   const stop = (): void => {
     window.removeEventListener('mouseup', mouseup, true);

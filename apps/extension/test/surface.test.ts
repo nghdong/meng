@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Spot } from '../src/content/surface.ts';
-import { EDIT_QUIET_MS, caretAt, commandLike, editableAt, labelLike, lineAround, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
+import { EDIT_QUIET_MS, caretAt, commandLike, dialogLabel, editableAt, labelLike, selectedRange, lineAround, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
 
 interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -316,4 +316,58 @@ test('a toast reads as a notice, a chat window and a caption do not; in a dialog
   assert.equal(labelLike('By continuing you agree to the terms of service and the privacy policy of this site'), false);
   assert.equal(lineAround('Title\nFirst line\nLast', 8), 'First line');
   assert.equal(lineAround('One line', 0), 'One line');
+});
+
+test('in a dialog a short line the user writes is no label: the body of a mail composed in Gmail', () => {
+  assert.equal(dialogLabel(true, false, 'Confirm permanent deletion'), true, 'a dialog title');
+  assert.equal(dialogLabel(true, true, 'Hi Lan, see you tomorrow'), false, 'a short line of a mail being written');
+  assert.equal(dialogLabel(false, false, 'Confirm permanent deletion'), false, 'outside a dialog');
+  assert.equal(dialogLabel(true, false, 'You will lose every word you saved.'), false, 'a sentence of a dialog');
+});
+
+test('selectedRange follows a selection into the open shadow roots of the page, one root at a time', () => {
+  class FakeElement { shadowRoot: { name: string } | null = null; childNodes: unknown[] = []; }
+  const saved = { Element: globalThis.Element };
+  Object.assign(globalThis, { Element: FakeElement });
+  try {
+    // body > example (open root A) > editor (open root B) > text "stubborn child"
+    const text = { childNodes: [] };
+    const rootB = { name: 'B', childNodes: [text] };
+    const editor = new FakeElement();
+    editor.shadowRoot = rootB;
+    const rootA = { name: 'A', childNodes: [editor] };
+    const example = new FakeElement();
+    example.shadowRoot = rootA;
+    const body = { childNodes: [example] };
+    const asked: string[][] = [];
+    const range = (startContainer: unknown, startOffset: number, endContainer: unknown, endOffset: number) =>
+      ({ startContainer, startOffset, endContainer, endOffset, collapsed: startContainer === endContainer && startOffset === endOffset });
+    const selection = {
+      rangeCount: 1,
+      isCollapsed: true,
+      getRangeAt: () => range(body, 0, body, 0),
+      getComposedRanges: ({ shadowRoots }: { shadowRoots: { name: string }[] }) => {
+        asked.push(shadowRoots.map((root) => root.name));
+        return [shadowRoots.length === 1 ? range(rootA, 0, rootA, 1) : range(text, 0, text, 8)];
+      },
+    };
+    const made: unknown[] = [];
+    const make = () => ({ setStart: (...at: unknown[]) => made.push(['start', ...at]), setEnd: (...at: unknown[]) => made.push(['end', ...at]) }) as unknown as Range;
+    assert.notEqual(selectedRange(selection as unknown as Selection, make), null);
+    assert.deepEqual(asked, [['A'], ['A', 'B']], 'the first answer is the inner host, so its root is given next');
+    assert.deepEqual(made, [['start', text, 0], ['end', text, 8]]);
+
+    const old = { ...selection, getComposedRanges: undefined };
+    assert.equal(selectedRange(old as unknown as Selection, make), null, 'before Chrome 137 such a selection stays unread, as it did');
+    const caret = { ...selection, getRangeAt: () => range(text, 3, text, 3) };
+    assert.equal(selectedRange(caret as unknown as Selection, make), null, 'a caret in plain text is no selection');
+    const closed = new FakeElement();
+    const inClosed = { ...selection, getRangeAt: () => range({ childNodes: [closed] }, 0, {}, 0) };
+    assert.equal(selectedRange(inClosed as unknown as Selection, make), null, 'a closed shadow root is not walked into');
+    const plain = { rangeCount: 1, isCollapsed: false, getRangeAt: () => 'page range' };
+    assert.equal(selectedRange(plain as unknown as Selection, make), 'page range' as unknown as Range);
+    assert.equal(selectedRange(null, make), null);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
 });

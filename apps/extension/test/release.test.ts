@@ -21,7 +21,7 @@ const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.
 const CALLED = [ANTHROPIC_API_URL, GOOGLE_API_URL, ...Object.values(GOOGLE_SOURCE_URLS).map((url) => url('word' as WordKey))].map((url) => `${new URL(url).origin}/*`);
 
 test('the manifest asks for the eight permissions of design.md 3.5, none with an install warning, never tabs, and host access only to the origins it calls', () => {
-  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'contextMenus', 'identity', 'offscreen', 'sidePanel', 'storage', 'unlimitedStorage']);
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'contextMenus', 'identity', 'offscreen', 'sidePanel', 'storage', 'system.display', 'unlimitedStorage']);
   assert.deepEqual([...manifest.host_permissions].sort(), [...CALLED].sort(), 'the two AI providers and the three dictionary sources, nothing else');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*'], 'only a self-hosted backend is asked for at run time');
   assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'", 'WebAssembly for the bundled text reader, and no other source');
