@@ -269,6 +269,37 @@ describe('pageMarks', () => {
     const [mark] = (await store.reads.pageMarks(PAGE)).marks;
     assert.deepEqual([...mark!.forms].sort(), ['ran', 'running', 'runs']);
   });
+
+  test('details: false leaves out the forms, the dictionary and the status; formsOf and markDictionary read them on their own', async () => {
+    const { factory, store } = await opened();
+    const OTHER: PageRef = { kind: 'web', url: 'https://example.com/other', title: 'Other' };
+    const here = capture('ran');
+    await seedLookup(factory, saved(here, 1, { lemma: 'run' }));
+    await seedLookup(factory, saved(capture('runs', { page: OTHER }), 2, { lemma: 'run' }));
+    await rawPut(factory, 'words', [{ value: { entity: { type: 'word', value: { lemma: lemmaKey('run'), rev: 3, status: 'known' } }, gen: 1 } }]);
+    await plantLocal(factory, [{ type: 'dictionary', value: entry('ran', 100, 'chạy') }]);
+    const passage = capture('ran away fast');
+    await store.drafts.open(passage);
+    assert.deepEqual(await store.reads.formsOf([lemmaKey('run')]), [{ lemma: 'run', forms: [] }], 'no forms are read without a session');
+    await seedSession(factory, session('u1'));
+    const full = (await store.reads.pageMarks(PAGE)).marks.find((m) => m.lookupId === here.id)!;
+    const slim = (await store.reads.pageMarks(PAGE, { details: false })).marks.find((m) => m.lookupId === here.id)!;
+    assert.deepEqual({ forms: [...full.forms].sort(), status: full.status, phonetic: full.phonetic }, { forms: ['ran', 'runs'], status: 'known', phonetic: '/ran/' });
+    assert.deepEqual(slim, { ...full, forms: [], status: null, phonetic: null, senses: [] }, 'the rest of the mark is the same');
+    const forms = await store.reads.formsOf([lemmaKey('run'), lemmaKey('walk'), lemmaKey('run')]);
+    assert.deepEqual(forms.map((one) => [one.lemma, [...one.forms].sort()]), [['run', ['ran', 'runs']], ['walk', []]], 'each lemma once');
+    assert.deepEqual({ phonetic: (await store.reads.markDictionary(here.id))?.phonetic }, { phonetic: '/ran/' }, 'a saved lookup');
+    assert.equal(await store.reads.markDictionary(passage.id), null, 'a passage has no dictionary');
+    assert.equal(await store.reads.markDictionary(capture('ran').id), null, 'an unknown lookup');
+  });
+
+  test('markDictionary reads the word of a guest draft too', async () => {
+    const { factory, store } = await opened();
+    await plantLocal(factory, [{ type: 'dictionary', value: entry('ran', 100, 'chạy') }]);
+    const draft = capture('ran');
+    await store.drafts.open(draft);
+    assert.equal((await store.reads.markDictionary(draft.id))?.translation, 'chạy');
+  });
 });
 
 describe('recall', () => {

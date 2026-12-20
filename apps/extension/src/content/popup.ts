@@ -1118,13 +1118,14 @@ export function createPopup(handlers: PopupHandlers) {
 }
 export type Popup = ReturnType<typeof createPopup>;
 
-/** A hover on a place looked up before shows what the device holds for it; nothing is fetched. */
-export const markModel = (mark: MarkView): PopupModel => ({
+/** The dictionary the device holds for a looked-up place (`Meng.markDictionary`). */
+export type MarkEntry = Pick<DictionaryEntry, 'phonetic' | 'senses'> | null;
+/** A hover on a place looked up before shows what the device holds for it; nothing goes to the network. Its dictionary is the mark's own, or `entry` for a
+ *  mark read without it (`details: false`). */
+export const markModel = (mark: MarkView, entry?: MarkEntry): PopupModel => ({
   text: mark.text,
   mode: mark.mode,
-  dictionary: mark.phonetic === null && mark.senses.length === 0 ? null : {
-    wordKey: mark.text as never, sources: [], translation: null, phonetic: mark.phonetic, senses: mark.senses, definitions: [], fetchedAt: 0 as never,
-  },
+  dictionary: markDictionary(mark, entry),
   sections: mark.meaning === null ? [] : mark.mode === 'passage' ? [{ key: 'translation', text: mark.meaning }] : [
     { key: 'meaning', text: mark.meaning },
     ...((mark.answerLemma ?? mark.lemma) === null ? [] : [{ key: 'lemma', text: (mark.answerLemma ?? mark.lemma)! }]),
@@ -1132,3 +1133,9 @@ export const markModel = (mark: MarkView): PopupModel => ({
   ],
   state: 'mark', error: null,
 });
+/** The dictionary part of a mark's card: the phonetic and the senses, from the mark or from `entry`. */
+export function markDictionary(mark: MarkView, entry?: MarkEntry): Omit<DictionaryEntry, 'rev'> | null {
+  const phonetic = entry === undefined ? mark.phonetic : entry?.phonetic ?? null;
+  const senses = entry === undefined ? mark.senses : entry?.senses ?? [];
+  return phonetic === null && senses.length === 0 ? null : { wordKey: mark.text as never, sources: [], translation: null, phonetic, senses, definitions: [], fetchedAt: 0 as never };
+}

@@ -1,9 +1,9 @@
 import type { MarkView, PageMarks } from '@meng/client';
-import type { LookupId } from '@meng/domain';
+import type { LemmaKey, LookupId } from '@meng/domain';
 import type { PageStyle } from '@meng/ui/themes';
 import type { PageState } from '../protocol.ts';
 import type { TextIndex } from './surface.ts';
-import { caretAt, findQuote, rangeOf } from './surface.ts';
+import { caretAt, formsMayPlace, placeQuote, rangeOf, wordSet } from './surface.ts';
 
 /** A part of the surface searched on its own: the whole web page, or one page of a PDF. `index` is null while the part has no DOM (a PDF page
  *  outside the rendered ones), so its places are found and counted but have no range until it renders. */
@@ -37,6 +37,8 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
   const sheet = new CSSStyleSheet();
   let adopted = false;
   let placed: Placed[] = [];
+  /** The lemmas of the marks of the last draw whose quote was not found as saved and that came with no surface forms. */
+  let unsure: LemmaKey[] = [];
   let focused: PageState['focused'] = null;
   let revealing: PageState['focused'] = null;
   /** The lookup whose place draws hot: the one under the pointer, or the one whose card is open. */
@@ -70,7 +72,9 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
       }
     },
     draw(marks: PageMarks): void {
-      placed = marks.ignoredBy.length > 0 ? [] : placeAll(marks.marks, regions);
+      const wanting = new Set<LemmaKey>();
+      placed = marks.ignoredBy.length > 0 ? [] : placeAll(marks.marks, regions, (mark) => { if (mark.lemma !== null) wanting.add(mark.lemma); });
+      unsure = [...wanting];
       paint();
       const target = revealing === null ? null : find(revealing.lookupId);
       if (target?.range) {
@@ -85,6 +89,7 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
       paint();
     },
     placed: (): readonly Placed[] => placed,
+    unsure: (): readonly LemmaKey[] => unsure,
     underlined: (): number => placed.length,
     state(page: PageState['page']): PageState {
       const inPageOrder = [...placed].sort((a, b) => a.region - b.region || a.start - b.start);
@@ -123,9 +128,9 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
 }
 export type Marker = ReturnType<typeof createMarker>;
 
-function placeAll(marks: readonly MarkView[], regions: Regions): Placed[] {
+function placeAll(marks: readonly MarkView[], regions: Regions, unsure: (mark: MarkView) => void): Placed[] {
   const all = regions.all();
-  const found = findPlaces(marks, all.map((region) => region.text), regions.regionOf);
+  const found = findPlaces(marks, all.map((region) => region.text), regions.regionOf, unsure);
   return found.map((one) => {
     const region = all[one.region];
     const index = region?.index ?? null;
@@ -135,15 +140,23 @@ function placeAll(marks: readonly MarkView[], regions: Regions): Placed[] {
 }
 
 export interface FoundPlace { region: number; start: number; end: number; mark: MarkView }
-/** The looked-up place of each lookup, in the region its `pageIndex` names. */
-export function findPlaces(marks: readonly MarkView[], texts: readonly string[], regionOf: (pageIndex: number | null) => number): FoundPlace[] {
+/** The looked-up place of each lookup, in the region its `pageIndex` names. `unsure` hears of each word read with no surface forms (`details: false`) whose
+ *  saved quote is not on the page as it was saved and whose sentence is near enough for the forms of its lemma to find it still (`formsMayPlace`). */
+export function findPlaces(marks: readonly MarkView[], texts: readonly string[], regionOf: (pageIndex: number | null) => number, unsure?: (mark: MarkView) => void): FoundPlace[] {
   const found: FoundPlace[] = [];
+  /** The words of each region, read the first time a mark there may want forms. */
+  const words = new Map<number, Set<string>>();
   for (const mark of marks) {
     if (mark.anchor === null) continue;
     const region = regionOf(mark.pageIndex);
     const text = texts[region];
     if (text === undefined) continue;
-    const at = findQuote(text, { anchor: mark.anchor, sentence: mark.sentence, forms: mark.mode === 'word' ? mark.forms : [] });
+    const { at, exact } = placeQuote(text, { anchor: mark.anchor, sentence: mark.sentence, forms: mark.mode === 'word' ? mark.forms : [] });
+    if (!exact && unsure !== undefined && mark.mode === 'word' && mark.lemma !== null && mark.forms.length === 0) {
+      let here = words.get(region);
+      if (here === undefined) words.set(region, here = wordSet(text));
+      if (formsMayPlace(here, mark.sentence)) unsure(mark);
+    }
     if (at !== null) found.push({ region, start: at[0], end: at[1], mark });
   }
   return found;

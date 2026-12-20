@@ -1,4 +1,4 @@
-import type { Capture, LookupId, MengError, PageKey, PageRef, ReportDetail, ReportId, ReportKind, TextQuoteAnchor } from '@meng/domain';
+import type { Capture, LemmaKey, LookupId, MengError, PageKey, PageRef, ReportDetail, ReportId, ReportKind, TextQuoteAnchor } from '@meng/domain';
 import type { Meng, PageMarks } from '@meng/client';
 import type { Locale } from '@meng/ui/i18n';
 
@@ -66,7 +66,13 @@ export interface ReportOpening {
 
 export interface LookupPortRequest { capture: Capture; force: boolean; quota?: boolean }
 export type ContentRequest =
-  | { type: 'page_marks'; page: PageRef }
+  /** The marks of a page, read with `details: false`: what places them and what a card says, with no surface forms and no dictionary (`PageMarksOptions`).
+   *  `forms`: with the surface forms filled in, for a frame below the top, which finds few of the page's quotes as they were saved. */
+  | { type: 'page_marks'; page: PageRef; forms?: boolean }
+  /** The surface forms of these lemmas, for the quotes of a page not found as they were saved (`Meng.formsOf`). */
+  | { type: 'mark_forms'; lemmas: LemmaKey[] }
+  /** The dictionary entry of a lookup's word, when its card opens (`Meng.markDictionary`). */
+  | { type: 'mark_dictionary'; lookupId: LookupId }
   | { type: 'prefs' }
   | { type: 'open_panel' }
   | { type: 'sign_in' }

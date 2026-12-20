@@ -1,5 +1,5 @@
-import type { ClientLookupEvent, Meng, PageMarks } from '@meng/client';
-import type { LookupId, MengError, PageKey, PageRef, ReportId } from '@meng/domain';
+import type { ClientLookupEvent, LemmaForms, Meng, PageMarks } from '@meng/client';
+import type { LemmaKey, LookupId, MengError, PageKey, PageRef, ReportId, WordKey } from '@meng/domain';
 import { REPORT_LIMITS, pageKeyOf } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
 import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, WordLookups, WordLookupsRequest } from '../protocol.ts';
@@ -87,17 +87,41 @@ export function sharedMarks(read: (page: PageRef) => Promise<PageMarks>, now: ()
   };
 }
 
+/** The surface forms of lemmas, kept from one read to the next until the device's data changes: every frame of a tab asks for the forms of the quotes it did
+ *  not find, and most frames of a page find none of the page's quotes. A lemma read once is not read again; one being read is waited for. */
+/** The most lemmas one `mark_forms` reads: a page holds at most that many marks (`BATCH.page`). */
+const FORMS_ASKED = 500;
+export function keptForms(read: (lemmas: LemmaKey[]) => Promise<LemmaForms[]>): { read(lemmas: readonly LemmaKey[]): Promise<LemmaForms[]>; changed(): void } {
+  let kept = new Map<LemmaKey, Promise<WordKey[]>>();
+  return {
+    async read(lemmas) {
+      const asked = [...new Set(lemmas)].slice(0, FORMS_ASKED);
+      const missing = asked.filter((lemma) => !kept.has(lemma));
+      if (missing.length > 0) {
+        const held = kept;
+        const reading = read(missing);
+        reading.catch(() => { for (const lemma of missing) held.delete(lemma); });
+        for (const lemma of missing) held.set(lemma, reading.then((found) => found.find((one) => one.lemma === lemma)?.forms ?? []));
+      }
+      return Promise.all(asked.map(async (lemma) => ({ lemma, forms: await kept.get(lemma)! })));
+    },
+    changed: () => { kept = new Map(); },
+  };
+}
+
 export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<ExtensionPrefs>): Hub {
-  const marks = sharedMarks((page) => meng.pageMarks(page));
+  const marks = sharedMarks((page) => meng.pageMarks(page, { details: false }));
+  const forms = keptForms((lemmas) => meng.formsOf(lemmas));
   const broadcast = (notice: BackgroundNotice): void => {
     chrome.toPages(notice);
     void chrome.tabIds().then((ids) => { for (const id of ids) chrome.toTab(id, notice); }, () => {});
   };
   /** Text in images is kept for web pages only, whose key is their address. */
-  const alive = async (page: PageKey): Promise<LookupId[]> => (await meng.pageMarks({ kind: 'web', url: page, title: '' })).marks.map((mark) => mark.lookupId);
+  const alive = async (page: PageKey): Promise<LookupId[]> => (await meng.pageMarks({ kind: 'web', url: page, title: '' }, { details: false })).marks.map((mark) => mark.lookupId);
   // A lookup that goes, here or on another device, takes the text of its image with it; so does a sign-out cut short and finished at the next start.
   meng.onChange(({ pages }) => {
     marks.changed();
+    forms.changed();
     broadcast({ type: 'marks_changed', pages });
     void chrome.pruneOcr(pages, alive);
   });
@@ -121,9 +145,21 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   };
   /** A frame below the top shows the page of its tab, so its lookups join the page the side panel lists. It reads no marks when its tab's page has none,
    *  and starts no sync: the top frame does. */
+  /** A frame below the top gets its marks with their forms: it holds few of the page's quotes as they were saved, if any, so it would ask for the forms of
+   *  nearly every lemma, and twice the work of placing them. The forms are read once for all the frames of the page (`keptForms`). */
+  const withForms = async (read: PageMarks): Promise<PageMarks> => {
+    if (read.ignoredBy.length > 0) return read;
+    const lemmas = read.marks.flatMap((mark) => (mark.mode === 'word' && mark.lemma !== null && mark.forms.length === 0 ? [mark.lemma] : []));
+    if (lemmas.length === 0) return read;
+    const found = new Map((await forms.read(lemmas)).map((one) => [one.lemma, one.forms]));
+    return { ...read, marks: read.marks.map((mark) => {
+      const known = mark.lemma === null || mark.forms.length > 0 ? undefined : found.get(mark.lemma);
+      return known === undefined ? mark : { ...mark, forms: known };
+    }) };
+  };
   const frameStart = async (sender: Sender): Promise<FrameStart> => {
     const page = sender.tab === null || sender.tab === undefined || !/^(https?|file):/.test(sender.tab.url) ? null : { kind: 'web' as const, url: pageAddress(sender.tab.url), title: sender.tab.title };
-    const [held, loaded] = await Promise.all([page === null ? null : marks.read(page).catch(() => null), prefs()]);
+    const [held, loaded] = await Promise.all([page === null ? null : marks.read(page).then(withForms).catch(() => null), prefs()]);
     return { frameId: sender.frameId ?? 0, page, marks: held, prefs: loaded };
   };
   /** The lookups of a word on a page, hidden ones too, found through `history` (the search narrows, the fold decides). */
@@ -163,7 +199,9 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
     switch (request.type) {
       case 'page_marks':
         void meng.sync({ maxAge: 30_000 }).catch(() => {});
-        return answer(() => marks.read(request.page), respond);
+        return answer(() => (request.forms === true ? marks.read(request.page).then(withForms) : marks.read(request.page)), respond);
+      case 'mark_forms': return answer(() => forms.read(Array.isArray(request.lemmas) ? request.lemmas.filter((one) => typeof one === 'string') : []), respond);
+      case 'mark_dictionary': return answer(() => meng.markDictionary(request.lookupId), respond);
       case 'prefs': return answer(prefs, respond);
       case 'open_panel':
         if (sender.tabId !== null) chrome.openPanel(sender.tabId);
@@ -291,7 +329,7 @@ const foldWord = (text: string): string => text.trim().toLowerCase();
 /** The pages where Meng's subtitles run, the only senders of `video_report`. */
 const YOUTUBE = 'https://www.youtube.com/';
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'video_prefs', 'video_report', 'video_report_withdraw', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_tip_shown', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'mark_forms', 'mark_dictionary', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'video_prefs', 'video_report', 'video_report_withdraw', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_tip_shown', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;
