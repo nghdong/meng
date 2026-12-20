@@ -152,6 +152,22 @@ test('the popup of a word in a box to keep clear opens over the box, and under i
   assert.deepEqual(high, { left: 284, top: 168, bottom: null, maxHeight: 420 }, 'under the whole box, not under the word');
 });
 
+test('the card of a word beside a reading frame keeps out of the framed image, and covers it only when no place is free', () => {
+  // Wikipedia, 20th century: the word ends a line just left of an image floated right, which Meng read (Đông's hand test of 0.4.0).
+  const word = rectAt(575, 180, 105, 20);
+  const frame = { left: 684, top: 160, right: 1104, bottom: 280 };
+  assert.deepEqual(cardSpot(word, 320, VIEW, null, []), { left: 559, top: 208, bottom: null, maxHeight: 420 }, 'with no frame, under the word as ever');
+  assert.deepEqual(cardSpot(word, 320, VIEW, null, [frame]), { left: 356, top: 208, bottom: null, maxHeight: 420 }, 'slid left off the frame, still under the word');
+  const wide = { left: 150, top: 545, right: 1050, bottom: 795 };
+  const low = rectAt(575, 520, 105, 20);
+  assert.deepEqual(cardSpot(low, 320, VIEW, null, [wide]), { left: 559, top: null, bottom: VIEW.height - 520 + 8, maxHeight: 420 },
+    'an image as wide as the text column under the word: the card opens over the word');
+  const near = rectAt(575, 100, 105, 20);
+  assert.deepEqual(cardSpot(near, 320, VIEW, null, [{ ...wide, top: 125 }]), { left: 559, top: 128, bottom: null, maxHeight: 420 },
+    'no room over the word either: the card opens where it would have and covers the frame whole');
+  assert.deepEqual(cardSpot(word, 320, VIEW, null, [{ left: 0, top: 0, right: 0, bottom: 0 }]), cardSpot(word, 320, VIEW), 'a box it does not meet changes nothing');
+});
+
 const t = translator('vi');
 const ENTRY = {
   wordKey: 'relentless' as never, sources: [], translation: 'không ngừng', phonetic: '/rɪˈlent.ləs/', fetchedAt: 0 as never,

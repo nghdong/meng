@@ -297,3 +297,29 @@ test('every holder that can float into the top layer draws no box of its own the
     assert.ok(reset >= holders, `${file}: a holder that mount() may make a popover keeps the browser's popover box, a bordered square at the middle of the window`);
   }
 });
+
+test('Test 41: an act that opens over a reading frame keeps out of the images the frame holds, save the one its text was read in', () => {
+  const stage = createStage();
+  let open = true;
+  const images = [{ left: 600, top: 100, right: 1000, bottom: 300 }, { left: 0, top: 400, right: 300, bottom: 600 }];
+  stage.join('frame', { open: () => open, close: () => { open = false; }, held: () => images });
+  stage.join('card', { open: () => false, close: () => {} });
+  const word = { left: 100, top: 50, right: 160, bottom: 70 };
+  assert.deepEqual(stage.kept('card', word), images, 'a word of the page beside both frames');
+  assert.deepEqual(stage.kept('card', { left: 700, top: 150, right: 760, bottom: 170 }), [images[1]], 'a word read in the first image keeps out of the other one only');
+  assert.deepEqual(stage.kept('frame', word), [], 'an act keeps out of no box of its own');
+  open = false;
+  assert.deepEqual(stage.kept('card', word), [], 'a closed frame holds nothing');
+  const broken = createStage({ report: () => {} });
+  broken.join('frame', { open: () => true, close: () => {}, held: () => { throw new Error('gone'); } });
+  assert.deepEqual(broken.kept('card', word), [], 'a part that throws holds nothing');
+  assert.deepEqual(pageStage().kept('card', word), [], 'where content.js does not run, nothing is held');
+});
+
+test('Test 41: the reading frames sit one step under the card, so a card opened over a frame covers it whichever came first', async () => {
+  const { readFileSync } = await import('node:fs');
+  const z = (file: string, holder: RegExp): number => Number(holder.exec(readFileSync(new URL(`../src/content/${file}`, import.meta.url), 'utf8'))?.[1]);
+  const card = z('popup.ts', /\.card \{ position: fixed; z-index: (\d+);/);
+  const frames = z('reading.ts', /dataset\.mengRoot = 'reading';[\s\S]*?z-index: (\d+);/);
+  assert.ok(card > 0 && frames > 0 && frames < card, `frames ${frames}, card ${card}`);
+});

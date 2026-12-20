@@ -69,8 +69,10 @@ export interface Engine {
   goTo(pageNumber: number): void;
   goToDestination(dest: string | unknown[]): void;
   zoom(step: 1 | -1): void;
-  /** Multiplies the scale by `factor`, within pdf.js's bounds: a pinch on a trackpad, or Ctrl and the mouse wheel. */
-  zoomBy(factor: number): void;
+  /** Multiplies the scale by `factor`, within pdf.js's bounds: a pinch on a trackpad, or Ctrl and the mouse wheel. The point `at`, in the window, stays
+   *  where it is on the page, as far as the pane can scroll, as the pointer under a pinch or a wheel. pdf.js keeps a scale to 1%: the answer is the part of `factor` still to apply, which a move of
+   *  the fingers too small for 1% leaves whole, for the caller to carry to the next one; 1 once it is applied, or at a bound. */
+  zoomBy(factor: number, at?: { x: number; y: number }): number;
   setScale(value: string): void;
   rotate(): void;
   find(find: Find): void;
@@ -347,11 +349,24 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       if (step === 1) pane.viewer.increaseScale();
       else pane.viewer.decreaseScale();
     },
-    zoomBy(factor) {
+    zoomBy(factor, at) {
       const pane = activePane();
-      if (pane === null || pdf === null || !Number.isFinite(factor) || factor <= 0) return;
+      if (pane === null || pdf === null || !Number.isFinite(factor) || factor <= 0) return 1;
+      const from = pane.viewer.currentScale;
+      const wanted = Math.min(SCALE.max, Math.max(SCALE.min, from * factor));
+      const to = Math.round(wanted * 100) / 100;
+      if (to === from) return wanted === from ? 1 : factor;
       pane.fit.auto = false;
-      pane.viewer.currentScale = Math.min(SCALE.max, Math.max(SCALE.min, pane.viewer.currentScale * factor));
+      // The point of the page under the pointer, as a part of the page's box, is where the pointer finds it again once the page has its new size. pdf.js's
+      // own `origin` cannot hold it while a page narrower than the pane is centred in it, nor once the side panel moved the pane (it measures it once).
+      const page = at === undefined ? undefined : document.elementsFromPoint(at.x, at.y)
+        .find((element): element is HTMLElement => element instanceof HTMLElement && element.matches('.page[data-page-number]') && pane.container.contains(element));
+      const box = page?.getBoundingClientRect();
+      pane.viewer.currentScale = to;
+      if (at === undefined || page === undefined || box === undefined || box.width === 0 || box.height === 0) return 1;
+      const now = page.getBoundingClientRect();
+      pane.container.scrollBy(now.left + ((at.x - box.left) / box.width) * now.width - at.x, now.top + ((at.y - box.top) / box.height) * now.height - at.y);
+      return 1;
     },
     setScale(value) {
       const pane = activePane();

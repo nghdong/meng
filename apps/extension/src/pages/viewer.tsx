@@ -33,7 +33,7 @@ import type { FileNote, SaveGuard } from './pdf/file-notes.ts';
 import { knownHere, sameBytes, sameNote, signatureOf, signedToEnd } from './pdf/file-notes.ts';
 import { fingerprintOf, guardOf, headless, placeNotes, readNotes, rewrite, scanFile } from './pdf/save.ts';
 import type { Spot } from './pdf/notes-ui.tsx';
-import { NoteEditor, SelectionHint, SelectionToolbar, editorSpot, noteAt, overlaps, paintNotes, spanOf, toolbarSpot } from './pdf/notes-ui.tsx';
+import { NoteEditor, SelectionHint, SelectionToolbar, editorSpot, noteAt, noteKeeper, overlaps, paintNotes, spanOf, toolbarSpot } from './pdf/notes-ui.tsx';
 import type { Chapter } from './pdf/outline.ts';
 import { chapterAt, chaptersOf } from './pdf/outline.ts';
 import type { Recent } from './pdf/recent.ts';
@@ -381,10 +381,18 @@ function Viewer() {
   }, [openEditor]);
   const noteLabel = useRef('');
   noteLabel.current = t('viewer.openNote');
+  const keeper = useRef<ReturnType<typeof noteKeeper> | null>(null);
+  useEffect(() => {
+    keeper.current = noteKeeper();
+    return () => {
+      keeper.current?.stop();
+      keeper.current = null;
+    };
+  }, []);
   const paintNow = useCallback(() => {
     const made = live.current.engine;
     if (made === null || panesBox.current === null) return;
-    ranges.current = paintNotes(made, live.current.notes, panesBox.current, noteLabel.current, (id) => openEditor(id, false));
+    ranges.current = paintNotes(made, live.current.notes, panesBox.current, noteLabel.current, (id) => openEditor(id, false), keeper.current ?? undefined);
     const pending = pendingOpen.current;
     const range = pending === null ? undefined : ranges.current.get(pending.id)?.[0];
     if (pending !== null && range !== undefined) {
@@ -1072,6 +1080,7 @@ function Viewer() {
     let control = false;
     let factor = 1;
     let frame = 0;
+    let at = { x: 0, y: 0 };
     const press = (event: KeyboardEvent) => { if (event.key === 'Control') control = event.type === 'keydown'; };
     const away = () => { control = false; };
     const wheel = (event: WheelEvent) => {
@@ -1081,12 +1090,13 @@ function Viewer() {
       if (made === null || made.document() === null) return;
       const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.deltaY * 400 : event.deltaY;
       factor *= control ? 1.1 ** (-pixels / 100) : Math.exp(-pixels / 100);
+      at = { x: event.clientX, y: event.clientY };
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         jump();
-        made.zoomBy(factor);
-        factor = 1;
+        // The file grows around the pointer, as in Preview, and a move of the fingers too small for pdf.js waits for the next.
+        factor = made.zoomBy(factor, at);
         reveal(DOCK.peekKey);
       });
     };

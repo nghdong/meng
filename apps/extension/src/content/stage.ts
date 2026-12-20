@@ -16,7 +16,10 @@
  *  5. One way out: Esc closes the top answer or board only, the highest tier first and then the newest, and reaches the page only when Meng has none open.
  *     An invitation does not hold an Esc back: it goes with the next press, and the page's own Esc (its lightbox) must still work.
  *  6. A new feature declares its act in `ACTS` before it can join, and the pair test (`stage.test.ts`) opens every pair.
- *  7. Nothing of Meng's and no menu of the host is in a picture Meng takes of the page to read an image: its words would be read as the image's. */
+ *  7. Nothing of Meng's and no menu of the host is in a picture Meng takes of the page to read an image: its words would be read as the image's.
+ *  8. An act that opens over an act that holds keeps out of what it holds while it can (`kept`): the card of a word beside a reading frame opens off the
+ *     frame's image. Where it cannot, it covers that act whole, and the act that holds stays under it, never over it nor blended with it (Đông's hand test
+ *     of 0.4.0, 20/12/2026, on Wikipedia). */
 
 export const TIERS = ['ink', 'invite', 'answer', 'board'] as const;
 export type Tier = typeof TIERS[number];
@@ -42,8 +45,15 @@ export type ActName = keyof typeof ACTS;
 export const VOICES = ['bird', 'toast', 'chip', 'pill'] as const;
 export type VoiceName = typeof VOICES[number];
 
+/** A box in the window, in CSS px. */
+export interface Box { left: number; top: number; right: number; bottom: number }
 /** What a surface lends the stage: whether its act shows now, and how to close it. `close` is called only while `open` says true. */
-export interface Part { open(): boolean; close(): void }
+export interface Part {
+  open(): boolean;
+  close(): void;
+  /** Where an act that holds shows now, such as the images of open reading frames: what an act that opens over it keeps out of (rule 8). */
+  held?(): Box[];
+}
 /** A voice. One that tells of a state that lasts (subtitles being prepared) has `resume`: silenced by another notice, it speaks again once no voice speaks,
  *  if its state still holds, which `resume` checks. */
 export interface VoicePart extends Part { resume?(): void }
@@ -81,6 +91,9 @@ export interface Stage {
    *  what it draws, so neither is read as the image's words (rule 7). The answer settles once no menu of the host shows any more, a fading one included,
    *  or after `GONE_MS`. */
   picturing(on: boolean): Promise<void>;
+  /** The boxes an act keeps out of as it opens around `around`, its text: those of the open acts that hold, save the one that holds its text, as the frame
+   *  of the image a word was read in (rule 8). */
+  kept(name: ActName, around: Box): Box[];
   /** The acts open now, the top one first, for tests and for the order of Esc. */
   open(): ActName[];
 }
@@ -224,6 +237,19 @@ export function createStage(options: StageOptions = {}): Stage {
       shut(parts.get(top)!);
       return true;
     },
+    kept(name, around) {
+      const x = (around.left + around.right) / 2;
+      const y = (around.top + around.bottom) / 2;
+      const boxes: Box[] = [];
+      for (const other of open()) {
+        if (other === name || (ACTS[other] as ActSpec).holds !== true) continue;
+        const part = parts.get(other)!;
+        for (const box of guard(part, () => part.held?.() ?? [], [])) {
+          if (x < box.left || x > box.right || y < box.top || y > box.bottom) boxes.push(box);
+        }
+      }
+      return boxes;
+    },
     saying(name) {
       const at = waiting.indexOf(name);
       if (at >= 0) waiting.splice(at, 1);
@@ -257,6 +283,7 @@ const ALONE: Stage = {
   saying: () => {},
   veil: () => leave,
   picturing: () => Promise.resolve(),
+  kept: () => [],
   open: () => [],
 };
 /** The stage `content.js` made, for a script the manifest loads after it on the same page (`youtube.js`), which so carries no second copy of the stage. */

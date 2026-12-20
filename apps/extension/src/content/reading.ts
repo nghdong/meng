@@ -170,7 +170,8 @@ interface Item {
 export function createReadingUi(host: ReadingHost): ReadingUi {
   const holder = document.createElement('meng-root');
   holder.dataset.mengRoot = 'reading';
-  holder.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483647; display: block;';
+  // One step under the card: a card opened over a frame covers it whole, whichever of the two came first on the page (`stage.ts`, rule 8).
+  holder.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483646; display: block;';
   const root = holder.attachShadow({ mode: 'closed' });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(SHEET);

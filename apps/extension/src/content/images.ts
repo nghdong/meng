@@ -35,16 +35,65 @@ export function textIn(element: Element, x: number, y: number): boolean {
   }
   return false;
 }
-/** The image under a point, the topmost one big enough to hold text, or null: Alt+M with no selection reads only the image under the pointer. Over the page's
- *  own text, even text set on an image, it is null: that text is there to select. */
-export function imageAt(x: number, y: number): Element | null {
-  for (const element of document.elementsFromPoint(x, y)) {
+const isMedia = (element: Element): boolean => element instanceof HTMLImageElement || element instanceof HTMLCanvasElement || element instanceof HTMLVideoElement;
+/** Whether an element shows a picture big enough to hold text: an `<img>`, a `<canvas>`, a `<video>` or a CSS background. */
+const pictured = (element: Element): boolean => (isMedia(element) || urlOf(getComputedStyle(element).backgroundImage) !== null) && visible(element.getBoundingClientRect());
+/** The most an icon laid over a picture covers, such as a zoom button or a magnifier, in px². */
+const ICON_AREA = 96 * 96;
+/** What `laidOver` needs of an element that shows a picture: whether it is an `<img>`, a `<canvas>` or a `<video>`, or else a CSS background, and its box. */
+export interface Shown { media: boolean; box: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'> }
+/** Whether `top` is something the page lays over the picture of `below`, such as the zoom button, the magnifier or the "view full screen" layer of a news
+ *  site or a gallery: what the reader points at is the picture under it (Đông's hand test of 0.4.0, 20/12/2026). It is when `below` is an `<img>`, a
+ *  `<canvas>` or a `<video>` that holds most of `top`, and `top` is either a CSS background, which draws a glass or a shade on it, or an icon, much smaller
+ *  than the picture. A section of the page with a CSS background is never the picture under a small image: that image is the reader's. */
+export function laidOver(top: Shown, below: Shown): boolean {
+  const a = top.box;
+  const b = below.box;
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  const area = a.width * a.height;
+  if (!below.media || width <= 0 || height <= 0 || width * height < area * 0.8) return false;
+  return !top.media || (area <= ICON_AREA && area * 4 <= b.width * b.height);
+}
+const shown = (element: Element): Shown => ({ media: isMedia(element), box: element.getBoundingClientRect() });
+/** The elements the page draws on top at a point that may hold an image the pointer cannot reach, and the most images each may hold to be looked in. */
+const UNDER = { elements: 3, images: 8 };
+/** An image that takes no pointer (`pointer-events: none`), under a link or a layer that does, is not among the elements at a point: it is looked for inside
+ *  the few elements on top there, a link or a figure. */
+function unreached(stack: Element[], x: number, y: number): Element | null {
+  let looked = 0;
+  for (const element of stack) {
     if (ours(element) || element === document.body || element === document.documentElement) continue;
-    if (textIn(element, x, y)) return null;
-    const media = element instanceof HTMLImageElement || element instanceof HTMLCanvasElement || element instanceof HTMLVideoElement;
-    if ((media || urlOf(getComputedStyle(element).backgroundImage) !== null) && visible(element.getBoundingClientRect())) return element;
+    if (++looked > UNDER.elements) break;
+    const inside = element.querySelectorAll('img, video, canvas');
+    if (inside.length > UNDER.images) continue;
+    for (const media of inside) {
+      const rect = media.getBoundingClientRect();
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom && visible(rect) && !ours(media)
+        && media.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return media;
+    }
   }
   return null;
+}
+/** The image under a point, the topmost one big enough to hold text, or null: Alt+M with no selection reads only the image under the pointer. Over the page's
+ *  own text, even text set on an image, it is null: that text is there to select. What the page lays over an image, a link, a zoom button or a glass, does not
+ *  hide the image (`laidOver`, `unreached`). */
+export function imageAt(x: number, y: number): Element | null {
+  const stack = document.elementsFromPoint(x, y);
+  let found: Element | null = null;
+  for (const element of stack) {
+    if (ours(element) || element === document.body || element === document.documentElement) continue;
+    if (found === null) {
+      if (textIn(element, x, y)) return null;
+      if (pictured(element)) found = element;
+      continue;
+    }
+    // Under the first picture only an `<img>`, a `<canvas>` or a `<video>` can be the one it is laid over (`laidOver`).
+    if (!isMedia(element) || !visible(element.getBoundingClientRect())) continue;
+    if (!laidOver(shown(found), shown(element))) break;
+    found = element;
+  }
+  return found ?? unreached(stack, x, y);
 }
 /** Frames, plugins and the like drawn over an image show pixels the page itself may not read, such as another site's page: the words under them are left out. */
 export const foreignAt = (x: number, y: number): boolean =>

@@ -18,12 +18,43 @@ const FILL = 'data-meng-note-fill';
 
 const NOTE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10"/><path d="M7 15h6"/><path d="M7 7h8"/></svg>';
 
+export interface NoteKeeper {
+  /** Puts back on this page what pdf.js takes off it. */
+  watch(page: Element): void;
+  /** Forgets the bands and marks taken off so far: `paintNotes` drew new ones. */
+  forget(): void;
+  stop(): void;
+}
+/** pdf.js empties a page of everything but its own layers each time it draws it at a new scale, a zoom included (`PDFPageView.reset`), and the bands came
+ *  back only once the page's text layer was drawn again: they blinked for about 50 ms on every zoom (review of PR 73). They are in percent of the page, so
+ *  right at any scale: what pdf.js takes off a page, the keeper puts back before the window paints. */
+export function noteKeeper(): NoteKeeper {
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      const page = record.target;
+      if (!(page instanceof HTMLElement) || !page.isConnected) continue;
+      for (const node of record.removedNodes) {
+        if (!(node instanceof HTMLElement) || node.isConnected) continue;
+        if (node.hasAttribute(FILL)) page.insertBefore(node, page.querySelector(':scope > .textLayer'));
+        else if (node.hasAttribute(BADGE)) page.append(node);
+      }
+    }
+  });
+  return {
+    watch: (page) => observer.observe(page, { childList: true }),
+    forget: () => { observer.takeRecords(); },
+    stop: () => observer.disconnect(),
+  };
+}
+
 /** Draws the highlights of the rendered pages, in both panes of a split view: one band per line, under the text (`lineBoxes`), in percent of the page
- *  so a zoom keeps them in place until the next paint. A highlight with a note gets a small mark in the page's right margin, level with its last line,
- *  so nothing sits on the text. Returns the ranges of each drawn highlight, the active pane's first. */
-export function paintNotes(engine: Engine, notes: readonly PdfNote[], container: HTMLElement, label: string, onBadge: (id: string) => void): Map<string, Range[]> {
+ *  so a zoom keeps them in place until the next paint, and `keeper` keeps them there while pdf.js draws the page again. A highlight with a note gets a small
+ *  mark in the page's right margin, level with its last line, so nothing sits on the text. Returns the ranges of each drawn highlight, the active pane's first. */
+export function paintNotes(engine: Engine, notes: readonly PdfNote[], container: HTMLElement, label: string, onBadge: (id: string) => void, keeper?: NoteKeeper): Map<string, Range[]> {
   const ranges = new Map<string, Range[]>();
-  for (const old of container.querySelectorAll(`[${BADGE}], [${FILL}]`)) old.remove();
+  const old = [...container.querySelectorAll(`[${BADGE}], [${FILL}]`)];
+  /** The highlights drawn again, by page. One whose page is between two text layers, as while pdf.js draws it at a new scale, keeps its old bands and mark. */
+  const drawn = new Map<Element, Set<string>>();
   for (const note of notes) {
     const places = engine.locateQuote(note.pageIndex, note.anchor);
     if (places.length === 0) continue;
@@ -44,8 +75,13 @@ export function paintNotes(engine: Engine, notes: readonly PdfNote[], container:
         band.style.background = FILLS[note.color];
         bands.append(band);
       }
+      // pdf.js hides a page's text layer while it draws the page again: a quote found there has no box yet.
+      if (bands.childElementCount === 0) continue;
+      if (!drawn.has(page)) drawn.set(page, new Set());
+      drawn.get(page)!.add(note.id);
       // Under the text layer, so the selection and the find matches stay on top.
       page.insertBefore(bands, page.querySelector(':scope > .textLayer'));
+      keeper?.watch(page);
       const last = rects[rects.length - 1];
       if (note.note.trim() === '' || last === undefined) continue;
       const badge = document.createElement('button');
@@ -65,6 +101,13 @@ export function paintNotes(engine: Engine, notes: readonly PdfNote[], container:
       page.append(badge);
     }
   }
+  const kept = new Set(notes.map((note) => note.id));
+  for (const element of old) {
+    const id = element.getAttribute(FILL) ?? element.getAttribute(BADGE) ?? '';
+    const page = element.parentElement;
+    if (!kept.has(id) || page === null || drawn.get(page)?.has(id) === true) element.remove();
+  }
+  keeper?.forget();
   return ranges;
 }
 
