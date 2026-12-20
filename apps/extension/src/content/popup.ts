@@ -211,11 +211,11 @@ svg { display: block; flex: none; }
 .head { display: flex; align-items: center; flex: none; min-height: 28px; margin: -4px 0 -2px; }
 .htxt { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; flex: 1 1 auto; min-width: 0; }
 .word { font: 600 19px/24px ${tokens.headwordFont}; letter-spacing: -.005em; overflow-wrap: anywhere; }
-.word.label { font: 800 11px/14px ${tokens.font}; letter-spacing: .06em; text-transform: uppercase; }
+.word.label { font: 650 11px/14px ${tokens.font}; letter-spacing: .06em; text-transform: uppercase; }
 .phon { font-size: 13px; color: ${tokens.mutedForeground}; }
 /* "dạng khác của run" on a line of its own under the head, so it never squeezes in after the phonetics (Đông, 15/12/2026). */
 .lm-sub { flex: none; margin: -1px 0 1px; font: 13px/18px ${tokens.font}; color: ${tokens.faintForeground}; }
-.lm-sub b { font-weight: 700; color: ${tokens.foreground}; }
+.lm-sub b { font-weight: 650; color: ${tokens.foreground}; }
 .acts { display: inline-flex; align-items: center; flex: none; margin-left: 8px; margin-right: -6px; }
 .ib { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: ${tokens.controlRadius}; color: ${tokens.foreground}; }
 .ib:hover { background: ${tokens.muted}; }
@@ -225,10 +225,10 @@ svg { display: block; flex: none; }
 .btn:active, .confirm:active { scale: .97; }
 .slot { position: relative; display: inline-grid; width: 28px; height: 28px; }
 .confirm { position: absolute; top: 1px; right: 2px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; white-space: nowrap; border-radius: ${tokens.controlRadius};
-  background: ${tokens.primary}; color: ${tokens.primaryForeground}; font: 700 13px/1 ${tokens.font}; }
+  background: ${tokens.primary}; color: ${tokens.primaryForeground}; font: 550 13px/1 ${tokens.font}; }
 .confirm:hover { background: ${tokens.primaryHover}; }
 .tip { position: absolute; z-index: 3; top: calc(100% + 4px); right: 0; padding: 4px 8px; border-radius: 6px; background: ${tokens.tooltipBackground}; color: #fff;
-  font: 600 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none; visibility: hidden; }
+  font: 550 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none; visibility: hidden; }
 .ib:hover > .tip, .ib:focus-visible > .tip, .pinb:hover > .tip, .pinb:focus-visible > .tip { visibility: visible; }
 .dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: ${tokens.warning}; box-shadow: 0 0 0 1.5px ${tokens.background}; }
 .keyw { position: relative; display: inline-grid; }
@@ -262,7 +262,7 @@ svg { display: block; flex: none; }
 }
 .tabs { display: flex; gap: 6px; flex: none; margin-top: 10px; border-bottom: 1px solid ${tokens.divider}; }
 .tab { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; height: 30px;
-  color: ${tokens.mutedForeground}; font: 700 12px/1 ${tokens.font}; white-space: nowrap; cursor: pointer; outline: none; }
+  color: ${tokens.mutedForeground}; font: 550 13px/1 ${tokens.font}; white-space: nowrap; cursor: pointer; outline: none; }
 .tab:hover { color: ${tokens.foreground}; }
 .tab[aria-selected="true"] { color: ${tokens.foreground}; box-shadow: inset 0 -2px 0 ${tokens.accent}; }
 .pinb { display: inline-flex; align-items: center; justify-content: flex-end; width: 23px; height: 28px; color: inherit; }
@@ -276,7 +276,7 @@ svg { display: block; flex: none; }
 .pinned .ic-pin path { fill: ${tokens.accent}; }
 .panel { flex: 0 1 auto; min-height: 0; margin-top: 10px; overflow: auto; white-space: pre-line; text-wrap: pretty; overflow-wrap: anywhere; }
 .panel.hold { min-height: 60px; }
-.panel b { font-weight: 700; }
+.panel b { font-weight: 650; }
 /* A long answer scrolls inside the card. Its last lines fade while more waits below, so a cut line reads as "there is more" and not as the end. */
 .panel { mask-image: linear-gradient(#000 calc(100% - var(--more, 0px)), transparent); }
 @supports (animation-timeline: scroll()) {
@@ -289,29 +289,29 @@ svg { display: block; flex: none; }
 .panel.dictp { margin-top: 6px; white-space: normal; }
 .panel.body { margin-top: 4px; }
 .dictl { display: grid; gap: 3px; }
-.gloss { font-weight: 700; }
+.gloss { font-weight: 650; }
 .sense { display: grid; grid-template-columns: 60px minmax(0, 1fr); column-gap: 8px; }
 .pos { color: ${tokens.faintForeground}; font-size: 12px; }
 .note { display: grid; gap: 8px; flex: none; margin-top: 10px; padding: 9px 10px 10px; border-radius: ${tokens.controlRadius}; background: ${tokens.errorBackground};
   font-size: 13px; line-height: 18px; }
 .note.limit { background: ${tokens.limitBackground}; }
-.note.ok { background: ${tokens.successBackground}; color: ${tokens.success}; font-weight: 600; }
+.note.ok { background: ${tokens.successBackground}; color: ${tokens.success}; font-weight: 550; }
 .note.ok .note-text svg { color: ${tokens.success}; }
 .note .dots { margin-top: 7px; color: ${tokens.primary}; }
 .note-text { display: flex; gap: 8px; align-items: flex-start; }
 .note-text svg { margin-top: 1px; color: ${tokens.error}; }
 .note.limit .note-text svg { color: ${tokens.foreground}; }
 .note-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: ${tokens.controlRadius}; background: ${tokens.background};
-  color: ${tokens.foreground}; font: 700 13px/1 ${tokens.font}; }
+.btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid ${tokens.border}; border-radius: ${tokens.controlRadius}; background: ${tokens.background};
+  color: ${tokens.foreground}; font: 550 13px/1 ${tokens.font}; }
 .btn:hover { background: ${tokens.muted}; }
-.btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; }
+.btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; border-color: transparent; }
 .btn.primary:hover { background: ${tokens.primaryHover}; }
-.btn.ghost { background: transparent; }
+.btn.ghost { border-color: transparent; background: transparent; }
 .btn.ghost:hover { background: ${tokens.veilHover}; }
 .cap { flex: none; margin-top: 8px; color: ${tokens.faintForeground}; font: 12px/16px ${tokens.font}; }
 .foot { flex: none; margin-top: 8px; font-size: 13px; line-height: 18px; color: ${tokens.mutedForeground}; }
-.link { color: ${tokens.link}; font: 700 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
+.link { color: ${tokens.link}; font: 550 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
 /* The dot and the bloomed M stand at the left of the box, which starts after the selection, so the M grows rightwards and never covers the selected text. */
 .m { position: absolute; left: 0; top: 0; width: 28px; height: 28px; display: grid; align-items: center; justify-items: start; }
 .mv { width: 10px; height: 10px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: ${tokens.primary}; color: ${tokens.primaryForeground};
@@ -329,10 +329,10 @@ svg { display: block; flex: none; }
 .m.flip .mtip { left: auto; right: 8px; }
 .m.up .mtip { top: auto; bottom: calc(100% - 2px); translate: 0 3px; }
 .m:hover:not(.rest) .mtip, .m:focus-visible .mtip { visibility: visible; opacity: 1; translate: 0 0; transition: opacity 180ms ease-out ${TIP_DELAY_MS}ms, translate 180ms ease-out ${TIP_DELAY_MS}ms, visibility 0s linear ${TIP_DELAY_MS}ms; }
-.mtip .kbd { padding: 0 4px; border: 1px solid ${tokens.border}; border-radius: 4px; font: 600 11px/14px ${tokens.font}; }
+.mtip .kbd { padding: 0 4px; border: 1px solid ${tokens.border}; border-radius: 4px; font: 550 11px/14px ${tokens.font}; }
 /* Reduced motion drops the movement but keeps the delays: the dot still waits 150ms before it shrinks back, and the tooltip waits before it shows. */
 @media (prefers-reduced-motion: reduce) { .mv, .mtip { transition-duration: 0s !important; translate: none !important; } }
-.kbd { padding: 0 5px; border: 1.5px solid currentColor; border-radius: 5px; font: 700 11px/14px ${tokens.font}; }
+.kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 5px; font: 550 11px/14px ${tokens.font}; }
 ${AI_WAIT_CSS}`;
 
 /** What the popup and the M button stay next to: a `Range`, measured again on every scroll so both move with the text. */

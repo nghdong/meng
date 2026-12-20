@@ -115,7 +115,7 @@ button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   border-radius: ${PAGE_STYLE.controlRadius}; background: var(--bg); box-shadow: var(--shadow); color: var(--fg);
   backdrop-filter: var(--backdrop); font: 500 13px/1 ${PAGE_STYLE.font}; white-space: nowrap; animation: meng-in 180ms ease-out; }
 .tab { gap: 8px; padding: 0 5px 0 10px; }
-.label { gap: 7px; padding: 0 9px 0 11px; font-weight: 700; transition: background-color 160ms ease-out; }
+.label { gap: 7px; padding: 0 9px 0 11px; font-weight: 550; transition: background-color 160ms ease-out; }
 .label:hover { background: var(--hover); }
 .tab.min, .label.min, .label.min:hover { width: ${TAB}px; padding: 0; gap: 0; justify-content: center; border-color: transparent; background: none; box-shadow: none; }
 .tab.min > :not(.m), .label.min > :not(.dot) { display: none; }
@@ -123,20 +123,20 @@ button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   font: 800 10px/1 ${PAGE_STYLE.font}; }
 .tab.min .m { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); }
 .tab.busy .m { animation: meng-busy 1s ease-in-out infinite; }
-.tab b { font-weight: 700; }
+.tab b { font-weight: 650; }
 .tab .mu { color: var(--faint); font-weight: 500; }
 .x { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--muted);
-  font: 700 12px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
+  font: 550 12px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
 .x:hover { background: var(--muted-hover); }
-.kc { padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font: 600 10px/13px ${PAGE_STYLE.font}; }
+.kc { padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font: 550 10px/13px ${PAGE_STYLE.font}; }
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(20, 20, 22, 0.12); }
 .label.min .dot { box-shadow: 0 0 0 1.5px #fff, 0 1px 5px rgba(20, 20, 22, 0.32); animation: meng-pulse 1.1s ease-out 2; }
 .chip { position: fixed; width: ${CHIP.width}px; padding: 10px 12px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
   box-shadow: var(--shadow); color: var(--fg); font: 13.5px/19px ${PAGE_STYLE.font}; animation: meng-up 180ms ease-out; }
-.chip b { display: block; font-weight: 700; }
+.chip b { display: block; font-weight: 650; }
 .chip span { color: var(--soft); }
 .chip button { display: inline-flex; align-items: center; height: 28px; margin-top: 8px; padding: 0 11px; border-radius: ${PAGE_STYLE.controlRadius}; background: var(--muted);
-  font: 700 13px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
+  font: 550 13px/1 ${PAGE_STYLE.font}; transition: background-color 160ms ease-out; }
 .chip button:hover { background: var(--muted-hover); }
 .ack { position: fixed; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: ${PAGE_STYLE.primary}; box-shadow: 0 0 0 1.5px #fff;
   pointer-events: none; animation: meng-ackout 800ms ease-out forwards; }

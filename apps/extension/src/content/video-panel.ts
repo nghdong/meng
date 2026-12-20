@@ -28,9 +28,9 @@ button { font: inherit; color: inherit; }
 button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 2px; }
 .badge { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: ${C.redDeep}; color: #fff; }
-.name { flex: 1; font-size: 16px; line-height: 22px; font-weight: 800; }
+.name { flex: 1; font-size: 16px; line-height: 22px; font-weight: 650; }
 .title { display: flex; align-items: center; gap: 4px; min-height: 32px; }
-.title span { font-size: 15px; line-height: 20px; font-weight: 800; }
+.title span { font-size: 15px; line-height: 20px; font-weight: 650; }
 .note { margin: 0; padding: 0 4px; font-size: 12px; line-height: 17px; color: ${C.inkSoft}; }
 .cream { padding: 8px 10px; border: 1px solid ${C.creamLine}; border-radius: 10px; background: ${C.cream}; font-size: 13px; line-height: 18px; }
 .group { flex: none; display: flex; flex-direction: column; border: 1px solid ${C.hair}; border-radius: 10px; background: ${C.surface}; overflow: hidden; }
@@ -38,10 +38,10 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .row { display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 7px 10px; }
 .stack { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 9px; }
 .label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.label b { font-weight: 700; }
+.label b { font-weight: 650; }
 .label.tight b { white-space: nowrap; }
 .label small { font-size: 12px; line-height: 16px; color: ${C.inkSoft}; }
-.nav { all: unset; display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 6px 8px 6px 10px; font-weight: 600; cursor: pointer; }
+.nav { all: unset; display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 6px 8px 6px 10px; font-weight: 550; cursor: pointer; }
 .nav:hover, .pick:hover { background: ${C.cream}; }
 .nav:focus-visible, .pick:focus-visible, .switch:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
 .tile { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: ${C.sunk}; color: ${C.ink}; }
@@ -53,12 +53,12 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .switch[aria-checked="true"]::after { translate: 16px 0; }
 .seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: ${C.sunk}; }
 .seg.tight { flex: none; }
-.seg button { all: unset; flex: 1; min-height: 30px; padding: 0 6px; border-radius: 7px; color: ${C.inkSoft}; font-size: 13px; line-height: 18px; font-weight: 600; text-align: center; white-space: nowrap; cursor: pointer; box-sizing: border-box; }
+.seg button { all: unset; flex: 1; min-height: 30px; padding: 0 6px; border-radius: 7px; color: ${C.inkSoft}; font-size: 13px; line-height: 18px; font-weight: 550; text-align: center; white-space: nowrap; cursor: pointer; box-sizing: border-box; }
 .seg.tight button { flex: none; padding: 0 5px; min-width: 32px; }
-.seg button[aria-pressed="true"] { background: rgba(255,255,255,.9); color: #0f0f0f; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.seg button[aria-pressed="true"] { background: rgba(255,255,255,.9); color: #0f0f0f; font-weight: 550; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .seg button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
 .btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 8px;
-  font-size: 14px; font-weight: 700; cursor: pointer; transition: background-color .15s ease-out, scale .15s ease-out; }
+  font-size: 14px; font-weight: 550; cursor: pointer; transition: background-color .15s ease-out, scale .15s ease-out; }
 .btn:active { scale: .97; }
 .btn:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .btn.icon { width: 32px; height: 32px; padding: 0; }
@@ -72,26 +72,26 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .btn.destructive:hover { background: ${C.redSoft}; }
 .btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover { background: ${C.sunk}; color: ${C.inkMuted}; cursor: not-allowed; scale: 1; }
 .btn.wide { flex: 1; }
-.size-a { font-weight: 800; line-height: 1; }
+.size-a { font-weight: 650; line-height: 1; }
 .size-a.small { font-size: 12px; } .size-a.big { font-size: 17px; }
 .dots { display: flex; align-items: center; gap: 4px; }
 .dots span { width: 6px; height: 6px; border-radius: 50%; background: ${C.hair}; }
 .dots span.on { background: ${C.ink}; }
-kbd { flex: none; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box; border: 1px solid rgba(255,255,255,.24); border-bottom-width: 2px; border-radius: 6px; background: rgba(255,255,255,.1); font: 800 12px/1 ${PAGE_STYLE.font}; }
+kbd { flex: none; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box; border: 1px solid rgba(255,255,255,.24); border-bottom-width: 2px; border-radius: 6px; background: rgba(255,255,255,.1); font: 550 12px/1 ${PAGE_STYLE.font}; }
 .word { all: unset; display: flex; align-items: baseline; gap: 8px; min-height: 38px; box-sizing: border-box; padding: 8px 10px; cursor: pointer; }
 .word:hover { background: ${C.cream}; }
 .word:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
-.word b { flex: none; font-weight: 700; text-decoration: underline wavy ${C.red} 1.5px; text-underline-offset: 4px; }
+.word b { flex: none; font-weight: 650; text-decoration: underline wavy ${C.red} 1.5px; text-underline-offset: 4px; }
 .word span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ${C.inkSoft}; }
-.word time { flex: none; color: ${C.inkMuted}; font-size: 12px; font-weight: 600; }
-.pick { all: unset; display: flex; align-items: center; gap: 10px; min-height: 36px; box-sizing: border-box; padding: 0 10px; font-weight: 600; cursor: pointer; }
-.pick[aria-checked="true"] { background: ${C.cream}; font-weight: 700; }
+.word time { flex: none; color: ${C.inkMuted}; font-size: 12px; font-weight: 550; }
+.pick { all: unset; display: flex; align-items: center; gap: 10px; min-height: 36px; box-sizing: border-box; padding: 0 10px; font-weight: 550; cursor: pointer; }
+.pick[aria-checked="true"] { background: ${C.cream}; font-weight: 550; }
 .pick .mark { flex: none; display: flex; opacity: 0; }
 .pick[aria-checked="true"] .mark { opacity: 1; }
 .pick span:first-child { flex: 1; }
 .fact { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; background: rgba(255,255,255,.04); font-size: 13px; line-height: 18px; }
 .fact span:first-child { flex: none; width: 70px; color: ${C.inkSoft}; }
-.fact span:last-child { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.fact span:last-child { flex: 1; min-width: 0; font-weight: 550; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .peek { all: unset; display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 6px 8px 6px 10px; cursor: pointer; }
 .peek[aria-expanded="true"] { background: ${C.cream}; }
 .peek .chev { flex: none; display: flex; color: ${C.inkMuted}; transition: rotate .16s ease-out; }
@@ -99,11 +99,11 @@ kbd { flex: none; display: grid; place-items: center; min-width: 24px; height: 2
 .peek:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
 .done { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 12px 14px; text-align: center; }
 .done .ok { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: ${C.jadeSoft}; color: ${C.jade}; }
-.done b { font-size: 15px; font-weight: 800; }
+.done b { font-size: 15px; font-weight: 650; }
 .done small { font-size: 13px; line-height: 18px; color: ${C.inkSoft}; }
 .pair { display: flex; gap: 8px; }
-.alert { margin: 0; padding: 0 4px; font-size: 13px; font-weight: 700; color: ${C.redPress}; }
-.all { all: unset; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; color: ${C.inkSoft}; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 6px; }
+.alert { margin: 0; padding: 0 4px; font-size: 13px; font-weight: 550; color: ${C.redPress}; }
+.all { all: unset; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; color: ${C.inkSoft}; font-size: 13px; font-weight: 550; cursor: pointer; border-radius: 6px; }
 .all:hover { color: ${C.ink}; }
 .all:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after, .btn, .peek .chev { transition: none; } }
