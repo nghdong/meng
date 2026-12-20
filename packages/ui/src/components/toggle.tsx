@@ -21,7 +21,7 @@ const toggleVariants = cva(
       },
     },
     compoundVariants: [
-      { variant: "segment", className: "h-[26px] min-w-0 rounded-md px-2.5 text-[13px] pointer-coarse:h-10" },
+      { variant: "segment", className: "h-[26px] min-w-0 rounded-md px-2.5 text-[13px] pointer-coarse:h-11" },
     ],
     defaultVariants: {
       variant: "default",

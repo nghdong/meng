@@ -203,7 +203,8 @@ export const popupCss = (tokens: PageStyle): string => `
   border-radius: ${tokens.radius}; box-shadow: ${tokens.shadow}; backdrop-filter: ${tokens.backdrop}; text-align: left; cursor: default; }
 .card * { box-sizing: border-box; }
 .card.enter { animation: meng-in 160ms ${EASE_OUT}; }
-@keyframes meng-in { from { opacity: 0; translate: 0 4px; } }
+/* The card rises away from its word: up when it opens above the word, down when below (--rise, set where the card is placed). */
+@keyframes meng-in { from { opacity: 0; translate: 0 var(--rise, 4px); } }
 @media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
 button { all: unset; box-sizing: border-box; cursor: pointer; }
 button:focus-visible, .tab:focus-visible { outline: 2px solid ${tokens.focusRing}; outline-offset: 1px; }
@@ -216,7 +217,8 @@ svg { display: block; flex: none; }
 /* "dạng khác của run" on a line of its own under the head, so it never squeezes in after the phonetics (Đông, 15/12/2026). */
 .lm-sub { flex: none; margin: -1px 0 1px; font: 13px/18px ${tokens.font}; color: ${tokens.faintForeground}; }
 .lm-sub b { font-weight: 650; color: ${tokens.foreground}; }
-.acts { display: inline-flex; align-items: center; flex: none; margin-left: 8px; margin-right: -6px; }
+/* When the phonetics wrap to a second line, the buttons stay on the first line, beside the word. */
+.acts { display: inline-flex; align-items: center; align-self: flex-start; flex: none; margin-left: 8px; margin-right: -6px; }
 .ib { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: ${tokens.controlRadius}; color: ${tokens.foreground}; }
 .ib:hover { background: ${tokens.muted}; }
 /* A press answers at once: the control shrinks a little under the pointer. */
@@ -229,7 +231,8 @@ svg { display: block; flex: none; }
 .confirm:hover { background: ${tokens.primaryHover}; }
 .tip { position: absolute; z-index: 3; top: calc(100% + 4px); right: 0; padding: 4px 8px; border-radius: 6px; background: ${tokens.tooltipBackground}; color: #fff;
   font: 550 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none; visibility: hidden; }
-.ib:hover > .tip, .ib:focus-visible > .tip, .pinb:hover > .tip, .pinb:focus-visible > .tip { visibility: visible; }
+/* Under the pointer a tooltip waits for the card's warm class (warmTips); from the keyboard it shows at once. */
+.warm .ib:hover > .tip, .ib:focus-visible > .tip, .warm .pinb:hover > .tip, .pinb:focus-visible > .tip { visibility: visible; }
 .dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: ${tokens.warning}; box-shadow: 0 0 0 1.5px ${tokens.background}; }
 .keyw { position: relative; display: inline-grid; }
 .kpop { position: absolute; z-index: 3; top: calc(100% + 6px); right: -6px; width: 236px; padding: 9px 11px; border: 1px solid ${tokens.border}; border-radius: ${tokens.controlRadius};
@@ -323,7 +326,7 @@ svg { display: block; flex: none; }
 .m:focus-visible .mv { outline: 2px solid ${tokens.focusRing}; outline-offset: 2px; }
 /* The tooltip hangs right under the M, its left edge on the M's, so it covers the line below the selection, not the selection. */
 .mtip { position: absolute; top: calc(100% - 2px); left: 0; display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 1px solid ${tokens.border}; border-radius: 6px;
-  background: ${tokens.hint}; color: ${tokens.faintForeground}; font: 500 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none;
+  background: ${tokens.hint}; color: ${tokens.faintForeground}; font: 550 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none;
   box-shadow: 0 1px 2px rgba(16,16,20,.08); visibility: hidden; opacity: 0; translate: 0 -3px;
   transition: opacity 120ms ease-out, translate 120ms ease-out, visibility 0s linear 120ms; }
 .m.flip .mtip { left: auto; right: 8px; }
@@ -460,6 +463,34 @@ const dots = (): HTMLElement => {
   const holder = make('span', 'dots');
   holder.append(make('i', null), make('i', null), make('i', null));
   return holder;
+};
+/** The first tooltip of the card's buttons waits this long under the pointer, so sweeping across the card does not flash them; once one shows,
+ *  the buttons beside it show theirs at once, until the pointer has been off the buttons for `TIP_COOL_MS`. */
+const TIP_WAIT_MS = 500;
+const TIP_COOL_MS = 300;
+const tipped = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.ib, .pinb') !== null;
+const warmTips = (card: HTMLElement): void => {
+  let warm: ReturnType<typeof setTimeout> | null = null;
+  let cool: ReturnType<typeof setTimeout> | null = null;
+  card.addEventListener('pointerover', (event) => {
+    if (!tipped(event.target)) return;
+    if (cool !== null) clearTimeout(cool);
+    cool = null;
+    if (warm !== null || card.classList.contains('warm')) return;
+    warm = setTimeout(() => {
+      warm = null;
+      card.classList.add('warm');
+    }, TIP_WAIT_MS);
+  });
+  card.addEventListener('pointerout', (event) => {
+    if (!tipped(event.target) || tipped(event.relatedTarget)) return;
+    if (warm !== null) clearTimeout(warm);
+    warm = null;
+    cool ??= setTimeout(() => {
+      cool = null;
+      card.classList.remove('warm');
+    }, TIP_COOL_MS);
+  });
 };
 const tip = (text: string): HTMLElement => {
   const element = make('span', 'tip', text);
@@ -656,6 +687,7 @@ export function createPopup(handlers: PopupHandlers) {
     card.style.top = spot.top === null ? '' : `${spot.top}px`;
     card.style.bottom = spot.bottom === null ? '' : `${spot.bottom}px`;
     card.style.maxHeight = `${spot.maxHeight}px`;
+    card.style.setProperty('--rise', spot.top === null ? '4px' : '-4px');
   };
   const placeBubble = (): void => {
     if (bubbleAt === null) return;
@@ -882,6 +914,7 @@ export function createPopup(handlers: PopupHandlers) {
     const fresh = card === null;
     const focused = (popup.root.activeElement as HTMLElement | null)?.dataset.focus;
     card ??= make('div', still ? 'card' : 'card enter');
+    if (fresh) warmTips(card);
     const parts: Node[] = [head(view)];
     if (view.lemma !== null) parts.push(lemmaLine(view.lemma));
     if (view.meaning === 'waiting') parts.push(make('span', 'skel'));

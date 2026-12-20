@@ -228,13 +228,13 @@ export interface PanelHost {
 }
 export interface Panel { draw(): void; reset(): void }
 
-/** What `youtube.js` gives the drag of its subtitle by the grip. `standing`: where the subtitle stands, in % of the player. `move`: puts it there, free while
+/** What `youtube.js` gives the drag of its subtitle by the grip. `begin`: where the subtitle stands, in % of the player, and the player's size, measured once
+ *  for the whole drag (null when the player is not drawn). `move`: puts it there, free while
  *  the hand moves. `drop`: where the hand let go, back to its own place when near it (`dropAt`). `done`: the drag is over, moved or not. */
 export interface SubtitleDrag {
-  player: HTMLElement;
   box: HTMLElement;
   signal: AbortSignal;
-  standing(): { x: number; y: number };
+  begin(): { x: number; y: number; width: number; height: number } | null;
   move(x: number, y: number): void;
   drop(): void;
   done(): void;
@@ -244,7 +244,11 @@ const DRAG_SLOP = 3;
 /** Drags Meng's subtitle from the press `press` on its grip. The drag follows the pointer on the window, so a hand that runs ahead of the grip, over the video
  *  or out of the player, still moves it. This file may load after the press: a pointer already let go by then (no button held on its first move) ends it. */
 export function dragSubtitle(press: PointerEvent, host: SubtitleDrag): void {
-  const from = host.standing();
+  const from = host.begin();
+  if (from === null) {
+    host.done();
+    return;
+  }
   let moved = false;
   const over = new AbortController();
   const listen = { capture: true, signal: AbortSignal.any([over.signal, host.signal]) };
@@ -272,7 +276,7 @@ export function dragSubtitle(press: PointerEvent, host: SubtitleDrag): void {
     if (!moved && Math.hypot(move.clientX - press.clientX, move.clientY - press.clientY) < DRAG_SLOP) return;
     if (!moved) host.box.classList.add('meng-yt-dragging');
     moved = true;
-    const { width, height } = host.player.getBoundingClientRect();
+    const { width, height } = from;
     // Free while the hand moves; it goes back to its place only when dropped near it.
     host.move(from.x + ((move.clientX - press.clientX) / width) * 100, Math.min(from.y + ((move.clientY - press.clientY) / height) * 100, 0));
   }, listen);

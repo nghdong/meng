@@ -27,7 +27,7 @@ const SIZE = 56;
 const INSET = 12;
 /** An image shorter than this has no room for the bird inside it: the bird stands under it. */
 const ROOMY = 150;
-const LEAVE_MS = 200;
+const LEAVE_MS = 160;
 const MAX_SAY = 300;
 const MIN_SAY = 160;
 /** In a player the bird stands at the top left, beside the reading frame's bar at the top right, which takes about this much room once open. */
@@ -61,7 +61,7 @@ const SHEET = `
 .bird.top { translate: none; align-items: flex-start; }
 .bird.top .say { margin: 10px 0 0; }
 .bird.top .say::before { top: 12px; bottom: auto; }
-.bird.leaving { opacity: 0; transform: translateY(8px); transition: opacity ${LEAVE_MS}ms ease-in, transform ${LEAVE_MS}ms ease-in; }
+.bird.leaving { opacity: 0; transform: translateY(8px); transition: opacity ${LEAVE_MS}ms ease-out, transform ${LEAVE_MS}ms ease-out; }
 .bird svg { flex: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25)); }
 .bird.reading svg { animation: meng-bob 1.4s ease-in-out infinite; }
 .bird.done svg { animation: meng-hop 600ms ease-out 1; }
