@@ -5,7 +5,8 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { findQuote, indexText, rangeOf } from '../../content/surface.ts';
 import type { FileNote, SaveGuard, Written } from './file-notes.ts';
 import { NOTE_AUTHOR, colorOf, inQuads, isMengColor, quadsOf, rgbOf, signedToEnd } from './file-notes.ts';
-import type { PdfNote } from './notes.ts';
+import type { PdfNote, ReadNote } from './notes.ts';
+import { piecesOf, rejoin } from './notes.ts';
 import { pdfWorker } from './worker.ts';
 
 /** The same options the viewer's text layer reads the page with (`TEXT_OPTIONS` of the engine), so the text and its offsets agree. */
@@ -112,35 +113,47 @@ async function layOut(doc: PDFDocumentProxy, pageIndex: number) {
   return { index, origin, toPdf, done: () => { layer.cancel(); holder.remove(); } };
 }
 
-/** Where each note sits on its page, ready to write (`written`), and the notes that found their place (`placed`). A note whose quote is no
- *  longer found on its page is left out. */
+/** Where each note sits on its pages, ready to write (`written`, one highlight a page, the note on the last), and the notes that found their place on
+ *  every page they cover (`placed`). A note whose quote is no longer found is left out. */
 export async function placeNotes(doc: PDFDocumentProxy, notes: readonly PdfNote[]): Promise<{ written: Written[]; placed: PdfNote[] }> {
-  const written: Written[] = [];
-  const placed: PdfNote[] = [];
-  for (const pageIndex of [...new Set(notes.map((one) => one.pageIndex))].sort((a, b) => a - b)) {
-    if (pageIndex >= doc.numPages) continue;
+  const pieces = notes.flatMap((note) => {
+    const all = piecesOf(note);
+    return all.map((piece, at) => ({ note, piece, last: at === all.length - 1 }));
+  });
+  const found = new Map<PdfNote, Written[]>();
+  const missed = new Set<PdfNote>();
+  for (const pageIndex of [...new Set(pieces.map((one) => one.piece.pageIndex))].sort((a, b) => a - b)) {
+    const here = pieces.filter((one) => one.piece.pageIndex === pageIndex);
+    if (pageIndex >= doc.numPages) {
+      for (const one of here) missed.add(one.note);
+      continue;
+    }
     const page = await layOut(doc, pageIndex);
     try {
-      for (const note of notes.filter((one) => one.pageIndex === pageIndex)) {
-        const at = findQuote(page.index.text, { anchor: note.anchor, sentence: '', forms: [] });
+      for (const { note, piece, last } of here) {
+        const at = findQuote(page.index.text, { anchor: piece.anchor, sentence: '', forms: [] });
         const range = at === null ? null : rangeOf(page.index, at[0], at[1]);
-        if (range === null) continue;
-        const boxes = [...range.getClientRects()].map((rect) => ({ left: rect.left - page.origin.left, top: rect.top - page.origin.top, right: rect.right - page.origin.left, bottom: rect.bottom - page.origin.top }));
-        const place = quadsOf(boxes, page.toPdf);
-        if (place === null) continue;
-        written.push({ pageIndex, color: note.color, note: note.note, ...place });
-        placed.push(note);
+        const boxes = range === null ? [] : [...range.getClientRects()].map((rect) => ({ left: rect.left - page.origin.left, top: rect.top - page.origin.top, right: rect.right - page.origin.left, bottom: rect.bottom - page.origin.top }));
+        const place = range === null ? null : quadsOf(boxes, page.toPdf);
+        if (place === null) {
+          missed.add(note);
+          continue;
+        }
+        found.set(note, [...(found.get(note) ?? []), { pageIndex, color: note.color, note: last ? note.note : '', ...place }]);
       }
     } finally {
       page.done();
     }
   }
-  return { written, placed };
+  const placed = notes.filter((note) => found.has(note) && !missed.has(note));
+  return { written: placed.flatMap((note) => found.get(note)!), placed };
 }
 
-/** Meng's highlights read back from a file as notes: the text under each one's boxes, with its color and comment. */
+/** Meng's highlights read back from a file as notes: the text under each one's boxes, with its color and comment. The two halves of a highlight over a
+ *  page break are one note again (`rejoin`). */
 export async function readNotes(doc: PDFDocumentProxy, found: readonly FileNote[], now: number): Promise<PdfNote[]> {
-  const notes: PdfNote[] = [];
+  const notes: ReadNote[] = [];
+  const letters = (text: string): number => text.match(/\p{L}/gu)?.length ?? 0;
   for (const pageIndex of [...new Set(found.map((one) => one.pageIndex))].sort((a, b) => a - b)) {
     if (pageIndex >= doc.numPages) continue;
     const page = await layOut(doc, pageIndex);
@@ -173,11 +186,11 @@ export async function readNotes(doc: PDFDocumentProxy, found: readonly FileNote[
           suffix: index.text.slice(to, to + LIMITS.anchorContext),
         };
         if (anchor.exact === '') continue;
-        notes.push({ id: crypto.randomUUID(), pageIndex, start: from, anchor, color: one.color, note: one.note, createdAt: now });
+        notes.push({ id: crypto.randomUUID(), pageIndex, start: from, anchor, color: one.color, note: one.note, createdAt: now, lead: letters(index.text.slice(0, from)), trail: letters(index.text.slice(to)) });
       }
     } finally {
       page.done();
     }
   }
-  return notes;
+  return rejoin(notes);
 }

@@ -335,8 +335,8 @@ export type Notice =
   | { kind: 'done'; text: string }
   /** Something the reader should know, with no failure: a page that is a picture (`picture`), or why a key press did nothing (`info`). */
   | { kind: 'info'; icon: 'info' | 'picture'; text: string; hint: string | null; onClose: (() => void) | null }
-  /** A highlight just deleted, which the reader can bring back. */
-  | { kind: 'undo'; text: string; onUndo: () => void; onClose: () => void }
+  /** A highlight just deleted: the line says how to bring it back (`keys`) and goes by itself, unless the pointer rests on it (`onHold`). */
+  | { kind: 'undo'; text: string; keys: string; onUndo: () => void; onHold: (hold: boolean) => void }
   | { kind: 'error'; text: string; hint: string | null; onRetry: (() => void) | null; actions: Array<{ label: string; run: () => void }>; onClose: () => void };
 /** One small card floating just above the dock, or above the page number when the dock is collapsed. Only while there is something to say. */
 export function StatusPill({ t, notice, low, step, inline = false }: { t: Translate; notice: Notice; low: boolean; step?: string; inline?: boolean }) {
@@ -375,10 +375,11 @@ export function StatusPill({ t, notice, low, step, inline = false }: { t: Transl
   }
   if (notice.kind === 'undo') {
     return (
-      <div className={`${base} bg-surface pr-2`} role="status" data-meng-undo>
+      <div className={`${base} bg-surface pr-1.5`} role="status" data-meng-undo onPointerEnter={() => notice.onHold(true)} onPointerLeave={() => notice.onHold(false)}>
         <b className="font-medium">{notice.text}</b>
-        <Button size="sm" variant="secondary" onClick={notice.onUndo} data-meng-undo-button=""><Undo2 data-icon="inline-start" />{t('viewer.undo')}</Button>
-        <Button size="icon-sm" variant="ghost" aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose}><X /></Button>
+        <Button size="sm" variant="ghost" onClick={notice.onUndo} data-meng-undo-button="">
+          <Undo2 data-icon="inline-start" />{t('viewer.undo')}<kbd className="font-sans text-xs font-medium text-ink-muted">{notice.keys}</kbd>
+        </Button>
       </div>
     );
   }
