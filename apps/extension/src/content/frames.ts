@@ -38,6 +38,7 @@ export type GuestCall =
   | { op: 'apply'; event: unknown }
   | { op: 'fail'; error: unknown }
   | { op: 'sign_in'; state: unknown }
+  | { op: 'discards'; count: number }
   | { op: 'close' };
 /** What the top frame tells the small frame about its card: an action pressed on it, a pin, or that it closed. */
 export type GuestEvent = { op: 'action'; action: string } | { op: 'closed' };
