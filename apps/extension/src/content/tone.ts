@@ -248,3 +248,59 @@ export const toneBehind = (box: ToneBox, near: Element | null): ToneReading => {
 
 /** What Meng wears on the page behind `box`: its day sheet on a light page, its night sheet on a dark one. */
 export const styleBehind = (box: ToneBox, near: Element | null): PageStyle => (toneBehind(box, near).tone === 'dark' ? NIGHT_STYLE : PAGE_STYLE);
+
+/** A page that switches between light and dark while Meng shows something on it, and how long its own colours may take to ease to the new look. */
+export interface ToneSignals {
+  /** Calls `then` on a change that may switch the page's look: an attribute of `<html>` or `<body>` (a class, a style, a `data-theme`), a sheet or a
+   *  `<meta name="color-scheme">` added, removed or changed in `<head>`. Returns the stop. */
+  page(then: () => void): () => void;
+  /** Calls `then` when Chrome's own scheme changes, which a page that follows `prefers-color-scheme` follows at once. Returns the stop. */
+  scheme(then: () => void): () => void;
+  frame(run: () => void): void;
+  later(run: () => void, ms: number): () => void;
+}
+/** A page that eases its colours (a transition on the background) reads half way after the first frame, so the look is read again once that is over. */
+export const RETONE_AGAIN_MS = 400;
+const DOM_SIGNALS: ToneSignals = {
+  page(then) {
+    const observer = new MutationObserver(then);
+    observer.observe(document.documentElement, { attributes: true });
+    if (document.body !== null) observer.observe(document.body, { attributes: true });
+    if (document.head !== null) observer.observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['content', 'media', 'href', 'disabled'] });
+    return () => observer.disconnect();
+  },
+  scheme(then) {
+    const query = matchMedia('(prefers-color-scheme: dark)');
+    query.addEventListener('change', then);
+    return () => query.removeEventListener('change', then);
+  },
+  frame: (run) => { requestAnimationFrame(run); },
+  later(run, ms) {
+    const timer = setTimeout(run, ms);
+    return () => clearTimeout(timer);
+  },
+};
+/** Calls `retone` once a frame at most while the page may have switched between light and dark, and once more when its colours have settled
+ *  (`RETONE_AGAIN_MS`). Watch only while something of Meng's is on show. Returns the stop. */
+export function watchTone(retone: () => void, signals: ToneSignals = DOM_SIGNALS): () => void {
+  let queued = false;
+  let stopped = false;
+  let again: (() => void) | null = null;
+  const changed = (): void => {
+    if (stopped) return;
+    again?.();
+    again = signals.later(() => { if (!stopped) retone(); }, RETONE_AGAIN_MS);
+    if (queued) return;
+    queued = true;
+    signals.frame(() => {
+      queued = false;
+      if (!stopped) retone();
+    });
+  };
+  const stops = [signals.page(changed), signals.scheme(changed)];
+  return () => {
+    stopped = true;
+    again?.();
+    for (const stop of stops) stop();
+  };
+}

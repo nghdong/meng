@@ -81,11 +81,15 @@ export const OCR_FILES = [
   { source: resolveIn('@tesseract.js-data/eng', '4.0.0_best_int/eng.traineddata.gz'), path: 'ocr/eng.traineddata.gz' },
 ];
 /** The reader's files fetch nothing from a CDN, and build no code from a string: the worker's two fallbacks that would (for an old engine with no `globalThis`)
- *  read `globalThis` instead, so no store scanner sees `Function` built from text next to the CSP's `'wasm-unsafe-eval'`. */
+ *  read `globalThis` instead, so no store scanner sees `Function` built from text next to the CSP's `'wasm-unsafe-eval'`.
+ *  Tesseract and Leptonica write their notes ("Estimating resolution as 120", "boxClipToRectangle: box outside rectangle") to stderr, which the WebAssembly
+ *  core sends to `console.error`, and Chrome lists every one under the extension's Errors. The core's stderr goes to `console.debug`: a real failure still
+ *  rejects the read. */
 export const localOcr = (text: string): string => text
   .replaceAll('https://cdn.jsdelivr.net/npm/', '/ocr/')
   .replaceAll('Function("r","regeneratorRuntime = r")(i)', 'void (globalThis.regeneratorRuntime = i)')
-  .replaceAll('new Function("return this")()', 'globalThis');
+  .replaceAll('new Function("return this")()', 'globalThis')
+  .replaceAll('console.error.bind(console)', 'console.debug.bind(console)');
 
 export const PDF_WORKER = { source: fileURLToPath(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), path: 'pdf.worker.min.mjs' };
 

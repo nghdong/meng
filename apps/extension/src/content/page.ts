@@ -1,4 +1,4 @@
-import type { ClientLookupEvent } from '@meng/client';
+import type { ClientLookupEvent, PageMarks } from '@meng/client';
 import type { Capture } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
@@ -13,7 +13,7 @@ import { frameTokens, guestCard, guestHost, tooSmall } from './guest.ts';
 import type { Elsewhere, Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
 import type { Anchor, PopupAction } from './popup.ts';
-import { createPopup, markModel } from './popup.ts';
+import { createPopup, markModel, wordLookupCount } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
 import { stageOf } from './stage.ts';
 import type { Surface, TextIndex } from './surface.ts';
@@ -149,6 +149,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const stage = stageOf();
   let prefs: ExtensionPrefs | null = null;
   let offered: { capture: Capture; anchor: Anchor } | null = null;
+  /** The page's marks last drawn: the card counts the lookups its "Bỏ" erases in them. */
+  let drawn: PageMarks | null = null;
   /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. `held`: a card a host opened on a place
    *  (`openPlace`), which stays when the pointer is elsewhere, until a click or another place under the pointer. */
   let shown: { capture: Capture | null; lookupId: string | null; anchor: Anchor; range?: Range; held?: boolean } | null = null;
@@ -226,7 +228,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         if (event.error !== null) logError(String(event.error.code));
         port.close();
         streaming.delete(capture.id);
-        if (discardOnSettle.delete(capture.id)) void send({ type: 'discard', id: capture.id }).then(() => channel.refresh(), () => {});
+        if (discardOnSettle.delete(capture.id)) void send({ type: 'erase_word', id: capture.id, page: capture.page }).then(() => channel.refresh(), () => {});
         else void channel.refresh().catch(() => {});
       }
     });
@@ -277,8 +279,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         return;
       }
       case 'discard':
+        // Every lookup of the word on this page goes, as with the side panel's "Bỏ": a lookup still streaming is saved only at `settled`.
         if (id !== null && streaming.has(id)) discardOnSettle.add(id);
-        else if (id !== null) send({ type: 'discard', id: id as Capture['id'] }).then(() => channel.refresh()).catch(() => {});
+        else if (id !== null) send({ type: 'erase_word', id: id as Capture['id'], page: shown?.capture?.page ?? surface.pageRef() }).then(() => channel.refresh()).catch(() => {});
         closeCard();
         lightUp();
         return;
@@ -314,6 +317,11 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     bubble: () => { if (offered !== null) lookUp(offered.capture, offered.anchor, false); },
     pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
     mTipShown: () => { send({ type: 'm_tip_shown' }).catch(() => {}); },
+    discards: () => {
+      if (shown === null || shown.lookupId === null) return 1;
+      const word = shown.capture === null ? null : { mode: deriveKeys(shown.capture).mode, text: shown.capture.text };
+      return wordLookupCount(drawn?.marks ?? [], shown.lookupId as Capture['id'], word);
+    },
   });
   card = popup;
   stage.join('card', {
@@ -399,6 +407,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       popup.setPrefs(next.locale, next.pinned, next.mTipsLeft);
       host?.setPrefs(next.locale, next.pinned);
       prefs = next;
+      drawn = marks;
       marker.draw(marks);
       popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
     },

@@ -116,11 +116,17 @@ export const failModel = (model: PopupModel, error: MengError): PopupModel =>
  *  is then not a second question: each one would be saved as a lookup of its own, and "look up again" is a button of its own. A lookup that failed is asked again. */
 export const answers = (model: PopupModel | null): boolean => model !== null && model.state !== 'error';
 
-/** The card of the quick window: the popup's rules, with two differences. The window has room, so a part is always open.
- *  A bare word has no sentence, so its "translation of the sentence" part, which would only repeat the meaning, is left out. */
-export function quickView(model: PopupModel, ui: PopupUi, bare: boolean, t: Translate): PopupView {
+/** `dictionaryBelow`: the dictionary's part shows under the open part, not behind a tab of its own. */
+export interface QuickView extends PopupView { dictionaryBelow: boolean }
+/** The card of the quick window: the popup's rules, with three differences. The window has room, so a part is always open.
+ *  A bare word has no sentence, so its "translation of the sentence" part, which would only repeat the meaning, is left out. And a bare word is what a dictionary
+ *  is for: its dictionary part stands open under the AI's explanation, where a tab hid it (Đông, hand test of 0.4.0). */
+export function quickView(model: PopupModel, ui: PopupUi, bare: boolean, t: Translate): QuickView {
   const view = viewOf(model, ui, t);
-  const tabs = bare ? view.tabs.filter((one) => one.tab !== 'translation') : view.tabs;
+  const entry = model.dictionary;
+  const below = bare && !view.passage && !view.dictionaryOnly && view.tabs.length > 0
+    && (entry === 'loading' || (entry !== null && (entry.translation !== null || entry.senses.length > 0 || entry.definitions.length > 0)));
+  const tabs = view.tabs.filter((one) => !(bare && one.tab === 'translation') && !(below && one.tab === 'dictionary'));
   const open = view.open !== null && tabs.some((one) => one.tab === view.open) ? view.open : tabs[0]?.tab ?? null;
-  return { ...view, tabs, open };
+  return { ...view, tabs, open, dictionaryBelow: below };
 }

@@ -11,7 +11,7 @@ import { EXTENSION_RELOADED } from '../protocol.ts';
 import { mount, overlayOf } from './float.ts';
 import { ROOT, ours } from './images.ts';
 import type { ToneBox } from './tone.ts';
-import { styleBehind, toneBehind } from './tone.ts';
+import { styleBehind, toneBehind, watchTone } from './tone.ts';
 
 export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload' | 'report';
 export interface PopupModel {
@@ -507,7 +507,8 @@ const CONFIRM_MS = 3000;
  *  click on the document), and a press on the M for a word of that menu is no press outside it. */
 const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu'];
 
-export interface PopupHandlers { action(action: PopupAction): void; bubble(): void; pin(tab: PopupTab | null): void; mTipShown(): void }
+/** `discards`: how many lookups the card's "Bỏ" erases, the word's lookups on the page (`wordLookupCount`); left out, the confirmation names no count. */
+export interface PopupHandlers { action(action: PopupAction): void; bubble(): void; pin(tab: PopupTab | null): void; mTipShown(): void; discards?(): number }
 
 export function createPopup(handlers: PopupHandlers) {
   const popup = host('popup');
@@ -601,6 +602,8 @@ export function createPopup(handlers: PopupHandlers) {
   /** The card is a guest on the page it opens on, so it dresses for that place each time it opens: as the player inside a video player, and anywhere else
    *  light on a light page and dark on a dark one (`NIGHT_STYLE`), whatever scheme Chrome itself is in. */
   let worn: PageStyle = PAGE_STYLE;
+  /** While the card is open it follows the page: a page switched from dark to light (its own switch, or Chrome's scheme) gets a light card (Đông, hand test of 0.4.0). */
+  let stopTone: (() => void) | null = null;
   const dress = (anchor: Anchor): void => {
     let next: PageStyle = VIDEO_STYLE;
     if (inPlayer(anchor)) popup.element.dataset.mengTone = 'video';
@@ -651,6 +654,8 @@ export function createPopup(handlers: PopupHandlers) {
     overlay.addEventListener('close', gone);
   };
   const shut = (): void => {
+    stopTone?.();
+    stopTone = null;
     model = null;
     signing = null;
     card = null;
@@ -789,7 +794,8 @@ export function createPopup(handlers: PopupHandlers) {
       confirm.dataset.action = 'discard';
       confirm.dataset.focus = 'discard';
       confirm.dataset.mengConfirm = '';
-      confirm.append(icon('discard', 14), document.createTextNode(t('popup.discardConfirm')));
+      const count = handlers.discards?.() ?? 1;
+      confirm.append(icon('discard', 14), document.createTextNode(count > 1 ? t('popup.discardConfirmMany', { count }) : t('popup.discardConfirm')));
       confirm.addEventListener('click', trusted(() => {
         stopConfirm();
         handlers.action('discard');
@@ -1018,6 +1024,7 @@ export function createPopup(handlers: PopupHandlers) {
     open(anchor: Anchor, next: PopupModel): void {
       at = { anchor, clippers: clippersOf(anchor), clear: clearOf(anchor) };
       dress(anchor);
+      stopTone ??= watchTone(() => { if (at !== null && model !== null) dress(at.anchor); });
       if (model !== null && card !== null) card.classList.remove('enter');
       if (model === null) card = null;
       shownFrom = null;
@@ -1117,6 +1124,17 @@ export function createPopup(handlers: PopupHandlers) {
   };
 }
 export type Popup = ReturnType<typeof createPopup>;
+
+/** How many lookups the card's "Bỏ" erases: every lookup of the same word (or passage) on the page, as the side panel's row holds them, the card's own included
+ *  while the page's marks do not have it yet. Case and spaces around aside, as the background folds the word. */
+export function wordLookupCount(marks: readonly Pick<MarkView, 'lookupId' | 'mode' | 'text'>[], id: MarkView['lookupId'], word: { mode: 'word' | 'passage'; text: string } | null): number {
+  const own = word ?? marks.find((mark) => mark.lookupId === id) ?? null;
+  if (own === null) return 1;
+  const folded = own.text.trim().toLowerCase();
+  const ids = new Set(marks.filter((mark) => mark.mode === own.mode && mark.text.trim().toLowerCase() === folded).map((mark) => mark.lookupId));
+  ids.add(id);
+  return ids.size;
+}
 
 /** A hover on a place looked up before shows what the device holds for it; nothing is fetched. */
 export const markModel = (mark: MarkView): PopupModel => ({
