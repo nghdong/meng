@@ -530,6 +530,8 @@ function Viewer() {
     setPicked(null);
     setGlance(null);
     saveNotes(live.current.notes.filter((one) => one.id !== id), 'delete');
+    if (quietTimer.current !== null) clearTimeout(quietTimer.current);
+    setQuiet(null);
     setDeleted({ withNote: note.note.trim() !== '' });
     holdDeleted(false);
   };
@@ -1284,6 +1286,8 @@ function Viewer() {
       if (event.key === 'Escape') {
         setToolbar(null);
         setPicked(null);
+        setEditing(null);
+        setGlance(null);
         setCross(null);
         return;
       }
