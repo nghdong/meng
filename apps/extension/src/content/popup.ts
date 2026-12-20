@@ -6,7 +6,7 @@ import { AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
 import { emphasisOf } from '@meng/ui/lib/emphasis';
 import type { PageStyle } from '@meng/ui/themes';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
-import type { PopupTab } from '../protocol.ts';
+import type { NewsLine, PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
 import { mount, overlayOf } from './float.ts';
 import { ROOT, ours } from './images.ts';
@@ -336,6 +336,23 @@ svg { display: block; flex: none; }
 /* Reduced motion drops the movement but keeps the delays: the dot still waits 150ms before it shrinks back, and the tooltip waits before it shows. */
 @media (prefers-reduced-motion: reduce) { .mv, .mtip { transition-duration: 0s !important; translate: none !important; } }
 .kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 5px; font: 550 11px/14px ${tokens.font}; }
+/* What's new: one quiet line under a settled answer, the width of the card. The bird mark says it is Meng speaking, not the page. */
+.news { display: flex; align-items: center; gap: 2px; flex: none; margin: 10px -14px -12px; padding: 5px 5px 5px 6px; border-top: 1px solid ${tokens.divider};
+  border-radius: 0 0 calc(${tokens.radius} - 1px) calc(${tokens.radius} - 1px); background: ${tokens.hover}; font: 13px/18px ${tokens.font}; color: ${tokens.mutedForeground}; }
+.news.enter { animation: meng-news 220ms ${EASE_OUT}; }
+@keyframes meng-news { from { opacity: 0; translate: 0 4px; } }
+@media (prefers-reduced-motion: reduce) { .news.enter { animation: none; } }
+.news .main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px; border-radius: ${tokens.controlRadius}; }
+.news .main:hover { background: ${tokens.muted}; }
+.news .mk { flex: none; width: 20px; height: 20px; }
+.news .mk svg { width: 20px; height: 20px; }
+.news .tx { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.news .tx b { font-weight: 600; color: ${tokens.foreground}; }
+.news .go { display: inline-flex; align-items: center; gap: 1px; flex: none; font-weight: 600; color: ${tokens.foreground}; }
+.news .no { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: ${tokens.controlRadius}; color: ${tokens.faintForeground}; }
+.news .no:hover { background: ${tokens.muted}; color: ${tokens.foreground}; }
+.news .main, .news .no { transition: background-color 160ms ease-out, scale 160ms ${EASE_OUT}; }
+.news .main:active, .news .no:active { scale: .97; }
 ${AI_WAIT_CSS}`;
 
 /** What the popup and the M button stay next to: a `Range`, measured again on every scroll so both move with the text. */
@@ -535,7 +552,15 @@ export interface PopupHandlers {
   discards?(): number;
   /** The boxes the card keeps out of, around its text (`Stage.kept`). */
   keep?(around: Box): Box[];
+  /** "Xem" or "Thử" on the what's-new line opens the side panel on "Có gì mới"; × quiets the card's hints. */
+  news?(choice: 'open' | 'quiet'): void;
+  /** Meng's mark beside the what's-new line (`markOf`), passed in so this module carries no picture. */
+  mark?(): SVGElement;
 }
+
+/** The words of the what's-new line, spelled out here rather than read from `FEATURES`, so the content script carries only these messages (`CONTENT_MESSAGES`). */
+const NEWS_HINT: Partial<Record<NewsLine['feature'], MessageKey>> = { image: 'news.image.hint', youtube: 'news.youtube.hint', quick: 'news.quick.hint' };
+const NEWS_TIP: Partial<Record<NewsLine['feature'], MessageKey>> = { image: 'news.image.tip', youtube: 'news.youtube.tip', quick: 'news.quick.tip', pdf: 'news.pdf.tip' };
 
 export function createPopup(handlers: PopupHandlers) {
   const popup = host('popup');
@@ -584,6 +609,8 @@ export function createPopup(handlers: PopupHandlers) {
   let bubbleAt: { anchor: Anchor; clippers: Element[] } | null = null;
   let t = translator(DEFAULT_LOCALE);
   let tabTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The what's-new line of the lookup on the card; `entered` once it has drawn, so a later render does not play its entrance again. */
+  let news: { line: NewsLine; entered: boolean } | null = null;
   let confirmTimer: ReturnType<typeof setTimeout> | null = null;
   popup.element.dataset.mengPopup = 'closed';
   popup.sheet.replaceSync(popupCss(PAGE_STYLE));
@@ -684,6 +711,7 @@ export function createPopup(handlers: PopupHandlers) {
     stopTone?.();
     stopTone = null;
     model = null;
+    news = null;
     signing = null;
     card = null;
     stopConfirm();
@@ -942,6 +970,38 @@ export function createPopup(handlers: PopupHandlers) {
     return panel;
   };
 
+  const newsLine = (shown: { line: NewsLine; entered: boolean }): HTMLElement => {
+    const { line } = shown;
+    const hint = Object.hasOwn(NEWS_HINT, line.feature) ? t(NEWS_HINT[line.feature]!) : null;
+    const tip = Object.hasOwn(NEWS_TIP, line.feature) ? t(NEWS_TIP[line.feature]!) : null;
+    const row = make('div', shown.entered ? 'news' : 'news enter');
+    row.dataset.mengNews = `${line.kind}:${line.feature}`;
+    shown.entered = true;
+    const main = make('button', 'main');
+    main.dataset.mengNewsOpen = '';
+    const mk = make('span', 'mk');
+    const markSvg = handlers.mark?.();
+    if (markSvg !== undefined) mk.append(markSvg);
+    const text = make('span', 'tx');
+    if (line.kind === 'new' && hint !== null) text.append(make('b', null, t('news.newLabel')), document.createTextNode(` ${hint}`));
+    else if (tip !== null) say(text, tip);
+    const go = make('span', 'go', t(line.kind === 'new' ? 'news.see' : 'news.tryShort'));
+    go.append(icon('next', 15));
+    main.append(mk, text, go);
+    main.addEventListener('click', trusted(() => handlers.news?.('open')));
+    const no = make('button', 'no');
+    no.dataset.mengNewsQuiet = '';
+    no.setAttribute('aria-label', t('news.later'));
+    no.append(icon('close', 15));
+    no.addEventListener('click', trusted(() => {
+      news = null;
+      handlers.news?.('quiet');
+      render();
+    }));
+    row.append(main, no);
+    return row;
+  };
+
   const render = (): void => {
     if (model === null || at === null) return;
     const view = viewOf(model, ui, t);
@@ -1026,6 +1086,7 @@ export function createPopup(handlers: PopupHandlers) {
       }
       parts.push(note);
     }
+    if (news !== null && model.state === 'settled' && notice === null && signing === null) parts.push(newsLine(news));
     card.replaceChildren(...parts);
     if (fresh) popup.root.replaceChildren(card);
     if (focused !== undefined) card.querySelector<HTMLElement>(`[data-focus="${focused}"]`)?.focus();
@@ -1059,6 +1120,7 @@ export function createPopup(handlers: PopupHandlers) {
       swappedAt = null;
       stopConfirm();
       ui = { selected: null, openPin: pinned, confirming: false };
+      news = null;
       if (signing !== 'done') signing = null;
       model = next;
       popup.element.dataset.mengPopup = 'open';
@@ -1100,6 +1162,12 @@ export function createPopup(handlers: PopupHandlers) {
     /** Follows a sign-in the card's notice started. `done` lasts until the lookup that follows it ends. */
     signIn(next: PopupSignIn): void {
       signing = next;
+      render();
+    },
+    /** The what's-new line for the lookup the card shows, once that lookup has settled well. A card in a full-screen element stays quiet: it sits on a film. */
+    news(line: NewsLine | null): void {
+      if (model === null || model.state !== 'settled' || document.fullscreenElement !== null) return;
+      news = line === null ? null : { line, entered: false };
       render();
     },
     isOpen: (): boolean => model !== null,

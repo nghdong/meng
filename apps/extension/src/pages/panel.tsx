@@ -19,8 +19,9 @@ import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut } from '@meng/ui/i18n';
 import type { ContentRequest, LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest, Reply, WordEraseProgress, WordLookups, WordLookupsRequest } from '../protocol.ts';
 import { QUICK_COMMAND, wordEraseKey } from '../protocol.ts';
-import { readDevicePrefs, readExtensionPrefs, writeExtensionPrefs } from '../storage.ts';
+import { readDevicePrefs, readExtensionPrefs, takeNewsView, writeExtensionPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
+import { NewsSay, NewsView, sendNews, useNews } from './news-view.tsx';
 import { QuickLookup } from './quick-lookup.tsx';
 import { offerPicked, pickedViewerUrl, viewerUrl } from './reader-link.ts';
 import type { Row } from './panel-rows.ts';
@@ -92,6 +93,20 @@ function Panel() {
   const [missingOpen, setMissingOpen] = useState(false);
   const [offListOpen, setOffListOpen] = useState(false);
   const [flash, setFlash] = useState<ReadonlySet<string>>(new Set());
+  const news = useNews();
+  /** "Có gì mới" fills the panel in place of the word list. The card's "Xem" opens it from a page: the panel was asked before it opened, or is told now. */
+  const [newsOpen, setNewsOpen] = useState(false);
+  useEffect(() => {
+    sendNews({ type: 'news_panel' });
+    void takeNewsView().then((asked) => { if (asked) setNewsOpen(true); }, () => {});
+    const listener = (message: { type?: string }) => {
+      if (message.type === 'show_news') setNewsOpen(true);
+      return false;
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    return () => chrome.runtime.onMessage.removeListener(listener);
+  }, []);
+  useEffect(() => { if (newsOpen && news?.unseen === true) sendNews({ type: 'news_seen' }); }, [newsOpen, news?.unseen]);
   const rows = useRef(new Map<string, HTMLElement>());
   const arrived = useRef<Map<string, number> | null>(null);
   const shown = useRef(new Set<string>());
@@ -375,6 +390,13 @@ function Panel() {
   const title = state?.page.title ?? pdfTab?.title ?? (hidden ? t('panel.hiddenTab') : null);
   const signInNow = signIn.state;
   const birdFree = signInNow.kind === 'idle' || signInNow.kind === 'refused' || (signInNow.kind === 'failed' && signInNow.code === 'extension_not_allowed');
+  if (newsOpen) {
+    return (
+      <main data-meng-panel className="isolate flex h-full flex-col overflow-hidden bg-paper text-ink">
+        <NewsView t={t} news={news} onBack={() => setNewsOpen(false)} />
+      </main>
+    );
+  }
   return (
     <TooltipProvider>
       <main data-meng-panel className="isolate flex h-full flex-col overflow-hidden bg-paper text-ink">
@@ -396,7 +418,7 @@ function Panel() {
           </div>
           <div className="flex items-center gap-1">
             {!pdf && !inReader && <ReaderButton t={t} file={pdfTab} onOpen={() => openViewer(pdfTab)} />}
-            <PanelMenu t={t} open={menu} onOpenChange={setMenu} page={ignored ? null : state?.page ?? null} signedIn={signedIn}
+            <PanelMenu t={t} open={menu} onOpenChange={setMenu} page={ignored ? null : state?.page ?? null} signedIn={signedIn} unseen={news?.unseen === true} onNews={() => setNewsOpen(true)}
             onOff={(rule) => setRules([{ ...rule, subdomains: false, ignored: true }])} onLibrary={openLibrary} onOptions={() => void chrome.runtime.openOptionsPage()} onReport={report} />
           </div>
         </header>
@@ -462,6 +484,7 @@ function Panel() {
                   )}
                 </div>
               )}
+              {placed.length > 0 && news?.unseen === true && !showPdfHint && <NewsSay t={t} news={news} bird={birdFree} onOpen={() => setNewsOpen(true)} />}
             </>
           )}
             </>
@@ -702,8 +725,8 @@ function PdfHint({ t, bird, quiet, onShown, onTry, onDismiss }: { t: Translate; 
 }
 
 /** The ⋯ button and its menu hang together as one shape: the open button turns into a tab of the menu, which spans the width of the list below. */
-function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, onOptions, onReport }: {
-  t: Translate; open: boolean; onOpenChange: (open: boolean) => void; page: PageRef | null; signedIn: boolean;
+function PanelMenu({ t, open, onOpenChange, page, signedIn, unseen, onNews, onOff, onLibrary, onOptions, onReport }: {
+  t: Translate; open: boolean; onOpenChange: (open: boolean) => void; page: PageRef | null; signedIn: boolean; unseen: boolean; onNews: () => void;
   onOff: (rule: Pick<IgnoreRule, 'scope' | 'value'>) => void; onLibrary: () => void; onOptions: () => void; onReport: () => void;
 }) {
   const host = page === null ? null : hostOf(page);
@@ -714,8 +737,9 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
   }, [open]);
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={t('panel.menu')} data-meng-menu />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="relative" aria-label={t('panel.menu')} data-meng-menu />}>
         <Ellipsis />
+        {unseen && <span className="absolute top-1 right-1 size-2 rounded-full bg-red-deep shadow-[0_0_0_1.5px_var(--paper)]" data-meng-menu-dot />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={9} finalFocus={(how) => how === 'keyboard'} className="meng-drop w-[calc(100vw-2rem)] overflow-visible rounded-xl rounded-tr-none p-1 shadow-none" data-meng-menu-content>
         <svg className="meng-drop-tab" width="48" height="46" viewBox="0 0 48 46" aria-hidden="true">
@@ -746,6 +770,9 @@ function PanelMenu({ t, open, onOpenChange, page, signedIn, onOff, onLibrary, on
         )}
         <DropdownMenuItem className="min-h-9 justify-between px-2.5 font-medium" onClick={() => void chrome.runtime.sendMessage({ type: 'open_quick' } satisfies ContentRequest).catch(() => {})} data-meng-menu-quick>
           {t('quick.page')}{quickKey !== '' && <span className="text-xs font-medium text-ink-muted">{quickKey}</span>}
+        </DropdownMenuItem>
+        <DropdownMenuItem className="min-h-9 justify-between px-2.5 font-medium" onClick={onNews} data-meng-menu-news>
+          {t('news.title')}{unseen && <span className="inline-flex h-[22px] items-center rounded-full bg-yellow px-2 text-xs font-medium text-on-yellow">{t('news.newBadge')}</span>}
         </DropdownMenuItem>
         {signedIn && <DropdownMenuItem className="min-h-9 px-2.5 font-medium" onClick={onLibrary} data-meng-menu-library>{t('panel.openLibrary')}</DropdownMenuItem>}
         <DropdownMenuItem className="min-h-9 px-2.5 font-medium" onClick={onOptions} data-meng-menu-options>{t('panel.options')}</DropdownMenuItem>

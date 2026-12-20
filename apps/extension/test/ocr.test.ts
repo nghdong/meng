@@ -11,6 +11,7 @@ import type { ReadBlock } from '../src/pages/ocr-read.ts';
 import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
 import type { OcrBox, OcrTarget, OcrText, Reply } from '../src/protocol.ts';
 import { OCR_DAYS, OCR_GRACE_MS, OCR_LAYERS, OCR_PAGES, OCR_WORDS, cappedText, keepOcrLayer, ocrPagesAfter, pruneOcrLayers } from '../src/storage.ts';
+import { NO_NEWS } from '../src/news.ts';
 
 const word = (text: string, confidence: number, x0: number, y0 = 10) => ({ text, confidence, bbox: { x0, y0, x1: x0 + 40, y1: y0 + 20 } });
 
@@ -115,6 +116,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
     ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async (_sender, click) => { captures.push(click === true); }, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
     keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; },
+    news: async (change) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {},
     pruneOcr: async (pages, alive) => {
       pruned.push(pages);
       if (pages !== 'all') assert.deepEqual(await alive(pages[0]!), ['l1']);

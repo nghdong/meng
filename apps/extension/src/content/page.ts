@@ -2,7 +2,7 @@ import type { ClientLookupEvent, MarkView, PageMarks } from '@meng/client';
 import type { Capture, LookupId } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
-import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot, Relayed } from '../protocol.ts';
+import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot, NewsLine, Relayed } from '../protocol.ts';
 import { EXTENSION_RELOADED, INTENT_MS } from '../protocol.ts';
 import type { Channel, Link } from './channel.ts';
 import { openChannel } from './channel.ts';
@@ -18,6 +18,7 @@ import { snapshotOf } from './snapshot.ts';
 import { stageOf } from './stage.ts';
 import type { Surface, TextIndex } from './surface.ts';
 import { editableAt, editingQuiet, movesSelection, onSelection, quietAt, selectedRange } from './surface.ts';
+import { markOf } from './mark.ts';
 
 /** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
 export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }
@@ -81,6 +82,8 @@ export interface Surfaced extends Channel {
   openPlace(lookupId: string): boolean;
   /** The host's text moved under a still pointer: the card follows its word. The pointer did not move, so the card stays open. */
   moved(): void;
+  /** Closes the open card, as a click elsewhere would: a host whose text left the page from under the card's word. */
+  closeCard(): void;
 }
 
 /** A mousemove where the pointer did not move: Chrome sends one when the layout changes under a still pointer, as a subtitle that grows when the video pauses.
@@ -263,6 +266,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       if (shown?.lookupId === capture.id) card.apply(event);
       if (event.type === 'settled') {
         if (event.error !== null) logError(String(event.error.code));
+        // A lookup that ended well may end with one line on what is new; the background decides, so tabs share one count.
+        else if (shown?.lookupId === capture.id && card === popup) {
+          void send({ type: 'news_line' }).then((line) => { if (shown?.lookupId === capture.id && card === popup) popup.news(line as NewsLine | null); }, () => {});
+        }
         port.close();
         streaming.delete(capture.id);
         if (shown !== null) shown.lookupId = heldAfterSettled(shown.lookupId, capture.id, event.item.id);
@@ -357,6 +364,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     bubble: () => { if (offered !== null) lookUp(offered.capture, offered.anchor, false); },
     pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
     mTipShown: () => { send({ type: 'm_tip_shown' }).catch(() => {}); },
+    news: (choice) => { send({ type: choice === 'open' ? 'open_news' : 'news_quiet' }).catch(() => {}); },
+    mark: markOf,
     discards: discardCount,
     keep: (around) => stage.kept('card', around),
   });
@@ -734,6 +743,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       return true;
     },
     moved: () => popup.follow(),
+    closeCard: shutCard,
     lookUpNow: (): boolean => {
       const now = read();
       if (now === null) return false;

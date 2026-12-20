@@ -20,6 +20,63 @@
 <link rel="preload" href="fonts/AlloVariableFriendly.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="landing.css">
 <link rel="stylesheet" href="remix.css">
+<link rel="stylesheet" href="news.css">
+<style>.wn-d { position: relative; display: block; height: 118px; overflow: hidden; }
+.wn-d-web { padding: 22px 20px; background: #fff; font: 17px/1.7 Georgia, 'Times New Roman', serif; color: #1b1b1b; }
+.wn-d-web .sel { background: #2f5fd0; color: #fff; border-radius: 2px; padding: 0 2px; }
+.wn-d-web .mdot { display: inline-block; width: 10px; height: 10px; margin-left: 3px; border-radius: 50%; background: #c62a1a; box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgba(31,11,5,.4); vertical-align: -1px; }
+.wn-d-img { padding: 20px 18px; background: linear-gradient(135deg, #1f3f5c, #2c6a70); color: #f6efe2; font: 700 17px/1.6 Georgia, 'Times New Roman', serif; }
+.wn-d-img .bx { border-radius: 3px; outline: 1.5px dashed rgba(255,255,255,.72); outline-offset: 1px; }
+.wn-d-img .pk { background: rgba(255,255,255,.16); text-decoration: underline wavy #ff8a7a; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.wn-d-yt { background: radial-gradient(circle at 28% 30%, #5b4133, #1b1411 72%); }
+.wn-d-yt .cap { position: absolute; left: 50%; translate: -50% 0; bottom: 34px; width: max-content; max-width: 92%; padding: 4px 9px; border-radius: 6px; background: rgba(8,8,8,.78);
+  font: 600 12.5px/17px system-ui, sans-serif; text-align: center; color: #fff; }
+.wn-d-yt .cap span { color: rgba(255,255,255,.5); }
+.wn-d-yt .cap .s2 { color: #fff; }
+.wn-d-yt .bar { position: absolute; left: 8px; right: 8px; bottom: 24px; height: 2px; background: rgba(255,255,255,.28); }
+.wn-d-yt .bar i { display: block; width: 38%; height: 100%; background: #e53935; }
+.wn-d-yt .ctl { position: absolute; left: 10px; right: 10px; bottom: 4px; height: 18px; display: flex; align-items: center; gap: 8px; color: #fff; font: 600 10px/1 system-ui, sans-serif; }
+.wn-d-yt .pl { width: 0; height: 0; border-left: 8px solid #fff; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.wn-d-yt .cc { width: 13px; height: 10px; border: 1.5px solid #fff; border-radius: 2px; }
+.wn-d-yt .mb { display: grid; place-items: center; width: 16px; height: 16px; margin-left: auto; border-radius: 50%; background: #c62a1a; box-shadow: 0 0 0 1.5px #fff; font: 800 9px/1 system-ui, sans-serif; }
+.wn-d-q { background: #d8cfbf; }
+.wn-d-q .win { position: absolute; left: 18px; right: 74px; top: 16px; padding: 8px; border-radius: 10px; background: #f3eee6; border: 1px solid #cfc2ae; box-shadow: 0 8px 20px rgba(31,11,5,.2); }
+.wn-d-q .in { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 7px; background: #fff; border: 1px solid #958470; font: 600 13px/1 system-ui, sans-serif; color: #1f0b05; }
+.wn-d-q .lens { flex: none; width: 9px; height: 9px; border: 2px solid #5c3a2a; border-radius: 50%; }
+.wn-d-q .ty { display: inline-block; overflow: hidden; white-space: nowrap; max-width: 84px; }
+.wn-d-q mark { background: #ffe27a; color: #1f0b05; border-radius: 2px; padding: 1px; }
+.wn-d-q .cr { width: 1.5px; height: 14px; background: #1f0b05; margin-left: -4px; }
+.wn-d-q .rs { display: flex; flex-direction: column; margin-top: 7px; padding: 6px 9px; border-radius: 7px; background: #fff; border: 1px solid #e4dacb; font: 500 12px/16px system-ui, sans-serif; color: #5c3a2a; }
+.wn-d-q .rs b { font: 800 13px/17px system-ui, sans-serif; color: #1f0b05; }
+.wn-d-pdf { display: flex; justify-content: center; gap: 10px; padding: 14px 0 0; background: #8b8177; }
+.wn-d-pdf .pg { width: 38%; height: 130px; padding: 12px 10px; background: #fff; border-radius: 2px; display: flex; flex-direction: column; gap: 8px; }
+.wn-d-pdf .pg i { height: 5px; border-radius: 2px; background: #d9d2c5; }
+.wn-d-pdf .pg .sh { width: 60%; }
+.wn-d-pdf .pg .hl { background: #ffd23f; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes wn-box { 0%, 20% { outline-color: transparent; } 28%, 92% { outline-color: rgba(255,255,255,.72); } 100% { outline-color: transparent; } }
+  @keyframes wn-pick { 0%, 52% { background: transparent; text-decoration-color: transparent; } 60%, 92% { background: rgba(255,255,255,.16); text-decoration-color: #ff8a7a; } 100% { background: transparent; text-decoration-color: transparent; } }
+  @keyframes wn-s1 { 0%, 30% { color: #fff; } 36%, 100% { color: rgba(255,255,255,.5); } }
+  @keyframes wn-s2 { 0%, 30% { color: rgba(255,255,255,.5); } 36%, 64% { color: #fff; } 70%, 100% { color: rgba(255,255,255,.5); } }
+  @keyframes wn-s3 { 0%, 64% { color: rgba(255,255,255,.5); } 70%, 100% { color: #fff; } }
+  @keyframes wn-bar { from { width: 30%; } to { width: 46%; } }
+  @keyframes wn-type { 0%, 22% { max-width: 0; } 48%, 100% { max-width: 84px; } }
+  @keyframes wn-rs { 0%, 54% { opacity: 0; translate: 0 4px; } 62%, 100% { opacity: 1; translate: 0 0; } }
+  @keyframes wn-blink { 50% { opacity: 0; } }
+  @keyframes wn-sel { 0%, 18% { background: transparent; color: inherit; } 26%, 100% { background: #2f5fd0; color: #fff; } }
+  @keyframes wn-dot { 0%, 30% { opacity: 0; scale: .4; } 38%, 100% { opacity: 1; scale: 1; } }
+  .wn-d-img .bx { animation: wn-box 6s ease-in-out infinite; }
+  .wn-d-img .pk { animation: wn-box 6s ease-in-out infinite, wn-pick 6s ease-in-out infinite; }
+  .wn-d-yt .cap .s1 { animation: wn-s1 6s linear infinite; }
+  .wn-d-yt .cap .s2 { animation: wn-s2 6s linear infinite; }
+  .wn-d-yt .cap .s3 { animation: wn-s3 6s linear infinite; }
+  .wn-d-yt .bar i { animation: wn-bar 6s linear infinite; }
+  .wn-d-q .ty { animation: wn-type 6s steps(11) infinite; }
+  .wn-d-q .cr { animation: wn-blink 1s steps(1) infinite; }
+  .wn-d-q .rs { animation: wn-rs 6s ease-out infinite; }
+  .wn-d-web .sel { animation: wn-sel 6s ease-out infinite; }
+  .wn-d-web .mdot { animation: wn-dot 6s ease-out infinite; }
+}</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -55,10 +112,10 @@
 
 <div class="m-marquee" id="top">
   <div>
-    <span data-i18n="mq1">Đã có trên Chrome Web Store</span><span data-i18n="mq2">0 đồng</span><span data-i18n="mq3">Không quảng cáo</span><span data-i18n="mq4">Không cần đăng ký</span><span data-i18n="mq5">Giải thích bằng tiếng Việt</span><span data-i18n="mq6">PDF cũng tra</span><span data-i18n="mq7">Không phải gà con</span>
-    <span data-i18n="mq1" aria-hidden="true">Đã có trên Chrome Web Store</span><span data-i18n="mq2" aria-hidden="true">0 đồng</span><span data-i18n="mq3" aria-hidden="true">Không quảng cáo</span><span data-i18n="mq4" aria-hidden="true">Không cần đăng ký</span><span data-i18n="mq5" aria-hidden="true">Giải thích bằng tiếng Việt</span><span data-i18n="mq6" aria-hidden="true">PDF cũng tra</span><span data-i18n="mq7" aria-hidden="true">Không phải gà con</span>
-    <span data-i18n="mq1" aria-hidden="true">Đã có trên Chrome Web Store</span><span data-i18n="mq2" aria-hidden="true">0 đồng</span><span data-i18n="mq3" aria-hidden="true">Không quảng cáo</span><span data-i18n="mq4" aria-hidden="true">Không cần đăng ký</span><span data-i18n="mq5" aria-hidden="true">Giải thích bằng tiếng Việt</span><span data-i18n="mq6" aria-hidden="true">PDF cũng tra</span><span data-i18n="mq7" aria-hidden="true">Không phải gà con</span>
-    <span data-i18n="mq1" aria-hidden="true">Đã có trên Chrome Web Store</span><span data-i18n="mq2" aria-hidden="true">0 đồng</span><span data-i18n="mq3" aria-hidden="true">Không quảng cáo</span><span data-i18n="mq4" aria-hidden="true">Không cần đăng ký</span><span data-i18n="mq5" aria-hidden="true">Giải thích bằng tiếng Việt</span><span data-i18n="mq6" aria-hidden="true">PDF cũng tra</span><span data-i18n="mq7" aria-hidden="true">Không phải gà con</span>
+    <span data-i18n="wn.marquee">Mới: tra chữ trong ảnh, phụ đề YouTube trọn câu, tra nhanh ở bất cứ đâu</span><span data-i18n="mq1">Đã có trên Chrome Web Store</span><span data-i18n="mq2">0 đồng</span><span data-i18n="mq3">Không quảng cáo</span><span data-i18n="mq4">Không cần đăng ký</span><span data-i18n="mq5">Giải thích bằng tiếng Việt</span><span data-i18n="mq6">PDF cũng tra</span><span data-i18n="mq7">Không phải gà con</span>
+    <span data-i18n="wn.marquee" aria-hidden="true">Mới: tra chữ trong ảnh, phụ đề YouTube trọn câu, tra nhanh ở bất cứ đâu</span><span data-i18n="mq1" aria-hidden="true">Đã có trên Chrome Web Store</span><span data-i18n="mq2" aria-hidden="true">0 đồng</span><span data-i18n="mq3" aria-hidden="true">Không quảng cáo</span><span data-i18n="mq4" aria-hidden="true">Không cần đăng ký</span><span data-i18n="mq5" aria-hidden="true">Giải thích bằng tiếng Việt</span><span data-i18n="mq6" aria-hidden="true">PDF cũng tra</span><span data-i18n="mq7" aria-hidden="true">Không phải gà con</span>
+    <span data-i18n="wn.marquee" aria-hidden="true">Mới: tra chữ trong ảnh, phụ đề YouTube trọn câu, tra nhanh ở bất cứ đâu</span><span data-i18n="mq1" aria-hidden="true">Đã có trên Chrome Web Store</span><span data-i18n="mq2" aria-hidden="true">0 đồng</span><span data-i18n="mq3" aria-hidden="true">Không quảng cáo</span><span data-i18n="mq4" aria-hidden="true">Không cần đăng ký</span><span data-i18n="mq5" aria-hidden="true">Giải thích bằng tiếng Việt</span><span data-i18n="mq6" aria-hidden="true">PDF cũng tra</span><span data-i18n="mq7" aria-hidden="true">Không phải gà con</span>
+    <span data-i18n="wn.marquee" aria-hidden="true">Mới: tra chữ trong ảnh, phụ đề YouTube trọn câu, tra nhanh ở bất cứ đâu</span><span data-i18n="mq1" aria-hidden="true">Đã có trên Chrome Web Store</span><span data-i18n="mq2" aria-hidden="true">0 đồng</span><span data-i18n="mq3" aria-hidden="true">Không quảng cáo</span><span data-i18n="mq4" aria-hidden="true">Không cần đăng ký</span><span data-i18n="mq5" aria-hidden="true">Giải thích bằng tiếng Việt</span><span data-i18n="mq6" aria-hidden="true">PDF cũng tra</span><span data-i18n="mq7" aria-hidden="true">Không phải gà con</span>
   </div>
 </div>
 
@@ -70,6 +127,7 @@
       <a class="m-btn m-btn--ghost" href="#tinh-nang" data-i18n="nav.feat">Tính năng</a>
       <a class="m-btn m-btn--ghost" href="#key-rieng" data-i18n="nav.key">AI riêng</a>
       <a class="m-btn m-btn--ghost" href="#hoi-dap" data-i18n="nav.faq">Hỏi đáp</a>
+      <a class="m-btn m-btn--ghost wn-navnew" href="/co-gi-moi"><span data-i18n="wn.nav">Có gì mới</span><span class="m-badge wn-new "><span data-i18n="news.newBadge">Mới</span></span></a>
     </nav>
     <div class="l-header__end">
       <div class="m-seg l-lang" role="radiogroup" data-i18n-attr="aria-label:lang.label" aria-label="Ngôn ngữ">
@@ -85,6 +143,7 @@
       <a class="l-menu__link" href="#tinh-nang" data-i18n="nav.feat">Tính năng</a>
       <a class="l-menu__link" href="#key-rieng" data-i18n="nav.key">AI riêng</a>
       <a class="l-menu__link" href="#hoi-dap" data-i18n="nav.faq">Hỏi đáp</a>
+      <a class="l-menu__link" href="/co-gi-moi"><span data-i18n="wn.nav">Có gì mới</span><span class="m-badge wn-new "><span data-i18n="news.newBadge">Mới</span></span></a>
       <hr class="l-menu__sep">
       <a class="m-btn m-btn--primary" href="https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh" rel="noopener" data-i18n="btn.add">Thêm vào Chrome</a>
       <a class="m-btn" href="https://meng-app.nguyenhuydong.com/" rel="noopener" data-i18n="btn.app">Mở kho từ</a>
@@ -394,6 +453,55 @@
   </div>
 </section>
 
+<section class="wn-places" id="o-dau" data-section="places" aria-labelledby="places-h">
+  <div class="l-wrap">
+    <h2 class="m-display" id="places-h"><span data-i18n="news.places">Chữ ở đâu, Meng tra ở đó.</span></h2>
+    <div class="wn-choose" role="group" data-i18n-attr="aria-label:wn.placesLabel" aria-label="Chọn nơi có chữ tiếng Anh">
+      <button type="button" class="wn-place" aria-pressed="false" data-place="web"><span data-i18n="news.web.label">Trang web</span></button>
+      <button type="button" class="wn-place" aria-pressed="true" data-place="image"><span data-i18n="news.image.label">Trong ảnh</span><span class="m-badge wn-new "><span data-i18n="news.newBadge">Mới</span></span></button>
+      <button type="button" class="wn-place" aria-pressed="false" data-place="youtube"><span data-i18n="news.youtube.label">YouTube</span><span class="m-badge wn-new "><span data-i18n="news.newBadge">Mới</span></span></button>
+      <button type="button" class="wn-place" aria-pressed="false" data-place="pdf"><span data-i18n="news.pdf.label">File PDF</span></button>
+      <button type="button" class="wn-place" aria-pressed="false" data-place="quick"><span data-i18n="news.quick.label">Bất cứ đâu</span><span class="m-badge wn-new "><span data-i18n="news.newBadge">Mới</span></span></button>
+    </div>
+    <div class="wn-show" data-show="web" hidden>
+      <div class="m-window wn-win " aria-hidden="true"><div class="m-window__bar"><i></i><i></i><i></i><span class="l-demo__tab"><b><span data-i18n="news.web.bar">Bài báo đang đọc</span></b></span></div><div class="wn-stage"><div class="wn-d wn-d-web" aria-hidden="true">“We showed how <span class="sel">resilient</span><i class="mdot"></i> this team is,” the captain said after the final whistle.</div></div></div>
+      <div class="wn-show__side">
+        <div class="wn-show__key"><span class="wn-bigkey"><span data-i18n="news.web.key">Nhấp đúp</span></span></div>
+        <div class="wn-bird"><img src="img/chim-lac-normal-m.svg" width="84" height="84" alt=""><p class="wn-bubble"><span data-i18n="news.web.how">Nhấp đúp hoặc bôi đen một từ rồi bấm chấm đỏ. Nghĩa hiện ngay cạnh chữ, theo đúng câu bạn đang đọc.</span></p></div>
+      </div>
+    </div>
+    <div class="wn-show" data-show="image">
+      <div class="m-window wn-win " aria-hidden="true"><div class="m-window__bar"><i></i><i></i><i></i><span class="l-demo__tab"><b><span data-i18n="news.image.bar">Ảnh, slide, ảnh chụp màn hình</span></b></span></div><div class="wn-stage"><div class="wn-d wn-d-img" aria-hidden="true"><span class="bx">Small</span> <span class="bx">steps</span> <span class="bx">build</span><br><span class="bx pk">unshakable</span> <span class="bx">confidence.</span></div></div></div>
+      <div class="wn-show__side">
+        <div class="wn-show__key"><span class="wn-bigkey" data-key="look-up" data-big>Alt + M</span></div>
+        <div class="wn-bird"><img src="img/chim-lac-normal-m.svg" width="84" height="84" alt=""><p class="wn-bubble"><span data-i18n="news.image.how">Trỏ vào ảnh, bấm <kbd class="wn-k" data-key="look-up">Alt+M</kbd>, rồi nhấp đúp chữ như chữ thường.</span></p></div>
+      </div>
+    </div>
+    <div class="wn-show" data-show="youtube" hidden>
+      <div class="m-window wn-win " aria-hidden="true"><div class="m-window__bar"><i></i><i></i><i></i><span class="l-demo__tab"><b><span data-i18n="news.youtube.bar">YouTube</span></b></span></div><div class="wn-stage"><div class="wn-d wn-d-yt" aria-hidden="true"><div class="cap"><span class="s1">Few fans had anticipated</span> <span class="s2">what came next:</span> <span class="s3">a relentless press.</span></div><div class="bar"><i></i></div><div class="ctl"><b class="pl"></b><span>1:12</span><b class="mb">M</b><b class="cc"></b></div></div></div></div>
+      <div class="wn-show__side">
+        <div class="wn-show__key"><span class="wn-bigkey"><b class="wn-m">M</b><span data-i18n="news.key.m">Nút M</span></span></div>
+        <div class="wn-bird"><img src="img/chim-lac-normal-m.svg" width="84" height="84" alt=""><p class="wn-bubble"><span data-i18n="news.youtube.how">Bấm nút <b class="wn-m" aria-label="M">M</b> trong trình phát. Bấm từ nào tra từ đó.</span></p></div>
+      </div>
+    </div>
+    <div class="wn-show" data-show="pdf" hidden>
+      <div class="m-window wn-win " aria-hidden="true"><div class="m-window__bar"><i></i><i></i><i></i><span class="l-demo__tab"><b><span data-i18n="news.pdf.bar">Meng PDF</span></b></span></div><div class="wn-stage"><div class="wn-d wn-d-pdf" aria-hidden="true"><div class="pg"><i></i><i></i><i class="hl"></i><i></i><i class="sh"></i></div><div class="pg"><i></i><i class="sh"></i><i></i><i></i></div></div></div></div>
+      <div class="wn-show__side">
+        <div class="wn-show__key"><span class="wn-bigkey"><span data-i18n="news.pdf.key">Meng PDF</span></span></div>
+        <div class="wn-bird"><img src="img/chim-lac-normal-m.svg" width="84" height="84" alt=""><p class="wn-bubble"><span data-i18n="news.pdf.how">Mở file bằng Meng PDF. Tra từ, tô màu, ghi chú rồi lưu thẳng vào file.</span></p></div>
+      </div>
+    </div>
+    <div class="wn-show" data-show="quick" hidden>
+      <div class="m-window wn-win " aria-hidden="true"><div class="m-window__bar"><i></i><i></i><i></i><span class="l-demo__tab"><b><span data-i18n="news.quick.bar">Đang ở app nào cũng được</span></b></span></div><div class="wn-stage"><div class="wn-d wn-d-q" aria-hidden="true"><div class="win"><div class="in"><i class="lens"></i><span class="ty"><mark>serendipity</mark></span><i class="cr"></i></div><div class="rs"><b>serendipity</b><span>sự tình cờ may mắn</span></div></div></div></div></div>
+      <div class="wn-show__side">
+        <div class="wn-show__key"><span class="wn-bigkey" data-key="quick-lookup" data-big>Ctrl + Shift + 1</span></div>
+        <div class="wn-bird"><img src="img/chim-lac-normal-m.svg" width="84" height="84" alt=""><p class="wn-bubble"><span data-i18n="news.quick.how">Bấm <kbd class="wn-k" data-key="quick-lookup">Ctrl+Shift+1</kbd> khi đang ở app nào cũng được. Gõ hay dán là tra.</span></p></div>
+      </div>
+    </div>
+    <a class="m-btn wn-all" href="/co-gi-moi"><span data-i18n="wn.allNews">Xem mọi thứ mới qua từng bản</span><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+  </div>
+</section>
+
 <div class="x-band-wrap"><div class="m-marquee x-band x-band--red" aria-hidden="true">
   <div>
     <span data-i18n="bq1" aria-hidden="true">0 đồng</span><span data-i18n="bq2" aria-hidden="true">Không gói Pro</span><span data-i18n="bq3" aria-hidden="true">Không “dùng thử 7 ngày”</span><span data-i18n="bq4" aria-hidden="true">Không quảng cáo</span><span data-i18n="bq5" aria-hidden="true">Không bắt đăng ký</span>
@@ -697,6 +805,9 @@
 <div class="x-toast" id="x-toast" role="status" aria-live="polite" hidden><img src="img/chim-lac-normal-m.svg" width="56" height="56" alt=""><div class="x-toast__body"><p></p><a class="x-toast__go" href="/chim-lac" hidden data-i18n="toast.go">Nghe chuyện chim Lạc</a></div></div>
 
 
+<script>window.MENG_NEWS_EN = {"news.places":"Wherever the words are, Meng looks them up.","news.web.label":"Web pages","news.image.label":"In images","news.newBadge":"New","news.youtube.label":"YouTube","news.pdf.label":"PDF files","news.quick.label":"Anywhere","news.web.bar":"The article you are reading","news.web.key":"Double-click","news.web.how":"Double-click or select a word, then press the red dot. The meaning shows right beside it, for the exact sentence you are reading.","news.image.bar":"Images, slides, screenshots","news.image.how":"Point at an image, press \u003ckbd class=\"wn-k\" data-key=\"look-up\">Alt+M\u003c/kbd>, then double-click a word like any other text.","news.youtube.bar":"YouTube","news.key.m":"M button","news.youtube.how":"Press the \u003cb class=\"wn-m\" aria-label=\"M\">M\u003c/b> button in the player. Click any word to look it up.","news.pdf.bar":"Meng PDF","news.pdf.key":"Meng PDF","news.pdf.how":"Open a file in Meng PDF. Look up, highlight and take notes, then save them right into the file.","news.quick.bar":"In any app","news.quick.how":"Press \u003ckbd class=\"wn-k\" data-key=\"quick-lookup\">Ctrl+Shift+1\u003c/kbd> from any app. Type or paste, and it looks up.","wn.allNews":"See everything new, version by version","wn.nav":"What's new","wn.marquee":"New: words in images, whole-sentence YouTube subtitles, quick lookup anywhere","wn.placesLabel":"Choose where the English is"};
+window.MENG_KEYS = {"quick-lookup":{"win":"Ctrl+Shift+1","winBig":"Ctrl + Shift + 1","mac":"⌘⇧1","macBig":"Cmd + Shift + 1"},"look-up":{"win":"Alt+M","winBig":"Alt + M","mac":"⌥M","macBig":"Option + M"}};</script>
+<script src="news.js"></script>
 <script src="remix.js"></script>
 <script src="landing.js"></script>
 </body>

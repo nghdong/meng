@@ -1,6 +1,7 @@
 import type { Capture, LemmaKey, LookupId, MengError, PageKey, PageRef, ReportDetail, ReportId, ReportKind, TextQuoteAnchor } from '@meng/domain';
 import type { Meng, PageMarks } from '@meng/client';
 import type { Locale } from '@meng/ui/i18n';
+import type { FeatureId } from '@meng/ui/whats-new';
 
 /** The parts of a word lookup the popup opens one at a time. */
 export type PopupTab = 'explanation' | 'translation' | 'dictionary';
@@ -98,7 +99,18 @@ export type ContentRequest =
   | { type: 'ocr_capture'; by?: 'click' }
   | { type: 'ocr_read'; width: number; targets: OcrTarget[] }
   | { type: 'ocr_keep'; page: PageKey; layer: string; lookupId: LookupId; text: OcrText }
-  | { type: 'ocr_layers'; page: PageKey };
+  | { type: 'ocr_layers'; page: PageKey }
+  /** What's new (`news.ts`). `news_line`: a lookup ended well; the answer is the line its card may show, or null. `news_quiet`: × on that line. `open_news`: its
+   *  "Xem", which opens the side panel on "Có gì mới" and so must come within the click. The rest come from the extension's pages. */
+  | { type: 'news_line' }
+  | { type: 'news_quiet' }
+  | { type: 'open_news' }
+  | { type: 'news_seen' }
+  | { type: 'news_panel' }
+  | { type: 'news_used'; feature: FeatureId };
+
+/** The line at the foot of a lookup card: a thing new in the latest release ("Mới: …"), or a week on, one never used ("Bạn có biết?"). */
+export interface NewsLine { kind: 'new' | 'tip'; feature: FeatureId }
 
 /** A box as fractions of what holds it: left, top, width, height, each from 0 to 1. */
 export type OcrBox = [number, number, number, number];
@@ -130,6 +142,8 @@ export interface Relayed { type: 'relay'; from: number; message: unknown }
 export type BackgroundNotice =
   | { type: 'marks_changed'; pages: PageKey[] | 'all' }
   | { type: 'prefs_changed'; prefs: ExtensionPrefs }
+  /** To the side panel: show "Có gì mới". */
+  | { type: 'show_news' }
   | WordEraseProgress;
 /** The side panel's "Bỏ" on a word: every lookup of the word on the page. With `erase` false it only counts them, for the confirmation. The erase runs in the
  *  background, so it finishes when the panel closes halfway; a second request for the same word joins the one running. Pages only. */

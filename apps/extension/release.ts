@@ -129,7 +129,8 @@ export interface Settings { out: string; define: Record<string, string> }
 /** The messages `content.js` ships: whole groups (ending in a dot) and single keys. Every page of the extension shares one catalog of both languages
  *  (`MESSAGES`), about 93 KB, and the content script, which runs on every page the user opens, needs a sixth of it. A key the content script names that is
  *  not kept fails the build (`refuseDroppedMessages`): add it here. */
-export const CONTENT_MESSAGES = ['popup.', 'error.', 'failure.', 'provider.', 'action.', 'signIn.again', 'signIn.failedTitle', 'signIn.offlineTitle', 'signIn.refusedTitle'];
+export const CONTENT_MESSAGES = ['popup.', 'error.', 'failure.', 'provider.', 'action.', 'signIn.again', 'signIn.failedTitle', 'signIn.offlineTitle', 'signIn.refusedTitle',
+  'news.newLabel', 'news.see', 'news.tryShort', 'news.later', 'news.image.hint', 'news.youtube.hint', 'news.quick.hint', 'news.image.tip', 'news.youtube.tip', 'news.quick.tip', 'news.pdf.tip'];
 /** The messages `youtube.js` ships: Meng's subtitles on a video, which no other page shows. Single keys, not the `video.` group, since the settings panel's
  *  share of that group rides in `video-panel.js`. */
 export const VIDEO_MESSAGES = ['video.button', 'video.notice.', 'video.tip.failed', 'video.preparing', 'video.failed', 'video.previous', 'video.replay', 'video.next', 'video.grip'];

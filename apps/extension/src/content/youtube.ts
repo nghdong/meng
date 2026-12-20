@@ -5,7 +5,7 @@ import { MENG_COLORS, PAGE_FONT } from '@meng/ui/themes';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, Reply, VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
 import { VIDEO_SIZES, videoPrefsOf } from '../protocol.ts';
 import type { CaptionEvent, Offer, Sentence, Timed, TrackList, Unit } from './captions.ts';
-import { NUDGE, captionsUrl, dropAt, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
+import { NUDGE, captionsUrl, dropAt, holds, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
 import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
 import type { Surfaced } from './page.ts';
@@ -441,10 +441,18 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   let expecting: 'play' | 'pause' | null = null;
   /** The sentence of the last lookup: when Meng resumes the video after it, the sentence plays again from its start. */
   let lookedUp: number | null = null;
+  /** The unit of the word whose card is open, kept on screen while the card is: the card stands on its word, and a subtitle gone from under it would leave the
+   *  card open out of sight, where the next Esc would go to it. -1 when no card of a subtitle word is open. */
+  let pinned = -1;
   let entering: ReturnType<typeof setTimeout> | null = null;
   let leaving: ReturnType<typeof setTimeout> | null = null;
   let pillTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /** The unit whose text holds `node`, or -1. */
+  const unitOf = (node: Node): number => {
+    const element = (node instanceof Element ? node : node.parentElement)?.closest('.meng-yt-u');
+    return track?.units.findIndex((unit) => unit.element === element) ?? -1;
+  };
   /** The units of the sentence that unit `index` is part of, which lie together. */
   const around = (index: number): Track['units'] => {
     const units = track?.units ?? [];
@@ -489,9 +497,18 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   // A longer sentence, the Vietnamese line or the tools that show on a pause change the subtitle's size: it is kept inside the picture again before it paints.
   const fitted = new ResizeObserver(() => place());
   for (const one of [box, tools.host, vietnamese.host]) fitted.observe(one);
+  /** The subtitle leaves the open card's word: the card closes for real, and the video stays as the reader has it. */
+  const letGo = (): void => {
+    pinned = -1;
+    if (!surface.cardOpen()) return;
+    lookedUp = null;
+    held = false;
+    surface.closeCard();
+  };
   const show = (index: number): void => {
     // The sentences stay after the captions are turned off, but nothing of them shows until Meng's subtitles are on again.
     if (index !== -1 && state !== 'on') index = -1;
+    if (pinned !== -1 && index !== pinned) letGo();
     if (index === shown || track === null) return;
     const before = shown === -1 ? null : track.units[shown]!;
     const next = index === -1 ? null : track.units[index]!;
@@ -511,9 +528,13 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   const sync = (): void => {
     if (track === null || state !== 'on') return;
+    const time = video.currentTime * 1000;
+    if (pinned !== -1 && surface.cardOpen() && holds(track.sentences[track.units[pinned]!.sentence]!, time, video.paused)) {
+      show(pinned);
+      return;
+    }
     // With the hover pause off, the sentence under the pointer stays while the video plays on, and catches up once the pointer leaves.
     if (inside && !prefs.hoverPause && shown !== -1 && !video.paused) return;
-    const time = video.currentTime * 1000;
     let index = unitAt(track.units, time);
     // A video paused in the silence after a sentence keeps the sentence on screen, to be read and looked up.
     if (index === -1 && video.paused && shown !== -1 && time >= track.units[shown]!.from - 200 && time < track.units[shown]!.to + 3000) index = shown;
@@ -1023,6 +1044,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
         });
         fragment.append(block);
       });
+      if (pinned !== -1) letGo();
       english.replaceChildren(fragment);
       shown = -1;
       track = { sentences, units, heard: picked.english.kind === 'asr', translation, translated: false, written: written !== null && !fellBack };
@@ -1116,19 +1138,24 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     id, player,
     guest: {
       onLookup: (anchor) => {
+        pinned = -1;
         if (track === null || !english.contains(anchor.commonAncestorContainer)) return;
-        lookedUp = shown === -1 ? null : track.units[shown]!.sentence;
+        // A word looked up in Meng's subtitle is what "Có gì mới" counts as having tried them.
+        send({ type: 'news_used', feature: 'youtube' });
+        const at = unitOf(anchor.commonAncestorContainer);
+        pinned = at === -1 ? shown : at;
+        lookedUp = pinned === -1 ? null : track.units[pinned]!.sentence;
         if (entering !== null) clearTimeout(entering);
         if (!ad()) pause();
       },
       onCardClosed: () => {
+        pinned = -1;
         if (leaving !== null) clearTimeout(leaving);
         leaving = setTimeout(settle, 250);
       },
       onFocus: (range) => {
         if (track === null || !english.contains(range.startContainer)) return;
-        const element = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest('.meng-yt-u');
-        const index = track.units.findIndex((unit) => unit.element === element);
+        const index = unitOf(range.startContainer);
         if (index === -1) return;
         video.currentTime = track.units[index]!.from / 1000;
         show(index);
