@@ -481,15 +481,24 @@ export interface PopupHandlers { action(action: PopupAction): void; bubble(): vo
 export function createPopup(handlers: PopupHandlers) {
   const popup = host('popup');
   const bubble = host('bubble');
-  // The M stops them at the window, before any listener of the page, even one that listens while the press goes down; so its click is run here. It takes
-  // no focus either: the editor or the menu the word is in keeps it, and so does the selection.
+  // The M stops them at the window as they go down, before every listener of the page but one the page put on the window ahead of this script; so its
+  // click is run here. It takes no focus either: the editor or the menu the word is in keeps it, and so does the selection.
+  // In a closed shadow root of the page the window sees only the page's host: the M's own listener catches those presses on their way up.
+  const ownsPath = (event: Event): boolean => {
+    const path = event.composedPath();
+    return path.includes(popup.element) || path.includes(bubble.element);
+  };
+  const handled = new WeakSet<Event>();
+  const press = (type: string, event: Event): void => {
+    if (handled.has(event)) return;
+    handled.add(event);
+    event.stopImmediatePropagation();
+    if (type === 'mousedown') event.preventDefault();
+    if (type === 'click' && event.isTrusted) handlers.bubble();
+  };
   for (const type of STOPPED) {
-    addEventListener(type, (event) => {
-      if (event.target !== bubble.element) return;
-      event.stopImmediatePropagation();
-      if (type === 'mousedown') event.preventDefault();
-      if (type === 'click' && event.isTrusted) handlers.bubble();
-    }, true);
+    addEventListener(type, (event) => { if (event.composedPath().includes(bubble.element)) press(type, event); }, true);
+    bubble.element.addEventListener(type, (event) => press(type, event));
   }
   // The card's buttons run on their own listeners, so the card stops these on their way up, at its shadow root: a page that listens in the capture phase
   // hears them still. A press on a button keeps the focus where it was, in the editor the word came from or in the page's menu, which may close when it
@@ -596,11 +605,40 @@ export function createPopup(handlers: PopupHandlers) {
   };
   /** A word in a page's modal dialog or popover lies in the top layer, above every layer of the page: the card and the M for it go into that dialog or
    *  popover and the top layer too (`mount`), or the dialog would cover them and take their clicks. A modal dialog makes everything outside it inert. */
+  /** A dialog or popover the page closes by itself (on a timer, from its own code) takes the card and the M inside it out of sight: they close with it, so
+   *  the next Esc is not spent on a card nobody sees and reaches the page. */
+  const watched = new WeakSet<Element>();
+  const watch = (overlay: Element): void => {
+    if (watched.has(overlay)) return;
+    watched.add(overlay);
+    const gone = (): void => {
+      if (overlay.matches('dialog:modal, :popover-open')) return;
+      if (model !== null && popup.element.parentNode === overlay) shut();
+      if (bubbleAt !== null && bubble.element.parentNode === overlay) unbubble();
+    };
+    overlay.addEventListener('toggle', gone);
+    overlay.addEventListener('close', gone);
+  };
+  const shut = (): void => {
+    model = null;
+    signing = null;
+    card = null;
+    stopConfirm();
+    popup.element.dataset.mengPopup = 'closed';
+    popup.root.replaceChildren();
+    if (popup.element.hasAttribute('popover')) attach(popup.element, null);
+  };
+  const unbubble = (): void => {
+    bubbleAt = null;
+    bubble.root.replaceChildren();
+    bubble.element.remove();
+  };
   const attach = (element: HTMLElement, anchor: Anchor | null): void => {
     const near = anchor === null ? null : nearOf(anchor);
     const overlay = near === null || !near.isConnected ? null : overlayOf(near);
     if (overlay !== null) {
       if (element.parentNode !== overlay || !element.matches(':popover-open')) mount(element, near);
+      watch(overlay);
       return;
     }
     if (element.hasAttribute('popover')) element.removeAttribute('popover');
@@ -984,15 +1022,7 @@ export function createPopup(handlers: PopupHandlers) {
       if (model.dictionary === 'loading') model.dictionary = null;
       render();
     },
-    close(): void {
-      model = null;
-      signing = null;
-      card = null;
-      stopConfirm();
-      popup.element.dataset.mengPopup = 'closed';
-      popup.root.replaceChildren();
-      if (popup.element.hasAttribute('popover')) attach(popup.element, null);
-    },
+    close: shut,
     mark(count: number, underlined: number, ignored: boolean): void {
       popup.element.dataset.mengMarks = String(count);
       popup.element.dataset.mengUnderlined = String(underlined);
@@ -1007,7 +1037,9 @@ export function createPopup(handlers: PopupHandlers) {
     isOpen: (): boolean => model !== null,
     /** Places the card again, when what it stands next to moved without a scroll or a resize of this window. */
     follow,
-    contains: (target: EventTarget | null): boolean => target === popup.element || target === bubble.element,
+    /** Whether an event happened on the card or the M, or a target is one of them. Ask with the event: inside a page's web component (a dialog of Material
+     *  Web) its target, seen from the window, is the component, and only the path shows the card in it. */
+    contains: (target: EventTarget | Event | null): boolean => (target instanceof Event ? ownsPath(target) : target === popup.element || target === bubble.element),
     /** `pointer` is where the mouse was released; a selection made with the keyboard has none. */
     showBubble(anchor: Anchor, pointer?: { x: number; y: number }): void {
       const button = make('button', 'm');
@@ -1048,11 +1080,7 @@ export function createPopup(handlers: PopupHandlers) {
       attach(bubble.element, anchor);
     },
     bubbleShown: (): boolean => bubbleAt !== null,
-    hideBubble(): void {
-      bubbleAt = null;
-      bubble.root.replaceChildren();
-      bubble.element.remove();
-    },
+    hideBubble: unbubble,
   };
 }
 export type Popup = ReturnType<typeof createPopup>;
