@@ -101,7 +101,10 @@ export async function startScanRun<P>(deps: ScanRunDeps<P>): Promise<ScanRun> {
         deps.apply(pageIndex, scan);
         state.kept++;
         state.last = { pageIndex, found: scan.lines.length > 0 };
+        // Erased meanwhile ("Xoá", or sign-out): nothing more is written, or the words and the index would come back.
+        if (closed) return;
         await deps.save(pageIndex, scan).catch(() => {});
+        if (closed) return;
         await remember().catch(() => {});
         tell();
       }
@@ -126,7 +129,7 @@ export async function startScanRun<P>(deps: ScanRunDeps<P>): Promise<ScanRun> {
       wholeOn = on && checked.size < deps.pages;
       state.stopped = !on;
       state.finished = false;
-      void remember().catch(() => {});
+      if (!closed) void remember().catch(() => {});
       tell();
       if (on) void loop();
     },

@@ -64,10 +64,16 @@ test('the card goes under the last line, or over the first line near the bottom,
   assert.equal((besideNote(box(1000, 100, 1190, 120), box(1000, 100, 1190, 120), size, view, 100) as { left: number }).left, 892);
 });
 
-test('the preview stands over the bubble, or under the last line at the top of the window', () => {
+test('the preview stands over the highlight and its bubble, or under the last line at the top of the window', () => {
   const size = { width: 240, height: 70 };
-  assert.deepEqual(peekPlace(box(300, 300, 321, 315), box(100, 312, 302, 330), size, view), { left: 110, bottom: 506 });
-  assert.deepEqual(peekPlace(box(300, 20, 321, 35), box(100, 32, 302, 50), size, view), { left: 110, top: 58 });
+  assert.deepEqual(peekPlace(box(300, 300, 321, 315), box(100, 312, 302, 330), box(100, 312, 302, 330), size, view), { left: 110, bottom: 506 });
+  assert.deepEqual(peekPlace(box(300, 20, 321, 35), box(100, 32, 302, 50), box(100, 32, 302, 50), size, view), { left: 110, top: 58 });
+  // Three lines: the preview stands over the first one, not over the bubble at the end of the last, which would cover the two lines above it.
+  const first = box(100, 272, 500, 290);
+  const last = box(100, 312, 302, 330);
+  const place = peekPlace(box(300, 300, 321, 315), first, last, size, view) as { left: number; bottom: number };
+  assert.equal(view.height - place.bottom, first.top - 6);
+  assert.ok(view.height - place.bottom <= first.top);
 });
 
 test('a sentence over a page break skips the page number and the running head between the pages', () => {

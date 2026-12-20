@@ -18,7 +18,7 @@ import { newsOf } from './news.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', quickPlaces: 'quickPlaces', news: 'news', newsView: 'newsView' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', news: 'news', newsView: 'newsView' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -139,9 +139,21 @@ export const readScanIndex = async (fingerprint: string): Promise<ScanIndex> => 
 export const writeScanIndex = async (fingerprint: string, index: ScanIndex): Promise<void> => {
   await chrome.storage.local.set({ [scanIndexKey(fingerprint)]: index });
 };
+/** Every key of a file's scans, a page saved but not listed in its index yet included. */
+const isScanOf = (fingerprint: string, key: string): boolean => key === scanIndexKey(fingerprint) || key.startsWith(`${scanIndexKey(fingerprint)}:`);
 export const forgetPdfScans = async (fingerprint: string): Promise<void> => {
-  const index = await readScanIndex(fingerprint);
-  await chrome.storage.local.remove([scanIndexKey(fingerprint), ...index.pages.map((page) => scanKey(fingerprint, page))]);
+  const all = await chrome.storage.local.get(null);
+  await chrome.storage.local.remove(Object.keys(all).filter((key) => isScanOf(fingerprint, key)));
+};
+/** Calls `listener` when what this device kept of a file's scans is erased elsewhere: from the file menu of another tab of the file, or at sign-out
+ *  (`forgetOcrLayers`), which a viewer left open would otherwise not hear while it goes on reading and saving. */
+export const onPdfScansForgotten = (fingerprint: string, listener: () => void): (() => void) => {
+  const heard = (changes: Record<string, chrome.storage.StorageChange>, area: string): void => {
+    if (area !== 'local') return;
+    if (changes[KEYS.ocrForgotten] !== undefined || Object.entries(changes).some(([key, change]) => change.newValue === undefined && isScanOf(fingerprint, key))) listener();
+  };
+  chrome.storage.onChanged.addListener(heard);
+  return () => chrome.storage.onChanged.removeListener(heard);
 };
 /** The views of several files in one read, for the pages shown in "Gần đây". */
 export const readPdfViews = async (fingerprints: readonly string[]): Promise<Map<string, PdfView>> => {
@@ -257,6 +269,8 @@ export const pruneOcrPages = (pages: PageKey[] | 'all', alive: (page: PageKey) =
 export const forgetOcrLayers = (): Promise<void> => ocrQueue(async () => {
   const all = await chrome.storage.local.get(null);
   await chrome.storage.local.remove([KEYS.ocrPages, ...Object.keys(all).filter((key) => key.startsWith('ocr:') || key.startsWith(SCAN_PREFIX))]);
+  // Said even when nothing was kept: a Meng PDF tab still open may be about to save the first page it read (`onPdfScansForgotten`).
+  await chrome.storage.local.set({ [KEYS.ocrForgotten]: Date.now() });
 });
 
 /** Where the reader left the quick lookup window, by screen layout (`layoutKey`): kept on this device only, never synced nor exported. */

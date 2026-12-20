@@ -17,7 +17,7 @@ import type { ContentRequest, ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTa
 import type { RecentFiles, RecentSource } from '@meng/store-idb';
 import { openRecentFiles } from '@meng/store-idb';
 import {
-  forgetPdfScans, readExtensionPrefs, readPdfFile, readPdfNotes, readPdfScans, readPdfView, readPdfViews, readScanIndex, writePdfFile, writePdfNotes, writePdfScan,
+  forgetPdfScans, onPdfScansForgotten, readExtensionPrefs, readPdfFile, readPdfNotes, readPdfScans, readPdfView, readPdfViews, readScanIndex, writePdfFile, writePdfNotes, writePdfScan,
   writePdfView, writeScanIndex,
 } from '../storage.ts';
 import { codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
@@ -360,6 +360,8 @@ function Viewer() {
   /** Meng reading the words in the file's pictures, on this device (`startScanRun`), and where that stands. One reader serves every file of the tab. */
   const scanner = useRef<Scanner | null>(null);
   const scanRun = useRef<ScanRun | null>(null);
+  /** Stops listening for the scans of the open file being erased elsewhere (`onPdfScansForgotten`). */
+  const unheard = useRef<(() => void) | null>(null);
   const [scan, setScan] = useState<ScanState | null>(null);
   const [scanWait, setScanWait] = useState<ScanWait | null>(null);
   const [scanNote, setScanNote] = useState<ScanNote | null>(null);
@@ -449,7 +451,7 @@ function Viewer() {
       const note = live.current.notes.find((one) => one.id === id);
       const lines = linesOf(id);
       if (note === undefined || lines === null || busy.current) return;
-      setGlance({ id, place: peekPlace(bubble.getBoundingClientRect(), lines.last, PEEK, view()) });
+      setGlance({ id, place: peekPlace(bubble.getBoundingClientRect(), lines.first, lines.last, PEEK, view()) });
     },
   });
   const noteLabel = useRef('');
@@ -523,16 +525,6 @@ function Viewer() {
     quietTimer.current = setTimeout(() => setQuiet(null), 1_800);
   };
   const historyOf = (fingerprint: string): History => histories.current.get(fingerprint) ?? emptyHistory();
-  /** Saves the highlights at once. `kind` makes the change a step of the file's history, which Cmd/Ctrl+Z takes back; any step but a delete puts the line
-   *  after a delete away. */
-  const saveNotes = (next: PdfNote[], kind: StepKind | null = null) => {
-    const fingerprint = live.current.fingerprint;
-    if (kind !== null && fingerprint !== null) histories.current.set(fingerprint, record(historyOf(fingerprint), { kind, changes: changesOf(live.current.notes, next) }));
-    if (kind !== null && kind !== 'delete') hideDeleted();
-    live.current.notes = next;
-    setNotes(next);
-    if (fingerprint !== null) void writePdfNotes(fingerprint, next);
-  };
   /** A round of writing in the note card ends: what changed in its text is one step. */
   const endWriting = () => {
     const was = writing.current;
@@ -542,6 +534,24 @@ function Viewer() {
     if (was === null || note === undefined || fingerprint === null || note.note === was.text) return;
     histories.current.set(fingerprint, record(historyOf(fingerprint), { kind: 'note', changes: [{ before: { ...note, note: was.text }, after: note }] }));
     hideDeleted();
+  };
+  /** Saves the highlights at once. `kind` makes the change a step of the file's history, which Cmd/Ctrl+Z takes back; any step but a delete puts the line
+   *  after a delete away. */
+  const saveNotes = (next: PdfNote[], kind: StepKind | null = null) => {
+    // A step taken while a note is being written (a colour picked in its card) comes after the text typed so far: that text is a step first, and the
+    // round of writing goes on from it, so taking the colour back never brings back text that was taken back.
+    const open = kind === null ? null : writing.current;
+    if (open !== null) {
+      endWriting();
+      const now = live.current.notes.find((one) => one.id === open.id);
+      if (now !== undefined) writing.current = { id: open.id, text: now.note };
+    }
+    const fingerprint = live.current.fingerprint;
+    if (kind !== null && fingerprint !== null) histories.current.set(fingerprint, record(historyOf(fingerprint), { kind, changes: changesOf(live.current.notes, next) }));
+    if (kind !== null && kind !== 'delete') hideDeleted();
+    live.current.notes = next;
+    setNotes(next);
+    if (fingerprint !== null) void writePdfNotes(fingerprint, next);
   };
   /** Deletes a highlight and its note at once: no question, since Cmd/Ctrl+Z brings it back for as long as the tab is open. */
   const deleteNote = (id: string) => {
@@ -591,6 +601,8 @@ function Viewer() {
   };
   /** The file closed: Meng stops reading its pictures, and what it was saying of them goes. */
   const endScan = () => {
+    unheard.current?.();
+    unheard.current = null;
     const run = scanRun.current;
     scanRun.current = null;
     if (run !== null && run.state().reading !== null) scanner.current?.stop();
@@ -599,6 +611,19 @@ function Viewer() {
     setScanWait(null);
     setScanNote(null);
     scanTold.current = { pages: new Set(), done: false, finished: false };
+  };
+  /** What this device kept of the open file's scans is erased, here ("Xoá") or elsewhere (another tab, sign-out): Meng stops reading, erases what a page
+   *  being saved meanwhile may have written back, and leaves the words drawn on the pages until the file opens again. */
+  const forgetScans = (fingerprint: string) => {
+    unheard.current?.();
+    unheard.current = null;
+    if (scanRun.current !== null && scanRun.current.state().reading !== null) scanner.current?.stop();
+    scanRun.current?.forget();
+    scanRun.current = null;
+    void forgetPdfScans(fingerprint);
+    setScan(null);
+    setScanNote(null);
+    setScanWait(null);
   };
   /** Meng starts on the pictures of a file just open: what this device kept of it is drawn at once, and the page in view is read if it needs to be. */
   const beginScan = async (made: Engine, fingerprint: string, pages: number, mine: number) => {
@@ -617,6 +642,8 @@ function Viewer() {
     if (run === null) return;
     if (mine !== opens.current) return run.close();
     scanRun.current = run;
+    unheard.current?.();
+    unheard.current = onPdfScansForgotten(fingerprint, () => { if (scanRun.current === run) forgetScans(fingerprint); });
     // A file opened again shows what was read before without a word: only a page read now is told about.
     scanTold.current.done = run.state().kept > 0;
     scanTold.current.finished = run.state().finished;
@@ -1532,13 +1559,7 @@ function Viewer() {
     onWhole: (on) => scanRun.current?.whole(on),
     onForget: () => {
       const fingerprint = live.current.fingerprint;
-      if (scanRun.current !== null && scanRun.current.state().reading !== null) scanner.current?.stop();
-      scanRun.current?.forget();
-      scanRun.current = null;
-      if (fingerprint !== null) void forgetPdfScans(fingerprint);
-      setScan(null);
-      setScanNote(null);
-      setScanWait(null);
+      if (fingerprint !== null) forgetScans(fingerprint);
     },
     onUnsure: setUnsureShown,
   };

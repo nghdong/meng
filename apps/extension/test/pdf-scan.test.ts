@@ -167,3 +167,27 @@ test('erasing what was read stops the reading', async () => {
   assert.deepEqual(fake.reads, [0]);
   assert.equal(run.state().kept, 0);
 });
+
+test('a page read when its scans were erased (sign-out, "Xoá") is neither saved nor listed again', async () => {
+  let finish: (scan: PageScan) => void = () => {};
+  const writes: string[] = [];
+  const run = await startScanRun<number>({
+    pages: 3,
+    targets: async (pageIndex) => ({ page: pageIndex, crops: [[0, 0, 1, 1]] }),
+    read: () => new Promise<PageScan>((resolve) => { finish = resolve; }),
+    apply: () => {},
+    load: async () => new Map(),
+    save: async (pageIndex) => { writes.push(`page ${pageIndex}`); },
+    index: { read: async () => ({ pages: [], whole: false }), write: async () => { writes.push('index'); } },
+    onState: () => {},
+  });
+  run.whole(true);
+  writes.length = 0;
+  await settle();
+  run.forget();
+  finish(sure('late'));
+  await settle();
+  run.whole(true);
+  await settle();
+  assert.deepEqual(writes, []);
+});

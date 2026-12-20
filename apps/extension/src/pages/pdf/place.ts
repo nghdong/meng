@@ -1,6 +1,6 @@
 /** Where the note card, the highlight toolbar and the note preview stand. None of them covers the highlight it is about, nor its bubble: the card and the
- *  toolbar go under the highlight's last line, or over its first line when the window has no room below; the preview goes over the bubble, or under the
- *  last line when the window has no room above. */
+ *  toolbar go under the highlight's last line, or over its first line when the window has no room below; the preview goes over the highlight and its bubble, or
+ *  under the last line when the window has no room above. */
 
 export interface Box { left: number; top: number; right: number; bottom: number }
 /** `top` from the top of the window, or `bottom` from its bottom, for a box whose height is not known before it shows. */
@@ -18,9 +18,11 @@ export function besideNote(first: Box, last: Box, size: { width: number; height:
   return view.height - last.bottom >= first.top ? { left, top: Math.min(last.bottom + GAP, view.height - GAP - size.height) } : { left, top: GAP };
 }
 
-/** The preview of a note: over its bubble, like a tooltip, or under the highlight's last line. */
-export function peekPlace(bubble: Box, last: Box, size: { width: number; height: number }, view: { width: number; height: number }): Place {
+/** The preview of a note: by its bubble, like a tooltip, over the highlight's first line and the bubble, so it covers no line of a highlight of several lines;
+ *  or under the highlight's last line. */
+export function peekPlace(bubble: Box, first: Box, last: Box, size: { width: number; height: number }, view: { width: number; height: number }): Place {
   const left = across(bubble.left + 50 - size.width, size.width, view.width);
-  if (bubble.top - 6 - size.height >= GAP) return { left, bottom: view.height - (bubble.top - 6) };
+  const above = Math.min(bubble.top, first.top) - 6;
+  if (above - size.height >= GAP) return { left, bottom: view.height - above };
   return { left, top: last.bottom + GAP };
 }
