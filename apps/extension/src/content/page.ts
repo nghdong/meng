@@ -82,6 +82,8 @@ export interface Surfaced extends Channel {
   openPlace(lookupId: string): boolean;
   /** The host's text moved under a still pointer: the card follows its word. The pointer did not move, so the card stays open. */
   moved(): void;
+  /** Closes the open card, as a click elsewhere would: a host whose text left the page from under the card's word. */
+  closeCard(): void;
 }
 
 /** A mousemove where the pointer did not move: Chrome sends one when the layout changes under a still pointer, as a subtitle that grows when the video pauses.
@@ -740,6 +742,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       return true;
     },
     moved: () => popup.follow(),
+    closeCard: shutCard,
     lookUpNow: (): boolean => {
       const now = read();
       if (now === null) return false;
