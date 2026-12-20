@@ -77,7 +77,9 @@ export type ContentRequest =
   | { type: 'open_panel' }
   | { type: 'sign_in' }
   | { type: 'open_options'; section: OptionsSection | null }
-  | { type: 'discard'; id: LookupId }
+  /** The card's "Bỏ": every lookup on `page` of the word or passage of lookup `id`, as the side panel's "Bỏ" erases (`WordLookupsRequest`), then a sync.
+   *  The background reads the word from the lookup itself, so a content script erases only words it holds a lookup of. */
+  | { type: 'erase_word'; id: LookupId; page: PageRef }
   | { type: 'pin'; tab: PopupTab | null }
   | { type: 'm_tip_shown' }
   | { type: 'video_prefs'; patch: Partial<VideoPrefs> }

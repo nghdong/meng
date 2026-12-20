@@ -163,7 +163,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
     return { frameId: sender.frameId ?? 0, page, marks: held, prefs: loaded };
   };
   /** The lookups of a word on a page, hidden ones too, found through `history` (the search narrows, the fold decides). */
-  const lookupsOfWord = async ({ page, mode, text }: WordLookupsRequest): Promise<LookupId[]> => {
+  const lookupsOfWord = async ({ page, mode, text }: Pick<WordLookupsRequest, 'page' | 'mode' | 'text'>): Promise<LookupId[]> => {
     const ids: LookupId[] = [];
     let cursor: string | null = null;
     do {
@@ -174,12 +174,14 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
     return ids;
   };
   const erasing = new Map<string, Promise<WordLookups>>();
-  const eraseWord = (request: WordLookupsRequest): Promise<WordLookups> => {
+  /** The one erase of a word on a page, for the side panel's "Bỏ" and the card's. `also`: the lookup the card showed, erased even if the search misses it. */
+  const eraseWord = (request: Omit<WordLookupsRequest, 'type' | 'erase'>, also: LookupId | null = null): Promise<WordLookups> => {
     const key = wordEraseKey(pageKeyOf(request.page), request.mode, request.text);
     const running = erasing.get(key);
     if (running !== undefined) return running;
     const run = (async () => {
       const ids = await lookupsOfWord(request);
+      if (also !== null && !ids.includes(also)) ids.push(also);
       chrome.toPages({ type: 'erase_progress', key, done: 0, total: ids.length });
       for (const [at, id] of ids.entries()) {
         await meng.discard(id);
@@ -194,6 +196,14 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   };
   const wordLookups = (request: WordLookupsRequest): Promise<WordLookups> =>
     request.erase ? eraseWord(request) : lookupsOfWord(request).then((ids) => ({ count: ids.length }));
+  /** The card's "Bỏ" names its lookup: the word comes from the page's marks, which hold drafts too. A lookup no mark holds (its page changed meanwhile) goes alone. */
+  const eraseWordOf = async ({ id, page }: { id: LookupId; page: PageRef }): Promise<WordLookups> => {
+    const mark = (await meng.pageMarks(page)).marks.find((one) => one.lookupId === id);
+    if (mark !== undefined) return eraseWord({ page, mode: mark.mode, text: mark.text }, id);
+    await meng.discard(id);
+    await meng.sync().catch(() => {});
+    return { count: 1 };
+  };
   let logging: Promise<void> = Promise.resolve();
   const content = (request: ContentRequest, sender: Sender, respond: (reply: Reply<unknown>) => void): boolean => {
     switch (request.type) {
@@ -212,7 +222,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         chrome.openOptions(request.section);
         respond({ ok: true, value: null });
         return false;
-      case 'discard': return answer(() => meng.discard(request.id), respond);
+      case 'erase_word': return answer(() => eraseWordOf(request), respond);
       case 'pin': return answer(() => chrome.savePin(request.tab), respond);
       case 'm_tip_shown': return answer(() => chrome.countMTip(), respond);
       case 'ocr_tip_shown': return answer(() => chrome.countOcrTip(), respond);
@@ -329,7 +339,7 @@ const foldWord = (text: string): string => text.trim().toLowerCase();
 /** The pages where Meng's subtitles run, the only senders of `video_report`. */
 const YOUTUBE = 'https://www.youtube.com/';
 const SURFACES = new Set<unknown>(['popup', 'panel', 'pdf', 'options', 'quick'] satisfies ReportSurface[]);
-const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'mark_forms', 'mark_dictionary', 'prefs', 'open_panel', 'sign_in', 'open_options', 'discard', 'pin', 'm_tip_shown', 'video_prefs', 'video_report', 'video_report_withdraw', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_tip_shown', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
+const CONTENT_REQUESTS = new Set<unknown>(['page_marks', 'mark_forms', 'mark_dictionary', 'prefs', 'open_panel', 'sign_in', 'open_options', 'erase_word', 'pin', 'm_tip_shown', 'video_prefs', 'video_report', 'video_report_withdraw', 'update', 'log_error', 'open_report', 'open_quick', 'alt_intent', 'ocr_tip_shown', 'ocr_capture', 'ocr_read', 'ocr_keep', 'ocr_layers', 'frame_start', 'relay'] satisfies Array<ContentRequest['type']>);
 export function mengErrorOf(error: unknown): MengError {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;

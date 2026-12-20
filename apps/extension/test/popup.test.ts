@@ -5,7 +5,7 @@ import type { MarkView } from '@meng/client';
 import { translator } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi } from '../src/content/popup.ts';
 import { EXTENSION_RELOADED } from '../src/protocol.ts';
-import { bubbleSpot, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf } from '../src/content/popup.ts';
+import { bubbleSpot, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf, wordLookupCount } from '../src/content/popup.ts';
 
 const GENERIC = new Set(['system-ui', 'sans-serif', 'ui-serif', 'serif']);
 
@@ -329,4 +329,20 @@ test('clipping leaves out a body that hands its overflow to the viewport, and ev
   // A body under an html that hides its own overflow clips.
   assert.deepEqual(clipping([at('DIV', 'visible'), at('BODY', 'auto')], ['hidden', 'auto']), [false, true]);
   assert.deepEqual(clipping([at('DIV', 'hidden', true), at('DIV', 'hidden'), at('BODY', 'hidden')], ['clip', 'clip']), [true, false, false]);
+});
+
+test('the card\'s "Bỏ" counts every lookup of its word on the page, case and spaces aside, its own included before the marks have it', () => {
+  const id = (n: number) => `01900000-0000-7000-8000-00000000000${n}` as MarkView['lookupId'];
+  const marks = [
+    { lookupId: id(1), mode: 'word' as const, text: 'Timeout' },
+    { lookupId: id(2), mode: 'word' as const, text: 'timeout ' },
+    { lookupId: id(3), mode: 'word' as const, text: 'timeouts' },
+    { lookupId: id(4), mode: 'passage' as const, text: 'timeout' },
+  ];
+  assert.equal(wordLookupCount(marks, id(1), null), 2, 'a hover card reads its word from its mark');
+  assert.equal(wordLookupCount(marks, id(9), { mode: 'word', text: 'TIMEOUT' }), 3, 'a lookup just made, not drawn yet');
+  assert.equal(wordLookupCount(marks, id(4), null), 1, 'a passage is its own');
+  assert.equal(wordLookupCount([], id(9), null), 1);
+  const t = translator('vi');
+  assert.equal(t('popup.discardConfirmMany', { count: 3 }), 'Bỏ 3 lần tra?');
 });

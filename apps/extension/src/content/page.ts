@@ -13,7 +13,7 @@ import { frameTokens, guestCard, guestHost, tooSmall } from './guest.ts';
 import type { Elsewhere, Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
 import type { Anchor, MarkEntry, PopupAction } from './popup.ts';
-import { createPopup, markDictionary, markModel } from './popup.ts';
+import { createPopup, markDictionary, markModel, wordLookupCount } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
 import { stageOf } from './stage.ts';
 import type { Surface, TextIndex } from './surface.ts';
@@ -144,11 +144,17 @@ const writingOf = (anchor: Anchor): Writing | null => {
 const RELOADED = { code: EXTENSION_RELOADED, message: 'the extension was reloaded; reload the page' };
 const INTERRUPTED = { code: 'interrupted', message: 'the background closed the lookup' };
 
+/** The lookup a card holds once the lookup it opened for has settled: the saved one. A lookup of a place looked up before replays that lookup and saves
+ *  nothing new, so the capture's id names no saved lookup and erasing it would erase nothing. A card that went on to something else keeps what it holds. */
+export const heldAfterSettled = (held: string | null, capture: string, saved: string): string | null => (held === capture ? saved : held);
+
 export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const { surface } = deps;
   const stage = stageOf();
   let prefs: ExtensionPrefs | null = null;
   let offered: { capture: Capture; anchor: Anchor } | null = null;
+  /** The page's marks last drawn: the card counts the lookups its "Bỏ" erases in them. */
+  let drawn: PageMarks | null = null;
   /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. `held`: a card a host opened on a place
    *  (`openPlace`), which stays when the pointer is elsewhere, until a click or another place under the pointer. */
   let shown: { capture: Capture | null; lookupId: string | null; anchor: Anchor; range?: Range; held?: boolean } | null = null;
@@ -198,12 +204,12 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     if (next !== card) card.close();
     card = next;
     card.open(anchor, model);
+    tellDiscards();
     announce();
   };
   /** The dictionary of a mark's card, which the marks of the page come without (`Link.dictionary`): read as the pointer starts resting on the mark, so it is
    *  there by the time the card opens, and kept until the page's marks are read again. */
   const dictionaries = new Map<LookupId, { entry: MarkEntry } | Promise<void>>();
-  let drawn: PageMarks | null = null;
   const readDictionary = (mark: MarkView): void => {
     const read = deps.link.dictionary;
     if (read === undefined || mark.mode !== 'word' || dictionaries.has(mark.lookupId)) return;
@@ -222,6 +228,16 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       if (read === undefined || read instanceof Promise || read.entry === null || shown?.capture !== null || shown.lookupId !== mark.lookupId) return;
       card.apply({ type: 'dictionary', entry: markDictionary(mark, read.entry) });
     });
+  };
+  /** How many lookups the open card's "Bỏ" erases (`wordLookupCount`). */
+  const discardCount = (): number => {
+    if (shown === null || shown.lookupId === null) return 1;
+    const word = shown.capture === null ? null : { mode: deriveKeys(shown.capture).mode, text: shown.capture.text };
+    return wordLookupCount(drawn?.marks ?? [], shown.lookupId as Capture['id'], word);
+  };
+  /** A card the top frame shows for this frame asks for the count when it opens, and the top frame has no marks of this frame to count in. */
+  const tellDiscards = (): void => {
+    if (guest !== null && card === guest && card.isOpen()) guest.discards(discardCount());
   };
   const lookUp = (capture: Capture, anchor: Anchor, force: boolean, quota = false): void => {
     // A lookup asked again from the card, whose focus it is, keeps the editor of the first one.
@@ -249,7 +265,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         if (event.error !== null) logError(String(event.error.code));
         port.close();
         streaming.delete(capture.id);
-        if (discardOnSettle.delete(capture.id)) void send({ type: 'discard', id: capture.id }).then(() => channel.refresh(), () => {});
+        if (shown !== null) shown.lookupId = heldAfterSettled(shown.lookupId, capture.id, event.item.id);
+        tellDiscards();
+        lightUp();
+        if (discardOnSettle.delete(capture.id)) void send({ type: 'erase_word', id: event.item.id, page: capture.page }).then(() => channel.refresh(), () => {});
         else void channel.refresh().catch(() => {});
       }
     });
@@ -300,8 +319,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         return;
       }
       case 'discard':
+        // Every lookup of the word on this page goes, as with the side panel's "Bỏ": a lookup still streaming is saved only at `settled`.
         if (id !== null && streaming.has(id)) discardOnSettle.add(id);
-        else if (id !== null) send({ type: 'discard', id: id as Capture['id'] }).then(() => channel.refresh()).catch(() => {});
+        else if (id !== null) send({ type: 'erase_word', id: id as Capture['id'], page: shown?.capture?.page ?? surface.pageRef() }).then(() => channel.refresh()).catch(() => {});
         closeCard();
         lightUp();
         return;
@@ -337,6 +357,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     bubble: () => { if (offered !== null) lookUp(offered.capture, offered.anchor, false); },
     pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
     mTipShown: () => { send({ type: 'm_tip_shown' }).catch(() => {}); },
+    discards: discardCount,
   });
   card = popup;
   stage.join('card', {
@@ -364,6 +385,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       bubble: () => {},
       pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
       mTipShown: () => {},
+      discards: () => made.discards(),
     });
     if (prefs !== null) shell.setPrefs(prefs.locale, prefs.pinned, 0);
     const made = guestHost(shell, tokens ?? (async () => null), (frame, event) => { void frames?.relay(frame, { kind: 'card_event', event }).catch(() => {}); });
@@ -425,6 +447,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       if (marks !== drawn) dictionaries.clear();
       drawn = marks;
       marker.draw(marks);
+      tellDiscards();
       popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
     },
     unsure: () => marker.unsure(),

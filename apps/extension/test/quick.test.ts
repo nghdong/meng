@@ -145,6 +145,24 @@ test('quick lookup: a part is always open, and a bare word shows no translation 
   assert.equal(quickView({ ...model, mode: 'passage', sections: [{ key: 'translation', text: 'Bản dịch.' }] }, UI, false, t).body, 'Bản dịch.');
 });
 
+test('quick lookup: a bare word shows its dictionary part open under the explanation, not behind a tab; a word in a sentence keeps the tab', () => {
+  const entry = { wordKey: 'idempotent' as never, sources: [], translation: 'lũy đẳng', phonetic: null, senses: [{ pos: 'tính từ', terms: ['lũy đẳng'] }], definitions: [], fetchedAt: 0 as never };
+  const model = { ...startModel(wholeCapture('idempotent', 'Tra nhanh', 1)), dictionary: entry, state: 'settled' as const, sections: [
+    { key: 'meaning', text: 'lũy đẳng' }, { key: 'explanation', text: 'Làm lại vẫn thế.' },
+  ] };
+  const bare = quickView(model, UI, true, t);
+  assert.equal(bare.dictionaryBelow, true);
+  assert.deepEqual(bare.tabs.map((one) => one.tab), ['explanation']);
+  assert.equal(quickView(model, { ...UI, openPin: 'dictionary' }, true, t).open, 'explanation', 'a pinned dictionary is open anyway, below');
+  assert.equal(quickView({ ...model, dictionary: 'loading', state: 'loading' }, UI, true, t).dictionaryBelow, true, 'it waits in its place');
+  const picked = quickView(model, UI, false, t);
+  assert.equal(picked.dictionaryBelow, false);
+  assert.deepEqual(picked.tabs.map((one) => one.tab), ['explanation', 'dictionary']);
+  assert.equal(quickView({ ...model, dictionary: null }, UI, true, t).dictionaryBelow, false, 'no entry, no part');
+  const dictionaryOnly = quickView({ ...model, sections: [] }, UI, true, t);
+  assert.deepEqual([dictionaryOnly.dictionaryOnly, dictionaryOnly.dictionaryBelow], [true, false], 'with no AI answer the dictionary is the card, as in the popup');
+});
+
 test('quick lookup: the window opens over the Chrome window used last, and Chrome places it when that window is unknown or minimized', () => {
   assert.deepEqual(quickPlace({ left: 100, top: 50, width: 1280, height: 800 }), { left: 500, top: 130, ...QUICK_SIZE });
   assert.deepEqual(quickPlace({ left: 0, top: 0, width: 400, height: 300 }), { left: -40, top: 0, ...QUICK_SIZE }, 'a small window: Chrome refuses bounds off the screen, and `openQuick` then opens with none');

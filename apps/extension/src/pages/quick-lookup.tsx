@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { BookOpen, Check, CornerDownLeft, Hourglass, KeyRound, Languages, RotateCw, Search, Trash, TriangleAlert, X } from 'lucide-react';
+import { BookOpen, Check, CornerDownLeft, Hourglass, KeyRound, Languages, Lightbulb, RotateCw, Search, Trash, TriangleAlert, X } from 'lucide-react';
 import type { ClientLookupEvent } from '@meng/client';
 import type { Capture, MengError } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
@@ -29,6 +29,8 @@ const INTERRUPTED: MengError = { code: 'interrupted', message: 'the background c
 const CONFIRM_MS = 3000;
 const TAB_LABEL: Record<PopupTab, MessageKey> = { explanation: 'popup.ai.explanation', translation: 'popup.ai.translation', dictionary: 'popup.tab.dictionary' };
 const ask = (request: ContentRequest): void => { void chrome.runtime.sendMessage(request).catch(() => {}); };
+/** A lookup the person dropped leaves the server, and so every other device, at once rather than at the next sync. */
+const discard = (id: Capture['id']): void => { void call('discard', id).then(() => call('sync')).catch(() => {}); };
 /** The same sign-in as the popup of a page: the background sends a guest to Options first when the account would keep fewer lookups than the device holds. */
 async function signIn(): Promise<string | null> {
   const reply = await chrome.runtime.sendMessage({ type: 'sign_in' } satisfies ContentRequest) as Reply<{ status?: unknown } | null> | undefined;
@@ -136,7 +138,7 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
       streaming.current.delete(capture.id);
       port.disconnect();
       // A discard waits for `settled`, since the lookup is saved only then.
-      if (discardOnSettle.current.delete(capture.id)) void call('discard', capture.id).catch(() => {});
+      if (discardOnSettle.current.delete(capture.id)) discard(capture.id);
     });
     port.onDisconnect.addListener(() => {
       if (!streaming.current.delete(capture.id)) return;
@@ -230,7 +232,7 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
         return again(action === 'use_quota', null);
       case 'discard':
         if (streaming.current.has(run.capture.id)) discardOnSettle.current.add(run.capture.id);
-        else void call('discard', run.capture.id).catch(() => {});
+        else discard(run.capture.id);
         setRun(null);
         if (slot === 'main') {
           setWord(null);
@@ -417,15 +419,15 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
   const offered = signing === null || typeof signing === 'string' || view.notice === null ? view.notice : signInNotice(signing, view.notice);
   const openText = view.open === null || view.open === 'dictionary' ? '' : model.sections.find((section) => section.key === view.open)?.text.trim() ?? '';
   const openBusy = view.tabs.find((one) => one.tab === view.open)?.busy === true;
-  const dictionary = (alone: boolean): ReactNode => {
+  const dictionary = (alone: boolean, below = false): ReactNode => {
     if (model.dictionary === 'loading') return <Wait dots>{t('popup.dictionary')}</Wait>;
     if (model.dictionary === null) return null;
     const { gloss, rows } = dictionaryRows(model.dictionary, alone);
     return (
-      <div className="grid gap-1 pt-2" role={alone ? 'region' : 'tabpanel'} data-meng-panel="dictionary">
-        {gloss !== null && <div className="font-medium">{gloss}</div>}
+      <div className="grid gap-1 pt-2" role={alone || below ? 'region' : 'tabpanel'} aria-label={below ? t('popup.tab.dictionary') : undefined} data-meng-panel="dictionary">
+        {gloss !== null && <div className="font-medium [overflow-wrap:anywhere]">{gloss}</div>}
         {rows.map((row, index) => (
-          <div key={index} className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-2"><span className="text-xs leading-5 text-ink-muted">{row.pos}</span><span>{row.text}</span></div>
+          <div key={index} className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-2"><span className="text-xs leading-5 text-ink-muted [overflow-wrap:anywhere]">{row.pos}</span><span className="[overflow-wrap:anywhere]">{row.text}</span></div>
         ))}
       </div>
     );
@@ -469,7 +471,13 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
       {view.body !== null && (
         <p className="pt-1 text-[15px] leading-[22px] whitespace-pre-line text-pretty [overflow-wrap:anywhere]" data-meng-panel="translation"><Emphasis text={view.body ?? ''} />{model.state === 'loading' && <span className="meng-caret" />}</p>
       )}
-      {view.tabs.length > 0 && (
+      {view.dictionaryBelow && view.tabs.length === 1 && view.open !== null ? (
+        // One part and the dictionary under it read as two labelled parts, as in the side panel's open row: a row with a single tab would be no choice.
+        <div className="mt-2.5 border-t border-hair-soft pt-2.5" data-meng-part={view.open}>
+          <div className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">{view.tabs[0]!.busy ? <AiWait size={14} /> : <Lightbulb className="size-3.5" aria-hidden />}{t(TAB_LABEL[view.open])}</div>
+          <p className="min-h-[44px] pt-1 whitespace-pre-line text-pretty [overflow-wrap:anywhere]" data-meng-panel={view.open}><Emphasis text={openText} />{openBusy && <span className="meng-caret" />}</p>
+        </div>
+      ) : view.tabs.length > 0 && (
         <>
           <div className="mt-2.5 flex gap-1.5 border-b border-hair-soft" role="tablist" aria-label={t('popup.tabs')}>
             {view.tabs.map(({ tab, busy }) => (
@@ -484,6 +492,12 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
             <p className="min-h-[60px] pt-2.5 whitespace-pre-line text-pretty [overflow-wrap:anywhere]" role="tabpanel" data-meng-panel={view.open}><Emphasis text={openText} />{openBusy && <span className="meng-caret" />}</p>
           )}
         </>
+      )}
+      {view.dictionaryBelow && (
+        <div className="mt-2.5 border-t border-hair-soft pt-2.5" data-meng-dictionary-below>
+          <div className="flex items-center gap-1.5 text-xs font-medium text-ink-muted"><BookOpen className="size-3.5" aria-hidden />{t('popup.tab.dictionary')}</div>
+          {dictionary(false, true)}
+        </div>
       )}
       {view.dictionaryOnly && dictionary(true)}
       {view.footer === 'reused' && <p className="pt-2 text-xs leading-4 text-ink-muted" data-meng-reused>{t('popup.reused')}</p>}

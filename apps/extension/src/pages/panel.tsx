@@ -527,7 +527,8 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
             )}
           <Meaning t={t} mark={mark} gloss={gloss} open={open} clamp={!shown} />
         </button>
-        <div className="flex items-center gap-1 pr-3 text-ink-muted">
+        {/* The chevron and the badges beside it open the row too: they are part of its head, and the button stays the one place for the keyboard. */}
+        <div className="flex cursor-pointer items-center gap-1 pr-3 text-ink-muted" onClick={onToggle} data-meng-row-end={row.key}>
           {image && (
             <Tooltip>
               <TooltipTrigger render={<span className="flex" />} aria-label={t(onPage ? 'panel.image' : 'panel.imageHint')} data-meng-image={mark.lookupId}><ImageIcon size={14} /></TooltipTrigger>
@@ -912,7 +913,9 @@ function EraseDialog({ t, erasing, onCancel, onErase }: { t: Translate; erasing:
         )}
         <AlertDialogFooter className="flex-row justify-end">
           <AlertDialogCancel variant="ghost" disabled={progress !== null}>{t('erase.cancel')}</AlertDialogCancel>
-          <Button ref={confirm} data-meng-erase-confirm disabled={count === null || progress !== null} onClick={() => { if (erasing !== null) onErase(erasing); }}>
+          {/* Focusable while it waits for the count: the dialog opens with the focus on it, else the focus stays on the trash icon, under the dialog's
+              aria-hidden, and Chrome reports "Blocked aria-hidden" among the extension's errors. */}
+          <Button ref={confirm} data-meng-erase-confirm disabled={count === null || progress !== null} focusableWhenDisabled onClick={() => { if (erasing !== null) onErase(erasing); }}>
             {count !== null && count > 1 ? t('panel.eraseMany', { count }) : t('erase.action')}
           </Button>
         </AlertDialogFooter>
