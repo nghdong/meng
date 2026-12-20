@@ -160,7 +160,8 @@ export interface PageStyle {
 
 /** The font of everything Meng draws on someone's page: the system's own, since a page's fonts are not Meng's to load. */
 export const PAGE_FONT = 'system-ui, sans-serif';
-export const PAGE_STYLE: PageStyle = {
+/** Made in a call marked pure, like `NIGHT_STYLE` and `VIDEO_STYLE`, so a bundle that draws no card (`youtube.js`) carries neither it nor the colours it reads. */
+export const PAGE_STYLE: PageStyle = /* @__PURE__ */ (() => ({
   font: PAGE_FONT,
   headwordFont: 'ui-serif, serif',
   radius: '12px',
@@ -197,10 +198,10 @@ export const PAGE_STYLE: PageStyle = {
   link: MENG_COLORS.redDeep,
   veilHover: 'rgba(255, 255, 255, .55)',
   hint: 'rgba(255, 255, 255, .96)',
-};
+}))();
 /** The card inside a video player wears the player's clothes: dark and frosted like YouTube's own menus, with Meng's red M and red marks kept (Đông,
  *  19/12/2026, canvas "Meng làm khách trên trang": on someone else's page the card is Meng's paper, inside the host's player it is the host's). */
-export const VIDEO_STYLE: PageStyle = {
+export const VIDEO_STYLE: PageStyle = /* @__PURE__ */ (() => ({
   ...PAGE_STYLE,
   background: 'rgba(24, 24, 24, .88)',
   foreground: '#fff',
@@ -224,7 +225,7 @@ export const VIDEO_STYLE: PageStyle = {
   link: '#ff8f7d',
   veilHover: 'rgba(255, 255, 255, .1)',
   hint: 'rgba(40, 40, 40, .96)',
-};
+}))();
 
 /** The greys of `PAGE_GREYS` turned over, for a dark page. Neutral for the same reason: the page behind is not Meng's, and Meng's warm night would read as a
  *  brown film on it. */

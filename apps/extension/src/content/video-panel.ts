@@ -8,7 +8,8 @@ import { VIDEO_SIZES } from '../protocol.ts';
 
 /** The settings panel that Meng's M button opens on a YouTube player: Apple-style zones, the most changed settings on the first page and the rest one step in,
  *  back with the arrow at the top (Đông, 18/12/2026). Drawn as plain DOM in a closed shadow root, in the calm colours of the Meng 2 product.
- *  Built as its own file (`video-panel.js`), which `youtube.js` loads on the first press of the M button: a video that is only watched never pays for it. */
+ *  Built as its own file (`video-panel.js`), which `youtube.js` loads on the first press of the M button, or when the pointer first reaches the subtitle's
+ *  grip, since the drag of the subtitle lives here too: a video that is only watched never pays for either. */
 
 /** The panel sits in the seat of YouTube's ⚙ menu and wears its clothes: dark, frosted, a 12 px radius, white text (Đông, 19/12/2026, canvas "Meng làm khách
  *  trên trang"). Meng keeps its red: the M badge, the switches that are on, the primary button and the wavy mark of a looked-up word. */
@@ -226,6 +227,58 @@ export interface PanelHost {
   close(): void;
 }
 export interface Panel { draw(): void; reset(): void }
+
+/** What `youtube.js` gives the drag of its subtitle by the grip. `standing`: where the subtitle stands, in % of the player. `move`: puts it there, free while
+ *  the hand moves. `drop`: where the hand let go, back to its own place when near it (`dropAt`). `done`: the drag is over, moved or not. */
+export interface SubtitleDrag {
+  player: HTMLElement;
+  box: HTMLElement;
+  signal: AbortSignal;
+  standing(): { x: number; y: number };
+  move(x: number, y: number): void;
+  drop(): void;
+  done(): void;
+}
+/** A press that moves less than this is no drag, so the two clicks of a double click stay on the grip. */
+const DRAG_SLOP = 3;
+/** Drags Meng's subtitle from the press `press` on its grip. The drag follows the pointer on the window, so a hand that runs ahead of the grip, over the video
+ *  or out of the player, still moves it. This file may load after the press: a pointer already let go by then (no button held on its first move) ends it. */
+export function dragSubtitle(press: PointerEvent, host: SubtitleDrag): void {
+  const from = host.standing();
+  let moved = false;
+  const over = new AbortController();
+  const listen = { capture: true, signal: AbortSignal.any([over.signal, host.signal]) };
+  const end = (): void => {
+    over.abort();
+    host.box.classList.remove('meng-yt-dragging');
+    host.done();
+    if (!moved) return;
+    host.drop();
+    // The click that ends a drag lands on what the grip and the drop share, the player itself, which would take it as play or pause.
+    const swallow = new AbortController();
+    window.addEventListener('click', (click) => {
+      click.stopPropagation();
+      click.preventDefault();
+    }, { capture: true, once: true, signal: swallow.signal });
+    setTimeout(() => swallow.abort(), 0);
+  };
+  window.addEventListener('pointermove', (move) => {
+    if (move.pointerId !== press.pointerId) return;
+    move.stopPropagation();
+    if ((move.buttons & 1) === 0) {
+      end();
+      return;
+    }
+    if (!moved && Math.hypot(move.clientX - press.clientX, move.clientY - press.clientY) < DRAG_SLOP) return;
+    if (!moved) host.box.classList.add('meng-yt-dragging');
+    moved = true;
+    const { width, height } = host.player.getBoundingClientRect();
+    // Free while the hand moves; it goes back to its place only when dropped near it.
+    host.move(from.x + ((move.clientX - press.clientX) / width) * 100, Math.min(from.y + ((move.clientY - press.clientY) / height) * 100, 0));
+  }, listen);
+  for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (up) => { if (up.pointerId === press.pointerId) end(); }, listen);
+  host.signal.addEventListener('abort', () => host.done(), { once: true, signal: over.signal });
+}
 
 /** Draws the panel into `root`, from its first page. `draw` again whenever what it shows may have changed; `reset` takes it back to its first page. */
 export function createPanel(root: ShadowRoot, host: PanelHost): Panel {

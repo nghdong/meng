@@ -67,11 +67,12 @@ const KEY: IconNode = [
   ['path', { d: 'm21 2-9.6 9.6' }],
   ['circle', { cx: '7.5', cy: '15.5', r: '5.5' }],
 ];
-/** The Lucide icons the content script draws on a page: the sign of the AI's meaning, the popup's tabs, its three actions, the pin, the backup key and the two kinds of notice. */
-export const PAGE_ICONS = {
+/** The Lucide icons the content script draws on a page: the sign of the AI's meaning, the popup's tabs, its three actions, the pin, the backup key and the two kinds of notice.
+ *  Made in a call marked pure, so a bundle that draws none of them (`youtube.js`) does not carry them. */
+export const PAGE_ICONS = /* @__PURE__ */ (() => ({
   ai: AI_WAIT_NODE.map(({ d }) => ['path', { d }] as IconNode[number]),
   explanation: Lightbulb, translation: Languages, dictionary: BookOpen, pin: Pin,
   details: PanelRight, again: RotateCw, discard: Trash, key: KEY, limit: Hourglass, error: TriangleAlert, check: Check,
-} as const satisfies Record<string, IconNode>;
+}) as const satisfies Record<string, IconNode>)();
 /** The three small buttons over Meng's subtitles on a video. Apart from `PAGE_ICONS`, so the content script of every other page does not carry them. */
 export const VIDEO_ICONS = { previous: SkipBack, replay: RotateCcw, next: SkipForward } as const satisfies Record<string, IconNode>;
