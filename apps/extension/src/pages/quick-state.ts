@@ -21,8 +21,13 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 const VIETNAMESE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/iu;
 const WORD_MAX = 40;
 const SECRET_MIN = 20;
-/** One token that people copy to use, not to learn: a link, code, or anything with a digit or a sign of a password in it. */
-const tokenIsSecret = (token: string): boolean => looksLikeCode(token) || /[\d@#$%^&*+~]/.test(token) || [...token].length > WORD_MAX;
+/** A word that English would not write, as a password of letters only is: a capital after a small letter inside it ("CorrectHorseBattery", "xKqvTzRw"),
+ *  no vowel in five letters or more, or seven consonants in a row (English stops at six, as in "catchphrase"). Brand names such as "iPhone" are held too: the
+ *  person can still paste them by hand. */
+const unspeakable = (token: string): boolean =>
+  /\p{Ll}\p{Lu}/u.test(token) || (token.length >= 5 && !/[aeiouy]/iu.test(token)) || /[b-df-hj-np-tv-xz]{7}/iu.test(token);
+/** One token that people copy to use, not to learn: a link, code, anything with a digit or a sign of a password in it, or letters no English word has. */
+const tokenIsSecret = (token: string): boolean => looksLikeCode(token) || /[\d@#$%^&*+~]/.test(token) || [...token].length > WORD_MAX || unspeakable(token);
 /** Inside a sentence, only a long run that mixes letters and digits is held back, such as a key after `KEY=`. */
 const holdsSecret = (text: string): boolean => text.split(' ').some((token) => token.length >= SECRET_MIN && /\d/.test(token) && /\p{L}/u.test(token));
 
