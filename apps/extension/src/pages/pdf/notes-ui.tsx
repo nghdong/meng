@@ -25,7 +25,7 @@ const adopt = (): void => {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 };
 
-const NOTE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10"/><path d="M7 15h6"/><path d="M7 7h8"/></svg>';
+const NOTE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10"/><path d="M7 15h6"/><path d="M7 7h8"/></svg>';
 
 /** Draws the highlights of the rendered pages, in both panes of a split view. A highlight with a note gets a small mark in the page's right margin,
  *  level with its last line, so nothing sits on the text. Returns the ranges of each drawn highlight, the active pane's first. */
@@ -118,7 +118,7 @@ export function SelectionToolbar({ t, spot, current, onColor, onNote, onDelete }
   t: Translate; spot: Spot; current?: NoteColor; onColor: (color: NoteColor) => void; onNote: () => void; onDelete?: () => void;
 }) {
   return (
-    <div className="fixed z-30 flex h-8 -translate-x-full items-center gap-1.5 rounded-full border border-hair bg-surface pr-1 pl-1.5 text-xs font-bold text-ink shadow-float" style={spot}
+    <div className="fixed z-30 flex h-8 -translate-x-full items-center gap-1.5 rounded-full border border-hair bg-surface pr-1 pl-1.5 text-xs font-medium text-ink shadow-float" style={spot}
       role="toolbar" aria-label={t('viewer.highlight')} data-meng-note-toolbar onMouseDown={(event) => event.preventDefault()}>
       {NOTE_COLORS.map((color) => <Swatch key={color} color={color} label={t('viewer.highlightAs', { color: t(`viewer.color.${color}`) })} pressed={current === undefined ? undefined : current === color} onPick={onColor} />)}
       <span className="h-4 w-px bg-hair" />
@@ -156,7 +156,7 @@ export function NoteEditor({ t, note, spot, focus, onChange, onDelete, onClose }
     if (latest.current.text !== latest.current.saved) latest.current.onChange({ note: latest.current.text });
   }, []);
   return (
-    <div className="fixed z-30 flex w-73 flex-col gap-2 rounded-2xl border border-hair bg-surface p-2.5 shadow-float" style={spot} data-meng-note-editor={note.id}>
+    <div className="fixed z-30 flex w-73 flex-col gap-2 rounded-xl border border-hair bg-surface p-2.5 shadow-float" style={spot} data-meng-note-editor={note.id}>
       <div className="flex items-center gap-1.5 pl-1">
         {NOTE_COLORS.map((color) => <Swatch key={color} color={color} label={t('viewer.highlightAs', { color: t(`viewer.color.${color}`) })} pressed={note.color === color} onPick={(picked) => onChange({ color: picked })} />)}
         <span className="flex-1" />
@@ -171,16 +171,16 @@ export function NoteEditor({ t, note, spot, focus, onChange, onDelete, onClose }
 
 /** Where the notes are kept: only on this device, with a button to save them into the file, or in the file itself. */
 function NotesWhere({ t, save }: { t: Translate; save: SaveWay }) {
-  const line = 'flex items-center gap-1.5 px-0.5 pt-0.5 text-xs font-semibold text-ink-muted';
+  const line = 'flex items-center gap-1.5 px-0.5 pt-0.5 text-xs font-medium text-ink-muted';
   if (save.state === 'saved') return <p className={line} data-meng-notes-where="saved"><Check className="size-3.5" />{t('viewer.notesInFile')}</p>;
   if (save.state === 'saving') return <p className={line} data-meng-notes-where="saving"><Spinner className="size-3.5" />{t('viewer.saving')}</p>;
   if (save.state !== 'unsaved') return <p className={line} data-meng-notes-where="local"><HardDrive className="size-3.5" />{t('viewer.notesLocal')}</p>;
   return (
     <>
-    <div className="flex items-center gap-2 rounded-xl bg-sunk py-1.5 pr-1.5 pl-2.5 text-xs font-semibold text-ink-soft" data-meng-notes-where="unsaved">
+    <div className="flex items-center gap-2 rounded-lg border border-hair bg-well py-1.5 pr-1.5 pl-2.5 text-xs font-medium text-ink-soft" data-meng-notes-where="unsaved">
       <span className="size-2 shrink-0 rounded-full bg-[#9a5b12]" aria-hidden="true" />
       <span className="min-w-0 flex-1">{t('viewer.notesUnsaved')}</span>
-      <Button size="sm" variant="secondary" className="shrink-0 bg-surface hover:bg-paper" onClick={save.onSave} data-meng-notes-save>
+      <Button size="sm" variant="secondary" className="shrink-0" onClick={save.onSave} data-meng-notes-save>
         <Save data-icon="inline-start" />{t(save.inPlace ? 'viewer.saveShort' : 'viewer.saveAsShort')}
       </Button>
     </div>
@@ -203,14 +203,14 @@ export function NotesList({ t, notes, save, onPick }: { t: Translate; notes: rea
       <NotesWhere t={t} save={save} />
       {pages.map(({ page, list }) => (
         <section key={page} className="grid gap-2">
-          <h3 className="mt-2 px-0.5 text-xs font-bold tracking-wide text-ink-soft uppercase">{t('viewer.pageOf', { page })}</h3>
+          <h3 className="mt-2 px-0.5 text-xs font-medium tracking-wide text-ink-soft uppercase">{t('viewer.pageOf', { page })}</h3>
           {list.map((note) => (
             <button key={note.id} type="button" onClick={() => onPick(note)} data-meng-note={note.id}
               className="flex w-full items-start gap-2.5 rounded-xl border border-hair bg-surface px-3 py-2.5 text-left outline-none hover:border-ink-muted focus-visible:ring-2 focus-visible:ring-ring">
               <span className="mt-0.5 size-4 shrink-0 rounded-full border border-ink/35" style={{ background: SWATCHES[note.color] }} />
               <span className="min-w-0">
                 <span className="line-clamp-2 text-[13px] leading-[18px] text-ink-soft">{note.anchor.exact}</span>
-                {note.note.trim() !== '' && <span className="mt-1 line-clamp-3 block text-sm font-bold">{note.note}</span>}
+                {note.note.trim() !== '' && <span className="mt-1 line-clamp-3 block text-sm font-medium">{note.note}</span>}
               </span>
             </button>
           ))}

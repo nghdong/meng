@@ -1053,9 +1053,9 @@ function Viewer() {
     return (
       <div className={`flex h-9 shrink-0 items-center gap-2 border-b border-hair bg-paper pr-1 pl-1.5 ${on ? 'text-ink shadow-[inset_0_3px_0_var(--yellow)]' : 'text-ink-muted'}`}
         {...(on ? { 'data-meng-pane-active': '' } : {})}>
-        <button type="button" onClick={() => activate(pane)} className="inline-flex h-7 min-w-0 items-center gap-2 rounded-lg px-2 text-[13px] font-extrabold tabular-nums outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring">
+        <button type="button" onClick={() => activate(pane)} className="inline-flex h-7 min-w-0 items-center gap-2 rounded-lg px-2 text-[13px] font-medium tabular-nums outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring">
           {t('viewer.paneOf', { page: number, total: pdf?.numPages ?? 0 })}
-          {chapter !== null && <small className="truncate text-xs font-semibold">{chapter}</small>}
+          {chapter !== null && <small className="truncate text-xs font-medium">{chapter}</small>}
         </button>
         <span className="flex-1" />
         {pane === 1 && (
