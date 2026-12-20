@@ -26,6 +26,9 @@ export interface PopupModel {
   /** The keys that failed, in order: their provider, the provider that took over, and the key's id. */
   fallbacks?: Array<{ from: string; to: string | null; key?: string }>;
   recalled?: 'replay' | 'reuse' | null;
+  /** A word Meng read in a picture (the scans of Meng PDF): `read` as it was read, `fixed` when the text looked up is another one. `ask`: Meng was not sure it read
+   *  the word right, so the card asks first, with `guess`, the word of the file it most likely is, and looks nothing up yet. */
+  scan?: { read: string; guess: string | null; ask: boolean; fixed: boolean };
 }
 /** What the person does on the card, apart from the model: the tab they moved to, the pin when the card opened, and the two-step discard. */
 export interface PopupUi { selected: PopupTab | null; openPin: PopupTab | null; confirming: boolean }
@@ -53,6 +56,8 @@ export interface PopupView {
   backup: { from: string; to: string } | null;
   /** No icons while the card first waits, nor when the network is gone, where only the notice helps. */
   icons: boolean;
+  /** A word read from a picture: the card asks first about a word Meng was not sure of (`ask`), or says where the word came from (`read`, `fixed`). */
+  scan: 'ask' | 'read' | 'fixed' | null;
 }
 
 const TAB_ORDER: readonly PopupTab[] = ['explanation', 'translation', 'dictionary'];
@@ -133,6 +138,10 @@ export function leadOf(meaning: string): string | null {
 }
 
 export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView {
+  const scan: PopupView['scan'] = model.scan === undefined ? null : model.scan.ask ? 'ask' : model.scan.fixed ? 'fixed' : 'read';
+  if (scan === 'ask') {
+    return { passage: false, phonetic: null, lemma: null, meaning: null, wait: null, tabs: [], open: null, body: null, dictionaryOnly: false, notice: null, footer: null, backup: null, icons: false, scan };
+  }
   const loading = model.state === 'loading';
   const entry = model.dictionary === 'loading' ? null : model.dictionary;
   const dictionaryLoading = model.dictionary === 'loading';
@@ -141,7 +150,7 @@ export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView 
   const backup = lastFallback !== undefined && lastFallback.to !== null && notice?.text !== 'popup.keysFailed' ? { from: lastFallback.from, to: lastFallback.to } : null;
   // Offline, or with the extension reloaded under the page, the details, again and discard icons can do nothing: only the word and the notice show.
   const offline = model.error?.code === 'offline' || model.error?.code === EXTENSION_RELOADED;
-  const base = { phonetic: entry?.phonetic ?? null, notice, backup };
+  const base = { phonetic: entry?.phonetic ?? null, notice, backup, scan };
   if (model.mode === 'passage') {
     const body = partOf(model, 'translation');
     return {
@@ -313,6 +322,14 @@ svg { display: block; flex: none; }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.ghost:hover { background: ${tokens.veilHover}; }
 .cap { flex: none; margin-top: 8px; color: ${tokens.faintForeground}; font: 12px/16px ${tokens.font}; }
+/* A word read from a picture: a quiet line says so, and a word Meng was not sure of is asked about before anything is looked up. */
+.scan { display: flex; align-items: center; gap: 6px; }
+.ask { display: grid; gap: 10px; flex: none; margin-top: 6px; font-size: 14px; line-height: 20px; color: ${tokens.mutedForeground}; }
+.ask b { font-weight: 650; color: ${tokens.foreground}; }
+.ask form { display: flex; gap: 8px; }
+.ask input { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid ${tokens.border}; border-radius: ${tokens.controlRadius};
+  background: ${tokens.background}; color: ${tokens.foreground}; font: 14px/20px ${tokens.font}; cursor: text; }
+.ask input:focus-visible { outline: 2px solid ${tokens.focusRing}; outline-offset: 1px; }
 .foot { flex: none; margin-top: 8px; font-size: 13px; line-height: 18px; color: ${tokens.mutedForeground}; }
 .link { color: ${tokens.link}; font: 550 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
 /* The dot and the bloomed M stand at the left of the box, which starts after the selection, so the M grows rightwards and never covers the selected text. */
@@ -556,6 +573,8 @@ export interface PopupHandlers {
   news?(choice: 'open' | 'quiet'): void;
   /** Meng's mark beside the what's-new line (`markOf`), passed in so this module carries no picture. */
   mark?(): SVGElement;
+  /** Looks `text` up in the place of a word Meng was not sure it read right in a picture (`PopupModel.scan`): Meng's guess, the word as read, or the word typed. */
+  scan?(text: string): void;
 }
 
 /** The words of the what's-new line, spelled out here rather than read from `FEATURES`, so the content script carries only these messages (`CONTENT_MESSAGES`). */
@@ -612,6 +631,8 @@ export function createPopup(handlers: PopupHandlers) {
   /** The what's-new line of the lookup on the card; `entered` once it has drawn, so a later render does not play its entrance again. */
   let news: { line: NewsLine; entered: boolean } | null = null;
   let confirmTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The card that asks about a word read unsure shows a field to type the word in. */
+  let retyping = false;
   popup.element.dataset.mengPopup = 'closed';
   popup.sheet.replaceSync(popupCss(PAGE_STYLE));
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
@@ -821,6 +842,59 @@ export function createPopup(handlers: PopupHandlers) {
     return line;
   };
 
+  /** A sentence of the catalog with its `{name}` parts in bold. */
+  const bolded = (key: MessageKey, vars: Record<string, string>): HTMLElement => {
+    const line = make('span', null);
+    for (const piece of t(key).split(/(\{\w+\})/u)) {
+      const name = /^\{(\w+)\}$/u.exec(piece)?.[1];
+      line.append(name !== undefined && Object.hasOwn(vars, name) ? make('b', null, vars[name]!) : document.createTextNode(piece));
+    }
+    return line;
+  };
+  /** The card for a word Meng was not sure it read right: what it read, its guess, and a way to look either up or to type the word. */
+  const askPart = (scan: NonNullable<PopupModel['scan']>): HTMLElement => {
+    const part = make('div', 'ask');
+    part.dataset.mengScanAsk = scan.guess ?? '';
+    part.append(scan.guess === null ? bolded('popup.scan.unsureRead', { read: scan.read }) : bolded('popup.scan.unsure', { read: scan.read, guess: scan.guess }));
+    if (retyping) {
+      const form = make('form', null);
+      const field = make('input', null);
+      field.type = 'text';
+      field.value = scan.guess ?? scan.read;
+      field.dataset.focus = 'retype';
+      field.setAttribute('aria-label', t('popup.scan.retypeLabel'));
+      field.spellcheck = false;
+      field.autocomplete = 'off';
+      const go = make('button', 'btn primary', t('popup.scan.go'));
+      go.type = 'submit';
+      form.append(field, go);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const text = field.value.trim();
+        if (text !== '') handlers.scan?.(text);
+      });
+      part.append(form);
+      return part;
+    }
+    const acts = make('div', 'note-acts');
+    const word = scan.guess ?? scan.read;
+    const look = make('button', 'btn primary', t('popup.scan.lookUp', { word }));
+    look.dataset.action = 'scan';
+    look.addEventListener('click', trusted(() => handlers.scan?.(word)));
+    const retype = make('button', 'btn ghost', t('popup.scan.retype'));
+    retype.dataset.action = 'retype';
+    retype.addEventListener('click', trusted(() => {
+      retyping = true;
+      render();
+      const field = card?.querySelector<HTMLInputElement>('[data-focus="retype"]');
+      field?.focus();
+      field?.select();
+    }));
+    acts.append(look, retype);
+    part.append(acts);
+    return part;
+  };
+
   const head = (view: PopupView): HTMLElement => {
     const line = make('div', 'head');
     const text = make('span', 'htxt');
@@ -1010,6 +1084,7 @@ export function createPopup(handlers: PopupHandlers) {
     card ??= make('div', still ? 'card' : 'card enter');
     if (fresh) warmTips(card);
     const parts: Node[] = [head(view)];
+    if (view.scan === 'ask' && model.scan !== undefined) parts.push(askPart(model.scan));
     if (view.lemma !== null) parts.push(lemmaLine(view.lemma));
     if (view.meaning === 'waiting') parts.push(make('span', 'skel'));
     else if (view.meaning !== null) parts.push(meaningLine(view.meaning));
@@ -1040,6 +1115,11 @@ export function createPopup(handlers: PopupHandlers) {
       }
     }
     if (view.dictionaryOnly) parts.push(dictionaryPanel(true));
+    if (view.scan === 'read' || view.scan === 'fixed') {
+      const line = make('div', 'cap scan', t(view.scan === 'fixed' ? 'popup.scan.fixed' : 'popup.scan.tag'));
+      line.dataset.mengScanTag = view.scan;
+      parts.push(line);
+    }
     if (view.footer === 'reused') parts.push(make('div', 'cap', t('popup.reused')));
     else if (view.footer === 'nothing') parts.push(make('div', 'foot', t('popup.nothing')));
     else if (view.footer === 'noAnswer') {
@@ -1121,6 +1201,7 @@ export function createPopup(handlers: PopupHandlers) {
       stopConfirm();
       ui = { selected: null, openPin: pinned, confirming: false };
       news = null;
+      retyping = false;
       if (signing !== 'done') signing = null;
       model = next;
       popup.element.dataset.mengPopup = 'open';

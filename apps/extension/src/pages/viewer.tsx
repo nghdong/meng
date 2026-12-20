@@ -39,7 +39,8 @@ import type { ScanRun, ScanState } from './pdf/scan-run.ts';
 import { startScanRun } from './pdf/scan-run.ts';
 import type { Scanner } from './pdf/scanner.ts';
 import { createScanner } from './pdf/scanner.ts';
-import { scanWordAt } from './pdf/scan-layer.ts';
+import { guessWord } from './pdf/guess.ts';
+import { scanRead, scanWordAt } from './pdf/scan-layer.ts';
 import { OPEN_CANCELLED } from './pdf/open-error.ts';
 import { urlsOf } from './pdf/url.ts';
 import type { FileNote, SaveGuard } from './pdf/file-notes.ts';
@@ -100,6 +101,10 @@ const start = async (engine: Engine, cards: Cards, pictures: PictureHost): Promi
     busy: cards.busy,
     onLookup: cards.onLookup,
     pictures,
+    scanAt: (range) => {
+      const found = scanRead(range);
+      return found === null ? null : { ...found, guess: found.unsure ? guessWord(found.read, engine.vocabulary()) : null };
+    },
   });
 };
 

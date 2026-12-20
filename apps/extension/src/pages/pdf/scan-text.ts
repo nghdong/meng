@@ -3,13 +3,37 @@ import type { ReadBlock } from '../ocr-read.ts';
 
 /** The text Meng PDF reads in the pictures of a page (a scan, a photo of a page, a figure on a page of text), on this device, with Tesseract. */
 
-/** A rectangle as shares of the page unturned (no `/Rotate`, no turn of the reader's), where pdf.js lays out its text layer: left, top, width, height, 0 to 1. */
+/** A rectangle as shares of a page: left, top, width, height, 0 to 1. */
 export type ShareBox = [left: number, top: number, width: number, height: number];
-/** A word read, its box on the page, and whether Tesseract was not sure of it (`unsure`): such a word is kept, so it can be selected and looked up,
+/** A page's `/Rotate`: how far a PDF reader turns it, clockwise, to show it upright. */
+export type Turn = 0 | 90 | 180 | 270;
+export const turnOf = (rotate: number): Turn => ((((Math.round(rotate / 90) * 90) % 360) + 360) % 360) as Turn;
+/** A point of the page unturned (as pdf.js lays out its text layer, before `/Rotate`) on the page turned upright by `turn`, both as shares. */
+export function turnPoint(x: number, y: number, turn: Turn): [number, number] {
+  if (turn === 90) return [1 - y, x];
+  if (turn === 180) return [1 - x, 1 - y];
+  if (turn === 270) return [y, 1 - x];
+  return [x, y];
+}
+/** The way back: a point of the page upright on the page unturned. */
+export function unturnPoint(x: number, y: number, turn: Turn): [number, number] {
+  if (turn === 90) return [y, 1 - x];
+  if (turn === 180) return [1 - x, 1 - y];
+  if (turn === 270) return [1 - y, x];
+  return [x, y];
+}
+/** A box of the page unturned as the box it covers on the page upright. */
+export function turnBox(box: ShareBox, turn: Turn): ShareBox {
+  const [x1, y1] = turnPoint(box[0], box[1], turn);
+  const [x2, y2] = turnPoint(box[0] + box[2], box[1] + box[3], turn);
+  return [Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
+}
+/** A word read, its box on the page upright (`PageScan.turn`), and whether Tesseract was not sure of it (`unsure`): such a word is kept, so it can be selected and looked up,
  *  and drawn as such only when the reader asks for it ("Hiện chữ mờ"). */
 export interface ScanWord { text: string; box: ShareBox; unsure: boolean }
-/** The words of a page's pictures, line by line. No line: the pictures held nothing Meng could read. */
-export interface PageScan { lines: ScanWord[][] }
+/** The words of a page's pictures, line by line. No line: the pictures held nothing Meng could read. `turn`: the page's `/Rotate` when it was read, the
+ *  turn that shows it upright, where its words were read and their boxes stand; none is 0. */
+export interface PageScan { lines: ScanWord[][]; turn?: Turn }
 
 /** Under this confidence a word kept is marked unsure. Measured on the spike's scans (20/12/2026): clean words read 85 to 96, a misread one ("rnodern") 55 to 75. */
 export const UNSURE_BELOW = 80;
@@ -53,8 +77,10 @@ export function withScan(text: string, scan: PageScan | null): string {
 
 /** How a page's scan is kept on this device: under the file's fingerprint and the page (`scanKey`), short, one entry a word. */
 type StoredWord = [text: string, left: number, top: number, width: number, height: number, unsure: 0 | 1];
-export interface StoredScan { v: 1; lines: StoredWord[][] }
-export const storedOf = (scan: PageScan): StoredScan => ({ v: 1, lines: scan.lines.map((line) => line.map((word) => [word.text, ...word.box, word.unsure ? 1 : 0])) });
+export interface StoredScan { v: 1; lines: StoredWord[][]; turn?: Turn }
+export const storedOf = (scan: PageScan): StoredScan => ({
+  v: 1, lines: scan.lines.map((line) => line.map((word) => [word.text, ...word.box, word.unsure ? 1 : 0])), ...(scan.turn ? { turn: scan.turn } : {}),
+});
 const isShare = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 /** Reads what a version of the viewer stored; null for anything it cannot read, which is then read again. */
 export function scanOfStored(stored: unknown): PageScan | null {
@@ -71,7 +97,8 @@ export function scanOfStored(stored: unknown): PageScan | null {
     }
     if (words.length > 0) lines.push(words);
   }
-  return { lines };
+  const turn = (stored as StoredScan).turn;
+  return turn === 90 || turn === 180 || turn === 270 ? { lines, turn } : { lines };
 }
 export const scanKey = (fingerprint: string, pageIndex: number): string => `pdfScan:${fingerprint}:${pageIndex}`;
 /** What this device read of a file: the pages read, and whether the reader asked for the whole file ("Đọc cả file"), which goes on when it opens again. */
