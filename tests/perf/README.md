@@ -19,7 +19,7 @@ With `--ref`, only the extension comes from that commit. The server, the pages a
 - `grow-500`: the article with 500 lookups that adds a paragraph every 200 ms for 10 s, as a live blog does.
 - A 150-page text PDF, opened from disk in Meng PDF.
 - `frames-N`: the article with 24 frames set between its sections, as a news page carries ads and embeds: 10 small frames on its own origin, 8 on another site (another process), 4 written in place (`srcdoc`) and 2 embedded posts of 20 paragraphs. Every frame runs `content.js` and asks the background for its tab's marks. These pages come from a small server of the run's own, since the lane server keeps its pages out of frames.
-- A YouTube watch page: a local copy close enough for Meng's subtitles (a player with `getPlayerResponse`, a CC button whose captions request carries a `pot`, 150 comments, a 90 s video made once with `ffmpeg`, 40 lookups). Chrome sends `www.youtube.com` to a local https server (`--host-resolver-rules`, `--ignore-certificate-errors`), and the run turns Meng's subtitles on in the stored prefs. A build with no `youtube.js` measures only the page.
+- A YouTube watch page: a local copy close enough for Meng's subtitles (a player with `getPlayerResponse`, a CC button whose captions request carries a `pot`, 150 comments, a 90 s video made once with `ffmpeg`, 40 lookups). Chrome sends `www.youtube.com` to a local https server (`--host-resolver-rules`, `--ignore-certificate-errors`), the page starts with its captions on, as for a viewer who left CC on, and the run turns Meng's subtitles on in the stored prefs for a build from before they followed CC. A build with no `youtube.js` measures only the page.
 
 ## Metrics
 

@@ -73,7 +73,7 @@ export function DataScreen() {
       <Sheet data="data">
         <Row icon={<Download size={16} aria-hidden />} title={t('web.data.exportTitle')} body={t('data.exportBody')}
           action={<Button disabled={busy !== null} onClick={() => void onExport()} data-meng-export>{busy === 'export' ? <Spinner /> : <Download />}{t('web.data.exportAction')}</Button>}>
-          {exported !== null && <p className="text-sm font-semibold text-jade" data-meng-export-done={exported}>{t('export.done', { name: exported })}</p>}
+          {exported !== null && <p className="text-sm font-medium text-jade" data-meng-export-done={exported}>{t('export.done', { name: exported })}</p>}
         </Row>
         <Row icon={<Upload size={16} aria-hidden />} title={t('data.import')} body={t('data.importBody')}
           action={(
@@ -91,7 +91,7 @@ export function DataScreen() {
             </>
           )}>
           {imported !== null && (
-            <p className="text-sm font-semibold text-jade" data-meng-import-result data-meng-sent={imported.sent} data-meng-added={imported.added} data-meng-rejected={imported.rejected}>
+            <p className="text-sm font-medium text-jade" data-meng-import-result data-meng-sent={imported.sent} data-meng-added={imported.added} data-meng-rejected={imported.rejected}>
               {t('data.imported', { sent: imported.sent, added: imported.added, rejected: imported.rejected })}
             </p>
           )}
@@ -99,7 +99,7 @@ export function DataScreen() {
       </Sheet>
 
       <div className="grid gap-2 px-1 pt-4">
-        <h2 className="text-[13px] leading-5 font-bold text-ink-muted">{t('web.data.leave')}</h2>
+        <h2 className="text-[13px] leading-5 font-medium text-ink-muted">{t('web.data.leave')}</h2>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="max-w-[460px] text-sm text-ink-soft">{t('data.deleteBody')}</p>
           <Button variant="destructive" disabled={busy !== null} onClick={() => setConfirming(true)} data-meng-delete-account><Trash2 />{t('data.delete')}</Button>
@@ -126,11 +126,11 @@ export function DataScreen() {
 
 function Row({ icon, title, body, action, children }: { icon: ReactNode; title: string; body: string; action: ReactNode; children?: ReactNode }) {
   return (
-    <div className="grid grid-cols-[36px_1fr] gap-x-3 gap-y-3 border-t border-hair-soft px-4 py-4 first:border-t-0 sm:grid-cols-[36px_1fr_auto]">
-      <span className="grid size-9 place-items-center rounded-full bg-sunk text-ink-soft">{icon}</span>
+    <div className="grid grid-cols-[32px_1fr] gap-x-3 gap-y-3 border-t border-hair-soft px-3.5 py-3.5 first:border-t-0 sm:grid-cols-[32px_1fr_auto]">
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-hair bg-well text-ink-soft">{icon}</span>
       <div className="grid gap-1">
-        <h2 className="text-base leading-6 font-extrabold">{title}</h2>
-        <p className="text-sm text-ink-soft">{body}</p>
+        <h2 className="text-sm leading-5 font-medium">{title}</h2>
+        <p className="text-[13px] leading-[18px] text-ink-soft">{body}</p>
         {children}
       </div>
       <div className="col-start-2 flex items-start sm:col-start-3">{action}</div>

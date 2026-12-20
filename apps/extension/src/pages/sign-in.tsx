@@ -108,17 +108,17 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
   if (state.kind === 'idle') return null;
 
   const bird = hero ? 96 : 64;
-  const title = hero ? 'text-xl leading-[26px]' : 'text-base leading-[22px]';
+  const title = hero ? 'text-lg leading-6' : 'text-[15px] leading-[22px]';
   const frame = `meng-sign-in flex gap-3 rounded-xl px-4 py-4 ${hero ? 'gap-[18px] px-5 py-5' : ''}`;
   const beside = hero ? 'items-center' : 'items-start';
-  const white = 'bg-surface hover:bg-[#fff7f4]';
+  const white = 'bg-surface hover:bg-surface-hover';
 
   if (state.kind === 'confirm') {
     return (
-      <section role="alert" className={`${frame} ${beside} bg-cream`} data-meng-sign-in-state="confirm">
+      <section role="alert" className={`${frame} ${beside} border border-note-line bg-note`} data-meng-sign-in-state="confirm">
         <Mascot pose="think" size={hero ? 80 : 56} />
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] leading-5 font-extrabold">{t('signIn.capTitle', { kept: state.kept })}</h2>
+          <h2 className="text-[15px] leading-5 font-semibold">{t('signIn.capTitle', { kept: state.kept })}</h2>
           <p className="mt-0.5 text-ink-soft">{t('signIn.capBody', { n: state.brought, kept: state.kept, lost: state.brought - state.kept })}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" className={white} onClick={onExport} data-meng-sign-in-export>{t('signIn.capExport')}</Button>
@@ -136,13 +136,13 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
       <section role="status" aria-live="polite" className={hero ? `meng-sign-in flex items-center gap-5 max-sm:flex-col max-sm:items-start` : `${frame} ${beside} border border-hair bg-surface`} data-meng-sign-in-state={state.kind}>
         <Mascot pose={at === 2 ? 'normal' : 'think'} size={hero ? 104 : bird} className="meng-bob max-sm:size-[72px]" />
         <div className="min-w-0 flex-1">
-          <h2 className={`font-extrabold ${title}`}>{t(at === 2 ? 'signIn.connectTitle' : 'signIn.waitTitle')}</h2>
+          <h2 className={`font-semibold ${title}`}>{t(at === 2 ? 'signIn.connectTitle' : 'signIn.waitTitle')}</h2>
           <p className="mt-1 text-ink-soft">{at === 2 ? (state.brought > 0 ? t('signIn.connectBodyCount', { n: state.brought }) : t('signIn.connectBody')) : t('signIn.waitBody')}</p>
-          <ol className={`mt-3 flex text-[13px] leading-[18px] font-semibold ${hero ? 'flex-wrap gap-x-5 gap-y-1.5' : 'flex-col gap-1.5'}`}>
+          <ol className={`mt-3 flex text-[13px] leading-[18px] font-medium ${hero ? 'flex-wrap gap-x-5 gap-y-1.5' : 'flex-col gap-1.5'}`}>
             {(['signIn.stepOpen', 'signIn.stepPick', 'signIn.stepBring'] as const).map((key, index) => (
               <li key={key} className={`flex items-center gap-2.5 ${index < at ? 'text-jade' : index > at ? 'text-ink-muted' : ''}`} data-meng-sign-in-step={index < at ? 'done' : index === at ? 'now' : 'later'}>
                 {index < at ? <span className="meng-pop grid size-5 place-items-center rounded-full bg-jade-soft"><Check className="size-3" aria-hidden /></span>
-                  : index === at ? <span className="grid size-5 place-items-center rounded-full bg-yellow"><span className="meng-dots scale-[.6]" aria-hidden><i /><i /><i /></span></span>
+                  : index === at ? <span className="grid size-5 place-items-center rounded-full bg-yellow [&_i]:bg-on-yellow"><span className="meng-dots scale-[.6]" aria-hidden><i /><i /><i /></span></span>
                   : <span className="size-5 rounded-full border border-line" />}
                 {t(key)}
                 {index === 2 && at === 2 && state.brought > 0 && <BringCount t={t} total={state.brought} />}
@@ -150,25 +150,27 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
             ))}
           </ol>
           {at === 2 && <div className={`mt-2 h-1.5 overflow-hidden rounded-full bg-hair ${hero ? 'max-w-[360px]' : 'ml-[30px]'}`} aria-hidden><div className="meng-fill h-full rounded-full bg-jade" /></div>}
-          {slow && <p className="mt-3 rounded-lg bg-cream px-3 py-2 text-[13px] leading-[18px] text-ink-soft" data-meng-sign-in-slow>{t('signIn.slow')}</p>}
+          {slow && <p className="mt-3 rounded-lg border border-note-line bg-note px-3 py-2 text-[13px] leading-[18px] text-ink-soft" data-meng-sign-in-slow>{t('signIn.slow')}</p>}
         </div>
         {hero && <Button size="lg" variant="secondary" disabled className="self-center max-sm:self-start">{t('signIn.waiting')} <span className="meng-dots" aria-hidden><i /><i /><i /></span></Button>}
       </section>
     );
   }
   if (state.kind === 'done') {
+    // In the options card the welcome is one row of the card, under it the line above the free lookups: no box of its own inside the card (Đông, 20/12/2026).
     return (
-      <section role="status" className={`${frame} meng-rise flex-col items-center border border-cream-line bg-cream text-center ${hero ? 'sm:flex-row sm:text-left' : ''}`} data-meng-sign-in-state="done">
+      <section role="status" className={hero ? 'meng-sign-in meng-rise flex items-center gap-5 max-sm:flex-col max-sm:items-start'
+        : `${frame} meng-rise flex-col items-center border border-cream-line bg-cream text-center`} data-meng-sign-in-state="done">
         <Mascot pose="cheer" size={hero ? 96 : 88} />
         <div className="min-w-0 flex-1">
-          <h2 className={`font-extrabold ${title}`}>{t('signIn.doneTitle')}</h2>
+          <h2 className={`font-semibold ${title}`}>{t('signIn.doneTitle')}</h2>
           <p className="mt-1 text-ink-soft">{[
             state.email === null ? null : t('signIn.doneAs', { email: state.email }),
             state.kept !== undefined ? t('signIn.doneKept', { kept: state.kept }) : state.brought > 0 ? t('signIn.doneBrought', { n: state.brought }) : t('signIn.doneBroughtNone'),
             extra,
           ].filter((part) => part !== null).join(' ')}</p>
-          <div className={`mt-2.5 flex gap-2 ${hero ? 'justify-center sm:justify-start' : 'justify-center'}`}>
-            {library !== null && <Button size="sm" variant="secondary" className={white} render={<a href={`${library}/`} target="_blank" rel="noopener" />} nativeButton={false}>{t('signIn.openLibrary')}</Button>}
+          <div className={`mt-2.5 flex gap-2 ${hero ? 'justify-start' : 'justify-center'}`}>
+            {library !== null && <Button size="sm" variant="secondary" className={hero ? undefined : white} render={<a href={`${library}/`} target="_blank" rel="noopener" />} nativeButton={false}>{t('signIn.openLibrary')}</Button>}
             <Button size="sm" variant="ghost" onClick={onDismiss}>{t('signIn.close')}</Button>
           </div>
         </div>
@@ -177,9 +179,9 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
   }
   if (state.kind === 'refused') {
     return (
-      <section role="alert" className={`${frame} bg-cream`} data-meng-sign-in-state="refused">
+      <section role="alert" className={`${frame} border border-note-line bg-note`} data-meng-sign-in-state="refused">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] leading-5 font-extrabold">{t('signIn.refusedTitle')}</h2>
+          <h2 className="text-[15px] leading-5 font-semibold">{t('signIn.refusedTitle')}</h2>
           <p className="mt-0.5 text-ink-soft">{state.email === null ? t('signIn.refusedBody') : t('signIn.refusedBodyEmail', { email: state.email })}</p>
           {onOpenOptions !== null && <Button size="sm" variant="secondary" className={`mt-2.5 ${white}`} onClick={onOpenOptions}>{t('signIn.openOptions')}</Button>}
         </div>
@@ -191,7 +193,7 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
       <section role="alert" className={`${frame} items-start bg-red-soft`} data-meng-sign-in-state="not_allowed">
         <TriangleAlert className="mt-0.5 shrink-0 text-red-press" aria-hidden />
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] leading-5 font-extrabold text-red-press">{errorText(t, state.code)}</h2>
+          <h2 className="text-[15px] leading-5 font-semibold text-red-press">{errorText(t, state.code)}</h2>
           <p className="mt-0.5">{t('signIn.notAllowedBody')}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" className={white} render={<a href={STORE_URL} target="_blank" rel="noopener" />} nativeButton={false}>{t('signIn.store')}</Button>
@@ -205,10 +207,10 @@ export function SignInCard({ t, state, hero = false, extra = null, library, onRe
   const offline = state.code === 'offline';
   const cancelled = state.code === 'sign_in_cancelled';
   return (
-    <section role={cancelled ? 'status' : 'alert'} className={`${frame} ${beside} ${offline ? 'border border-hair bg-surface' : 'bg-cream'}`} data-meng-sign-in-state={cancelled ? 'cancelled' : offline ? 'offline' : 'failed'} data-meng-error={state.code}>
+    <section role={cancelled ? 'status' : 'alert'} className={`${frame} ${beside} ${offline ? 'border border-hair bg-surface' : 'border border-note-line bg-note'}`} data-meng-sign-in-state={cancelled ? 'cancelled' : offline ? 'offline' : 'failed'} data-meng-error={state.code}>
       <Mascot pose={offline ? 'sleep' : 'normal'} size={hero ? 80 : 56} />
       <div className="min-w-0 flex-1">
-        <h2 className="text-[15px] leading-5 font-extrabold">{t(cancelled ? 'signIn.cancelledTitle' : offline ? 'signIn.offlineTitle' : 'signIn.failedTitle')}</h2>
+        <h2 className="text-[15px] leading-5 font-semibold">{t(cancelled ? 'signIn.cancelledTitle' : offline ? 'signIn.offlineTitle' : 'signIn.failedTitle')}</h2>
         <p className="mt-0.5 text-ink-soft">{cancelled ? t('signIn.cancelledBody') : offline ? t('signIn.offlineBody') : errorText(t, state.code)}</p>
         <Button size="sm" variant="secondary" className={`mt-2.5 ${offline ? '' : white}`} onClick={onRetry} data-meng-sign-in-retry>{t(cancelled ? 'signIn.again' : 'action.retry')}</Button>
       </div>

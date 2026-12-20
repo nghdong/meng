@@ -50,7 +50,7 @@ function KeyCap({ feature, keys, t }: { feature: Feature; keys: Record<'look-up'
   const key = keys[feature.key.command];
   // A key the reader took away is not shown: the sentence still says how.
   if (key === '') return null;
-  return <kbd className="inline-block rounded-md border border-b-2 border-[#d8c9b0] bg-surface px-1.5 font-sans text-xs leading-[18px] font-bold whitespace-nowrap text-ink">{key}</kbd>;
+  return <kbd className="inline-block rounded-md border border-b-2 border-line bg-surface px-1.5 font-sans text-xs leading-[18px] font-medium whitespace-nowrap text-ink">{key}</kbd>;
 }
 
 function how(t: Translate, feature: Feature, cap: ReactNode): ReactNode {
@@ -76,11 +76,11 @@ function FeatureCard({ t, feature, keys, tried }: { t: Translate; feature: Featu
       {/* The pictures are fixed markup from the shared list, the same the landing shows; no reader text goes into them. */}
       <span className="block" dangerouslySetInnerHTML={{ __html: demo }} />
       <span className="block px-3 pt-2.5 pb-3">
-        <span className="flex items-center gap-2 text-base leading-[22px] font-extrabold">{t(feature.title)}<span className="ml-auto">{cap}</span></span>
+        <span className="flex items-center gap-2 text-base leading-[22px] font-semibold">{t(feature.title)}<span className="ml-auto">{cap}</span></span>
         <span className="mt-0.5 block text-sm leading-[19px] text-ink-soft">{how(t, feature, cap)}</span>
         <span className="mt-2.5 flex items-center gap-2">
-          <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-secondary px-3 text-[13px] font-bold text-secondary-foreground transition-colors group-hover:bg-sunk-hover">{t('news.try')}<ArrowRight className="size-3.5" /></span>
-          {tried && <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-jade-soft px-2 text-xs font-bold text-jade" data-meng-news-tried><Check className="size-3" />{t('news.tried')}</span>}
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-secondary px-3 text-[13px] font-medium text-secondary-foreground transition-colors group-hover:bg-sunk-hover">{t('news.try')}<ArrowRight className="size-3.5" /></span>
+          {tried && <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-jade-soft px-2 text-xs font-medium text-jade" data-meng-news-tried><Check className="size-3" />{t('news.tried')}</span>}
         </span>
       </span>
     </button>
@@ -99,20 +99,20 @@ export function NewsView({ t, news, onBack }: { t: Translate; news: NewsState | 
       <style>{DEMO_CSS}</style>
       <header className="relative z-20 flex h-14 flex-none items-center gap-2 border-b border-hair pr-3 pl-2" data-meng-news>
         <Button variant="ghost" size="icon" className="text-ink-soft" aria-label={t('news.back')} onClick={onBack} data-meng-news-back><ChevronLeft /></Button>
-        <h1 className="text-[17px] leading-6 font-extrabold">{t('news.title')}</h1>
-        <span className="inline-flex h-[22px] items-center rounded-full bg-yellow px-2 text-xs font-bold text-ink">{t('news.version', { version: release.version })}</span>
+        <h1 className="text-base leading-6 font-semibold">{t('news.title')}</h1>
+        <span className="inline-flex h-[22px] items-center rounded-full bg-yellow px-2 text-xs font-medium text-on-yellow">{t('news.version', { version: release.version })}</span>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-5 *:flex-none" data-meng-panel-body>
         <div className="flex items-end gap-2.5">
           <Mascot pose="happy" size={56} />
-          <p className="max-w-[264px] rounded-[16px_16px_16px_4px] border border-hair bg-surface px-3.5 py-2.5 text-sm leading-5 font-semibold text-ink">
+          <p className="max-w-[264px] rounded-[16px_16px_16px_4px] border border-hair bg-surface px-3.5 py-2.5 text-sm leading-5 text-ink">
             {allTried ? t('news.sayTried') : t('news.say', { count: release.features.length })}
           </p>
         </div>
         <div className="grid gap-2.5">
           {release.features.map((id) => <FeatureCard key={id} t={t} feature={FEATURES[id]} keys={keys} tried={used[id] !== undefined} />)}
         </div>
-        <h2 className="mt-2 px-0.5 text-xs font-bold text-ink-muted">{t('news.maybe')}</h2>
+        <h2 className="mt-2 px-0.5 text-xs font-medium text-ink-muted">{t('news.maybe')}</h2>
         <div className="overflow-hidden rounded-xl border border-hair bg-surface">
           {OLDER.map((id) => {
             const feature = FEATURES[id];
@@ -121,7 +121,7 @@ export function NewsView({ t, news, onBack }: { t: Translate; news: NewsState | 
               <>
                 <span className="grid size-[30px] flex-none place-items-center rounded-lg bg-sunk">{icon}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm leading-5 font-bold">{t(feature.title)}</span>
+                  <span className="block text-sm leading-5 font-semibold">{t(feature.title)}</span>
                   <span className="block text-[13px] leading-[17px] text-ink-soft">{t(feature.how)}</span>
                 </span>
               </>
@@ -132,13 +132,13 @@ export function NewsView({ t, news, onBack }: { t: Translate; news: NewsState | 
               : (
                 <button key={id} type="button" className={`${row} cursor-pointer hover:bg-cream focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink`} onClick={() => tryFeature(feature)} data-meng-news-older={id}>
                   {body}
-                  {used[id] !== undefined && <span className="inline-flex h-[22px] flex-none items-center gap-1 rounded-full bg-jade-soft px-2 text-xs font-bold text-jade"><Check className="size-3" />{t('news.tried')}</span>}
+                  {used[id] !== undefined && <span className="inline-flex h-[22px] flex-none items-center gap-1 rounded-full bg-jade-soft px-2 text-xs font-medium text-jade"><Check className="size-3" />{t('news.tried')}</span>}
                   <ChevronRight className="size-4 flex-none text-ink-muted" />
                 </button>
               );
           })}
         </div>
-        <a className="mt-1 inline-flex items-center gap-1.5 self-start px-0.5 text-sm font-bold text-ink underline decoration-ink-muted underline-offset-[3px] hover:text-red-deep" href={NEWS_URL} target="_blank" rel="noreferrer" data-meng-news-all>
+        <a className="mt-1 inline-flex items-center gap-1.5 self-start px-0.5 text-sm font-medium text-ink underline decoration-ink-muted underline-offset-[3px] hover:text-red-ink" href={NEWS_URL} target="_blank" rel="noreferrer" data-meng-news-all>
           {t('news.allReleases')}<ExternalLink className="size-3.5" />
         </a>
       </div>

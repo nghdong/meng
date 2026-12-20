@@ -19,11 +19,20 @@ function Mascot({ pose = "normal", size = 96, className }: { pose?: MascotPose; 
 }
 
 const LOGO = new URL("../assets/logos/meng-logo.svg", import.meta.url).href
+const LOGO_NIGHT = new URL("../assets/logos/meng-logo-night.svg", import.meta.url).href
 const MARK = new URL("../assets/logos/meng-mark.svg", import.meta.url).href
+/** Width over height of the drawings' viewBox, so the image holds its width before the file arrives and the row beside it does not jump. */
+const LOGO_RATIO = 405 / 120
 
-/** The bird and "Meng" (`mark` false, at least 24px high), or the bird alone where space is short (at least 16px). */
+/** The bird and "Meng" (`mark` false, at least 24px high), or the bird alone where space is short (at least 16px). The wordmark is ink, so the logo has a second
+ *  drawing with a cream wordmark: the stylesheet shows it in place of the first on a page that follows a dark Chrome, and nowhere else. */
 function Logo({ mark = false, height = 24, className, label }: { mark?: boolean; height?: number; className?: string; label?: string }) {
-  return <img data-slot="logo" src={mark ? MARK : LOGO} height={height} style={{ height }} alt={label ?? ""} className={cn("w-auto shrink-0 select-none", className)} draggable={false} />
+  const width = Math.round(mark ? height : height * LOGO_RATIO)
+  const draw = (src: string, when?: "meng-by-day" | "meng-by-night") => (
+    <img data-slot="logo" src={src} width={width} height={height} style={{ width, height }} alt={label ?? ""} loading={when === "meng-by-night" ? "lazy" : undefined}
+      className={cn("shrink-0 select-none", when, className)} draggable={false} />
+  )
+  return mark ? draw(MARK) : <>{draw(LOGO, "meng-by-day")}{draw(LOGO_NIGHT, "meng-by-night")}</>
 }
 
 export { Logo, Mascot }

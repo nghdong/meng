@@ -1,5 +1,5 @@
-import type { ClientLookupEvent, PageMarks } from '@meng/client';
-import type { Capture, PageRef } from '@meng/domain';
+import type { ClientLookupEvent, LemmaForms, PageMarks } from '@meng/client';
+import type { Capture, DictionaryEntry, PageRef } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import { DEFAULT_LOCALE } from '@meng/ui/i18n';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, FrameStart, OcrLayers, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Relayed, Reply, ShortcutNotice } from '../protocol.ts';
@@ -7,12 +7,12 @@ import { EXTENSION_RELOADED } from '../protocol.ts';
 import { pageAddress } from './address.ts';
 import type { FrameMessage } from './frames.ts';
 import { surfaceHost } from './host.ts';
-import { ROOT, imageAt } from './images.ts';
+import { ROOT, imageAt, moving } from './images.ts';
 import type { Layers } from './layers.ts';
 import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
 import { createPacer } from './redraw.ts';
-import { bringsText, movesSelection, textSurface } from './surface.ts';
+import { bringsText, movesSelection, pageShadowOf, selectedRange, textSurface } from './surface.ts';
 
 /** Chrome cuts an old content script off when the extension is updated or reloaded: `chrome.runtime.id` goes away and every call throws "Extension context
  *  invalidated". The script stays on the page until it reloads, so its calls fail with `EXTENSION_RELOADED`, which the card turns into "reload the page". */
@@ -37,6 +37,7 @@ const ownPage = (): PageRef => ({ kind: 'web', url: /^(https?|file):/.test(locat
 let layers: Layers | null = null;
 let loading: Promise<Layers> | null = null;
 let locale = DEFAULT_LOCALE;
+let ocrTips = 0;
 /** The closed shadow root that holds the text read in images, once `layers.js` made it. */
 let layerRoot: ShadowRoot | null = null;
 let layersChanged = (): void => {};
@@ -44,6 +45,7 @@ const loadLayers = (surface: ReturnType<typeof textSurface>): Promise<Layers> =>
   layers = module.createLayers({
     ask,
     locale: () => locale,
+    tipsLeft: () => ocrTips,
     page: () => pageKeyOf(surface.pageRef()),
     index: () => surface.index(),
     adopt: (root) => { layerRoot = root; },
@@ -80,13 +82,16 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
     images: top ? {
       at: (x, y) => {
         const image = imageAt(x, y);
-        return image !== null && (layers?.fresh(image) ?? true) ? image : null;
+        return image !== null && !moving(image) && (layers?.fresh(image) ?? true) ? image : null;
       },
+      under: (x, y) => imageAt(x, y),
       scan: (image, at) => loadLayers(surface).then((loaded) => loaded.scan(image, at), () => false),
+      press: (image, at) => { void loadLayers(surface).then((loaded) => loaded.press(image, at), () => {}); },
+      dragged: (image) => { void loadLayers(surface).then((loaded) => loaded.dragged(image), () => {}); },
       selected: () => layers?.selected() ?? null,
       paint: (sets) => layers?.paint(sets),
       kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
-      off: () => layers?.off(),
+      off: () => layers?.off() ?? false,
       lookups: () => layers?.lookups() ?? [],
     } : undefined,
     regions: {
@@ -97,7 +102,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       regionOf: () => 0,
       reveal: () => {},
     },
-    owns: (range) => document.body.contains(range.commonAncestorContainer) || inLayer(range),
+    owns: (range) => document.body.contains(range.commonAncestorContainer) || inLayer(range) || pageShadowOf(range.commonAncestorContainer) !== null,
     top,
     tabId: null,
     where: 'popup',
@@ -107,14 +112,17 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       marks: (asked) => {
         const held = marks;
         marks = null;
-        return held !== null && held.pageKey === pageKeyOf(asked) ? Promise.resolve(held) : ask<PageMarks>({ type: 'page_marks', page: asked });
+        return held !== null && held.pageKey === pageKeyOf(asked) ? Promise.resolve(held) : ask<PageMarks>({ type: 'page_marks', page: asked, ...(top ? {} : { forms: true }) });
       },
+      forms: (lemmas) => ask<LemmaForms[]>({ type: 'mark_forms', lemmas: [...lemmas] }),
+      dictionary: (lookupId) => ask<Omit<DictionaryEntry, 'rev'> | null>({ type: 'mark_dictionary', lookupId }),
       prefs: async () => {
         const held = prefs;
         prefs = null;
         const loaded = held ?? await ask<ExtensionPrefs>({ type: 'prefs' });
         snapToWord = loaded.snapToWord;
         locale = loaded.locale;
+        ocrTips = loaded.ocrTipsLeft;
         return loaded;
       },
       listen: (listener) => chrome.runtime.onMessage.addListener((message, _sender, respond) => {
@@ -122,6 +130,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
         if (typed.type === 'prefs_changed' && typed.prefs !== undefined) {
           snapToWord = typed.prefs.snapToWord;
           locale = typed.prefs.locale;
+          ocrTips = typed.prefs.ocrTipsLeft;
         }
         const image = message as ShortcutNotice;
         if (top && image.type === 'ocr_image') {
@@ -232,8 +241,7 @@ async function startFrame(): Promise<void> {
   const selected = (): boolean => {
     const field = document.activeElement;
     if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.selectionStart !== null && field.selectionStart !== field.selectionEnd) return true;
-    const selection = document.getSelection();
-    return selection !== null && !selection.isCollapsed;
+    return selectedRange(document.getSelection()) !== null;
   };
   const stop = (): void => {
     window.removeEventListener('mouseup', mouseup, true);

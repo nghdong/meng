@@ -19,17 +19,21 @@ import { openRecentFiles } from '@meng/store-idb';
 import { readExtensionPrefs, readPdfFile, readPdfNotes, readPdfView, readPdfViews, writePdfFile, writePdfNotes, writePdfView } from '../storage.ts';
 import { codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import type { Menu, Notice, OpenWays, SaveState } from './pdf/chrome.tsx';
-import { Dock, EmptyScreen, LoadScreen, PasswordForm, StatusPill } from './pdf/chrome.tsx';
+import { Dock, DropCover, EmptyScreen, LoadScreen, PasswordForm, StatusPill } from './pdf/chrome.tsx';
 import { DOCK, onGreyArea, scrollRun, scrollStep } from './pdf/dock.ts';
 import type { Engine, FindResult, PaneId } from './pdf/engine.ts';
 import { createEngine } from './pdf/engine.ts';
 import type { NoteColor, PdfNote } from './pdf/notes.ts';
-import { joinNotes, notesKey, notesOf } from './pdf/notes.ts';
+import { inReadingOrder, joinNotes, notesKey, notesOf } from './pdf/notes.ts';
+import type { Pictures } from './pdf/images.ts';
+import { isPicturePage, pictureAt } from './pdf/images.ts';
+import { OPEN_CANCELLED } from './pdf/open-error.ts';
+import { urlsOf } from './pdf/url.ts';
 import type { FileNote, SaveGuard } from './pdf/file-notes.ts';
 import { knownHere, sameBytes, sameNote, signatureOf, signedToEnd } from './pdf/file-notes.ts';
 import { fingerprintOf, guardOf, headless, placeNotes, readNotes, rewrite, scanFile } from './pdf/save.ts';
 import type { Spot } from './pdf/notes-ui.tsx';
-import { NoteEditor, SelectionToolbar, editorSpot, noteAt, overlaps, paintNotes, spanOf, toolbarSpot } from './pdf/notes-ui.tsx';
+import { NoteEditor, SelectionHint, SelectionToolbar, editorSpot, noteAt, noteKeeper, overlaps, paintNotes, spanOf, toolbarSpot } from './pdf/notes-ui.tsx';
 import type { Chapter } from './pdf/outline.ts';
 import { chapterAt, chaptersOf } from './pdf/outline.ts';
 import type { Recent } from './pdf/recent.ts';
@@ -51,7 +55,8 @@ const ask = async <T,>(message: unknown): Promise<T> => {
 };
 /** The reader's own cards (the highlight strip and the note editor) and Meng's lookup card take turns: one shows at a time. */
 type Cards = { busy(): boolean; onLookup(): void };
-const start = async (engine: Engine, cards: Cards): Promise<Channel> => {
+type PictureHost = { on(at: { x: number; y: number }): boolean; altM(at: { x: number; y: number }): void };
+const start = async (engine: Engine, cards: Cards, pictures: PictureHost): Promise<Channel> => {
   snapToWord = (await readExtensionPrefs()).snapToWord;
   chrome.storage.onChanged.addListener(() => { void readExtensionPrefs().then((prefs) => { snapToWord = prefs.snapToWord; }); });
   const tab = await chrome.tabs.getCurrent();
@@ -81,6 +86,7 @@ const start = async (engine: Engine, cards: Cards): Promise<Channel> => {
     request: (request) => ask(request),
     busy: cards.busy,
     onLookup: cards.onLookup,
+    pictures,
   });
 };
 
@@ -186,15 +192,33 @@ type Kept = { original: Uint8Array; inFile: FileNote[] | null };
 type Loaded = { data: ArrayBuffer; url: string | null; title: string; source: RecentSource<Handle> | null; kept?: Kept };
 type Load = () => Promise<Loaded>;
 const nameOf = (target: URL): string => decodeURIComponent(target.pathname.split('/').pop() || target.host);
-/** `reopen`: the URL comes from "Gần đây", so when no tab has it open the viewer opens it in a tab of its own instead of asking the user to. */
+const parsed = (url: string): URL | null => { try { return new URL(url); } catch { return null; } };
+/** `url` may be typed without its scheme (`urlsOf`): each way of reading it is looked for in the open tabs. `reopen`: when no tab has it open, the viewer
+ *  opens it in a tab of its own (`fromNewTab`), as for a file from "Gần đây" or a URL pasted, instead of asking the user to. */
 const fromUrl = (url: string, report: Report, reopen = false): Load => async () => {
-  const target = new URL(url);
-  if (target.protocol === 'file:') return fromPath(target, report);
-  if (target.protocol !== 'https:' && target.protocol !== 'http:') throw { code: 'viewer_http_only' };
-  const data = await fromTab(target.href, report) ?? (reopen ? await fromNewTab(target.href, report) : null);
-  if (data === null) throw { code: 'viewer_no_tab' };
-  return { data, url: target.href, title: nameOf(target), source: { kind: 'web', url: target.href } };
+  const targets = urlsOf(url).flatMap((one) => parsed(one) ?? []);
+  const first = targets[0];
+  if (first?.protocol === 'file:') return fromPath(first, report);
+  if (first === undefined || (first.protocol !== 'https:' && first.protocol !== 'http:')) throw { code: 'viewer_http_only' };
+  const web = (target: URL, data: ArrayBuffer): Loaded => ({ data, url: target.href, title: nameOf(target), source: { kind: 'web', url: target.href } });
+  for (const target of targets) {
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') continue;
+    const data = await fromTab(target.href, report);
+    if (data !== null) return web(target, data);
+  }
+  if (!reopen) throw { code: 'viewer_no_tab' };
+  return web(first, await fromNewTab(first.href, report));
 };
+const isPdf = (file: File): boolean => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+const hasFiles = (event: { dataTransfer: DataTransfer }): boolean => event.dataTransfer.types.includes('Files');
+const typingIn = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement);
+const pageOfNode = (node: Node): Element | null => (node instanceof Element ? node : node.parentElement)?.closest('.page[data-page-number]') ?? null;
+/** How long a deleted highlight can be brought back, and how long a short note shows. */
+const UNDO_MS = 8_000;
+const INFO_MS = 3_500;
+/** A picture page the reader met, or what a double click or Alt+M on a picture tried. `tried`: shown again even after the reader closed it once. */
+type PictureNote = { kind: 'page' | 'file' | 'image'; tried: boolean };
 /** A file on this computer that Chrome showed at a `file://` URL. Chrome lets an extension page read such a URL once "Allow access to file URLs" is on,
  *  the same switch that lets the content script tell the side panel about the tab. The file is read again each time, never copied.
  *  The document opens with no URL, as a picked file does, so a lookup in it carries no path on disk to the server; only "Gần đây", on the device, keeps the URL. */
@@ -265,10 +289,13 @@ function Viewer() {
   const [sidebar, setSidebar] = useState(false);
   const [chapters, setChapters] = useState<Chapter[] | null>(null);
   const [finding, setFinding] = useState(false);
+  const [findFocus, setFindFocus] = useState(0);
   const [found, setFound] = useState<FindResult | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [menu, setMenu] = useState<Menu>(null);
   const [dragging, setDragging] = useState(false);
+  /** Counts the elements a dragged file entered and has not left, so moving over a child does not hide the drop frame. */
+  const drags = useRef(0);
   const [split, setSplit] = useState(false);
   const [ratio, setRatio] = useState(0.5);
   const [activePane, setActivePane] = useState<PaneId>(0);
@@ -284,6 +311,18 @@ function Viewer() {
   const [editing, setEditing] = useState<{ id: string; spot: Spot; focus: boolean } | null>(null);
   /** A highlight clicked on the page: one with a note opens its editor, one without shows the strip for it (colors, Ghi chú, delete). */
   const [picked, setPicked] = useState<{ id: string; spot: Spot } | null>(null);
+  /** A selection over two pages, which neither a highlight nor a lookup takes: a line says so where the strip would be. */
+  const [cross, setCross] = useState<Spot | null>(null);
+  /** The highlight deleted last, with its file, until the reader brings it back or the moment passes. */
+  const [removed, setRemoved] = useState<{ note: PdfNote; fingerprint: string } | null>(null);
+  const removedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** A short line on why a key did nothing (Ctrl+S on a file that takes no notes). */
+  const [info, setInfo] = useState<string | null>(null);
+  const infoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pictureNote, setPictureNote] = useState<PictureNote | null>(null);
+  /** What the viewer has learnt of each page's pictures, so Alt+M can answer at once; and whether the reader closed the note about them in this file. */
+  const pictures = useRef(new Map<number, Pictures>());
+  const quietPictures = useRef(false);
   const busy = useRef(false);
   busy.current = toolbar !== null || picked !== null || editing !== null;
   const cards = useRef<Cards>({
@@ -344,10 +383,18 @@ function Viewer() {
   }, [openEditor]);
   const noteLabel = useRef('');
   noteLabel.current = t('viewer.openNote');
+  const keeper = useRef<ReturnType<typeof noteKeeper> | null>(null);
+  useEffect(() => {
+    keeper.current = noteKeeper();
+    return () => {
+      keeper.current?.stop();
+      keeper.current = null;
+    };
+  }, []);
   const paintNow = useCallback(() => {
     const made = live.current.engine;
     if (made === null || panesBox.current === null) return;
-    ranges.current = paintNotes(made, live.current.notes, panesBox.current, noteLabel.current, (id) => openEditor(id, false));
+    ranges.current = paintNotes(made, live.current.notes, panesBox.current, noteLabel.current, (id) => openEditor(id, false), keeper.current ?? undefined);
     const pending = pendingOpen.current;
     const range = pending === null ? undefined : ranges.current.get(pending.id)?.[0];
     if (pending !== null && range !== undefined) {
@@ -372,6 +419,71 @@ function Viewer() {
     setNotes(next);
     if (live.current.fingerprint !== null) void writePdfNotes(live.current.fingerprint, next);
   };
+  /** Deletes a highlight and its note, and offers for a moment to bring them back (the strip above the dock, or Ctrl+Z). */
+  const deleteNote = (id: string) => {
+    const note = live.current.notes.find((one) => one.id === id);
+    const fingerprint = live.current.fingerprint;
+    saveNotes(live.current.notes.filter((one) => one.id !== id));
+    if (note === undefined || fingerprint === null) return;
+    if (removedTimer.current !== null) clearTimeout(removedTimer.current);
+    setRemoved({ note, fingerprint });
+    removedTimer.current = setTimeout(() => setRemoved(null), UNDO_MS);
+  };
+  const forgetRemoved = () => {
+    if (removedTimer.current !== null) clearTimeout(removedTimer.current);
+    removedTimer.current = null;
+    setRemoved(null);
+  };
+  const undoDelete = () => {
+    const gone = removed;
+    forgetRemoved();
+    if (gone === null || gone.fingerprint !== live.current.fingerprint || live.current.notes.some((one) => one.id === gone.note.id)) return;
+    saveNotes([...live.current.notes, gone.note].sort(inReadingOrder));
+  };
+  const undoRef = useRef(undoDelete);
+  undoRef.current = undoDelete;
+  const tell = (text: string) => {
+    if (infoTimer.current !== null) clearTimeout(infoTimer.current);
+    setInfo(text);
+    infoTimer.current = setTimeout(() => setInfo(null), INFO_MS);
+  };
+  /** The pictures of a page, from what the viewer knows or read once from the file. */
+  const learnPictures = useCallback(async (pageIndex: number): Promise<Pictures | null> => {
+    const known = pictures.current.get(pageIndex);
+    if (known !== undefined && known.textless !== null) return known;
+    const made = live.current.engine;
+    const found = made === null ? null : await made.picturesOn(pageIndex);
+    if (found !== null && made === live.current.engine) pictures.current.set(pageIndex, found);
+    return found;
+  }, []);
+  const tellPicture = useCallback((kind: 'page' | 'image', tried: boolean) => {
+    if (!tried && quietPictures.current) return;
+    const scan = kind === 'page' && live.current.engine?.allTextless() === true;
+    setPictureNote({ kind: scan ? 'file' : kind, tried });
+  }, []);
+  /** What a point on a page is: a picture page, a picture on a page with text, or neither (`pictureAt`). Null also while the page is not read yet. */
+  const spotAt = useCallback(async (x: number, y: number): Promise<'page' | 'image' | null> => {
+    const at = live.current.engine?.pageAt(x, y) ?? null;
+    if (at === null) return null;
+    const found = await learnPictures(at.pageIndex);
+    const box = at.element.getBoundingClientRect();
+    return found === null || box.width === 0 ? null : pictureAt(found, (x - box.left) / box.width, (y - box.top) / box.height);
+  }, [learnPictures]);
+  /** For Alt+M, which must tell the background at once whether it does more than open the side panel: a page not learnt yet may be a picture. */
+  const pictureHost = useRef<PictureHost>({
+    on: (at) => {
+      const page = live.current.engine?.pageAt(at.x, at.y) ?? null;
+      if (page === null) return false;
+      const known = pictures.current.get(page.pageIndex);
+      if (known === undefined || known.textless === null) {
+        void learnPictures(page.pageIndex);
+        return true;
+      }
+      const box = page.element.getBoundingClientRect();
+      return box.width > 0 && pictureAt(known, (at.x - box.left) / box.width, (at.y - box.top) / box.height) !== null;
+    },
+    altM: (at) => { void spotAt(at.x, at.y).then((spot) => { if (spot !== null) tellPicture(spot, true); }); },
+  });
   useEffect(() => {
     const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
       const key = live.current.fingerprint === null ? null : notesKey(live.current.fingerprint);
@@ -500,6 +612,11 @@ function Viewer() {
         setFound(null);
         setToolbar(null);
         setEditing(null);
+        setCross(null);
+        forgetRemoved();
+        pictures.current = new Map();
+        quietPictures.current = false;
+        setPictureNote(null);
         reveal(DOCK.peekOpen);
         void chaptersOf(doc).then((list) => { if (live.current.engine?.document() === doc) setChapters(list); });
         live.current.fingerprint = fingerprint;
@@ -513,7 +630,7 @@ function Viewer() {
         setInFile(null);
         setSaving('idle');
         setNotes(fingerprint === null ? [] : await readPdfNotes(fingerprint));
-        channel.current ??= start(made, cards.current);
+        channel.current ??= start(made, cards.current, pictureHost.current);
         await (await channel.current).refresh();
         if (!locked) void readFile(mine, { url, title: name, source }, actionsFor);
       })
@@ -522,6 +639,8 @@ function Viewer() {
         setProgress(null);
         // A thrown Error is a failure of the browser or of pdf.js, whose message is English and says nothing to a reader.
         const code = thrown instanceof Error ? 'viewer_pdf_unreadable' : codeOf(thrown);
+        // The reader closed the password prompt: the viewer stays on what it showed, the empty screen or the file open before.
+        if (code === OPEN_CANCELLED) return;
         const retry = ['viewer_no_tab', 'viewer_tab_closed', 'viewer_link_gone', 'viewer_file_denied', 'viewer_pdf_locked'].includes(code) ? load : null;
         const text = code === 'viewer_file_access' ? t('viewer.fileAccess', { switch: t(fileSwitchLabel(chrome.i18n.getUILanguage())) }) : errorText(t, code);
         logError(code, 'pdf');
@@ -602,14 +721,17 @@ function Viewer() {
   const saveToFile = async (copy = false) => {
     const file = held.current;
     const doc = live.current.engine?.document();
-    if (file === null || doc === null || doc === undefined || file.locked || saving === 'saving') return;
+    if (file === null || doc === null || doc === undefined || saving === 'saving') return;
+    // A save that cannot happen says why, from the keyboard as from the file menu.
+    if (file.locked) return tell(t('viewer.saveLocked'));
     file.guard ??= await guardOf(doc, file.kept.original);
-    if (file.guard === 'barred') return;
+    if (file.guard === 'barred') return tell(t('viewer.saveBarred'));
     let notesNow = live.current.notes;
     setMenu(null);
+    if (!copy && notesNow.length === 0 && (inFile === null || signatureOf(notesNow) === inFile)) return tell(t('viewer.saveNothing'));
     if (!copy && signatureOf(notesNow) === inFile) {
       // Nothing new to write: say where the notes are instead of making the file longer.
-      if (notesNow.length > 0) showSaved(file.title);
+      showSaved(file.title);
       return;
     }
     setError(null);
@@ -699,6 +821,7 @@ function Viewer() {
   const inPlace = local && !signed;
   const file = (picked: File | undefined, handle: Promise<FileSystemHandle | null> | null = null) => {
     if (picked === undefined) return;
+    if (!isPdf(picked)) return setError({ text: errorText(t, 'viewer_not_pdf'), retry: null, actions: [] });
     show(async () => {
       const kept = await handle?.catch(() => null);
       return { data: await picked.arrayBuffer(), url: null, title: picked.name, source: kept instanceof FileSystemFileHandle ? { kind: 'local', handle: kept } : null };
@@ -778,9 +901,11 @@ function Viewer() {
     show(fromUrl(url, setProgress, true), (code) => (code === 'viewer_link_gone'
       ? [{ label: t('viewer.openLink'), run: () => { void chrome.tabs.create({ url, active: true }); } }] : pathActions(code)));
   });
+  /** A URL pasted opens as one from "Gần đây": from the tab that has it, or through a background tab when none does. */
   const ways: OpenWays = {
     pick: pickFile,
-    url: (url) => show(fromUrl(url, setProgress), pathActions),
+    url: (url) => show(fromUrl(url, setProgress, true), (code) => (code === 'viewer_link_gone'
+      ? [{ label: t('viewer.openLink'), run: () => { void chrome.tabs.create({ url: urlsOf(url)[0] ?? url, active: true }); } }] : pathActions(code))),
     tab: (tab) => show(fromUrl(tab.url, setProgress), pathActions),
     tabs,
     recent, reopen, forget, now: recentAt,
@@ -885,10 +1010,27 @@ function Viewer() {
     dwell.current = null;
   };
 
+  const closeFindRef = useRef<() => void>(() => {});
+  const removedNow = useRef(removed);
+  removedNow.current = removed;
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
-      if (pdf === null || engine === null) return;
       const mod = event.ctrlKey || event.metaKey;
+      if (pdf === null || engine === null) {
+        // Before a file is open, Chrome's own save, find and zoom would act on this empty page, and its zoom on every page of Meng, so they do nothing.
+        if (mod && !event.altKey && ['s', 'f', '=', '+', '-'].includes(event.key.toLowerCase())) event.preventDefault();
+        return;
+      }
+      // Esc closes the find field from anywhere, once no card or menu of the reader is open; Meng's lookup card took its own Esc before this.
+      if (event.key === 'Escape' && finding && menu === null && !busy.current && locked === null) {
+        closeFindRef.current();
+        return;
+      }
+      if (mod && !event.shiftKey && event.key.toLowerCase() === 'z' && removedNow.current !== null && !typingIn(event.target)) {
+        event.preventDefault();
+        undoRef.current();
+        return;
+      }
       if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
         reveal();
         const active = document.activeElement;
@@ -909,6 +1051,7 @@ function Viewer() {
       } else if (mod && event.key === 'f') {
         event.preventDefault();
         setFinding(true);
+        setFindFocus((count) => count + 1);
       } else if (mod && (event.key === '=' || event.key === '+')) {
         event.preventDefault();
         jump();
@@ -924,23 +1067,77 @@ function Viewer() {
         jump();
         engine.setScale('auto');
         reveal(DOCK.peekKey);
+        // A zoom of Chrome's own, left on Meng's pages from before, goes back to Chrome's default too: the reader asked for the normal size.
+        void chrome.tabs.getCurrent().then((tab) => (tab?.id === undefined ? undefined : chrome.tabs.setZoom(tab.id, 0))).catch(() => {});
       }
     };
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
-  }, [pdf, engine, reveal, jump]);
+  }, [pdf, engine, reveal, jump, finding, menu, locked]);
+
+  // Ctrl and the wheel, or a pinch on a trackpad (Chrome sends it as a wheel with Ctrl), zoom the file. Left to Chrome they zoom the whole page,
+  // and with it every page of Meng (Options, the side panel), which share its zoom. A pinch comes with no Control key down, a wheel with one;
+  // a pinch follows the fingers, a wheel steps about 10% a notch.
+  useEffect(() => {
+    let control = false;
+    let factor = 1;
+    let frame = 0;
+    let at = { x: 0, y: 0 };
+    const press = (event: KeyboardEvent) => { if (event.key === 'Control') control = event.type === 'keydown'; };
+    const away = () => { control = false; };
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const made = live.current.engine;
+      if (made === null || made.document() === null) return;
+      const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.deltaY * 400 : event.deltaY;
+      factor *= control ? 1.1 ** (-pixels / 100) : Math.exp(-pixels / 100);
+      at = { x: event.clientX, y: event.clientY };
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        jump();
+        // The file grows around the pointer, as in Preview, and a move of the fingers too small for pdf.js waits for the next.
+        factor = made.zoomBy(factor, at);
+        reveal(DOCK.peekKey);
+      });
+    };
+    window.addEventListener('keydown', press);
+    window.addEventListener('keyup', press);
+    window.addEventListener('blur', away);
+    window.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', press);
+      window.removeEventListener('keyup', press);
+      window.removeEventListener('blur', away);
+      window.removeEventListener('wheel', wheel);
+    };
+  }, [jump, reveal]);
 
   useEffect(() => {
     if (engine === null) return;
     const inside = (target: EventTarget | null, selector: string): boolean => target instanceof Element && target.closest(selector) !== null;
+    let downAt: { x: number; y: number } | null = null;
+    /** A double click or a drag that selected no text, on a page that is a picture or on a picture of a page: the viewer says why nothing happened.
+     *  On a page with text only a double click counts, since a drag across a margin is common. */
+    const tried = (event: MouseEvent) => {
+      const dragged = downAt !== null && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 6;
+      if (event.detail < 2 && !dragged) return;
+      void spotAt(event.clientX, event.clientY).then((spot) => {
+        if (spot === 'page' || (spot === 'image' && event.detail >= 2)) tellPicture(spot, true);
+      });
+    };
     const offer = (event: MouseEvent | KeyboardEvent) => setTimeout(() => {
       if (inside(event.target, 'meng-root') || (event instanceof MouseEvent && (event.button !== 0 || event.ctrlKey))) return;
       const selection = document.getSelection();
-      if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
+      if (selection === null || selection.isCollapsed || selection.rangeCount === 0 || !/[\p{L}\p{N}]/u.test(selection.toString())) {
         setToolbar(null);
+        setCross(null);
         if (event instanceof MouseEvent && inside(event.target, '[data-meng-pdf-container]')) {
           const id = noteAt(ranges.current, event.clientX, event.clientY);
           if (id !== null) openNote(id);
+          else tried(event);
         }
         return;
       }
@@ -948,8 +1145,15 @@ function Viewer() {
       const beside = event instanceof MouseEvent && event.detail >= 2 && !onSelection(range.getClientRects(), event.clientX, event.clientY);
       const quote = beside ? null : engine.quote(range);
       setToolbar(quote === null ? null : { spot: toolbarSpot(endRect(range)), quote, range: range.cloneRange() });
+      const from = pageOfNode(range.startContainer);
+      const to = pageOfNode(range.endContainer);
+      // Where the strip would stand, kept in the window: the end of a selection over two pages may lie below it.
+      const spot = toolbarSpot(endRect(range));
+      setCross(quote === null && !beside && from !== null && to !== null && from !== to ? { left: spot.left, top: Math.max(8, Math.min(spot.top, window.innerHeight - 56)) } : null);
     }, 0);
     const down = (event: MouseEvent) => {
+      downAt = { x: event.clientX, y: event.clientY };
+      setCross(null);
       if (!inside(event.target, '[data-meng-note-toolbar]')) {
         setToolbar(null);
         setPicked(null);
@@ -960,6 +1164,7 @@ function Viewer() {
       if (event.key === 'Escape') {
         setToolbar(null);
         setPicked(null);
+        setCross(null);
         return;
       }
       if (movesSelection(event.key)) offer(event);
@@ -968,6 +1173,7 @@ function Viewer() {
       setToolbar(null);
       setPicked(null);
       setEditing(null);
+      setCross(null);
     };
     const boxes = [container.current, second.current];
     document.addEventListener('mouseup', offer);
@@ -980,7 +1186,7 @@ function Viewer() {
       document.removeEventListener('mousedown', down);
       for (const box of boxes) box?.removeEventListener('scroll', scrolled);
     };
-  }, [engine, openNote, split]);
+  }, [engine, openNote, split, spotAt, tellPicture]);
   /** A selection over highlights already there joins them into one, so no highlight hides under another with its note out of reach. */
   const highlight = (color: NoteColor, withNote: boolean) => {
     if (toolbar === null) return;
@@ -1025,6 +1231,39 @@ function Viewer() {
     setFound(null);
     engine?.closeFind();
   };
+  closeFindRef.current = closeFind;
+
+  // A page that is a picture with no text, once its text is read: the reader is told why nothing on it can be looked up, unless they closed that note
+  // in this file. Moving on to a page with text takes the note away, unless the reader asked for it with a double click or Alt+M.
+  const readUpTo = progress?.step === 'reading' ? progress.done : Number.POSITIVE_INFINITY;
+  const pageRead = pdf !== null && engine !== null && readUpTo >= page;
+  // Once every page is read, a scan of the whole file says so instead of naming one page.
+  const allRead = progress?.step !== 'reading';
+  useEffect(() => {
+    if (!pageRead) return;
+    // Only a page with no text is read for its pictures here: reading a page's drawing again costs, and a page with text needs it only when asked.
+    if (live.current.engine?.pageTextless(page - 1) !== true) {
+      setPictureNote((now) => (now !== null && !now.tried ? null : now));
+      return;
+    }
+    let current = true;
+    void learnPictures(page - 1).then((found) => {
+      if (!current) return;
+      if (found !== null && isPicturePage(found)) tellPicture('page', false);
+      else setPictureNote((now) => (now !== null && !now.tried ? null : now));
+    });
+    return () => { current = false; };
+  }, [pageRead, allRead, page, pdf, learnPictures, tellPicture]);
+  // A note about a picture that the reader asked for goes once they read on.
+  useEffect(() => {
+    if (pictureNote?.tried !== true) return;
+    const timer = setTimeout(() => setPictureNote(null), pictureNote.kind === 'image' ? UNDO_MS : UNDO_MS * 2);
+    return () => clearTimeout(timer);
+  }, [pictureNote]);
+  const closePicture = () => {
+    quietPictures.current = true;
+    setPictureNote(null);
+  };
   const onChapter = (chapter: Chapter) => {
     jump();
     if (chapter.dest !== null) engine?.goToDestination(chapter.dest);
@@ -1041,8 +1280,13 @@ function Viewer() {
     onRetry: error.retry === null ? null : () => show(error.retry!, error.actionsFor),
     actions: error.actions,
     onClose: () => setError(null),
-  } : saving === 'saving' ? { kind: 'progress', text: t('viewer.saving'), share: null }
+  } : removed !== null && pdf !== null ? { kind: 'undo', text: t('viewer.deleted'), onUndo: undoDelete, onClose: forgetRemoved }
+    : saving === 'saving' ? { kind: 'progress', text: t('viewer.saving'), share: null }
     : typeof saving === 'object' ? { kind: 'done', text: t('viewer.savedTo', { name: saving.saved }) }
+    : info !== null && pdf !== null ? { kind: 'info', icon: 'info', text: info, hint: null, onClose: null }
+    : pictureNote !== null && pdf !== null ? {
+      kind: 'info', icon: 'picture', text: t(`viewer.picture.${pictureNote.kind}`), hint: t(`viewer.picture.${pictureNote.kind}Hint`), onClose: closePicture,
+    }
     : progress === null || pdf === null ? null : progress.step === 'reading' && waiting ? {
     kind: 'warn', text: t('viewer.pageNotReady'), hint: t('viewer.pageNotReadyHint'), count: `${progress.done}/${progress.total}`,
   } : { kind: 'progress', text: progressText(t, progress), share: progressShare(progress), hint: progress.step === 'reading' ? t('viewer.readyPages') : undefined };
@@ -1055,9 +1299,9 @@ function Viewer() {
     return (
       <div className={`flex h-9 shrink-0 items-center gap-2 border-b border-hair bg-paper pr-1 pl-1.5 ${on ? 'text-ink shadow-[inset_0_3px_0_var(--yellow)]' : 'text-ink-muted'}`}
         {...(on ? { 'data-meng-pane-active': '' } : {})}>
-        <button type="button" onClick={() => activate(pane)} className="inline-flex h-7 min-w-0 items-center gap-2 rounded-lg px-2 text-[13px] font-extrabold tabular-nums outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring">
+        <button type="button" onClick={() => activate(pane)} className="inline-flex h-7 min-w-0 items-center gap-2 rounded-lg px-2 text-[13px] font-medium tabular-nums outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring">
           {t('viewer.paneOf', { page: number, total: pdf?.numPages ?? 0 })}
-          {chapter !== null && <small className="truncate text-xs font-semibold">{chapter}</small>}
+          {chapter !== null && <small className="truncate text-xs font-medium">{chapter}</small>}
         </button>
         <span className="flex-1" />
         {pane === 1 && (
@@ -1070,16 +1314,32 @@ function Viewer() {
   return (
     <main data-meng-viewer data-meng-pages={pdf?.numPages ?? 0} data-meng-fingerprint={engine?.ref()?.fingerprint ?? ''}
       className="isolate flex h-svh flex-col overflow-hidden bg-paper font-sans text-sm text-ink antialiased"
-      onDragOver={(event) => {
-        event.preventDefault();
+      onDragEnter={(event) => {
+        if (!hasFiles(event)) return;
+        drags.current++;
         setDragging(true);
       }}
-      onDragLeave={(event) => { if (event.currentTarget === event.target) setDragging(false); }}
-      onDrop={(event) => {
+      onDragOver={(event) => {
+        if (!hasFiles(event)) return;
         event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+      }}
+      onDragLeave={(event) => {
+        if (!hasFiles(event)) return;
+        drags.current = Math.max(0, drags.current - 1);
+        if (drags.current === 0) setDragging(false);
+      }}
+      onDrop={(event) => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        drags.current = 0;
         setDragging(false);
-        const items = [...event.dataTransfer.items].filter((item) => item.kind === 'file' && item.type === 'application/pdf');
-        file(items[0]?.getAsFile() ?? undefined, items[0]?.getAsFileSystemHandle?.() ?? null);
+        // A file with no type (dragged from some apps or out of a zip) counts by its name. Its handle must be asked for before the drop event ends.
+        const items = [...event.dataTransfer.items].filter((item) => item.kind === 'file');
+        const item = items.find((one) => { const picked = one.getAsFile(); return picked !== null && isPdf(picked); }) ?? items[0];
+        if (item === undefined) return;
+        const picked = item.getAsFile() ?? undefined;
+        file(picked, picked !== undefined && isPdf(picked) ? item.getAsFileSystemHandle?.() ?? null : null);
       }}>
       <input ref={picker} type="file" accept="application/pdf" className="sr-only" tabIndex={-1} data-meng-pdf-file onChange={(event) => file(event.target.files?.[0])} />
       <div className="flex min-h-0 flex-1">
@@ -1089,6 +1349,7 @@ function Viewer() {
         )}
         <div ref={reading} className="relative flex min-w-0 flex-1 flex-col" onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
           {toolbar !== null && <SelectionToolbar t={t} spot={toolbar.spot} onColor={(color) => highlight(color, false)} onNote={() => highlight('yellow', true)} />}
+          {cross !== null && toolbar === null && <SelectionHint t={t} spot={cross} />}
           {picked !== null && pickedNote !== undefined && (
             <SelectionToolbar t={t} spot={picked.spot} current={pickedNote.color}
               onColor={(color) => editNote(picked.id, { color })}
@@ -1098,7 +1359,7 @@ function Viewer() {
               }}
               onDelete={() => {
                 setPicked(null);
-                saveNotes(live.current.notes.filter((one) => one.id !== picked.id));
+                deleteNote(picked.id);
               }} />
           )}
           {editing !== null && editingNote !== undefined && (
@@ -1106,7 +1367,7 @@ function Viewer() {
               onChange={(patch) => editNote(editing.id, patch)}
               onDelete={() => {
                 setEditing(null);
-                saveNotes(live.current.notes.filter((one) => one.id !== editing.id));
+                deleteNote(editing.id);
               }}
               onClose={() => setEditing(null)} />
           )}
@@ -1134,6 +1395,7 @@ function Viewer() {
               </>
             )}
           </div>
+          {pdf !== null && dragging && <DropCover t={t} />}
           {locked !== null && <PasswordForm key={`${locked.name}:${String(locked.wrong)}`} t={t} name={locked.name} wrong={locked.wrong} onAnswer={locked.answer} />}
           {pdf === null && (loading
             ? <LoadScreen title={t(progress!.step === 'fetching' ? 'viewer.fetchingTitle' : progress!.step === 'linking' ? 'viewer.openingLink' : 'viewer.opening')} step={progress!.step}
@@ -1142,9 +1404,9 @@ function Viewer() {
           {notice !== null && pdf !== null && <StatusPill t={t} notice={notice} low={pdf !== null && !dockOpen} step={progress?.step} />}
           {pdf !== null && engine !== null && (
             <Dock t={t} open={dockOpen} engine={engine} pages={pdf.numPages} page={page} chapter={here?.title ?? null} scale={scale} sidebar={sidebar} split={split}
-              finding={finding} found={found} menu={menu} title={title} ways={ways} save={{ state: saveState, inPlace, signed, onSave: () => { void saveToFile(); } }}
+              finding={finding} findFocus={findFocus} found={found} menu={menu} title={title} ways={ways} save={{ state: saveState, inPlace, signed, onSave: () => { void saveToFile(); } }}
               onReport={() => { setMenu(null); void reportFromPdf(null); }}
-              onSidebar={() => { jump(); setSidebar(!sidebar); }} onPage={goTo} onFind={() => setFinding(true)} onCloseFind={closeFind}
+              onSidebar={() => { jump(); setSidebar(!sidebar); }} onPage={goTo} onFind={() => { setFinding(true); setFindFocus((count) => count + 1); }} onCloseFind={closeFind}
               onMenu={(next) => {
                 if (next === null) reveal(DOCK.peekKey);
                 setMenu(next);

@@ -14,12 +14,19 @@ export const tooSmall = (size: { width: number; height: number }): boolean => si
 const rectsOf = (anchor: Anchor): GuestRect[] =>
   Array.from(anchor.getClientRects(), (rect) => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height })).filter((rect) => rect.width > 0 || rect.height > 0);
 
+/** The origin of the page around this frame, the only one the token is posted to, so a parent that went to another site meanwhile never sees it. A parent
+ *  with an opaque origin (a sandboxed page) cannot be named: the frame then keeps its card. */
+export const parentOrigin = (ancestors: ArrayLike<string> | undefined): string | null => {
+  const origin = ancestors?.[0];
+  return origin === undefined || origin === 'null' || origin === '' ? null : origin;
+};
+
 /**
  * The card of a small frame, shown by the top frame. Every call goes there through the background; the frame also posts a one-time token to its parent
  * window, by which the top frame finds the `<iframe>` element to place the card next to (a content script cannot learn its frame's element otherwise).
  * When the top frame cannot show it, the frame opens its own card and replays the calls made so far.
  */
-export function guestCard(relay: (message: FrameMessage) => Promise<unknown>, own: Card): Card & { closed(): void } {
+export function guestCard(relay: (message: FrameMessage) => Promise<unknown>, own: Card): Card & { closed(): void; discards(count: number): void } {
   let open = false;
   let fallen = false;
   let replay: Array<(card: Card) => void> = [];
@@ -46,8 +53,15 @@ export function guestCard(relay: (message: FrameMessage) => Promise<unknown>, ow
       fallen = false;
       anchor = at;
       replay = [(card) => card.open(at, model)];
+      const parent = parentOrigin(location.ancestorOrigins);
+      if (parent === null) {
+        fallen = true;
+        for (const run of replay) run(own);
+        replay = [];
+        return;
+      }
       const token = crypto.randomUUID();
-      window.parent.postMessage({ mengCard: token }, '*');
+      window.parent.postMessage({ mengCard: token }, parent);
       void relay({ kind: 'card', call: { op: 'open', rects: rectsOf(at), model, token } }).then((shown) => {
         if (shown === true || !open) return;
         fallen = true;
@@ -58,6 +72,8 @@ export function guestCard(relay: (message: FrameMessage) => Promise<unknown>, ow
     apply: (event: ClientLookupEvent) => call({ op: 'apply', event }, (card) => card.apply(event)),
     fail: (error: MengError) => call({ op: 'fail', error }, (card) => card.fail(error)),
     signIn: (state: PopupSignIn) => call({ op: 'sign_in', state }, (card) => card.signIn(state)),
+    /** How many lookups the card's "Bỏ" erases: the top frame cannot count them in this frame's marks. The frame's own card asks the frame itself. */
+    discards: (count: number) => call({ op: 'discards', count }, () => {}),
     close() {
       if (!open) return;
       open = false;
@@ -121,7 +137,7 @@ const TOKEN_MS = 500;
  * `popup` is a second card of the top frame's own, so the top frame's lookups keep theirs.
  */
 export function guestHost(popup: Popup, elementFor: (token: string) => Promise<FrameElement | null>, send: (frame: number, event: GuestEvent) => void) {
-  let guest: { frame: number; element: Element; rects: GuestRect[] } | null = null;
+  let guest: { frame: number; element: Element; rects: GuestRect[]; discards: number } | null = null;
   const anchorOf = (element: Element): Anchor => {
     const rects = (): DOMRect[] => {
       const box = element.getBoundingClientRect();
@@ -156,7 +172,7 @@ export function guestHost(popup: Popup, elementFor: (token: string) => Promise<F
         const element = await elementFor(call.token);
         if (element === null) return false;
         if (guest !== null && guest.frame !== from) close(true);
-        guest = { frame: from, element, rects: call.rects };
+        guest = { frame: from, element, rects: call.rects, discards: 1 };
         popup.open(anchorOf(element), call.model as PopupModel);
         return true;
       }
@@ -167,6 +183,7 @@ export function guestHost(popup: Popup, elementFor: (token: string) => Promise<F
       } else if (call.op === 'apply') popup.apply(call.event as ClientLookupEvent);
       else if (call.op === 'fail') popup.fail(call.error as MengError);
       else if (call.op === 'sign_in') popup.signIn(call.state as PopupSignIn);
+      else if (call.op === 'discards') guest.discards = call.count;
       else close(false);
       return true;
     },
@@ -175,8 +192,10 @@ export function guestHost(popup: Popup, elementFor: (token: string) => Promise<F
       if (guest !== null) send(guest.frame, { op: 'action', action });
     },
     frame: (): number | null => guest?.frame ?? null,
+    /** How many lookups the guest card's "Bỏ" erases, as its frame last counted them. */
+    discards: (): number => guest?.discards ?? 1,
     setPrefs: (locale: Parameters<Popup['setPrefs']>[0], pinned: Parameters<Popup['setPrefs']>[1]): void => popup.setPrefs(locale, pinned, 0),
-    contains: (target: EventTarget | null): boolean => popup.contains(target),
+    contains: (target: EventTarget | Event | null): boolean => popup.contains(target),
     /** A click elsewhere on the top page, Escape, or a card opening in another frame. */
     close: (): void => close(true),
   };

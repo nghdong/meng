@@ -6,12 +6,12 @@ import { openIdbStore } from '@meng/store-idb';
 import { translator } from '@meng/ui/i18n';
 import type { ExtensionPrefs } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
-import { KEYS, appendErrorLog, askNewsView, changeNews, readNews, countMTip, extensionPrefsOf, forgetOcrLayers, pruneOcrPages, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
+import { KEYS, appendErrorLog, clearKeyRefused, askNewsView, changeNews, readNews, countMTip, countOcrTip, markKeyRefused, extensionPrefsOf, forgetOcrLayers, pruneOcrPages, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
 import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
 import { createOcr } from './ocr.ts';
-import { openQuick } from './quick.ts';
+import { openQuick, watchQuick } from './quick.ts';
 import { afterInstall } from '../news.ts';
 import { paintDot } from './dot.ts';
 
@@ -48,6 +48,9 @@ const hub = createHub(meng, {
   },
   savePin: (pinned) => writeExtensionPrefs({ pinned }),
   countMTip,
+  countOcrTip,
+  keyRefused: markKeyRefused,
+  keyAnswered: clearKeyRefused,
   saveVideo: writeVideoPrefs,
   update: () => {
     void chrome.runtime.requestUpdateCheck().then(({ status }) => {
@@ -118,6 +121,7 @@ chrome.commands.onCommand.addListener((command) => {
   void openQuick().catch(() => {});
   hub.used('quick');
 });
+watchQuick();
 /** Chrome forgets an icon set at run time when it restarts, so the worker paints the dot again each time it starts. */
 void readNews().then(({ dot }) => { if (dot) return paintDot(true); }).catch(() => {});
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});

@@ -81,11 +81,15 @@ export const OCR_FILES = [
   { source: resolveIn('@tesseract.js-data/eng', '4.0.0_best_int/eng.traineddata.gz'), path: 'ocr/eng.traineddata.gz' },
 ];
 /** The reader's files fetch nothing from a CDN, and build no code from a string: the worker's two fallbacks that would (for an old engine with no `globalThis`)
- *  read `globalThis` instead, so no store scanner sees `Function` built from text next to the CSP's `'wasm-unsafe-eval'`. */
+ *  read `globalThis` instead, so no store scanner sees `Function` built from text next to the CSP's `'wasm-unsafe-eval'`.
+ *  Tesseract and Leptonica write their notes ("Estimating resolution as 120", "boxClipToRectangle: box outside rectangle") to stderr, which the WebAssembly
+ *  core sends to `console.error`, and Chrome lists every one under the extension's Errors. The core's stderr goes to `console.debug`: a real failure still
+ *  rejects the read. */
 export const localOcr = (text: string): string => text
   .replaceAll('https://cdn.jsdelivr.net/npm/', '/ocr/')
   .replaceAll('Function("r","regeneratorRuntime = r")(i)', 'void (globalThis.regeneratorRuntime = i)')
-  .replaceAll('new Function("return this")()', 'globalThis');
+  .replaceAll('new Function("return this")()', 'globalThis')
+  .replaceAll('console.error.bind(console)', 'console.debug.bind(console)');
 
 export const PDF_WORKER = { source: fileURLToPath(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), path: 'pdf.worker.min.mjs' };
 
@@ -127,8 +131,11 @@ export interface Settings { out: string; define: Record<string, string> }
  *  not kept fails the build (`refuseDroppedMessages`): add it here. */
 export const CONTENT_MESSAGES = ['popup.', 'error.', 'failure.', 'provider.', 'action.', 'signIn.again', 'signIn.failedTitle', 'signIn.offlineTitle', 'signIn.refusedTitle',
   'news.newLabel', 'news.see', 'news.tryShort', 'news.later', 'news.image.hint', 'news.youtube.hint', 'news.quick.hint', 'news.image.tip', 'news.youtube.tip', 'news.quick.tip', 'news.pdf.tip'];
-/** The messages `youtube.js` ships: Meng's subtitles on a video, which no other page shows. */
-export const VIDEO_MESSAGES = ['video.'];
+/** The messages `youtube.js` ships: Meng's subtitles on a video, which no other page shows. Single keys, not the `video.` group, since the settings panel's
+ *  share of that group rides in `video-panel.js`. */
+export const VIDEO_MESSAGES = ['video.button', 'video.notice.', 'video.tip.failed', 'video.preparing', 'video.failed', 'video.previous', 'video.replay', 'video.next', 'video.grip'];
+/** The messages `video-panel.js` ships: the settings panel on a video, loaded on the first press of its M button. */
+export const VIDEO_PANEL_MESSAGES = ['video.', 'videoPanel.'];
 export const keeps = (keep: readonly string[], key: string): boolean => keep.some((one) => (one.endsWith('.') ? key.startsWith(one) : key === one));
 
 const I18N = fileURLToPath(new URL('../../packages/ui/src/i18n.ts', import.meta.url));
@@ -159,7 +166,7 @@ export function droppedMessagesIn(js: string, keep: readonly string[]): string[]
 }
 export function refuseDroppedMessages(js: string, keep: readonly string[], file = 'content.js'): void {
   const found = droppedMessagesIn(js, keep);
-  const list = keep === VIDEO_MESSAGES ? 'VIDEO_MESSAGES' : 'CONTENT_MESSAGES';
+  const list = keep === VIDEO_MESSAGES ? 'VIDEO_MESSAGES' : keep === VIDEO_PANEL_MESSAGES ? 'VIDEO_PANEL_MESSAGES' : 'CONTENT_MESSAGES';
   if (found.length > 0) throw new Error(`${file} uses messages it does not ship: ${found.join(', ')}. Add them to ${list} in apps/extension/release.ts`);
 }
 

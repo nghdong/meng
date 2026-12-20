@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { LookupId, PageRef } from '@meng/domain';
 import type { FrameMessage, LocalView } from '../src/content/frames.ts';
 import { mergeStates, topFrames } from '../src/content/frames.ts';
-import { tooSmall } from '../src/content/guest.ts';
+import { parentOrigin, tooSmall } from '../src/content/guest.ts';
 import type { PageState } from '../src/protocol.ts';
 
 const PAGE: PageRef = { kind: 'web', url: 'https://lms.example.edu/course/7', title: 'Week 7' };
@@ -76,4 +76,11 @@ test('a frame too small for the card hands it to the top frame', () => {
   assert.equal(tooSmall({ width: 300, height: 600 }), true);
   assert.equal(tooSmall({ width: 820, height: 80 }), true);
   assert.equal(tooSmall({ width: 820, height: 400 }), false);
+});
+
+test('a small frame posts its card token to its parent origin only, and keeps its card under a parent it cannot name', () => {
+  assert.equal(parentOrigin(['https://news.example.com', 'https://news.example.com']), 'https://news.example.com');
+  assert.equal(parentOrigin(['null']), null);
+  assert.equal(parentOrigin([]), null);
+  assert.equal(parentOrigin(undefined), null);
 });

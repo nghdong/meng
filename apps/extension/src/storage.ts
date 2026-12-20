@@ -10,17 +10,20 @@ import { viewKey, viewOf } from './pages/pdf/view.ts';
 import type { LookupId, PageKey } from '@meng/domain';
 import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening, VideoPrefs } from './protocol.ts';
 import { DEFAULT_VIDEO_PREFS, videoPrefsOf } from './protocol.ts';
+import type { Bounds } from './background/quick.ts';
 import type { NewsState } from './news.ts';
 import { newsOf } from './news.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', news: 'news', newsView: 'newsView' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', quickPlaces: 'quickPlaces', news: 'news', newsView: 'newsView' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
 export const PDF_HINTS = 3;
-export const DEFAULT_EXTENSION_PREFS: ExtensionPrefs = { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: M_TIPS, pdfHintsLeft: PDF_HINTS, video: DEFAULT_VIDEO_PREFS };
+/** The chim Lạc tells how to pick the words of an image during the first reads only: the page is the reader's (Đông, 18/12/2026). */
+export const OCR_TIPS = 3;
+export const DEFAULT_EXTENSION_PREFS: ExtensionPrefs = { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: M_TIPS, pdfHintsLeft: PDF_HINTS, ocrTipsLeft: OCR_TIPS, video: DEFAULT_VIDEO_PREFS };
 const POPUP_TABS: readonly unknown[] = ['explanation', 'translation', 'dictionary'] satisfies PopupTab[];
 export const defaultDevicePrefs = (): DevicePrefs => ({ backendUrl: __MENG_BACKEND__, byok: [], aiForWords: true, reportUsage: true });
 export const NO_SECRETS: DeviceSecrets = { origin: '', grant: null, guestToken: null };
@@ -31,7 +34,7 @@ export const extensionPrefsOf = (stored: Partial<ExtensionPrefs> | undefined): E
   const merged = { ...DEFAULT_EXTENSION_PREFS, ...stored };
   const pinned = merged.pinned === null || POPUP_TABS.includes(merged.pinned) ? merged.pinned : DEFAULT_EXTENSION_PREFS.pinned;
   const countOf = (value: number, most: number): number => (Number.isInteger(value) ? Math.min(Math.max(value, 0), most) : most);
-  return { snapToWord: merged.snapToWord, locale: localeOf(merged.locale), pinned, mTipsLeft: countOf(merged.mTipsLeft, M_TIPS), pdfHintsLeft: countOf(merged.pdfHintsLeft, PDF_HINTS), video: videoPrefsOf(merged.video) };
+  return { snapToWord: merged.snapToWord, locale: localeOf(merged.locale), pinned, mTipsLeft: countOf(merged.mTipsLeft, M_TIPS), pdfHintsLeft: countOf(merged.pdfHintsLeft, PDF_HINTS), ocrTipsLeft: countOf(merged.ocrTipsLeft, OCR_TIPS), video: videoPrefsOf(merged.video) };
 };
 export const readExtensionPrefs = async (): Promise<ExtensionPrefs> => extensionPrefsOf(await read<Partial<ExtensionPrefs>>(KEYS.extension));
 export const writeExtensionPrefs = async (patch: Partial<ExtensionPrefs>): Promise<void> => {
@@ -44,12 +47,29 @@ export const countMTip = async (): Promise<void> => {
   const { mTipsLeft } = await readExtensionPrefs();
   if (mTipsLeft > 0) await writeExtensionPrefs({ mTipsLeft: mTipsLeft - 1 });
 };
-/** Before Gemini, `byok` held one provider or null. Read that as a list of zero or one. */
+export const countOcrTip = async (): Promise<void> => {
+  const { ocrTipsLeft } = await readExtensionPrefs();
+  if (ocrTipsLeft > 0) await writeExtensionPrefs({ ocrTipsLeft: ocrTipsLeft - 1 });
+};
+/** The most keys a person can hold, of any providers, tried in their order. */
+export const BYOK_MAX = 5;
+/**
+ * Before Gemini, `byok` held one provider or null: read that as a list of zero or one. Before several keys per provider, a choice had no
+ * `id`: its key is saved under its provider's name, so that name is its id. Repeated ids and entries past `BYOK_MAX` are dropped.
+ */
 export const byokOf = (stored: unknown): ByokChoice[] => {
   if (stored === null || stored === undefined) return [];
   const list = Array.isArray(stored) ? stored as unknown[] : [stored];
-  return list.flatMap((one) => (typeof one === 'object' && one !== null && typeof (one as ByokChoice).provider === 'string'
-    ? [{ provider: (one as ByokChoice).provider, model: typeof (one as ByokChoice).model === 'string' ? (one as ByokChoice).model : null }] : []));
+  const seen = new Set<string>();
+  return list.flatMap((one): ByokChoice[] => {
+    if (typeof one !== 'object' || one === null) return [];
+    const { id, provider, model } = one as Partial<Record<keyof ByokChoice, unknown>>;
+    if (typeof provider !== 'string') return [];
+    const key = typeof id === 'string' && id !== '' ? id : provider;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ id: key, provider: provider as ProviderId, model: typeof model === 'string' ? model : null }];
+  }).slice(0, BYOK_MAX);
 };
 export const readDevicePrefs = async (): Promise<DevicePrefs> => {
   const stored = await read<Partial<DevicePrefs>>(KEYS.device);
@@ -58,15 +78,29 @@ export const readDevicePrefs = async (): Promise<DevicePrefs> => {
 export const writeDevicePrefs = async (patch: Partial<DevicePrefs>): Promise<void> => {
   await chrome.storage.local.set({ [KEYS.device]: { ...(await readDevicePrefs()), ...patch } });
 };
-/** One key per provider. The key saved before Gemini, under `byokKey`, is the Anthropic key. */
-export const readByokKeys = async (): Promise<Partial<Record<ProviderId, string>>> => {
+/** The saved keys by the `id` of their `ByokChoice`. The key saved before Gemini, under `byokKey`, is the Anthropic key, whose id is `anthropic`. */
+export const readByokKeys = async (): Promise<Partial<Record<string, string>>> => {
   const legacy = await read<string>(KEYS.byok);
-  return { ...(legacy === undefined ? {} : { anthropic: legacy }), ...(await read<Partial<Record<ProviderId, string>>>(KEYS.byokKeys)) };
+  return { ...(legacy === undefined ? {} : { anthropic: legacy }), ...(await read<Partial<Record<string, string>>>(KEYS.byokKeys)) };
 };
-export const readByokKey = async (provider: ProviderId): Promise<string | null> => (await readByokKeys())[provider] ?? null;
-export const writeByokKeys = async (keys: Partial<Record<ProviderId, string>>): Promise<void> => {
+export const readByokKey = async (id: string): Promise<string | null> => (await readByokKeys())[id] ?? null;
+export const writeByokKeys = async (keys: Partial<Record<string, string>>): Promise<void> => {
   await chrome.storage.local.set({ [KEYS.byokKeys]: keys });
   await chrome.storage.local.remove(KEYS.byok);
+};
+/** The ids of the saved keys a provider refused during a lookup. A key leaves the list once it answers a lookup, or is saved again or removed.
+ *  The check of the options page does not clear it: a key can pass that check and still be refused on a lookup. */
+export const readRefusedKeys = async (): Promise<string[]> => {
+  const held = await read<unknown>(KEYS.byokRefused);
+  return Array.isArray(held) ? held.filter((one): one is string => typeof one === 'string') : [];
+};
+export const markKeyRefused = async (id: string): Promise<void> => {
+  const held = await readRefusedKeys();
+  if (!held.includes(id)) await chrome.storage.local.set({ [KEYS.byokRefused]: [...held, id] });
+};
+export const clearKeyRefused = async (id: string): Promise<void> => {
+  const held = await readRefusedKeys();
+  if (held.includes(id)) await chrome.storage.local.set({ [KEYS.byokRefused]: held.filter((one) => one !== id) });
 };
 export const readConfig = async (): Promise<RemoteConfig | null> => (await read<RemoteConfig>(KEYS.config)) ?? null;
 export const readSecrets = async (): Promise<DeviceSecrets> => ({ ...NO_SECRETS, ...(await read<Partial<DeviceSecrets>>(KEYS.secrets)) });
@@ -202,6 +236,27 @@ export const forgetOcrLayers = (): Promise<void> => ocrQueue(async () => {
   await chrome.storage.local.remove([KEYS.ocrPages, ...Object.keys(all).filter((key) => key.startsWith('ocr:'))]);
 });
 
+/** Where the reader left the quick lookup window, by screen layout (`layoutKey`): kept on this device only, never synced nor exported. */
+export type QuickPlaces = Record<string, Bounds>;
+/** The most screen layouts remembered: a laptop taken to a few desks. The oldest goes first. */
+export const QUICK_LAYOUTS = 8;
+const whole = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value);
+export const quickPlacesOf = (stored: unknown): QuickPlaces => {
+  if (typeof stored !== 'object' || stored === null) return {};
+  const places: QuickPlaces = {};
+  for (const [key, value] of Object.entries(stored).slice(-QUICK_LAYOUTS)) {
+    const { left, top, width, height } = (typeof value === 'object' && value !== null ? value : {}) as Partial<Record<keyof Bounds, unknown>>;
+    if (whole(left) && whole(top) && whole(width) && whole(height) && width > 0 && height > 0) places[key] = { left, top, width, height };
+  }
+  return places;
+};
+export const readQuickPlaces = async (): Promise<QuickPlaces> => quickPlacesOf(await read<unknown>(KEYS.quickPlaces));
+/** The place of one layout goes last, so the layouts used least recently are the ones dropped past `QUICK_LAYOUTS`. */
+export const writeQuickPlace = async (layout: string, bounds: Bounds): Promise<void> => {
+  const { [layout]: _old, ...others } = await readQuickPlaces();
+  await chrome.storage.local.set({ [KEYS.quickPlaces]: quickPlacesOf({ ...others, [layout]: bounds }) });
+};
+export const forgetQuickPlaces = (): Promise<void> => chrome.storage.local.remove(KEYS.quickPlaces);
 /** What Meng told the reader is new (`news.ts`). Only the background writes it, one change at a time, so a hint counted in one tab is not lost to another. */
 export const readNews = async (): Promise<NewsState> => newsOf(await read<unknown>(KEYS.news));
 let newsWriting: Promise<unknown> = Promise.resolve();

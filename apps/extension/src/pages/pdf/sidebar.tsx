@@ -45,7 +45,7 @@ function Thumbnail({ pdf, number, ratio, current, colors, onPick, t }: {
   }, [current]);
   return (
     <button ref={box} type="button" onClick={() => onPick(number)} aria-current={current ? 'page' : undefined} aria-label={t('viewer.pageOf', { page: number })}
-      className="group flex flex-col items-center gap-1.5 rounded-lg p-0.5 text-xs font-bold text-ink-muted tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring" data-meng-thumb={number}>
+      className="group flex flex-col items-center gap-1.5 rounded-lg p-0.5 text-xs font-medium text-ink-muted tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring" data-meng-thumb={number}>
       <span className="relative block">
         <canvas ref={canvas} className={`block bg-white ring-1 ring-hair ${current ? 'outline-3 outline-yellow' : 'group-hover:ring-ink-muted'}`}
           style={{ width: THUMB_WIDTH, height: THUMB_WIDTH * ratio }} />
@@ -67,9 +67,9 @@ function Contents({ chapters, here, onPick }: { chapters: readonly Chapter[]; he
         const current = chapter === here;
         return (
           <button key={index} type="button" onClick={() => onPick(chapter)} aria-current={current ? 'true' : undefined} style={{ paddingLeft: 10 + Math.min(chapter.depth, 4) * 16 }}
-            className={`flex min-h-9 w-full items-baseline gap-2 rounded-lg py-2 pr-2.5 text-left text-sm outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring ${chapter.depth === 0 ? 'font-extrabold text-ink' : 'font-medium text-ink-soft'} ${current ? 'bg-cream shadow-[inset_3px_0_0_var(--yellow)] hover:bg-cream' : ''}`}>
+            className={`flex min-h-9 w-full items-baseline gap-2 rounded-lg py-2 pr-2.5 text-left text-sm outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring ${chapter.depth === 0 ? 'font-medium text-ink' : 'text-ink-soft'} ${current ? 'bg-cream shadow-[inset_3px_0_0_var(--yellow)] hover:bg-cream' : ''}`}>
             <span className="min-w-0 flex-1">{chapter.title}</span>
-            {chapter.page !== null && <span className={`shrink-0 text-xs font-bold tabular-nums ${current ? 'text-ink' : 'text-ink-muted'}`}>{chapter.page}</span>}
+            {chapter.page !== null && <span className={`shrink-0 text-xs font-medium tabular-nums ${current ? 'text-ink' : 'text-ink-muted'}`}>{chapter.page}</span>}
           </button>
         );
       })}

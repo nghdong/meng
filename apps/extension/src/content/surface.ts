@@ -155,6 +155,45 @@ export const MENU = '[role="menu"], [role="menubar"], [role="menuitem"], [role="
 export const DIALOG = 'dialog, [role="dialog"], [role="alertdialog"]';
 /** Longer than this, a "button" is a card that holds text to read, as some feeds wrap whole posts in one. */
 const CONTROL_LABEL = 80;
+/** The page's own open shadow root that holds `node` (a web component, the code editor of MDN's "Try it"), or null. Meng's own roots are closed. */
+export const pageShadowOf = (node: Node): ShadowRoot | null => {
+  const root = node.getRootNode();
+  return root instanceof ShadowRoot && root.mode === 'open' && root.host.isConnected ? root : null;
+};
+/** How deep `selectedRange` follows shadow roots inside shadow roots. */
+const SHADOW_DEPTH = 16;
+type Boundary = Pick<AbstractRange, 'startContainer' | 'startOffset' | 'endContainer' | 'endOffset' | 'collapsed'>;
+/** The range of the selection, followed into the page's open shadow roots. For a selection made inside one, `getRangeAt` answers a collapsed range at its
+ *  host, and `getComposedRanges` (Chrome 137) answers the host again for a selection deeper than the roots it is given: each answer names the next root to
+ *  give. On an older Chrome such a selection stays unread, as it was before. A closed shadow root stops the walk. */
+export function selectedRange(selection: Selection | null, make: () => Range = () => document.createRange()): Range | null {
+  if (selection === null || selection.rangeCount === 0) return null;
+  if (!selection.isCollapsed) return selection.getRangeAt(0);
+  if (typeof selection.getComposedRanges !== 'function') return null;
+  const roots: ShadowRoot[] = [];
+  let at: Boundary = selection.getRangeAt(0);
+  for (let depth = 0; depth < SHADOW_DEPTH; depth++) {
+    const host = at.startContainer.childNodes[at.startOffset];
+    const root = host instanceof Element ? host.shadowRoot : null;
+    if (root === null || roots.includes(root)) return null;
+    roots.push(root);
+    const found = selection.getComposedRanges({ shadowRoots: roots })[0];
+    if (found === undefined || found.collapsed) return null;
+    const inner = found.startContainer.childNodes[found.startOffset];
+    const justHost = inner instanceof Element && inner.shadowRoot !== null && found.endContainer === found.startContainer && found.endOffset === found.startOffset + 1;
+    if (!justHost) {
+      const range = make();
+      range.setStart(found.startContainer, found.startOffset);
+      range.setEnd(found.endContainer, found.endOffset);
+      return range;
+    }
+    at = found;
+  }
+  return null;
+}
+/** Whether a selection that starts on `line`, inside a dialog when `inDialog`, is taken for the dialog's title, a label or a button, and not looked up. Text the
+ *  user writes is never a label: the body of a mail composed in Gmail sits in a dialog, and its lines are short. */
+export const dialogLabel = (inDialog: boolean, editable: boolean, line: string): boolean => inDialog && !editable && labelLike(line);
 const elementOf = (range: Pick<Range, 'commonAncestorContainer'>): Element | null => {
   const node = range.commonAncestorContainer;
   return node.nodeType === 1 ? node as Element : node.parentElement;
@@ -272,7 +311,9 @@ export function textSurface(
     captureSelection(range) {
       const field = document.activeElement;
       if (field instanceof HTMLInputElement && field.type === 'password') return null;
-      const all = index();
+      // A selection in an open shadow root of the page is read in that root, which the page's index does not walk into.
+      const shadowRoot = pageShadowOf(range.commonAncestorContainer);
+      const all = shadowRoot === null ? index() : indexText(shadowRoot);
       const start = offsetOf(all, range.startContainer, range.startOffset);
       const end = offsetOf(all, range.endContainer, range.endOffset);
       if (start === null || end === null || end <= start) return null;
@@ -285,7 +326,8 @@ export function textSurface(
       // line's block, and its word then got the sentence of the line above.
       const first = nodeAt(all, from, false);
       if (first === null || hiddenAt(first[0]) || first[0].parentElement?.closest(MENU) != null || floatingControlAt(first[0])) return null;
-      if (first[0].parentElement?.closest(DIALOG) != null && labelLike(lineAround(all.text, from))) return null;
+      const parent = first[0].parentElement;
+      if (dialogLabel(parent?.closest(DIALOG) != null, parent?.isContentEditable === true, lineAround(all.text, from))) return null;
       let block: Element | null = first[0].parentElement;
       while (block !== null && !BLOCK.test(block.tagName.toUpperCase())) block = block.parentElement;
       const blockIndex = block === null ? null : indexText(block);
@@ -478,6 +520,23 @@ const edgeMatch = (text: string, from: number, step: 1 | -1, folded: string): nu
  * sentence are near them. A candidate below `QUOTE_THRESHOLD` is never returned.
  */
 export function findQuote(text: string, spot: Spot): [number, number] | null {
+  return placeQuote(text, spot).at;
+}
+/** The words of a text, for `formsMayPlace`. */
+export const wordSet = (text: string): Set<string> => new Set(wordsOf(text));
+/** Whether another form of the lemma could still place a lookup on a text whose words are `words`. A form's candidate scores at most `FORM_PENALTY` times
+ *  0.6 for its prefix and suffix plus 0.4 for the share of the sentence's words near it, and no more of them can be near it than are in the whole text: with
+ *  too few of them anywhere, no candidate reaches `QUOTE_THRESHOLD`, as in a frame that holds none of the page's sentences. */
+export function formsMayPlace(words: ReadonlySet<string>, sentence: string): boolean {
+  if (sentence.trim() === '') return true;
+  const wanted = wordsOf(sentence);
+  if (wanted.length === 0) return true;
+  const share = wanted.filter((word) => words.has(word)).length / wanted.length;
+  return FORM_PENALTY * (0.6 + 0.4 * share) >= QUOTE_THRESHOLD;
+}
+/** `findQuote`, and whether the place is the saved quote with its saved prefix and suffix around it. Such a place is found before any other form of the lemma
+ *  is tried, so the forms change nothing for it: a mark read without forms needs them only when `exact` is false. */
+export function placeQuote(text: string, spot: Spot): { at: [number, number] | null; exact: boolean } {
   const { anchor, sentence } = spot;
   const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
     { quote: anchor.exact, open: [LETTER_AT_EDGE.test(anchor.prefix.slice(-1)), LETTER_AT_EDGE.test(anchor.suffix.slice(0, 1))], weight: 1 },
@@ -497,11 +556,11 @@ export function findQuote(text: string, spot: Spot): [number, number] | null {
       sides ??= { prefix: fold(anchor.prefix).trimStart(), suffix: fold(anchor.suffix).trimEnd() };
       const { prefix, suffix } = sides;
       const edge = edgeMatch(text, start, -1, prefix) + edgeMatch(text, end, 1, suffix);
-      if (weight === 1 && edge === prefix.length + suffix.length && (edge > 0 || sentence.trim() === '')) return [start, end];
+      if (weight === 1 && edge === prefix.length + suffix.length && (edge > 0 || sentence.trim() === '')) return { at: [start, end], exact: true };
       candidates.push({ start, end, weight, edge });
     }
   }
-  if (sides === null) return null;
+  if (sides === null) return { at: null, exact: false };
   const { prefix, suffix } = sides;
   candidates.sort((a, b) => b.edge * b.weight - a.edge * a.weight || a.start - b.start);
   let best: [number, number] | null = null;
@@ -526,5 +585,5 @@ export function findQuote(text: string, spot: Spot): [number, number] | null {
       bestScore = score;
     }
   }
-  return best;
+  return { at: best, exact: false };
 }

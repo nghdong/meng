@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PAGE_STYLE } from '@meng/ui/themes';
+import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { MarkView } from '@meng/client';
 import { translator } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi } from '../src/content/popup.ts';
 import { EXTENSION_RELOADED } from '../src/protocol.ts';
-import { bubbleSpot, cardSpot, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf } from '../src/content/popup.ts';
+import { bubbleSpot, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf, wordLookupCount } from '../src/content/popup.ts';
 
 const GENERIC = new Set(['system-ui', 'sans-serif', 'ui-serif', 'serif']);
 
@@ -18,6 +18,21 @@ test('the popup and the M button drawn on a page use only generic font families'
   const families = familiesOf(popupCss(PAGE_STYLE));
   assert.ok(families.length >= 3, 'the card, the buttons and the M button each set a font');
   assert.deepEqual(families.filter((family) => !GENERIC.has(family)), [], 'a named family, which a page\'s @font-face can redefine');
+});
+
+test('on a dark page the card is a neutral dark sheet with the same red M, red button and red line under the open tab', () => {
+  const day = popupCss(PAGE_STYLE);
+  const night = popupCss(NIGHT_STYLE);
+  assert.deepEqual(familiesOf(night).filter((family) => !GENERIC.has(family)), []);
+  assert.match(night, /\.card \{[^}]*color: #f1f1f3; background: #232427; border: 1px solid #3d3e45/);
+  assert.match(night, /\.btn\.primary \{ background: #c62a1a; color: #ffffff/);
+  assert.match(night, /\.mv \{[^}]*background: #c62a1a/, 'the M is the same red dot on every page');
+  assert.match(night, /\.link \{ color: #ff9482/, 'red as text turns light, as a red-deep link would sink into the dark sheet');
+  assert.match(day, /\.link \{ color: #c62a1a/);
+  for (const css of [night, popupCss(VIDEO_STYLE)]) {
+    assert.doesNotMatch(css, /rgba\(255, 255, 255, \.(?:96|55)\)/, 'no white sheet left on a dark card: the hint under the M and the hover of a button on a notice');
+    assert.doesNotMatch(css, /#141416|#4a4a52|#6b6b73/, 'no day ink on a dark card');
+  }
 });
 
 test('the popup is the calm Meng 2 frame in neutral greys: a 1px hairline, a soft shadow, the red-deep primary and the AI wait sparkle', () => {
@@ -137,6 +152,22 @@ test('the popup of a word in a box to keep clear opens over the box, and under i
   assert.deepEqual(high, { left: 284, top: 168, bottom: null, maxHeight: 420 }, 'under the whole box, not under the word');
 });
 
+test('the card of a word beside a reading frame keeps out of the framed image, and covers it only when no place is free', () => {
+  // Wikipedia, 20th century: the word ends a line just left of an image floated right, which Meng read (Đông's hand test of 0.4.0).
+  const word = rectAt(575, 180, 105, 20);
+  const frame = { left: 684, top: 160, right: 1104, bottom: 280 };
+  assert.deepEqual(cardSpot(word, 320, VIEW, null, []), { left: 559, top: 208, bottom: null, maxHeight: 420 }, 'with no frame, under the word as ever');
+  assert.deepEqual(cardSpot(word, 320, VIEW, null, [frame]), { left: 356, top: 208, bottom: null, maxHeight: 420 }, 'slid left off the frame, still under the word');
+  const wide = { left: 150, top: 545, right: 1050, bottom: 795 };
+  const low = rectAt(575, 520, 105, 20);
+  assert.deepEqual(cardSpot(low, 320, VIEW, null, [wide]), { left: 559, top: null, bottom: VIEW.height - 520 + 8, maxHeight: 420 },
+    'an image as wide as the text column under the word: the card opens over the word');
+  const near = rectAt(575, 100, 105, 20);
+  assert.deepEqual(cardSpot(near, 320, VIEW, null, [{ ...wide, top: 125 }]), { left: 559, top: 128, bottom: null, maxHeight: 420 },
+    'no room over the word either: the card opens where it would have and covers the frame whole');
+  assert.deepEqual(cardSpot(word, 320, VIEW, null, [{ left: 0, top: 0, right: 0, bottom: 0 }]), cardSpot(word, 320, VIEW), 'a box it does not meet changes nothing');
+});
+
 const t = translator('vi');
 const ENTRY = {
   wordKey: 'relentless' as never, sources: [], translation: 'không ngừng', phonetic: '/rɪˈlent.ləs/', fetchedAt: 0 as never,
@@ -247,6 +278,10 @@ test('keys: a backup key that worked is only a key icon; when every key failed, 
   assert.equal(allView.backup, null, 'no key icon next to the notice');
 
   const one = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'anthropic', to: null }], t);
+  const gemini = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'google', to: 'google', key: 'google' }, { from: 'google', to: 'google', key: 'google-2' }, { from: 'google', to: null, key: 'google-3' }], t);
+  assert.deepEqual(gemini.buttons.map(([action]) => action), ['use_quota', 'open_keys'], 'three Gemini keys are three keys: the Meng quota is offered');
+  assert.equal(t(gemini.text, gemini.vars), 'Cả 3 key Gemini đều không dùng được.');
+  assert.equal(translator('en')(gemini.text, gemini.vars), 'None of your 3 Gemini keys worked.');
   assert.deepEqual(one, { kind: 'error', text: 'popup.notice.key_rejected', buttons: [['open_keys', 'popup.fixKey']] });
   const en = translator('en');
   const allEn = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'anthropic', to: 'google' }, { from: 'google', to: null }], en);
@@ -300,4 +335,30 @@ test('only the first sense of the AI meaning is bold: the text before the first 
   assert.equal(leadOf(', lạ'), null, 'nothing before the break');
   assert.equal(leadOf('"Resilient" ở đây có nghĩa là kiên cường, bền bỉ'), null, 'an old answer that opens with a lead-in');
   assert.equal(leadOf('ở đây là kiên cường, bền bỉ'), null);
+});
+
+test('clipping leaves out a body that hands its overflow to the viewport, and everything above the fullscreen element', () => {
+  const at = (tag: string, overflow: string, fullscreen = false) => ({ tag, overflow: [overflow, overflow] as const, fullscreen });
+  const visible = ['visible', 'visible'] as const;
+  // YouTube: the body hides its overflow and is 0px high, while the card's text sits in a player that clips for real.
+  assert.deepEqual(clipping([at('SPAN', 'visible'), at('DIV', 'hidden'), at('BODY', 'hidden')], visible), [false, true, false]);
+  // A body under an html that hides its own overflow clips.
+  assert.deepEqual(clipping([at('DIV', 'visible'), at('BODY', 'auto')], ['hidden', 'auto']), [false, true]);
+  assert.deepEqual(clipping([at('DIV', 'hidden', true), at('DIV', 'hidden'), at('BODY', 'hidden')], ['clip', 'clip']), [true, false, false]);
+});
+
+test('the card\'s "Bỏ" counts every lookup of its word on the page, case and spaces aside, its own included before the marks have it', () => {
+  const id = (n: number) => `01900000-0000-7000-8000-00000000000${n}` as MarkView['lookupId'];
+  const marks = [
+    { lookupId: id(1), mode: 'word' as const, text: 'Timeout' },
+    { lookupId: id(2), mode: 'word' as const, text: 'timeout ' },
+    { lookupId: id(3), mode: 'word' as const, text: 'timeouts' },
+    { lookupId: id(4), mode: 'passage' as const, text: 'timeout' },
+  ];
+  assert.equal(wordLookupCount(marks, id(1), null), 2, 'a hover card reads its word from its mark');
+  assert.equal(wordLookupCount(marks, id(9), { mode: 'word', text: 'TIMEOUT' }), 3, 'a lookup just made, not drawn yet');
+  assert.equal(wordLookupCount(marks, id(4), null), 1, 'a passage is its own');
+  assert.equal(wordLookupCount([], id(9), null), 1);
+  const t = translator('vi');
+  assert.equal(t('popup.discardConfirmMany', { count: 3 }), 'Bỏ 3 lần tra?');
 });

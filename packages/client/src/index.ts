@@ -1,5 +1,5 @@
 import type {
-  AdminOverview, AdminRange, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView,
+  AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportsQuery, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView,
   IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig,
   ReportDraft, ReportId, ReportReceipt, TextQuoteAnchor, Timestamp, WordKey, WordStatus,
 } from '@meng/domain';
@@ -28,6 +28,11 @@ export interface MengLibrary extends LibraryReads {
   admin: {
     overview(range: AdminRange): Promise<AdminOverview>;
     users(query: AdminUsersQuery): Promise<Page<AdminUser>>;
+    reports(query: AdminReportsQuery): Promise<Page<AdminReport>>;
+    /** `null` once the report is gone: its sender deleted it, or it expired. */
+    report(id: ReportId): Promise<AdminReportDetail | null>;
+    /** One image of a report, by its place from 0, as a Blob of its type to show with `URL.createObjectURL`. */
+    reportImage(id: ReportId, index: number): Promise<Blob>;
   };
 }
 export type ChangeOutcome = ChangeResult | { id: ChangeId; status: 'queued' };
@@ -91,7 +96,11 @@ export interface Meng extends MengLibrary {
   /** `payer: 'quota'` uses the Meng quota for this lookup even when the user has saved keys: the popup offers it after every key failed. */
   lookup(capture: Capture, opts?: { force?: boolean; payer?: 'quota' }): AsyncIterable<ClientLookupEvent>;
   /** No network. */
-  pageMarks(page: PageRef): Promise<PageMarks>;
+  pageMarks(page: PageRef, options?: PageMarksOptions): Promise<PageMarks>;
+  /** The surface forms of each lemma, as `MarkView.forms`, for marks read with `details: false`. At most `BATCH.page` lemmas. No network. */
+  formsOf(lemmas: LemmaKey[]): Promise<LemmaForms[]>;
+  /** The dictionary entry this device holds for the word of a lookup or draft, as a mark's card shows it; null for a passage. No network. */
+  markDictionary(id: LookupId): Promise<Omit<DictionaryEntry, 'rev'> | null>;
   history(query: HistoryQuery): Promise<Page<HistoryItem>>;
   discard(id: LookupId): Promise<void>;
   resend(id: LookupId): Promise<void>;
@@ -115,9 +124,14 @@ export interface Meng extends MengLibrary {
 export type ClientLookupEvent =
   | { type: 'dictionary'; entry: Omit<DictionaryEntry, 'rev'> | null }   // always sent, even on reuse: the stored entry, else the dictionary source's
   | { type: 'section'; key: string; label: string; append: string }
-  | { type: 'fallback'; from: ProviderId; to: ProviderId | null; code: Open<ErrorCode> | null }   // the key of `from` failed before any text, and `to` takes over; `to` null: it was the last key and every key failed
-  | { type: 'settled'; item: HistoryItem; recalled: 'replay' | 'reuse' | null; error: MengError | null };
+  | { type: 'fallback'; from: ProviderId; to: ProviderId | null; code: Open<ErrorCode> | null; key: string }   // the key of `from` (its id: `key`) failed before any text, and `to` takes over; `to` null: it was the last key and every key failed
+  | { type: 'settled'; item: HistoryItem; recalled: 'replay' | 'reuse' | null; error: MengError | null; key?: string };   // `key`: the id of the saved key that answered, when one did
 
+/** `details: false` reads only what places the marks: each mark comes with no `forms`, no `phonetic`, no `senses` and a null `status`, which cost a few more
+ *  IndexedDB requests per mark. The content script asks for forms only for a quote it did not find as it was saved (`formsOf`), and for the dictionary only
+ *  when a card opens (`markDictionary`). */
+export interface PageMarksOptions { details?: boolean }
+export interface LemmaForms { lemma: LemmaKey; forms: WordKey[] }
 /** Non-empty `ignoredBy`: no underline and no hover. */
 export interface PageMarks { pageKey: PageKey; ignoredBy: IgnoreRule[]; marks: MarkView[] }
 /** From a draft, `pending` is true and `lemma` and `status` are null. `waiting` is true while the AI is still answering a draft: it has neither an answer nor an error yet.

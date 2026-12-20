@@ -1,6 +1,6 @@
 import type {
   AppendResult, Capture, Change, ChangeId, ChangeResult, DictionaryEntry, DraftResult, DraftVerdict, Entity, EntityRef, ErrorCode, ExportPage, GrantId, ImportEntity,
-  ImportResult, LibraryReads, LookupDraft, LookupId, LookupKeys, LookupOutcome, Me, MengError, Open, Page, PageRef, ProviderId, PushDraftsResult, RecallCandidate,
+  ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, LookupKeys, LookupOutcome, Me, MengError, Open, Page, PageRef, ProviderId, PushDraftsResult, RecallCandidate,
   RemoteConfig, ReportDraft, ReportReceipt, Rev, SyncCursor, Timestamp, UsageReport, UserId, VaultHead, WordKey,
 } from '@meng/domain';
 import { decideRecall, deriveKeys, newChangeId, replacesEntry } from '@meng/domain';
@@ -9,7 +9,7 @@ import type { ProviderAdapter } from '@meng/providers';
 import { explain } from '@meng/providers';
 import type { RouteName, Routes } from '@meng/wire';
 import { BATCH, buildRequest, chunk, decodeEvents, readResponse } from '@meng/wire';
-import type { ChangeNotice, ChangeOutcome, ClientLookupEvent, HistoryItem, HistoryQuery, Meng, PageMarks, PendingSummary } from './index.ts';
+import type { ChangeNotice, ChangeOutcome, ClientLookupEvent, HistoryItem, HistoryQuery, LemmaForms, Meng, PageMarks, PageMarksOptions, PendingSummary } from './index.ts';
 import { draftItem } from './index.ts';
 
 /** `version` goes in the `Meng-Client` header. `config` is the bundled `RemoteConfig`, used when none is stored and the server does not answer. */
@@ -88,7 +88,9 @@ export function createMeng(opts: {
       const discarded = (): boolean => running.get(capture.id) === true;
       return detached<ClientLookupEvent>((emit) => lookUp(deps, capture, { force: options?.force ?? false, quota: options?.payer === 'quota' }, discarded, emit).finally(() => running.delete(capture.id)));
     },
-    pageMarks: async (page) => (await store()).reads.pageMarks(page),
+    pageMarks: async (page, options) => (await store()).reads.pageMarks(page, options),
+    formsOf: async (lemmas) => (await store()).reads.formsOf(lemmas),
+    markDictionary: async (id) => (await store()).reads.markDictionary(id),
     history: async (query) => (await store()).reads.history(bounded(query)),
     discard: async (id) => {
       if (running.has(id)) running.set(id, true);
@@ -121,7 +123,7 @@ export function createMeng(opts: {
       return { results, entities: [] };
     },
     exportPage: async (cursor) => (await store()).reads.exportPage(cursor, BATCH.page), importEntities: notImplemented, budget: notImplemented, config: configOf(opts, guest),
-    admin: { overview: notImplemented, users: notImplemented },
+    admin: { overview: notImplemented, users: notImplemented, reports: notImplemented, report: notImplemented, reportImage: notImplemented },
     account: {
       me: async () => me(await store(), guest, account), signIn: () => signIn(opts, store, guest, account, sync),
       signOut: (options) => {
@@ -288,8 +290,8 @@ async function explainerFor(deps: LookupDeps, prefs: DevicePrefs, keys: LookupKe
   const usable: ByokKey[] = [];
   for (const choice of prefs.byok) {
     const adapter = deps.providers[choice.provider];
-    const apiKey = await deps.prefs.byokKey(choice.provider);
-    if (adapter !== undefined && apiKey !== null && apiKey !== '') usable.push({ adapter, apiKey, model: choice.model ?? adapter.defaultModel });
+    const apiKey = await deps.prefs.byokKey(choice.id);
+    if (adapter !== undefined && apiKey !== null && apiKey !== '') usable.push({ id: choice.id, adapter, apiKey, model: choice.model ?? adapter.defaultModel });
   }
   return usable.length === 0 ? { kind: 'unusable', code: 'key_rejected' } : { kind: 'byok', keys: usable };
 }
@@ -326,8 +328,9 @@ async function lookUp(deps: LookupDeps, capture: Capture, { force, quota }: { fo
     emit({ type: 'settled', item: draftItem({ capture, result: none }, keys.mode, 'ready', null), recalled: null, error: errorOf(null, finish(none)) });
     return;
   }
+  let answeredBy: string | null = null;
   const outcome: Explained = recall.kind === 'reuse' ? finish({ kind: 'reused', from: recall.from, answer: recall.answer })
-    : explainer.kind === 'byok' ? finish(await explained(explainer, capture, keys, emit))
+    : explainer.kind === 'byok' ? finish(await explained(explainer, capture, keys, emit, (id) => { answeredBy = id; }))
     : explainer.kind === 'quota' ? (owner === 'guest' ? await quotaExplained(deps.guest, capture, force, emit) : await accountExplained(deps, store, owner, capture, force, emit))
     : unanswered(explainer.kind === 'unusable' ? explainer.code : null);
   if (outcome.kind === 'finish') {
@@ -347,7 +350,10 @@ async function lookUp(deps: LookupDeps, capture: Capture, { force, quota }: { fo
   }
   const held = outcome.kind === 'finish' ? draftItem({ capture, result: outcome.result }, keys.mode, 'ready', null)
     : draftItem({ capture, result: { kind: 'none', aiError: null } }, keys.mode, 'open', null);
-  emit({ type: 'settled', item: item ?? held, recalled: recall.kind === 'reuse' ? 'reuse' : outcome.kind === 'server' ? outcome.recalled : null, error: errorOf(item, outcome) });
+  emit({
+    type: 'settled', item: item ?? held, recalled: recall.kind === 'reuse' ? 'reuse' : outcome.kind === 'server' ? outcome.recalled : null, error: errorOf(item, outcome),
+    ...(answeredBy === null ? {} : { key: answeredBy }),
+  });
   if (outcome.kind === 'finish' && item !== null) await deps.push(false).catch(() => {});
 }
 
@@ -373,20 +379,27 @@ async function within<T>(ms: number, cut: AbortController, run: (signal: AbortSi
 
 /** Tries each key in the user's order. A key that fails before the provider streamed any text hands the lookup to the next one,
  *  with a `fallback` event. A key that fails after text arrived ends the lookup, so one answer never mixes two providers and is never paid twice.
- *  The key that ends the lookup with an error emits `fallback` with `to` null, so the popup can offer the Meng quota. It never switches by itself. */
-async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void): Promise<DraftResult> {
+ *  The key that ends the lookup with an error emits `fallback` with `to` null, so the popup can offer the Meng quota. It never switches by itself.
+ *  When every key failed before any text and one of them was refused, the lookup ends as `key_rejected` whatever the last key said: the reader has
+ *  a key to fix, and a busy last key (429) must not hide that behind "Meng is having trouble". */
+async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void, answered: (id: string) => void): Promise<DraftResult> {
   let failed: DraftResult = { kind: 'none', aiError: 'provider_unavailable' };
+  let refused = false;
   for (const [index, key] of explainer.keys.entries()) {
     const attempt = await explainedWith(key, capture, keys, emit);
-    if (attempt.kind === 'answered') return attempt.result;
+    if (attempt.kind === 'answered') {
+      answered(key.id);
+      return attempt.result;
+    }
     failed = attempt.result;
     const code = attempt.result.kind === 'none' ? attempt.result.aiError : null;
+    if (code === 'key_rejected') refused = true;
     const next = explainer.keys[index + 1];
     if (attempt.kind === 'streamed' || next === undefined) {
-      emit({ type: 'fallback', from: key.adapter.id, to: null, code });
-      return failed;
+      emit({ type: 'fallback', from: key.adapter.id, to: null, code, key: key.id });
+      return attempt.kind === 'silent' && refused ? { kind: 'none', aiError: 'key_rejected' } : failed;
     }
-    emit({ type: 'fallback', from: key.adapter.id, to: next.adapter.id, code });
+    emit({ type: 'fallback', from: key.adapter.id, to: next.adapter.id, code, key: key.id });
   }
   return failed;
 }
@@ -1126,7 +1139,9 @@ export interface DeviceStore {
   };
   usage: { push(report: UsageReport): Promise<void>; take(limit: number): Promise<UsageReport[]>; queued(): Promise<boolean>; clear(): Promise<void> };
   reads: LibraryReads & {
-    pageMarks(page: PageRef): Promise<PageMarks>;
+    pageMarks(page: PageRef, options?: PageMarksOptions): Promise<PageMarks>;
+    formsOf(lemmas: LemmaKey[]): Promise<LemmaForms[]>;
+    markDictionary(id: LookupId): Promise<Omit<DictionaryEntry, 'rev'> | null>;
     recall(keys: LookupKeys): Promise<RecallCandidate[]>;
     history(query: HistoryQuery): Promise<Page<HistoryItem>>;
     item(id: LookupId): Promise<HistoryItem | null>;
@@ -1153,11 +1168,12 @@ export interface AuthDriver {
 
 /** `byok`: the user's own keys, in the order they are tried. Empty: lookups use the Meng quota. */
 export interface DevicePrefs { backendUrl: string; byok: ByokChoice[]; aiForWords: boolean; reportUsage: boolean }
-export interface ByokChoice { provider: ProviderId; model: string | null }
-interface ByokKey { adapter: ProviderAdapter; apiKey: string; model: string }
+/** `id` names the saved key, so one provider can hold several. A key saved when there was one per provider has its provider's id as its `id`. */
+export interface ByokChoice { id: string; provider: ProviderId; model: string | null }
+interface ByokKey { id: string; adapter: ProviderAdapter; apiKey: string; model: string }
 export interface PrefsDriver {
   read(): Promise<DevicePrefs>;
-  byokKey(provider: ProviderId): Promise<string | null>;
+  byokKey(id: string): Promise<string | null>;
   config: { read(): Promise<RemoteConfig | null>; write(config: RemoteConfig | null): Promise<void> };
 }
 export interface DictionaryPort { lookup(word: WordKey, signal?: AbortSignal): Promise<Omit<DictionaryEntry, 'rev'> | null> }

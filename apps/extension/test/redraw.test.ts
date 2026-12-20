@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 import type { MarkView, PageMarks } from '@meng/client';
-import type { LookupId, PageRef } from '@meng/domain';
+import type { LemmaKey, LookupId, PageRef, WordKey } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import type { Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
@@ -15,15 +15,20 @@ const LOOKUP = '01900000-0000-7000-8000-000000000001' as LookupId;
 const post = (id: number): PageRef => ({ kind: 'web', url: `https://social.example/post/${id}`, title: 'Post' });
 const MARK = { lookupId: LOOKUP } as MarkView;
 
-async function opened(options: { marks?: MarkView[]; ignored?: boolean; top?: boolean } = {}) {
+async function opened(options: { marks?: MarkView[]; ignored?: boolean; top?: boolean; unsure?: LemmaKey[] } = {}) {
   const world = {
     page: post(1), reads: 0, notices: 0, draws: [] as PageMarks[], shown: [] as PageState['places'], fails: false,
+    unsure: options.unsure ?? [] as LemmaKey[], asked: [] as LemmaKey[][],
   };
   const link: Link = {
     marks: async (page) => {
       world.reads++;
       if (world.fails) throw new Error('the background is gone');
       return { pageKey: pageKeyOf(page), ignoredBy: options.ignored === true ? ['page'] as never : [], marks: options.marks ?? [MARK] };
+    },
+    forms: async (lemmas) => {
+      world.asked.push([...lemmas]);
+      return lemmas.map((lemma) => ({ lemma, forms: [`${lemma}s` as WordKey, lemma as string as WordKey] }));
     },
     prefs: async () => DEFAULT_EXTENSION_PREFS,
     listen: () => {},
@@ -33,6 +38,7 @@ async function opened(options: { marks?: MarkView[]; ignored?: boolean; top?: bo
     altM: () => {},
     page: () => world.page,
     draw: (marks) => { world.draws.push(marks); },
+    unsure: () => world.unsure,
     state: () => ({ page: world.page, places: world.shown, focused: null }),
     focus: () => {},
     unfocus: () => {},
@@ -48,6 +54,26 @@ test('a redraw paints the marks it already holds, without reading pageMarks agai
   channel.redraw();
   assert.deepEqual([world.reads, world.draws.length], [1, 2]);
   assert.deepEqual(world.draws[1], world.draws[0]);
+});
+
+test('marks read without forms: the forms of the quotes not found as saved are asked for once, and the marks drawn again with them', async () => {
+  const run = 'run' as LemmaKey;
+  const word = (id: number, lemma: LemmaKey | null, forms: WordKey[] = []): MarkView => ({ ...MARK, lookupId: `0190000${id}-0000-7000-8000-000000000001` as LookupId, mode: 'word', lemma, forms });
+  const { world, channel } = await opened({ marks: [word(1, run), word(2, 'walk' as LemmaKey)], unsure: [run] });
+  await new Promise((done) => { setTimeout(done, 0); });
+  assert.deepEqual(world.asked, [[run]], 'only the lemma whose quote was not found');
+  assert.equal(world.draws.length, 2, 'drawn again with the forms');
+  assert.deepEqual(world.draws[1]!.marks.map((mark) => mark.forms), [['runs', 'run'], []]);
+  channel.redraw();
+  await new Promise((done) => { setTimeout(done, 0); });
+  assert.deepEqual(world.asked, [[run]], 'a lemma is asked for once while the marks are held');
+  await channel.refresh();
+  await new Promise((done) => { setTimeout(done, 0); });
+  assert.deepEqual(world.asked, [[run], [run]], 'marks read again come without forms, and are asked for again');
+
+  const found = await opened({ marks: [word(1, run)] });
+  await new Promise((done) => { setTimeout(done, 0); });
+  assert.deepEqual([found.world.asked, found.world.draws.length], [[], 1], 'every quote found as saved: nothing is asked');
 });
 
 test('a redraw tells the side panel only when the places on the page changed, and only from the top frame', async () => {

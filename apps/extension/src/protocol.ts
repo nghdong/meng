@@ -1,4 +1,4 @@
-import type { Capture, LookupId, MengError, PageKey, PageRef, ReportKind, TextQuoteAnchor } from '@meng/domain';
+import type { Capture, LemmaKey, LookupId, MengError, PageKey, PageRef, ReportDetail, ReportId, ReportKind, TextQuoteAnchor } from '@meng/domain';
 import type { Meng, PageMarks } from '@meng/client';
 import type { Locale } from '@meng/ui/i18n';
 import type { FeatureId } from '@meng/ui/whats-new';
@@ -7,32 +7,46 @@ import type { FeatureId } from '@meng/ui/whats-new';
 export type PopupTab = 'explanation' | 'translation' | 'dictionary';
 /** `pinned`: the tab that stands first and opens by itself on every lookup and hover card; null shows only the word and its meaning.
  *  `mTipsLeft`: how many more times the tooltip beside the bloomed M shows; at 0 the M blooms without it.
- *  `pdfHintsLeft`: how many more times the side panel opens with the hint under its "Meng PDF" button; any answer to the hint, or opening the reader from the panel, sets it to 0. */
-export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; video: VideoPrefs }
+ *  `pdfHintsLeft`: how many more times the side panel opens with the hint under its "Meng PDF" button; any answer to the hint, or opening the reader from the panel, sets it to 0.
+ *  `ocrTipsLeft`: how many more reads of an image the chim Lạc tells how to pick its words and that the image stays on this device; at 0 it only says how many it read. */
+export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; ocrTipsLeft: number; video: VideoPrefs }
 /** When the Vietnamese of a sentence shows under Meng's subtitles on a video: only while the video is paused, always, or never. */
 export type VietnameseMode = 'paused' | 'always' | 'off';
 /** How Meng's subtitles show a sentence: whole, with the part being said bright, for a learner; or a part of at most two lines at a time, as film subtitles do. */
 export type VideoView = 'sentence' | 'short';
-/** Meng's subtitles on YouTube. `on` is set by the M button of the player and kept for every later video. */
-export interface VideoPrefs { on: boolean; vietnamese: VietnameseMode; view: VideoView }
-/** Meng's subtitles wait for the reader to ask for them once, on the player's M button. The Vietnamese shows only while the video is paused, so the ear and the eye stay
- *  on the English. A sentence shows whole: Meng is for learners, who read the sentence to follow it (Đông, 18/12/2026). */
-export const DEFAULT_VIDEO_PREFS: VideoPrefs = { on: false, vietnamese: 'paused', view: 'sentence' };
+/** What lies behind the subtitle's text: a dark box, a light one, or none, with a shadow around the letters. */
+export type VideoBackground = 'dark' | 'soft' | 'none';
+/** The four steps of the subtitle's size (Nhỏ, Vừa, Lớn, Rất lớn), as shares of the size YouTube itself gives captions on a player of that size. */
+export const VIDEO_SIZES = [0.65, 0.78, 0.9, 1] as const;
+/** Meng's subtitles on YouTube. They show when the video's own captions are on (its CC button or the C key): Meng never turns captions on or off itself
+ *  (Đông, 18/12/2026). `meng`: Meng's subtitles in place of YouTube's own captions. It is not named `on`, which meant
+ *  "subtitles turned on with M" before (off by default), so a stored `on: false` from then is not read as the reader choosing YouTube's captions. `size`: an index into `VIDEO_SIZES`. `hoverPause`: a pointer that rests on the
+ *  subtitle pauses the video; off, the video plays on and the sentence under the pointer stays put. `replay`: closing a lookup's card plays its sentence again. */
+export interface VideoPrefs { meng: boolean; vietnamese: VietnameseMode; view: VideoView; size: number; hoverPause: boolean; background: VideoBackground; replay: boolean }
+/** The Vietnamese shows only while the video is paused, so the ear and the eye stay on the English. A sentence shows whole: Meng is for learners, who read the
+ *  sentence to follow it (Đông, 18/12/2026). The size is "Vừa": a whole sentence at film size was too big (Đông, 18/12/2026). */
+export const DEFAULT_VIDEO_PREFS: VideoPrefs = { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true };
 const VIETNAMESE_MODES: readonly unknown[] = ['paused', 'always', 'off'] satisfies VietnameseMode[];
 const VIDEO_VIEWS: readonly unknown[] = ['sentence', 'short'] satisfies VideoView[];
+const VIDEO_BACKGROUNDS: readonly unknown[] = ['dark', 'soft', 'none'] satisfies VideoBackground[];
 /** The one reading of `VideoPrefs`, on both sides of a message: prefs stored by an older version lack a field, and a newer one may write a value this one does not
  *  know. Each falls back to its default. */
 export const videoPrefsOf = (stored: unknown): VideoPrefs => {
-  const { on, vietnamese, view } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
+  const { meng, vietnamese, view, size, hoverPause, background, replay } = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof VideoPrefs, unknown>>;
+  const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
   return {
-    on: on === true,
+    meng: flag(meng, DEFAULT_VIDEO_PREFS.meng),
     vietnamese: VIETNAMESE_MODES.includes(vietnamese) ? vietnamese as VietnameseMode : DEFAULT_VIDEO_PREFS.vietnamese,
     view: VIDEO_VIEWS.includes(view) ? view as VideoView : DEFAULT_VIDEO_PREFS.view,
+    size: typeof size === 'number' && Number.isInteger(size) && size >= 0 && size < VIDEO_SIZES.length ? size : DEFAULT_VIDEO_PREFS.size,
+    hoverPause: flag(hoverPause, DEFAULT_VIDEO_PREFS.hoverPause),
+    background: VIDEO_BACKGROUNDS.includes(background) ? background as VideoBackground : DEFAULT_VIDEO_PREFS.background,
+    replay: flag(replay, DEFAULT_VIDEO_PREFS.replay),
   };
 };
 
 /** A part of the options page that opens by itself when the page's URL ends with `#` and its name. */
-export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help';
+export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help' | 'video' | 'quick';
 
 /** The code a content script gives itself once the extension has been updated or reloaded under it: Chrome cut it off, so every call fails until the page reloads.
  *  Not a code of the server (`ERRORS`). */
@@ -53,15 +67,26 @@ export interface ReportOpening {
 
 export interface LookupPortRequest { capture: Capture; force: boolean; quota?: boolean }
 export type ContentRequest =
-  | { type: 'page_marks'; page: PageRef }
+  /** The marks of a page, read with `details: false`: what places them and what a card says, with no surface forms and no dictionary (`PageMarksOptions`).
+   *  `forms`: with the surface forms filled in, for a frame below the top, which finds few of the page's quotes as they were saved. */
+  | { type: 'page_marks'; page: PageRef; forms?: boolean }
+  /** The surface forms of these lemmas, for the quotes of a page not found as they were saved (`Meng.formsOf`). */
+  | { type: 'mark_forms'; lemmas: LemmaKey[] }
+  /** The dictionary entry of a lookup's word, when its card opens (`Meng.markDictionary`). */
+  | { type: 'mark_dictionary'; lookupId: LookupId }
   | { type: 'prefs' }
   | { type: 'open_panel' }
   | { type: 'sign_in' }
   | { type: 'open_options'; section: OptionsSection | null }
-  | { type: 'discard'; id: LookupId }
+  /** The card's "Bỏ": every lookup on `page` of the word or passage of lookup `id`, as the side panel's "Bỏ" erases (`WordLookupsRequest`), then a sync.
+   *  The background reads the word from the lookup itself, so a content script erases only words it holds a lookup of. */
+  | { type: 'erase_word'; id: LookupId; page: PageRef }
   | { type: 'pin'; tab: PopupTab | null }
   | { type: 'm_tip_shown' }
   | { type: 'video_prefs'; patch: Partial<VideoPrefs> }
+  /** "Báo phụ đề sai" in the settings panel on a video: the lines the panel showed before sending, sent as a report of kind `bug`. */
+  | { type: 'video_report'; message: string; details: ReportDetail[] }
+  | { type: 'video_report_withdraw'; id: ReportId }
   | { type: 'update' }
   | { type: 'log_error'; code: string; surface: ReportSurface }
   | { type: 'open_report'; opening: ReportOpening }
@@ -69,6 +94,7 @@ export type ContentRequest =
   | { type: 'relay'; to: 'top' | 'all' | number; message: unknown }
   | { type: 'open_quick' }
   | { type: 'alt_intent'; panel: boolean }
+  | { type: 'ocr_tip_shown' }
   /** `click`: the user double-clicked a word of an image on the top frame, which Chrome allows to picture only once Alt+M or the image menu opened the tab. */
   | { type: 'ocr_capture'; by?: 'click' }
   | { type: 'ocr_read'; width: number; targets: OcrTarget[] }
@@ -93,6 +119,8 @@ export type OcrBox = [number, number, number, number];
 export type OcrText = Array<Array<{ box: OcrBox; words: Array<{ text: string; box: OcrBox }> }>>;
 /** An element to read, in CSS pixels of the viewport at the moment of the capture. */
 export interface OcrTarget { x: number; y: number; width: number; height: number }
+/** The most images read from one picture of the tab: the one under the pointer, or the ones "read all" names, which shows at most this many red dots. */
+export const OCR_TARGETS = 12;
 /** The text read in images of a page, by image address, and the lookups made in each, with when the last of them was made. Kept on this device only, in
  *  `chrome.storage.local`. */
 export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText; at?: number }>;
@@ -100,7 +128,9 @@ export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText; at?
  *  "Read the text in this image" menu, with the image's address and the frame that holds it. */
 /** An Alt+M intent older than this is not the one of the shortcut that just fired. A page refreshes its intent while Alt is held. */
 export const INTENT_MS = 3_000;
-export type ShortcutNotice = { type: 'alt_m'; tabId?: number } | { type: 'ocr_image'; src: string; frame: number };
+/** `blind`: no frame said what Alt+M would do, as when the keyboard is in the side panel: the background opened the side panel and asks the top frame to
+ *  answer from where the pointer rests on the page. */
+export type ShortcutNotice = { type: 'alt_m'; tabId?: number; blind?: boolean } | { type: 'ocr_image'; src: string; frame: number };
 
 /** What a frame below the top learns from the background when it loads: its own frame id, the page of its tab (the top frame's URL and title, which a frame
  *  from another origin cannot read), that page's marks, and the prefs. `page` and `marks` are null when Chrome does not show Meng the tab's URL. */

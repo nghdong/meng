@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { gunzipSync } from 'node:zlib';
 import type { WordKey } from '@meng/domain';
 import { ANTHROPIC_API_URL, GOOGLE_API_URL } from '@meng/providers';
 import { MESSAGES } from '@meng/ui/i18n';
@@ -19,11 +21,14 @@ const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.
 const CALLED = [ANTHROPIC_API_URL, GOOGLE_API_URL, ...Object.values(GOOGLE_SOURCE_URLS).map((url) => url('word' as WordKey))].map((url) => `${new URL(url).origin}/*`);
 
 test('the manifest asks for the eight permissions of design.md 3.5, none with an install warning, never tabs, and host access only to the origins it calls', () => {
-  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'contextMenus', 'identity', 'offscreen', 'sidePanel', 'storage', 'unlimitedStorage']);
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'contextMenus', 'identity', 'offscreen', 'sidePanel', 'storage', 'system.display', 'unlimitedStorage']);
   assert.deepEqual([...manifest.host_permissions].sort(), [...CALLED].sort(), 'the two AI providers and the three dictionary sources, nothing else');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*'], 'only a self-hosted backend is asked for at run time');
   assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'", 'WebAssembly for the bundled text reader, and no other source');
-  assert.deepEqual(manifest.web_accessible_resources, [{ resources: ['layers.js'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true }], 'only the image layer, which the content script loads, at an address no page can guess');
+  assert.deepEqual(manifest.web_accessible_resources, [
+    { resources: ['layers.js'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true },
+    { resources: ['video-panel.js'], matches: ['https://www.youtube.com/*'], use_dynamic_url: true },
+  ], 'only the image layer and the settings panel on YouTube, which the content scripts load, at an address no page can guess');
   assert.deepEqual((manifest.commands as Record<string, { suggested_key: { default: string } }>)['look-up']?.suggested_key, { default: 'Alt+M' });
 });
 
@@ -36,6 +41,38 @@ test('the text reader ships whole, and the build points its CDN defaults at the 
     assert.doesNotMatch(shipped, /\bFunction\(|\beval\(/, `${source} builds no code from a string`);
   }
 });
+
+test('reading an image leaves nothing in console.error: the notes Tesseract writes to stderr go to console.debug', async () => {
+  const core = OCR_FILES.find(({ path }) => path.endsWith('-lstm.js'))!;
+  const model = OCR_FILES.find(({ path }) => path.endsWith('.traineddata.gz'))!;
+  const errors: string[] = [];
+  const notes: string[] = [];
+  // The core as the build ships it, run as the offscreen worker would, with no Node around it: its console is the only way out.
+  const quiet = { log: () => {}, error: (...said: unknown[]) => { errors.push(said.join(' ')); }, debug: (...said: unknown[]) => { notes.push(said.join(' ')); } };
+  const held = { exports: {} as { TesseractCore?: unknown } };
+  runInNewContext(localOcr(readFileSync(core.source, 'utf8')), { console: quiet, module: held, exports: held.exports, WebAssembly, TextDecoder, URL, performance, setTimeout, clearTimeout });
+  const start = held.exports as unknown as (module: { wasmBinary: Uint8Array }) => Promise<TesseractModule>;
+  {
+    const tesseract = await start({ wasmBinary: readFileSync(core.source.replace(/\.js$/, '.wasm')) });
+    tesseract.FS.writeFile('/eng.traineddata', gunzipSync(readFileSync(model.source)));
+    const api = new tesseract.TessBaseAPI();
+    assert.equal(api.Init(null, 'eng'), 0);
+    // A picture of the page carries no resolution, so Tesseract estimates one and says so: the note that showed under Errors.
+    tesseract.FS.writeFile('/input', readFileSync(new URL('./fixtures/ocr-line.png', import.meta.url)));
+    api.SetImageFile(1, 0);
+    api.SetPageSegMode(3);
+    api.Recognize(null);
+    const text = api.GetUTF8Text();
+    api.End();
+    assert.match(text, /reading/);
+  }
+  assert.deepEqual(errors, []);
+  assert.ok(notes.some((note) => note.startsWith('Estimating resolution')), 'the note was written, only not as an error');
+});
+interface TesseractModule {
+  FS: { writeFile(path: string, data: Uint8Array): void };
+  TessBaseAPI: new () => { Init(path: null, lang: string): number; SetImageFile(exif: number, angle: number): number; SetPageSegMode(mode: number): void; Recognize(monitor: null): number; GetUTF8Text(): string; End(): void };
+}
 
 const ASK = `export const ask = () => chrome.permissions.request({ origins: ['https://x/*'] });\n`;
 const OPTIONS = `${ASK}document.body.onclick = () => void ask();\n`;

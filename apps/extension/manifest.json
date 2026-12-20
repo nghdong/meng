@@ -23,7 +23,7 @@
   },
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": { "default_title": "Meng", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
-  "permissions": ["storage", "unlimitedStorage", "sidePanel", "identity", "alarms", "activeTab", "contextMenus", "offscreen"],
+  "permissions": ["storage", "unlimitedStorage", "sidePanel", "identity", "alarms", "activeTab", "contextMenus", "offscreen", "system.display"],
   "optional_permissions": ["clipboardRead"],
   "host_permissions": [
     "https://api.anthropic.com/*",
@@ -33,6 +33,9 @@
     "https://api.dictionaryapi.dev/*"
   ],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
-  "web_accessible_resources": [{ "resources": ["layers.js"], "matches": ["http://*/*", "https://*/*", "file:///*"], "use_dynamic_url": true }],
+  "web_accessible_resources": [
+    { "resources": ["layers.js"], "matches": ["http://*/*", "https://*/*", "file:///*"], "use_dynamic_url": true },
+    { "resources": ["video-panel.js"], "matches": ["https://www.youtube.com/*"], "use_dynamic_url": true }
+  ],
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }
 }

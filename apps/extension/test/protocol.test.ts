@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChangeNotice, Meng, PageMarks } from '@meng/client';
-import type { LookupId, PageRef } from '@meng/domain';
+import type { ChangeNotice, MarkView, Meng, PageMarks } from '@meng/client';
+import type { LemmaKey, LookupId, PageRef, WordKey } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
-import { MARKS_FRESH_MS, createHub, senderOf, sharedMarks } from '../src/background/hub.ts';
+import { MARKS_FRESH_MS, createHub, keptForms, senderOf, sharedMarks } from '../src/background/hub.ts';
 import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
 import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
 import { wordEraseKey } from '../src/protocol.ts';
+import { REPORT_LIMITS } from '@meng/domain';
 import type { NewsState } from '../src/news.ts';
 import { NO_NEWS } from '../src/news.ts';
 
@@ -39,11 +40,14 @@ function world() {
 }
 
 const marksOf = (page: PageRef): PageMarks => ({ pageKey: pageKeyOf(page), ignoredBy: [], marks: [] });
+/** A word read without its forms (`details: false`), as the hub reads every page's marks. */
+const WORD = { lookupId: '01900000-0000-7000-8000-0000000000aa', mode: 'word', lemma: 'run', forms: [] } as unknown as MarkView;
 function fakeMeng() {
   const listeners: Array<(notice: ChangeNotice) => void> = [];
   const meng = {
     onChange: (listener: (notice: ChangeNotice) => void) => { listeners.push(listener); },
-    pageMarks: async (page: PageRef) => marksOf(page),
+    pageMarks: async (page: PageRef) => ({ ...marksOf(page), marks: [WORD] }),
+    formsOf: async (lemmas: LemmaKey[]) => lemmas.map((lemma) => ({ lemma, forms: [`${lemma}s`, lemma] })),
     sync: async () => ({ pulled: 0, pushed: 0, reachable: true }),
   };
   return { meng: meng as unknown as Meng, fire: (notice: ChangeNotice) => { for (const listener of listeners) listener(notice); } };
@@ -57,6 +61,7 @@ function fakeView(page: PageRef) {
       view.states++;
       return { page, places: [{ lookupId: LOOKUP }], focused: view.focused };
     },
+    unsure: () => [],
     focus: (lookupId: LookupId) => { view.focused = { lookupId }; },
     unfocus: () => { view.focused = null; },
     last: null as LookupSnapshot | null,
@@ -75,8 +80,8 @@ const LOOKUP = '01900000-0000-7000-8000-000000000001' as LookupId;
 const STORY: PageRef = { kind: 'web', url: 'https://example.com/story', title: 'Story' };
 const AD: PageRef = { kind: 'web', url: 'https://ads.example.net/frame', title: 'Ad' };
 const PDF: PageRef = { kind: 'pdf', fingerprint: 'f00d', url: null, title: 'paper.pdf', pageIndex: 0 };
-const FIRST: ExtensionPrefs = { snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } };
-const CHANGED: ExtensionPrefs = { snapToWord: false, locale: 'en', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } };
+const FIRST: ExtensionPrefs = { snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } };
+const CHANGED: ExtensionPrefs = { snapToWord: false, locale: 'en', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } };
 
 async function extension() {
   const net = world();
@@ -91,7 +96,7 @@ async function extension() {
     toPages: (notice) => void net.runtime('background', notice),
     openPanel: () => {},
     openOptions: () => {},
-    savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {},
+    savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {},
     update: () => {},
     logError: async (entry) => { logged.push(entry); },
     openReport: async (opening, tabId) => { reports.push({ opening, tabId }); },
@@ -198,6 +203,10 @@ test('Test 31: a frame below the top starts with the page of its tab and its mar
   assert.equal(started.frameId, 6);
   assert.deepEqual(started.page, STORY, 'the tab\'s page, which a frame from another origin cannot read');
   assert.deepEqual(started.marks?.pageKey, pageKeyOf(STORY));
+  assert.deepEqual(started.marks?.marks.map((mark) => mark.forms), [['runs', 'run']], 'a frame gets the forms with its marks');
+  const asTop = valueOf<PageMarks>(await x.net.runtime('tab3', { type: 'page_marks', page: STORY }, { ...sender, frameId: 0 }));
+  const asFrame = valueOf<PageMarks>(await x.net.runtime('tab3', { type: 'page_marks', page: STORY, forms: true }, sender));
+  assert.deepEqual([asTop.marks[0]?.forms, asFrame.marks[0]?.forms], [[], ['runs', 'run']], 'the top frame asks for forms only for the quotes it does not find');
   assert.deepEqual(started.prefs, FIRST);
   const hidden = valueOf<FrameStart>(await x.net.runtime('tab3', { type: 'frame_start' }, { ...sender, tab: null }));
   assert.equal(hidden.page, null, 'no tab URL, no page: the frame falls back on its own');
@@ -232,14 +241,14 @@ test('Test 31: only a page of the extension may send a PageCall; a content scrip
   assert.equal(fromContent.ok, false);
   assert.equal(!fromContent.ok && fromContent.error.code, 'forbidden');
   const fromPage = await x.net.runtime('panel', call) as Reply<PageMarks>;
-  assert.deepEqual(fromPage, { ok: true, value: marksOf(STORY) });
+  assert.deepEqual(fromPage, { ok: true, value: { ...marksOf(STORY), marks: [WORD] } });
 });
 
 test('Test 31: the background reads a content script from its sender, whatever id it carries: no PageCall, no change', async () => {
   let changed = 0;
   const meng = { ...fakeMeng().meng, change: async () => { changed++; } } as unknown as Meng;
-  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
-    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } }));
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const ours = { id: 'meng', root: 'chrome-extension://meng/' };
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, ours);
   const send = (message: unknown, sender: Sender) => new Promise<Reply<unknown> | undefined>((resolve) => {
@@ -249,7 +258,7 @@ test('Test 31: the background reads a content script from its sender, whatever i
   const fromContent = await send(call, content);
   assert.equal(fromContent?.ok === false && fromContent.error.code, 'forbidden', 'a content script in a tab of a web page is refused');
   const fromViewer = await send(call, senderOf({ id: 'meng', tab: { id: 4 }, url: 'chrome-extension://meng/viewer.html' }, ours));
-  assert.deepEqual(fromViewer, { ok: true, value: marksOf(STORY) }, 'the PDF viewer, an extension page in a tab, may call');
+  assert.deepEqual(fromViewer, { ok: true, value: { ...marksOf(STORY), marks: [WORD] } }, 'the PDF viewer, an extension page in a tab, may call');
   assert.equal(await send({ type: 'change', bodies: [] }, content), undefined, 'a change from a content script gets no answer');
   assert.equal(changed, 0, 'and never reaches Meng');
 });
@@ -257,9 +266,9 @@ test('Test 31: the background reads a content script from its sender, whatever i
 test('Test 31: open_options passes its section to the background, so the popup\'s "Dùng key riêng" and "Sửa key" open the keys of Options', async () => {
   const opened: Array<string | null> = [];
   const hub = createHub(fakeMeng().meng, {
-    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {},
+    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => { opened.push('quick'); }, relay: async () => undefined,
-  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } }));
+  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
   const replies: Array<Reply<unknown>> = [];
   hub.message({ type: 'open_options', section: 'keys' }, content, (reply) => replies.push(reply));
@@ -272,14 +281,41 @@ test('Test 31: open_options passes its section to the background, so the popup\'
 test('the subtitle script saves the reader\'s choice for videos through the background, which a content script cannot do by itself', async () => {
   const saved: unknown[] = [];
   const hub = createHub(fakeMeng().meng, {
-    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async (patch) => { saved.push(patch); }, update: () => {},
+    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async (patch) => { saved.push(patch); }, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
-  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } }));
+  }, async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://www.youtube.com/watch?v=abc' }, { id: 'meng', root: 'chrome-extension://meng/' });
   const answered = (message: unknown) => new Promise<Reply<unknown>>((resolve) => { hub.message(message, content, resolve); });
-  assert.deepEqual(await answered({ type: 'video_prefs', patch: { on: true } }), { ok: true, value: null });
+  assert.deepEqual(await answered({ type: 'video_prefs', patch: { meng: true } }), { ok: true, value: null });
   assert.deepEqual(await answered({ type: 'video_prefs', patch: 'everything' }), { ok: true, value: null });
-  assert.deepEqual(saved, [{ on: true }, {}], 'a patch that is no object saves nothing');
+  assert.deepEqual(saved, [{ meng: true }, {}], 'a patch that is no object saves nothing');
+});
+
+test('a subtitle report reaches the report flow as a bug, capped, and only from a YouTube tab', async () => {
+  const sent: unknown[] = [];
+  const withdrawn: unknown[] = [];
+  const meng = { ...fakeMeng().meng, report: async (draft: unknown) => { sent.push(draft); return { id: 'r1', code: 'M-ABCDEF' }; }, withdrawReport: async (id: unknown) => { withdrawn.push(id); } } as unknown as Meng;
+  const hub = createHub(meng, {
+    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
+    logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
+  }, async () => FIRST);
+  const answered = (message: unknown, url: string) => new Promise<Reply<unknown>>((resolve) => {
+    hub.message(message, senderOf({ id: 'meng', tab: { id: 3, url }, url }, { id: 'meng', root: 'chrome-extension://meng/' }), resolve);
+  });
+  const details = [{ key: 'surface', value: 'youtube_subtitles' }, { key: 'english', value: 'x'.repeat(5000) }, ...Array.from({ length: 40 }, (_, index) => ({ key: `k${index}`, value: 'v' }))];
+  const reply = await answered({ type: 'video_report', message: 'Câu bị cắt sai', details }, 'https://www.youtube.com/watch?v=abc');
+  assert.deepEqual(reply, { ok: true, value: { id: 'r1', code: 'M-ABCDEF' } });
+  const [draft] = sent as Array<{ kind: string; replyTo: unknown; images: unknown[]; details: Array<{ key: string; value: string }> }>;
+  assert.equal(draft?.kind, 'bug');
+  assert.equal(draft?.replyTo, null);
+  assert.deepEqual(draft?.images, []);
+  assert.equal(draft?.details.length, REPORT_LIMITS.details, 'no more rows than a report holds');
+  assert.equal(draft?.details[1]?.value.length, REPORT_LIMITS.detailValue, 'a long value is cut to the limit');
+  const elsewhere = await answered({ type: 'video_report', message: 'x', details: [] }, 'https://example.com/story');
+  assert.equal(elsewhere.ok, false, 'a page that is not YouTube cannot file a subtitle report');
+  assert.equal(sent.length, 1);
+  assert.deepEqual(await answered({ type: 'video_report_withdraw', id: 'r1' }, 'https://www.youtube.com/watch?v=abc'), { ok: true, value: null });
+  assert.deepEqual(withdrawn, ['r1']);
 });
 
 test('Test 31: a surface logs its errors through the background, and opens the report page next to its own tab', async () => {
@@ -319,7 +355,7 @@ test('the popup\'s sign-in goes to Options when the account would erase some of 
       account: { signIn: async () => { signIns++; return { status: 'signed_in' }; } },
     } as unknown as Meng;
     const hub = createHub(meng, {
-      ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {},
+      ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: (section) => { opened.push(section); }, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {},
       update: () => {}, logError: async () => {}, openReport: async () => {}, relay: async () => undefined, openQuick: () => {},
     }, async () => FIRST);
     const content = senderOf({ id: 'meng', tab: { id: 3 }, url: 'https://story.example/a.html' }, { id: 'meng', root: 'chrome-extension://meng/' });
@@ -367,6 +403,29 @@ test('the frames of a tab share one read of its page marks, until the data chang
   await assert.rejects(shared.read({ kind: 'nope' } as unknown as PageRef));
 });
 
+test('the forms of a lemma are read once for every frame that asks, until the data changes; a failed read is tried again', async () => {
+  const reads: LemmaKey[][] = [];
+  let fail = false;
+  const forms = keptForms(async (lemmas) => {
+    reads.push([...lemmas]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (fail) throw new Error('store closed');
+    return lemmas.map((lemma) => ({ lemma, forms: [lemma as string as WordKey] }));
+  });
+  const run = 'run' as LemmaKey;
+  const walk = 'walk' as LemmaKey;
+  const first = await Promise.all(Array.from({ length: 24 }, () => forms.read([run, run])));
+  assert.deepEqual([reads, first[0]], [[[run]], [{ lemma: run, forms: ['run'] }]]);
+  assert.deepEqual(await forms.read([walk, run]), [{ lemma: walk, forms: ['walk'] }, { lemma: run, forms: ['run'] }]);
+  assert.deepEqual(reads, [[run], [walk]], 'only the lemma not read yet');
+  forms.changed();
+  fail = true;
+  await assert.rejects(forms.read([run]));
+  fail = false;
+  await forms.read([run]);
+  assert.deepEqual(reads, [[run], [walk], [run], [run]]);
+});
+
 test('a "Bỏ" on a word counts its lookups on the page, then erases them all in the background, and a second press joins the first', async () => {
   const LOOKUPS = 23;
   const ids = Array.from({ length: LOOKUPS }, (_, i) => `01900000-0000-7000-8000-${String(i).padStart(12, '0')}`);
@@ -385,8 +444,8 @@ test('a "Bỏ" on a word counts its lookups on the page, then erases them all in
     sync: async () => { syncs++; return { pulled: 0, pushed: 0, reachable: true }; },
   } as unknown as Meng;
   const progress: unknown[] = [];
-  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: (notice) => { progress.push(notice); }, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
-    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, video: { on: false, vietnamese: 'paused', view: 'sentence' } }));
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: (notice) => { progress.push(notice); }, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const send = (message: unknown, sender: Sender) => new Promise<Reply<unknown> | undefined>((resolve) => {
     if (!hub.message(message, sender, resolve)) setTimeout(() => resolve(undefined), 0);
   });
@@ -403,4 +462,64 @@ test('a "Bỏ" on a word counts its lookups on the page, then erases them all in
   const key = wordEraseKey(pageKeyOf(STORY), 'word', 'timeout');
   assert.deepEqual(progress.map((one) => (one as { done: number }).done), [0, 10, 20, 23]);
   assert.ok(progress.every((one) => (one as { key: string; total: number }).key === key && (one as { total: number }).total === LOOKUPS));
+});
+
+test('the card\'s "Bỏ" erases every lookup of its word on the page through the side panel\'s erase, then syncs; a lookup no mark holds goes alone', async () => {
+  const ids = ['01900000-0000-7000-8000-000000000001', '01900000-0000-7000-8000-000000000002', '01900000-0000-7000-8000-000000000003'];
+  const other = '01900000-0000-7000-8000-a00000000001';
+  const lone = '01900000-0000-7000-8000-b00000000001';
+  const mark = (lookupId: string, text: string) => ({ lookupId, mode: 'word', text });
+  const discarded: string[] = [];
+  const searched: string[] = [];
+  let syncs = 0;
+  const meng = {
+    ...fakeMeng().meng,
+    // The newest lookup is still a draft the search has not indexed yet: the card names it, so it goes too.
+    pageMarks: async (page: PageRef) => ({ pageKey: pageKeyOf(page), ignoredBy: [], marks: [mark(ids[0]!, 'Timeout'), mark(ids[1]!, 'timeout'), mark(ids[2]!, 'timeout '), mark(other, 'timeouts')] }),
+    history: async ({ search, page }: { search: string; page: string }) => {
+      searched.push(`${page} ${search}`);
+      return { items: [{ id: ids[0], text: 'Timeout' }, { id: ids[1], text: 'timeout' }, { id: other, text: 'timeouts' }], next: null };
+    },
+    discard: async (id: string) => { discarded.push(id); },
+    sync: async () => { syncs++; return { pulled: 0, pushed: 0, reachable: true }; },
+  } as unknown as Meng;
+  const progress: unknown[] = [];
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: (notice) => { progress.push(notice); }, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+    async () => FIRST);
+  const send = (message: unknown) => new Promise<Reply<unknown> | undefined>((resolve) => {
+    if (!hub.message(message, { tabId: 3, page: false }, resolve)) setTimeout(() => resolve(undefined), 0);
+  });
+
+  assert.deepEqual(await send({ type: 'erase_word', id: ids[2], page: STORY }), { ok: true, value: { count: 3 } });
+  assert.deepEqual(searched, [`${pageKeyOf(STORY)} timeout `], 'the word as the lookup holds it, on the card\'s page');
+  assert.deepEqual(discarded, [ids[0], ids[1], ids[2]], 'each lookup of the word once, the other word untouched');
+  assert.equal(syncs, 1, 'the erase leaves the device at once');
+  assert.ok(progress.some((one) => (one as { key: string }).key === wordEraseKey(pageKeyOf(STORY), 'word', 'timeout')), 'an open side panel follows the same erase');
+
+  discarded.length = 0;
+  assert.deepEqual(await send({ type: 'erase_word', id: lone, page: STORY }), { ok: true, value: { count: 1 } });
+  assert.deepEqual(discarded, [lone]);
+  assert.equal(syncs, 2);
+  assert.equal((await send({ type: 'discard', id: lone }))?.ok, undefined, 'a content script has no single discard any more');
+});
+
+test('a key refused during a lookup is noted by its id, so Options marks that row, and a key that answers is cleared; the events still reach the card', async () => {
+  const events = [
+    { type: 'fallback', from: 'google', to: 'google', code: 'key_rejected', key: 'google' },
+    { type: 'fallback', from: 'google', to: 'anthropic', code: 'provider_unavailable', key: 'google-2' },
+    { type: 'settled', item: {}, recalled: null, error: null, key: 'anthropic' },
+  ];
+  const meng = { ...fakeMeng().meng, lookup: async function* () { yield* events; } } as unknown as Meng;
+  const refused: string[] = [];
+  const answered: string[] = [];
+  const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, keyRefused: async (id) => { refused.push(id); }, keyAnswered: async (id) => { answered.push(id); }, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+    async () => ({ snapToWord: true, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
+  const posted: unknown[] = [];
+  let send: (message: unknown) => void = () => {};
+  hub.connect({ onMessage: (listener) => { send = listener; }, onDisconnect: () => {}, post: (event) => { posted.push(event); } });
+  send({ capture: {}, force: false });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(refused, ['google'], 'only the refused key, not the busy one');
+  assert.deepEqual(answered, ['anthropic']);
+  assert.deepEqual(posted, events);
 });

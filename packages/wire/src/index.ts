@@ -1,5 +1,5 @@
 import type {
-  AdminBucket, AdminOverview, AdminRange, AdminSplit, AdminUser, AdminUsersQuery, Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
+  AdminBucket, AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportImage, AdminReportsQuery, AdminSplit, AdminUser, AdminUsersQuery, Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
   Digest, DraftResult, DraftVerdict, Entity, ErasedLookup, ErrorCode, ExportHeader, ExportPage, FundView, GrantId, GrantView, IgnoreRule, ImportEntity,
   ImportResult, Json, LemmaKey, Lookup, LookupDraft, LookupEvent, LookupId, LookupOutcome, LookupQuery, Me, MengError, Page, PageRef, ProviderId, PushDraftsResult,
   QuotaConfig, Receipt, RemoteConfig, ReportDetail, ReportDraft, ReportId, ReportImage, ReportReceipt, Rev, SyncCursor, SyncPage, TextQuoteAnchor, Timestamp, TokenUsage, UsageReport, UserId, VaultHead, Word, WordDetail,
@@ -29,6 +29,9 @@ export interface Routes {
   'GET /v1/config': { request: null; response: RemoteConfig };
   'GET /v1/admin/overview': { request: { range: AdminRange }; response: AdminOverview };
   'GET /v1/admin/users': { request: AdminUsersQuery; response: Page<AdminUser> };
+  'GET /v1/admin/reports': { request: AdminReportsQuery; response: Page<AdminReport> };
+  'GET /v1/admin/reports/{id}': { request: { id: ReportId }; response: AdminReportDetail };
+  'GET /v1/admin/reports/{id}/images/{index}': { request: { id: ReportId; index: number }; response: AdminReportImage };
   'POST /oauth/token': { request: TokenRequest; response: TokenResponse };
   'POST /oauth/revoke': { request: null; response: null };
 }
@@ -513,6 +516,18 @@ const adminOverview = object<AdminOverview>({
   seenToday: object<AdminOverview['seenToday']>({ users: num, guests: num, runs: num }),
   budget: nullable(budget), personalPerDay: nullable(num),
 });
+const adminReport = object<AdminReport>({
+  id: str<ReportId>(), at: timestamp, kind: openString, from: nullable(openString), excerpt: openString, replyTo: nullable(openString), images: num,
+});
+const adminReportDetail = object<AdminReportDetail>({
+  id: str<ReportId>(), at: timestamp, keptUntil: timestamp, kind: openString, from: nullable(openString), message: openString, replyTo: nullable(openString),
+  details: array(object<ReportDetail>({ key: openString, value: openString })),
+  images: array(object<AdminReportDetail['images'][number]>({ type: openString, name: openString, bytes: num })),
+});
+const reportCode = refine(str<ReportId>(), (id) => /^M-[0-9A-Z]{6}$/.test(id), 'expected a report code');
+/** A path segment holds a string, so the place of an image arrives as digits. */
+const imageIndex: Decoder<number> = (value, ctx) =>
+  (typeof value === 'string' && /^[0-9]$/.test(value) && Number(value) < REPORT_LIMITS.images ? Number(value) : fail(ctx, 'invalid_request', 'expected the place of an image'));
 const adminUser = object<AdminUser>({
   user: str<UserId>(), email: nullable(openString), joinedAt: timestamp, lastActiveAt: nullable(timestamp),
   devices: object<AdminUser['devices']>({ extension: num, web: num }), lookups: num, ownKey: num, units: num, costMicroUsd: num, usedToday: num,
@@ -629,12 +644,18 @@ const ROUTES: { [R in RouteName]: RouteCodec<R> } = {
   'DELETE /v1/grants/{id}': { request: { in: 'path', shape: { id: refine(str<GrantId>(), (id) => id !== '', 'empty grant id') } }, response: { in: 'none' } },
   'GET /v1/budget': { request: { in: 'none' }, response: { in: 'body', decode: budget } },
   'POST /v1/reports': { request: { in: 'body', decode: reportDraft }, response: { in: 'body', decode: object<ReportReceipt>({ id: str<ReportId>(), keptUntil: timestamp }) } },
-  'DELETE /v1/reports/{id}': { request: { in: 'path', shape: { id: refine(str<ReportId>(), (id) => /^M-[0-9A-Z]{6}$/.test(id), 'expected a report code') } }, response: { in: 'none' } },
+  'DELETE /v1/reports/{id}': { request: { in: 'path', shape: { id: reportCode } }, response: { in: 'none' } },
   'GET /v1/config': { request: { in: 'none' }, response: { in: 'body', decode: remoteConfig } },
   'GET /v1/admin/overview': { request: { in: 'query', shape: { range: param(adminRange) } }, response: { in: 'body', decode: adminOverview } },
   'GET /v1/admin/users': {
     request: { in: 'query', shape: { range: param(adminRange), cursor: cursorParam(), limit: limitParam } },
     response: { in: 'body', decode: page(adminUser) },
+  },
+  'GET /v1/admin/reports': { request: { in: 'query', shape: { cursor: cursorParam(), limit: limitParam } }, response: { in: 'body', decode: page(adminReport) } },
+  'GET /v1/admin/reports/{id}': { request: { in: 'path', shape: { id: reportCode } }, response: { in: 'body', decode: adminReportDetail } },
+  'GET /v1/admin/reports/{id}/images/{index}': {
+    request: { in: 'path', shape: { id: reportCode, index: imageIndex } },
+    response: { in: 'body', decode: object<AdminReportImage>({ type: openString, name: openString, data: openString }) },
   },
   'POST /oauth/token': { request: { in: 'body', decode: tokenRequest }, response: { in: 'body', decode: tokenResponse } },
   'POST /oauth/revoke': { request: { in: 'none' }, response: { in: 'none' } },

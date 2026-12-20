@@ -1,5 +1,5 @@
-import type { ClientLookupEvent } from '@meng/client';
-import type { Capture } from '@meng/domain';
+import type { ClientLookupEvent, MarkView, PageMarks } from '@meng/client';
+import type { Capture, LookupId } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot, NewsLine, Relayed } from '../protocol.ts';
@@ -12,12 +12,13 @@ import type { Card, GuestHost } from './guest.ts';
 import { frameTokens, guestCard, guestHost, tooSmall } from './guest.ts';
 import type { Elsewhere, Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
-import type { Anchor, PopupAction } from './popup.ts';
-import { createPopup, markModel } from './popup.ts';
+import type { Anchor, MarkEntry, PopupAction } from './popup.ts';
+import { createPopup, markDictionary, markModel, wordLookupCount } from './popup.ts';
 import { snapshotOf } from './snapshot.ts';
+import { stageOf } from './stage.ts';
 import type { Surface, TextIndex } from './surface.ts';
-import { editableAt, editingQuiet, movesSelection, onSelection, quietAt } from './surface.ts';
-import { markOf } from './bird.ts';
+import { editableAt, editingQuiet, movesSelection, onSelection, quietAt, selectedRange } from './surface.ts';
+import { markOf } from './mark.ts';
 
 /** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
 export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }
@@ -46,10 +47,19 @@ export interface SurfaceDeps {
   frames?: { self: number; relay(to: number | 'top' | 'all', message: FrameMessage): Promise<unknown> };
   /** When the user last typed in a field or an editor of this frame. */
   lastEdit?(): number | null;
+  /** The PDF viewer, which reads no text in pictures. `on`: whether a point is on one, from what the viewer already knows, so that Alt can tell the
+   *  background at once. `altM`: Alt+M there with nothing selected, which only opens the side panel, so the viewer says why nothing else happens. */
+  pictures?: { on(at: { x: number; y: number }): boolean; altM(at: { x: number; y: number }): void };
   /** Text in images (`layers.ts`), on web pages only. */
   images?: {
-    /** The image under a point that Alt+M or a double click would read, or null. */
+    /** The image under a point that a double click would read, or null: never a video or a canvas, which only Alt+M reads. */
     at(x: number, y: number): Element | null;
+    /** The image under a point, read or not, or null. */
+    under(x: number, y: number): Element | null;
+    /** Alt+M with nothing selected, on the image under the pointer or away from any (`Layers.press`). */
+    press(image: Element | null, at: { x: number; y: number } | null): void;
+    /** An image the reader dragged and dropped onto itself. */
+    dragged(image: Element): void;
     /** With `at`, the point of a double click: the answer is whether the word there was picked. */
     scan(image: Element, at?: { x: number; y: number }): Promise<boolean>;
     /** The words chosen in the text read in images. Meng keeps that choice itself: a real selection there would let the page read the layer. */
@@ -57,27 +67,98 @@ export interface SurfaceDeps {
     /** Draws the marks that fall in the text read in images (`Elsewhere`). */
     paint(sets: Elsewhere): void;
     kept(lookupId: Capture['id'], range: Range): void;
-    off(): void;
+    /** Esc with no card open: whether it closed something of Meng's on images. */
+    off(): boolean;
     lookups(): Array<Capture['id']>;
   };
 }
 /** What a frame below the top that started on the user's first selection replays: the M dot for that selection, or the lookup Alt+M asked for.
  *  `lookUpAt` and `cardOpen` are what a second content script that draws text of its own asks of the surface (`host.ts`). */
-export interface Surfaced extends Channel { offer(pointer?: { x: number; y: number }, clicks?: number): void; lookUpNow(): boolean; lookUpAt(range: Range): void; cardOpen(): boolean }
+export interface Surfaced extends Channel {
+  offer(pointer?: { x: number; y: number }, clicks?: number): void; lookUpNow(): boolean; lookUpAt(range: Range): void; cardOpen(): boolean;
+  /** The looked-up places drawn on the page that have a range, in no set order. */
+  places(): Array<{ lookupId: string; text: string; meaning: string | null; range: Range }>;
+  /** Opens the card of a looked-up place, as a hover would, and keeps it open until a click elsewhere. False when the place is not drawn. */
+  openPlace(lookupId: string): boolean;
+  /** The host's text moved under a still pointer: the card follows its word. The pointer did not move, so the card stays open. */
+  moved(): void;
+}
+
+/** A mousemove where the pointer did not move: Chrome sends one when the layout changes under a still pointer, as a subtitle that grows when the video pauses.
+ *  The person did nothing, so the card stays as it is. A scroll is different: the page moved because the person scrolled, so that move is read. */
+export const stillPointer = (last: { x: number; y: number } | null, event: Pick<MouseEvent, 'clientX' | 'clientY'>): boolean =>
+  last !== null && last.x === event.clientX && last.y === event.clientY;
+
+/** Whether two places sit on one line of text: their boxes overlap by more than half the height of the shorter. */
+export const sameLine = (a: Pick<Range, 'getBoundingClientRect'>, b: Pick<Range, 'getBoundingClientRect'>): boolean => {
+  const one = a.getBoundingClientRect();
+  const two = b.getBoundingClientRect();
+  const overlap = Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top);
+  return overlap > Math.min(one.height, two.height) / 2;
+};
+
+/** Whether a place lies in text a host draws for Meng, marked `data-meng-home` (the player under Meng's subtitles). */
+const inHome = (range: Pick<Range, 'commonAncestorContainer'>): boolean => {
+  const start = range.commonAncestorContainer;
+  return (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-home]') != null;
+};
 
 /** Alt+M in a field types a letter on some keyboards (µ on a Mac), so with no selection it opens the side panel only outside fields. */
 const typing = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement);
 
+/** An editor or a field that had the focus when its word was looked up, and how to give it back, with the selection it held. */
+interface Writing { element: HTMLElement; restore(): void }
+/** The editor (`contenteditable`) or field the anchor's word was looked up in, while it has the focus. */
+/** The element that has the focus, inside the open shadow roots of the page's web components too. */
+const deepActive = (): Element | null => {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement != null) active = active.shadowRoot.activeElement;
+  return active;
+};
+const writingOf = (anchor: Anchor): Writing | null => {
+  const active = deepActive();
+  const field = fieldOf(active);
+  if (field !== null) {
+    const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = field;
+    return {
+      element: field,
+      restore: () => {
+        field.focus({ preventScroll: true });
+        if (start !== null && end !== null) field.setSelectionRange(start, end, direction ?? undefined);
+      },
+    };
+  }
+  if (!(anchor instanceof Range) || !(active instanceof HTMLElement) || !active.isContentEditable || !active.contains(anchor.commonAncestorContainer)) return null;
+  const range = anchor.cloneRange();
+  return {
+    element: active,
+    restore: () => {
+      active.focus({ preventScroll: true });
+      const selection = document.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    },
+  };
+};
+
 const RELOADED = { code: EXTENSION_RELOADED, message: 'the extension was reloaded; reload the page' };
 const INTERRUPTED = { code: 'interrupted', message: 'the background closed the lookup' };
 
+/** The lookup a card holds once the lookup it opened for has settled: the saved one. A lookup of a place looked up before replays that lookup and saves
+ *  nothing new, so the capture's id names no saved lookup and erasing it would erase nothing. A card that went on to something else keeps what it holds. */
+export const heldAfterSettled = (held: string | null, capture: string, saved: string): string | null => (held === capture ? saved : held);
+
 export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const { surface } = deps;
+  const stage = stageOf();
   let prefs: ExtensionPrefs | null = null;
   let offered: { capture: Capture; anchor: Anchor } | null = null;
-  /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. */
-  let shown: { capture: Capture | null; lookupId: string | null; anchor: Anchor; range?: Range } | null = null;
+  /** The page's marks last drawn: the card counts the lookups its "Bỏ" erases in them. */
+  let drawn: PageMarks | null = null;
+  /** `capture` is null for the hover card of a place looked up before; `range` is that place, to look it up again. `held`: a card a host opened on a place
+   *  (`openPlace`), which stays when the pointer is elsewhere, until a click or another place under the pointer. */
+  let shown: { capture: Capture | null; lookupId: string | null; anchor: Anchor; range?: Range; held?: boolean } | null = null;
   const marker = createMarker(deps.regions, deps.images === undefined ? undefined : (sets) => deps.images?.paint(sets));
   /** The looked-up place under the pointer. It draws hot, and so does the place whose card is open. */
   let pointed: Capture['id'] | null = null;
@@ -119,13 +200,50 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const guest = frames !== undefined && !deps.top && window.parent === window.top ? guestCard((message) => frames.relay('top', message), { open: (...args) => popup.open(...args), apply: (event) => popup.apply(event), fail: (error) => popup.fail(error), signIn: (state) => popup.signIn(state), close: () => popup.close(), isOpen: () => popup.isOpen() }) : null;
   let card: Card = { open: () => {}, apply: () => {}, fail: () => {}, signIn: () => {}, close: () => {}, isOpen: () => false };
   const openCard = (anchor: Anchor, model: Parameters<Card['open']>[1]): void => {
+    stage.opening('card');
     const next: Card = guest !== null && tooSmall({ width: window.innerWidth, height: window.innerHeight }) ? guest : popup;
     if (next !== card) card.close();
     card = next;
     card.open(anchor, model);
+    tellDiscards();
     announce();
   };
+  /** The dictionary of a mark's card, which the marks of the page come without (`Link.dictionary`): read as the pointer starts resting on the mark, so it is
+   *  there by the time the card opens, and kept until the page's marks are read again. */
+  const dictionaries = new Map<LookupId, { entry: MarkEntry } | Promise<void>>();
+  const readDictionary = (mark: MarkView): void => {
+    const read = deps.link.dictionary;
+    if (read === undefined || mark.mode !== 'word' || dictionaries.has(mark.lookupId)) return;
+    const id = mark.lookupId;
+    dictionaries.set(id, read(id).then((entry) => { if (dictionaries.has(id)) dictionaries.set(id, { entry }); }, () => { dictionaries.delete(id); }));
+  };
+  /** Opens the card of a looked-up place. A dictionary still on its way fills the card when it comes, if the card still shows that place. */
+  const openMark = (anchor: Range, mark: MarkView): void => {
+    readDictionary(mark);
+    const held = dictionaries.get(mark.lookupId);
+    const model = markModel(mark, held === undefined || held instanceof Promise ? undefined : held.entry);
+    openCard(anchor, model);
+    if (!(held instanceof Promise)) return;
+    void held.then(() => {
+      const read = dictionaries.get(mark.lookupId);
+      if (read === undefined || read instanceof Promise || read.entry === null || shown?.capture !== null || shown.lookupId !== mark.lookupId) return;
+      card.apply({ type: 'dictionary', entry: markDictionary(mark, read.entry) });
+    });
+  };
+  /** How many lookups the open card's "Bỏ" erases (`wordLookupCount`). */
+  const discardCount = (): number => {
+    if (shown === null || shown.lookupId === null) return 1;
+    const word = shown.capture === null ? null : { mode: deriveKeys(shown.capture).mode, text: shown.capture.text };
+    return wordLookupCount(drawn?.marks ?? [], shown.lookupId as Capture['id'], word);
+  };
+  /** A card the top frame shows for this frame asks for the count when it opens, and the top frame has no marks of this frame to count in. */
+  const tellDiscards = (): void => {
+    if (guest !== null && card === guest && card.isOpen()) guest.discards(discardCount());
+  };
   const lookUp = (capture: Capture, anchor: Anchor, force: boolean, quota = false): void => {
+    // A lookup asked again from the card, whose focus it is, keeps the editor of the first one.
+    const from = writingOf(anchor);
+    if (from !== null || !popup.contains(deepActive())) writing = from;
     popup.hideBubble();
     deps.onLookup?.(anchor);
     const page = capture.page;
@@ -152,7 +270,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         }
         port.close();
         streaming.delete(capture.id);
-        if (discardOnSettle.delete(capture.id)) void send({ type: 'discard', id: capture.id }).then(() => channel.refresh(), () => {});
+        if (shown !== null) shown.lookupId = heldAfterSettled(shown.lookupId, capture.id, event.item.id);
+        tellDiscards();
+        lightUp();
+        if (discardOnSettle.delete(capture.id)) void send({ type: 'erase_word', id: event.item.id, page: capture.page }).then(() => channel.refresh(), () => {});
         else void channel.refresh().catch(() => {});
       }
     });
@@ -174,7 +295,18 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === EXTENSION_RELOADED) fail(RELOADED);
     throw error;
   });
+  /** The editor or field the open card's word came from (`writingOf`). */
+  let writing: Writing | null = null;
+  /** An Esc that closed the card gives the focus back to the editor its word came from, with the word still selected, unless the reader has gone on to
+   *  something else meanwhile: a click on the card's text takes the focus from the editor, and typing would then go nowhere. */
+  const giveBack = (to: Writing | null): void => {
+    if (to === null || !to.element.isConnected) return;
+    const active = deepActive();
+    if (active === to.element || (active !== null && active !== document.body && !popup.contains(active))) return;
+    to.restore();
+  };
   const closeCard = (): void => {
+    writing = null;
     const looked = card.isOpen() && shown !== null && shown.capture !== null;
     card.close();
     if (looked) deps.onCardClosed?.();
@@ -192,8 +324,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         return;
       }
       case 'discard':
+        // Every lookup of the word on this page goes, as with the side panel's "Bỏ": a lookup still streaming is saved only at `settled`.
         if (id !== null && streaming.has(id)) discardOnSettle.add(id);
-        else if (id !== null) send({ type: 'discard', id: id as Capture['id'] }).then(() => channel.refresh()).catch(() => {});
+        else if (id !== null) send({ type: 'erase_word', id: id as Capture['id'], page: shown?.capture?.page ?? surface.pageRef() }).then(() => channel.refresh()).catch(() => {});
         closeCard();
         lightUp();
         return;
@@ -231,8 +364,21 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     mTipShown: () => { send({ type: 'm_tip_shown' }).catch(() => {}); },
     news: (choice) => { send({ type: choice === 'open' ? 'open_news' : 'news_quiet' }).catch(() => {}); },
     mark: markOf,
+    discards: discardCount,
+    keep: (around) => stage.kept('card', around),
   });
   card = popup;
+  stage.join('card', {
+    open: () => card.isOpen() || (host?.frame() ?? null) !== null,
+    close: () => {
+      closeCard();
+      host?.close();
+      // Forgetting the card lets the pointer that rests on the same underline open it again, as after a click elsewhere.
+      shown = null;
+      lightUp();
+    },
+  });
+  stage.join('mDot', { open: () => popup.bubbleShown(), close: () => popup.hideBubble() });
   /** The top frame's second card, for the lookups of small frames (`guestHost`), made when the first one asks. */
   let host: GuestHost | null = null;
   const tokens = deps.top && frames !== undefined ? frameTokens() : null;
@@ -247,6 +393,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       bubble: () => {},
       pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
       mTipShown: () => {},
+      discards: () => made.discards(),
     });
     if (prefs !== null) shell.setPrefs(prefs.locale, prefs.pinned, 0);
     const made = guestHost(shell, tokens ?? (async () => null), (frame, event) => { void frames?.relay(frame, { kind: 'card_event', event }).catch(() => {}); });
@@ -268,6 +415,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       case 'card_opened':
         if (from === frames.self) return false;
         cardIn = from;
+        // One card in the tab: a card in another frame is a card that opens here too, so this frame's acts give way as to its own.
+        if (host?.frame() !== from) stage.opening('card');
         shutCard();
         popup.hideBubble();
         if (host !== null && host.frame() !== from) host.close();
@@ -277,6 +426,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         return false;
       case 'card':
         if (!deps.top) return false;
+        // The card of a small frame's lookup shows in this frame (`guestHost`): an act of this frame's stage like its own card.
+        // A second lookup of the frame whose card already shows here keeps that card: closing it would tell the frame its card closed.
+        if (heard.call.op === 'open' && host?.frame() !== from) stage.opening('card');
         void hostFor().heard(from, heard.call).then(respond, () => respond(false));
         return true;
       case 'card_event':
@@ -300,11 +452,15 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       popup.setPrefs(next.locale, next.pinned, next.mTipsLeft);
       host?.setPrefs(next.locale, next.pinned);
       prefs = next;
+      if (marks !== drawn) dictionaries.clear();
+      drawn = marks;
       marker.draw(marks);
+      tellDiscards();
       popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
     },
+    unsure: () => marker.unsure(),
     state: () => (deps.images === undefined ? marker.state(surface.pageRef()) : { ...marker.state(surface.pageRef()), images: deps.images.lookups() }),
-    altM: () => altM(document.activeElement),
+    altM: (blind?: boolean) => altM(blind === true && !document.hasFocus() ? null : document.activeElement, blind === true),
     lastLookup: () => last,
     focus: (lookupId: Parameters<typeof marker.focus>[0]) => {
       const place = marker.focus(lookupId);
@@ -326,9 +482,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     // The words chosen in the text read in images are not a selection of the page (`selected`).
     let range = deps.images?.selected() ?? null;
     if (range === null) {
-      const selection = document.getSelection();
-      if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
-      range = selection.getRangeAt(0);
+      range = selectedRange(document.getSelection());
+      if (range === null) return null;
     }
     const capture = deps.owns(range) ? surface.captureSelection(range) : null;
     // A copy, because the selection's own range changes with the next selection.
@@ -339,18 +494,21 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     const now = read();
     offered = now === null ? null : { capture: now.capture, anchor: now.anchor };
     const beside = pointer !== undefined && clicks >= 2 && now !== null && !onSelection(now.anchor.getClientRects(), pointer.x, pointer.y);
-    if (now === null || now.quiet || beside || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null))) popup.hideBubble();
-    else popup.showBubble(now.anchor, pointer);
+    if (now === null || now.quiet || beside || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null)) || !stage.may('mDot')) popup.hideBubble();
+    else {
+      stage.opening('mDot');
+      popup.showBubble(now.anchor, pointer);
+    }
   };
   // On the window and in the capture phase, so a page that stops these events on their way up (an editor, a drag library) does not keep the M dot away.
   window.addEventListener('mouseup', (event) => {
     // A right click, or a Ctrl click that opens the menu on a Mac, selects a word in some browsers: that word is for the menu, not for Meng.
-    if (!event.isTrusted || event.button !== 0 || event.ctrlKey || popup.contains(event.target)) return;
+    if (!event.isTrusted || event.button !== 0 || event.ctrlKey || popup.contains(event)) return;
     setTimeout(() => offer({ x: event.clientX, y: event.clientY }, event.detail), 0);
   }, true);
   window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) setTimeout(() => offer(), 0); }, true);
   /** The image under the pointer that Alt+M would read. */
-  const aimed = (): Element | null => (hoverAt === null ? null : deps.images?.at(hoverAt.x, hoverAt.y) ?? null);
+  const aimed = (): Element | null => (hoverAt === null ? null : deps.images?.under(hoverAt.x, hoverAt.y) ?? null);
   /** What Alt+M does here: open the side panel on the open card's word, look up the selection, read the image under the pointer, or open the side panel.
    *  In a field with no selection it does nothing, since Alt+M types a letter on some keyboards (µ on a Mac). */
   const altAction = (target: EventTarget | null): 'details' | 'lookup' | 'scan' | 'panel' | null => {
@@ -359,15 +517,19 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     if (typing(target)) return null;
     return aimed() !== null ? 'scan' : 'panel';
   };
-  const altM = (target: EventTarget | null): boolean => {
+  /** `blind`: the background opened the side panel already (`ShortcutNotice`). Every Alt+M on a page with text in images answers on the page, even the one
+   *  that only opens the side panel: the image under the pointer is read, or the images Meng can read show their red dots (`Layers.press`). */
+  const altM = (target: EventTarget | null, blind = false): boolean => {
     const action = altAction(target);
     if (action === 'details') act('details');
-    if (action === 'panel') send({ type: 'open_panel' }).catch(() => {});
-    const image = action === 'scan' ? aimed() : null;
-    if (image !== null) {
-      popup.hideBubble();
-      popup.close();
-      void deps.images?.scan(image);
+    if (action === 'panel' && !blind) send({ type: 'open_panel' }).catch(() => {});
+    if (action === 'panel' && hoverAt !== null && deps.pictures?.on(hoverAt) === true) deps.pictures.altM(hoverAt);
+    if ((action === 'scan' || action === 'panel') && deps.images !== undefined) {
+      if (action === 'scan') {
+        popup.hideBubble();
+        popup.close();
+      }
+      deps.images.press(action === 'scan' ? aimed() : null, hoverAt);
     }
     // Read again: a selection made with no mouse or arrow key (a touch, a page script) never reached `offer`.
     const now = action === 'lookup' ? read() ?? offered : null;
@@ -378,6 +540,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     }
     return action !== null;
   };
+  /** Whether the last Esc pressed closed something of Meng's, so the page hears neither its press nor its release. */
+  let escaped = false;
   /** When this frame last told the background that Alt+M would not just open the side panel. */
   let intended = -Infinity;
   let said = -Infinity;
@@ -391,7 +555,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       const action = altAction(event.target);
       const panel = action === 'details' || action === 'panel';
       const now = performance.now();
-      if (action !== 'panel' || now - intended < INTENT_MS) {
+      // On a picture of the PDF viewer, Alt+M also says why it reads nothing there, so the background is told even though it only opens the side panel.
+      const picture = action === 'panel' && hoverAt !== null && deps.pictures?.on(hoverAt) === true;
+      if (action !== 'panel' || picture || now - intended < INTENT_MS) {
         said = now;
         intended = panel ? -Infinity : now;
         deps.request({ type: 'alt_intent', panel }).catch(() => {});
@@ -399,19 +565,35 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     }
     // Without the shortcut (the user removed it in chrome://extensions/shortcuts), the page sees Alt+M itself.
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat && altM(event.target)) event.preventDefault();
-    // Esc closes a card first. Only an Esc with no card open turns the text of images off, so the reader who closes a card can pick the next word of the
-    // same image.
+    // Esc closes one layer of Meng's at a time, from the inside out (`Stage.escape`): a panel, a card, then the frames on images; then the note. Only an Esc
+    // that closes none of them goes on to the page, which may close its lightbox with it. So the reader who closes a card can pick the
+    // next word of the same image.
     if (event.key === 'Escape') {
-      const busy = card.isOpen() || (host?.frame() ?? null) !== null;
-      closeCard();
-      host?.close();
+      const from = card.isOpen() ? writing : null;
+      escaped = stage.escape() || (deps.images?.off() ?? false);
+      if (!card.isOpen()) giveBack(from);
       lightUp();
-      if (!busy) deps.images?.off();
+      if (escaped) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      // The words that Esc unpicked in an image are no longer what the next Alt+M looks up, nor what the M dot offers.
+      if (read() === null) {
+        offered = null;
+        popup.hideBubble();
+      }
     }
+  }, true);
+  // Some pages close their lightbox when Esc comes up, not when it goes down (Wikipedia): the Esc Meng used stays Meng's until it is released.
+  window.addEventListener('keyup', (event) => {
+    if (!event.isTrusted || event.key !== 'Escape' || !escaped) return;
+    escaped = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }, true);
   // A double click on a word of an image reads that image, as Alt+M would, then picks the word and offers the M dot, as a double click on the page's text does.
   window.addEventListener('dblclick', (event) => {
-    if (!event.isTrusted || event.button !== 0 || deps.images === undefined || popup.contains(event.target) || host?.contains(event.target) === true) return;
+    if (!event.isTrusted || event.button !== 0 || deps.images === undefined || popup.contains(event) || host?.contains(event) === true) return;
     const selection = document.getSelection();
     if (selection !== null && /\p{L}/u.test(selection.toString())) return;
     const image = deps.images.at(event.clientX, event.clientY);
@@ -420,8 +602,20 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     popup.hideBubble();
     void deps.images.scan(image, pointer).then((picked) => { if (picked) offer(pointer, 2); });
   }, true);
+  // An image not read yet keeps the page's own drag. Dropped back onto itself, as when the reader tried to select its words, it gets a word from the bird.
+  let dragged: Element | null = null;
+  window.addEventListener('dragstart', (event) => {
+    dragged = event.isTrusted && deps.images !== undefined ? deps.images.at(event.clientX, event.clientY) : null;
+  }, true);
+  window.addEventListener('dragend', (event) => {
+    const image = dragged;
+    dragged = null;
+    if (image === null || !event.isTrusted || !image.isConnected) return;
+    const rect = image.getBoundingClientRect();
+    if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) deps.images?.dragged(image);
+  }, true);
   window.addEventListener('mousedown', (event) => {
-    if (!event.isTrusted || popup.contains(event.target) || host?.contains(event.target) === true) return;
+    if (!event.isTrusted || popup.contains(event) || host?.contains(event) === true) return;
     popup.hideBubble();
     if (card.isOpen()) closeCard();
     host?.close();
@@ -449,9 +643,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     closing = null;
   };
   let checking = false;
-  const quiet = (): boolean => offered !== null || (deps.busy?.() ?? false);
-  const check = (target: EventTarget | null): void => {
-    const hit = hoverAt === null || prefs === null || popup.contains(target) ? null : marker.at(hoverAt.x, hoverAt.y);
+  const quiet = (): boolean => offered !== null || (deps.busy?.() ?? false) || !stage.may('card');
+  const check = (onCard: boolean): void => {
+    const hit = hoverAt === null || prefs === null || onCard ? null : marker.at(hoverAt.x, hoverAt.y);
     pointed = (hit?.mark.lookupId ?? null) as Capture['id'] | null;
     lightUp();
     if (hoverAt === null || prefs === null || (shown !== null && shown.capture !== null)) {
@@ -459,7 +653,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopClosing();
       return;
     }
-    if (popup.contains(target)) {
+    if (onCard) {
       stopOpening();
       stopClosing();
       return;
@@ -469,9 +663,21 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       stopClosing();
       return;
     }
+    // In a host's own text, a video's subtitle, the card follows at once from one looked-up place to the next on the same line: only the first card waits
+    // for the pointer to rest. A place on another line keeps the wait, because the pointer crosses those lines on its way to the card. On any other page a
+    // line holds many places, and a pointer on its way to the card's buttons crosses them: there every card waits (break test of 19/12/2026).
+    if (hit !== null && shown !== null && shown.capture === null && !quiet() && inHome(hit.range) && sameLine(shown.anchor, hit.range)) {
+      stopOpening();
+      stopClosing();
+      shown = { capture: null, lookupId: hit.mark.lookupId, anchor: hit.range, range: hit.range };
+      openMark(hit.range, hit.mark);
+      lightUp();
+      return;
+    }
     if (hit === null || quiet()) stopOpening();
     else if (opening?.lookupId !== hit.mark.lookupId) {
       stopOpening();
+      readDictionary(hit.mark);
       opening = {
         lookupId: hit.mark.lookupId,
         timer: setTimeout(() => {
@@ -480,15 +686,15 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
           if (still === null || still.mark.lookupId !== hit.mark.lookupId || (shown !== null && shown.capture !== null) || quiet()) return;
           stopClosing();
           shown = { capture: null, lookupId: still.mark.lookupId, anchor: still.range, range: still.range };
-          openCard(still.range, markModel(still.mark));
+          openMark(still.range, still.mark);
           lightUp();
         }, HOVER_OPEN_MS),
       };
     }
-    if (shown !== null && closing === null) {
+    if (shown !== null && shown.held !== true && closing === null) {
       closing = setTimeout(() => {
         closing = null;
-        if (shown !== null && shown.capture === null) {
+        if (shown !== null && shown.capture === null && shown.held !== true) {
           card.close();
           shown = null;
           lightUp();
@@ -500,22 +706,40 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     hoverAt = null;
     unpoint();
   });
-  document.addEventListener('scroll', unpoint, { capture: true, passive: true });
-  document.addEventListener('mousemove', (event) => {
-    if (!event.isTrusted) return;
-    hoverAt = { x: event.clientX, y: event.clientY };
+  /** Where the last mousemove left the pointer. A scroll forgets it: the move Chrome sends after a scroll, at the same spot, reads the page under the pointer again. */
+  let lastMove: { x: number; y: number } | null = null;
+  document.addEventListener('scroll', () => {
+    lastMove = null;
+    unpoint();
+  }, { capture: true, passive: true });
+  // On the window and in the capture phase, so a page that stops the event on its way up, as a video player may, does not keep the hover card away.
+  window.addEventListener('mousemove', (event) => {
+    if (!event.isTrusted || stillPointer(lastMove, event)) return;
+    hoverAt = lastMove = { x: event.clientX, y: event.clientY };
     if (checking) return;
     checking = true;
-    const target = event.target;
+    const onCard = popup.contains(event);
     requestAnimationFrame(() => {
       checking = false;
-      check(target);
+      check(onCard);
     });
-  });
+  }, { capture: true, passive: true });
   return Object.assign(channel, {
     offer,
     lookUpAt,
     cardOpen: () => card.isOpen(),
+    places: () => marker.placed().flatMap(({ range, mark }) => (range === null ? [] : [{ lookupId: mark.lookupId as string, text: mark.text, meaning: mark.meaning, range }])),
+    openPlace: (lookupId: string): boolean => {
+      const place = marker.placed().find((one) => one.mark.lookupId === lookupId && one.range !== null);
+      if (place?.range == null || (shown !== null && shown.capture !== null)) return false;
+      stopOpening();
+      stopClosing();
+      shown = { capture: null, lookupId: place.mark.lookupId, anchor: place.range, range: place.range, held: true };
+      openMark(place.range, place.mark);
+      lightUp();
+      return true;
+    },
+    moved: () => popup.follow(),
     lookUpNow: (): boolean => {
       const now = read();
       if (now === null) return false;

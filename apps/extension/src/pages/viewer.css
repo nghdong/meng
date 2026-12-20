@@ -23,6 +23,9 @@ body { margin: 0; }
 .meng-well .textLayer .highlight { --highlight-bg-color: rgba(240, 168, 32, 0.42); --highlight-selected-bg-color: rgba(240, 168, 32, 0.85); }
 .meng-well .textLayer .highlight.selected { outline: 1.5px solid #9a5b12; outline-offset: 1px; }
 
+/* A highlight: a band per line under the text layer, multiplied with the page, so its text stays black and the gaps of a justified line are filled. */
+.meng-note-fill { position: absolute; pointer-events: none; mix-blend-mode: multiply; border-radius: 2px; }
+
 /* A highlight with a note: a small mark in the right margin, level with the line, in the highlight's color. */
 .meng-note-mark {
   position: absolute; z-index: 10; right: max(6px, 2.5%); display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
@@ -38,7 +41,7 @@ body { margin: 0; }
 .meng-dockwrap[data-open="false"] .meng-dock { opacity: 0; scale: 0.9; pointer-events: none; }
 .meng-dockmini {
   position: absolute; left: 50%; bottom: 11px; translate: -50% 0; height: 26px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92); box-shadow: 0 2px 8px rgba(31, 11, 5, 0.1); color: var(--ink-muted); font: 700 12px/24px var(--font-sans);
+  background: rgba(255, 255, 255, 0.92); box-shadow: 0 2px 8px rgba(31, 11, 5, 0.1); color: var(--ink-muted); font: 550 12px/24px var(--font-sans);
   font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 0.2s;
 }
 .meng-dockwrap[data-open="false"] .meng-dockmini { opacity: 1; pointer-events: auto; }

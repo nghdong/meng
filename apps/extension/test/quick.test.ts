@@ -28,6 +28,8 @@ test('quick lookup: English on the clipboard is looked up, with its spaces and l
 test('quick lookup: what does not read as English to look up is neither pasted nor sent', () => {
   const held = { kind: 'held', why: 'unlikely' } as const;
   for (const secret of ['hunter2', 'Tr0ub4dor&3', 'sk-ant-api03-AbCdEf123456ZZ', 'p@ssword', '482913', 'correct+horse', 'AKIAIOSFODNN7EXAMPLE']) assert.deepEqual(clipOf(secret), held, secret);
+  for (const letters of ['CorrectHorseBatteryStaple', 'xKqvTzRw', 'bcdfghjk', 'abcdfghjkl']) assert.deepEqual(clipOf(letters), held, `a password of letters only: ${letters}`);
+  for (const word of ['rhythm', 'strengths', 'twelfths', 'catchphrase', 'Hello', 'NASA', 'hmm']) assert.deepEqual(clipOf(word), { kind: 'ok', text: word }, word);
   for (const code of ['https://example.com/a?b=1', 'www.example.com', 'someone@example.com', 'snake_case_name', 'a=>b', '/usr/local/bin/', 'x'.repeat(41)]) assert.deepEqual(clipOf(code), held, code);
   assert.deepEqual(clipOf('export ANTHROPIC_API_KEY=sk-ant-api03-AbCdEf123456ZZ'), held, 'a key inside a line');
   assert.deepEqual(clipOf('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9abc123'), held, 'a token inside a line');
@@ -109,8 +111,8 @@ test('quick lookup: the card follows the stream like the popup, without changing
   assert.deepEqual(start.sections, [], 'React compares models, so each step returns a new one');
   assert.deepEqual(one.sections, [{ key: 'meaning', text: 'lũy ' }]);
   assert.deepEqual(three.sections, [{ key: 'meaning', text: 'lũy đẳng' }, { key: 'explanation', text: 'Làm lại nhiều lần' }]);
-  const fallen = applyEvent(three, { type: 'fallback', from: 'google', to: 'anthropic' } as ClientLookupEvent);
-  assert.deepEqual(fallen.fallbacks, [{ from: 'google', to: 'anthropic' }]);
+  const fallen = applyEvent(three, { type: 'fallback', from: 'google', to: 'anthropic', code: 'key_rejected', key: 'google' });
+  assert.deepEqual(fallen.fallbacks, [{ from: 'google', to: 'anthropic', key: 'google' }]);
   const settled = applyEvent(fallen, { type: 'settled', item: { answer: null }, recalled: null, error: null } as unknown as ClientLookupEvent);
   assert.equal(settled.state, 'settled');
   assert.equal(settled.dictionary, null, 'a dictionary that never answered stops waiting');
@@ -141,6 +143,24 @@ test('quick lookup: a part is always open, and a bare word shows no translation 
   assert.equal(quickView(model, { ...UI, openPin: 'translation' }, true, t).open, 'explanation', 'a pinned translation falls back for a bare word');
   assert.equal(quickView(model, { ...UI, selected: 'translation' }, false, t).open, 'translation');
   assert.equal(quickView({ ...model, mode: 'passage', sections: [{ key: 'translation', text: 'Bản dịch.' }] }, UI, false, t).body, 'Bản dịch.');
+});
+
+test('quick lookup: a bare word shows its dictionary part open under the explanation, not behind a tab; a word in a sentence keeps the tab', () => {
+  const entry = { wordKey: 'idempotent' as never, sources: [], translation: 'lũy đẳng', phonetic: null, senses: [{ pos: 'tính từ', terms: ['lũy đẳng'] }], definitions: [], fetchedAt: 0 as never };
+  const model = { ...startModel(wholeCapture('idempotent', 'Tra nhanh', 1)), dictionary: entry, state: 'settled' as const, sections: [
+    { key: 'meaning', text: 'lũy đẳng' }, { key: 'explanation', text: 'Làm lại vẫn thế.' },
+  ] };
+  const bare = quickView(model, UI, true, t);
+  assert.equal(bare.dictionaryBelow, true);
+  assert.deepEqual(bare.tabs.map((one) => one.tab), ['explanation']);
+  assert.equal(quickView(model, { ...UI, openPin: 'dictionary' }, true, t).open, 'explanation', 'a pinned dictionary is open anyway, below');
+  assert.equal(quickView({ ...model, dictionary: 'loading', state: 'loading' }, UI, true, t).dictionaryBelow, true, 'it waits in its place');
+  const picked = quickView(model, UI, false, t);
+  assert.equal(picked.dictionaryBelow, false);
+  assert.deepEqual(picked.tabs.map((one) => one.tab), ['explanation', 'dictionary']);
+  assert.equal(quickView({ ...model, dictionary: null }, UI, true, t).dictionaryBelow, false, 'no entry, no part');
+  const dictionaryOnly = quickView({ ...model, sections: [] }, UI, true, t);
+  assert.deepEqual([dictionaryOnly.dictionaryOnly, dictionaryOnly.dictionaryBelow], [true, false], 'with no AI answer the dictionary is the card, as in the popup');
 });
 
 test('quick lookup: the window opens over the Chrome window used last, and Chrome places it when that window is unknown or minimized', () => {
@@ -175,4 +195,30 @@ test('quick lookup: the window wears the Product look as it comes, and names the
   assert.equal(pasteShortcut('Win32'), 'Ctrl+V');
   assert.equal(pasteShortcut('Linux x86_64'), 'Ctrl+V');
   for (const messages of Object.values(MESSAGES)) assert.equal(messages['quick.held.unlikely'].length > 0 && messages['report.surface.quick'].length > 0, true);
+});
+
+test('the quick window keeps a place for each screen layout, and uses it only while most of it lies on a screen', async () => {
+  const { QUICK_MIN, boundsOf, keptPlace, layoutKey } = await import('../src/background/quick.ts');
+  const { QUICK_LAYOUTS, quickPlacesOf } = await import('../src/storage.ts');
+  const laptop = { bounds: { left: 0, top: 0, width: 1440, height: 900 }, workArea: { left: 0, top: 25, width: 1440, height: 800 } };
+  const external = { bounds: { left: 1440, top: -300, width: 2560, height: 1440 }, workArea: { left: 1440, top: -300, width: 2560, height: 1440 } };
+  assert.equal(layoutKey([laptop, external]), layoutKey([external, laptop]), 'the order Chrome lists the screens in does not matter');
+  assert.notEqual(layoutKey([laptop]), layoutKey([laptop, external]), 'plugging in a screen is another layout');
+
+  const onExternal = { left: 2400, top: 100, width: 600, height: 700 };
+  assert.deepEqual(keptPlace(onExternal, [laptop, external]), onExternal);
+  assert.equal(keptPlace(onExternal, [laptop]), null, 'unplugged: open over Chrome, keep the place for when the screen is back');
+  assert.equal(keptPlace(undefined, [laptop]), null);
+  assert.deepEqual(keptPlace({ left: 10, top: 40, width: 300, height: 300 }, [laptop]), { left: 10, top: 40, width: QUICK_MIN.width, height: QUICK_MIN.height }, 'never smaller than the least size');
+  assert.equal(keptPlace({ left: 1250, top: 40, width: 480, height: 560 }, [laptop]), null, 'more than half of it off the screen');
+  assert.deepEqual(keptPlace({ left: 1100, top: 40, width: 480, height: 560 }, [laptop]), { left: 1100, top: 40, width: 480, height: 560 }, 'a little over the edge is fine');
+
+  assert.deepEqual(boundsOf({ left: 1, top: 2, width: 480, height: 560, state: 'normal' }), { left: 1, top: 2, width: 480, height: 560 });
+  assert.equal(boundsOf({ left: 1, top: 2, width: 480, height: 560, state: 'minimized' }), null);
+  assert.equal(boundsOf({ left: 1, width: 480, height: 560 }), null);
+
+  assert.deepEqual(quickPlacesOf({ a: { left: 1, top: 2, width: 480, height: 560 }, b: { left: 'x' }, c: null, d: { left: 1, top: 2, width: 0, height: 560 } }), { a: { left: 1, top: 2, width: 480, height: 560 } });
+  assert.deepEqual(quickPlacesOf('junk'), {});
+  const many = Object.fromEntries(Array.from({ length: QUICK_LAYOUTS + 3 }, (_, at) => [`layout${at}`, { left: at, top: 0, width: 480, height: 560 }]));
+  assert.deepEqual(Object.keys(quickPlacesOf(many)), Object.keys(many).slice(-QUICK_LAYOUTS), 'the layouts used least recently go first');
 });

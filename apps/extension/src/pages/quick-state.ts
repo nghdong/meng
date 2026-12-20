@@ -21,8 +21,13 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 const VIETNAMESE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/iu;
 const WORD_MAX = 40;
 const SECRET_MIN = 20;
-/** One token that people copy to use, not to learn: a link, code, or anything with a digit or a sign of a password in it. */
-const tokenIsSecret = (token: string): boolean => looksLikeCode(token) || /[\d@#$%^&*+~]/.test(token) || [...token].length > WORD_MAX;
+/** A word that English would not write, as a password of letters only is: a capital after a small letter inside it ("CorrectHorseBattery", "xKqvTzRw"),
+ *  no vowel in five letters or more, or seven consonants in a row (English stops at six, as in "catchphrase"). Brand names such as "iPhone" are held too: the
+ *  person can still paste them by hand. */
+const unspeakable = (token: string): boolean =>
+  /\p{Ll}\p{Lu}/u.test(token) || (token.length >= 5 && !/[aeiouy]/iu.test(token)) || /[b-df-hj-np-tv-xz]{7}/iu.test(token);
+/** One token that people copy to use, not to learn: a link, code, anything with a digit or a sign of a password in it, or letters no English word has. */
+const tokenIsSecret = (token: string): boolean => looksLikeCode(token) || /[\d@#$%^&*+~]/.test(token) || [...token].length > WORD_MAX || unspeakable(token);
 /** Inside a sentence, only a long run that mixes letters and digits is held back, such as a key after `KEY=`. */
 const holdsSecret = (text: string): boolean => text.split(' ').some((token) => token.length >= SECRET_MIN && /\d/.test(token) && /\p{L}/u.test(token));
 
@@ -90,7 +95,7 @@ export const startModel = (capture: Capture): PopupModel =>
 /** The popup's `apply`, as a pure step: React draws from the model it returns. */
 export function applyEvent(model: PopupModel, event: ClientLookupEvent): PopupModel {
   if (event.type === 'dictionary') return { ...model, dictionary: event.entry };
-  if (event.type === 'fallback') return { ...model, fallbacks: [...(model.fallbacks ?? []), { from: event.from, to: event.to }] };
+  if (event.type === 'fallback') return { ...model, fallbacks: [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key }] };
   if (event.type === 'section') {
     const held = model.sections.some((section) => section.key === event.key);
     return {
@@ -111,11 +116,17 @@ export const failModel = (model: PopupModel, error: MengError): PopupModel =>
  *  is then not a second question: each one would be saved as a lookup of its own, and "look up again" is a button of its own. A lookup that failed is asked again. */
 export const answers = (model: PopupModel | null): boolean => model !== null && model.state !== 'error';
 
-/** The card of the quick window: the popup's rules, with two differences. The window has room, so a part is always open.
- *  A bare word has no sentence, so its "translation of the sentence" part, which would only repeat the meaning, is left out. */
-export function quickView(model: PopupModel, ui: PopupUi, bare: boolean, t: Translate): PopupView {
+/** `dictionaryBelow`: the dictionary's part shows under the open part, not behind a tab of its own. */
+export interface QuickView extends PopupView { dictionaryBelow: boolean }
+/** The card of the quick window: the popup's rules, with three differences. The window has room, so a part is always open.
+ *  A bare word has no sentence, so its "translation of the sentence" part, which would only repeat the meaning, is left out. And a bare word is what a dictionary
+ *  is for: its dictionary part stands open under the AI's explanation, where a tab hid it (Đông, hand test of 0.4.0). */
+export function quickView(model: PopupModel, ui: PopupUi, bare: boolean, t: Translate): QuickView {
   const view = viewOf(model, ui, t);
-  const tabs = bare ? view.tabs.filter((one) => one.tab !== 'translation') : view.tabs;
+  const entry = model.dictionary;
+  const below = bare && !view.passage && !view.dictionaryOnly && view.tabs.length > 0
+    && (entry === 'loading' || (entry !== null && (entry.translation !== null || entry.senses.length > 0 || entry.definitions.length > 0)));
+  const tabs = view.tabs.filter((one) => !(bare && one.tab === 'translation') && !(below && one.tab === 'dictionary'));
   const open = view.open !== null && tabs.some((one) => one.tab === view.open) ? view.open : tabs[0]?.tab ?? null;
-  return { ...view, tabs, open };
+  return { ...view, tabs, open, dictionaryBelow: below };
 }

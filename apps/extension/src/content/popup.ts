@@ -5,9 +5,13 @@ import { DEFAULT_LOCALE, altShortcut, providerText, translator } from '@meng/ui/
 import { AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
 import { emphasisOf } from '@meng/ui/lib/emphasis';
 import type { PageStyle } from '@meng/ui/themes';
-import { PAGE_STYLE } from '@meng/ui/themes';
+import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { NewsLine, PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
+import { mount, overlayOf } from './float.ts';
+import { ROOT, ours } from './images.ts';
+import type { ToneBox } from './tone.ts';
+import { styleBehind, toneBehind, watchTone } from './tone.ts';
 
 export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload' | 'report';
 export interface PopupModel {
@@ -19,7 +23,8 @@ export interface PopupModel {
   state: 'loading' | 'settled' | 'error' | 'mark';
   error: MengError | null;
   /** Each key that failed, and the key that took over. `to` null: every key failed. */
-  fallbacks?: Array<{ from: string; to: string | null }>;
+  /** The keys that failed, in order: their provider, the provider that took over, and the key's id. */
+  fallbacks?: Array<{ from: string; to: string | null; key?: string }>;
   recalled?: 'replay' | 'reuse' | null;
 }
 /** What the person does on the card, apart from the model: the tab they moved to, the pin when the card opened, and the two-step discard. */
@@ -90,8 +95,13 @@ export function signInNotice(signing: Exclude<PopupSignIn, null | 'done' | 'wait
 }
 export function noticeOf(error: MengError, fallbacks: PopupModel['fallbacks'], t: Translate): Notice {
   const failed = [...new Set((fallbacks ?? []).map((one) => one.from))];
-  if ((fallbacks ?? []).some((one) => one.to === null) && failed.length >= 2) {
-    return { kind: 'error', text: 'popup.keysFailed', vars: { keys: failed.map((id) => providerText(t, id)).join(t('popup.keysJoin')) }, buttons: [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']] };
+  // Counted by key, not provider: three Gemini keys that all failed still offer the Meng quota.
+  const keys = new Set((fallbacks ?? []).map((one) => one.key ?? one.from));
+  if ((fallbacks ?? []).some((one) => one.to === null) && keys.size >= 2) {
+    const buttons: Array<[PopupAction, MessageKey]> = [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']];
+    return failed.length === 1
+      ? { kind: 'error', text: 'popup.keysFailedOne', vars: { n: String(keys.size), name: providerText(t, failed[0]!) }, buttons }
+      : { kind: 'error', text: 'popup.keysFailed', vars: { keys: failed.map((id) => providerText(t, id)).join(t('popup.keysJoin')) }, buttons };
   }
   if (error.code === EXTENSION_RELOADED) return { kind: 'error', text: 'popup.notice.reloaded', buttons: [['reload', 'popup.reloadPage']] };
   const known = Object.hasOwn(NOTICES, error.code) ? NOTICES[error.code as ErrorCode] : undefined;
@@ -190,10 +200,11 @@ export const popupCss = (tokens: PageStyle): string => `
 :host { all: initial !important; direction: ltr !important; unicode-bidi: isolate !important; }
 .card { position: fixed; z-index: 2147483647; box-sizing: border-box; width: 320px; max-height: 420px; display: flex; flex-direction: column; padding: 10px 14px 12px;
   font: 14px/20px ${tokens.font}; color: ${tokens.foreground}; background: ${tokens.background}; border: 1px solid ${tokens.border};
-  border-radius: ${tokens.radius}; box-shadow: ${tokens.shadow}; text-align: left; cursor: default; }
+  border-radius: ${tokens.radius}; box-shadow: ${tokens.shadow}; backdrop-filter: ${tokens.backdrop}; text-align: left; cursor: default; }
 .card * { box-sizing: border-box; }
 .card.enter { animation: meng-in 160ms ${EASE_OUT}; }
-@keyframes meng-in { from { opacity: 0; translate: 0 4px; } }
+/* The card rises away from its word: up when it opens above the word, down when below (--rise, set where the card is placed). */
+@keyframes meng-in { from { opacity: 0; translate: 0 var(--rise, 4px); } }
 @media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
 button { all: unset; box-sizing: border-box; cursor: pointer; }
 button:focus-visible, .tab:focus-visible { outline: 2px solid ${tokens.focusRing}; outline-offset: 1px; }
@@ -201,12 +212,13 @@ svg { display: block; flex: none; }
 .head { display: flex; align-items: center; flex: none; min-height: 28px; margin: -4px 0 -2px; }
 .htxt { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; flex: 1 1 auto; min-width: 0; }
 .word { font: 600 19px/24px ${tokens.headwordFont}; letter-spacing: -.005em; overflow-wrap: anywhere; }
-.word.label { font: 800 11px/14px ${tokens.font}; letter-spacing: .06em; text-transform: uppercase; }
+.word.label { font: 650 11px/14px ${tokens.font}; letter-spacing: .06em; text-transform: uppercase; }
 .phon { font-size: 13px; color: ${tokens.mutedForeground}; }
 /* "dạng khác của run" on a line of its own under the head, so it never squeezes in after the phonetics (Đông, 15/12/2026). */
 .lm-sub { flex: none; margin: -1px 0 1px; font: 13px/18px ${tokens.font}; color: ${tokens.faintForeground}; }
-.lm-sub b { font-weight: 700; color: ${tokens.foreground}; }
-.acts { display: inline-flex; align-items: center; flex: none; margin-left: 8px; margin-right: -6px; }
+.lm-sub b { font-weight: 650; color: ${tokens.foreground}; }
+/* When the phonetics wrap to a second line, the buttons stay on the first line, beside the word. */
+.acts { display: inline-flex; align-items: center; align-self: flex-start; flex: none; margin-left: 8px; margin-right: -6px; }
 .ib { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: ${tokens.controlRadius}; color: ${tokens.foreground}; }
 .ib:hover { background: ${tokens.muted}; }
 /* A press answers at once: the control shrinks a little under the pointer. */
@@ -215,11 +227,12 @@ svg { display: block; flex: none; }
 .btn:active, .confirm:active { scale: .97; }
 .slot { position: relative; display: inline-grid; width: 28px; height: 28px; }
 .confirm { position: absolute; top: 1px; right: 2px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; white-space: nowrap; border-radius: ${tokens.controlRadius};
-  background: ${tokens.primary}; color: ${tokens.primaryForeground}; font: 700 13px/1 ${tokens.font}; }
+  background: ${tokens.primary}; color: ${tokens.primaryForeground}; font: 550 13px/1 ${tokens.font}; }
 .confirm:hover { background: ${tokens.primaryHover}; }
 .tip { position: absolute; z-index: 3; top: calc(100% + 4px); right: 0; padding: 4px 8px; border-radius: 6px; background: ${tokens.tooltipBackground}; color: #fff;
-  font: 600 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none; visibility: hidden; }
-.ib:hover > .tip, .ib:focus-visible > .tip, .pinb:hover > .tip, .pinb:focus-visible > .tip { visibility: visible; }
+  font: 550 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none; visibility: hidden; }
+/* Under the pointer a tooltip waits for the card's warm class (warmTips); from the keyboard it shows at once. */
+.warm .ib:hover > .tip, .ib:focus-visible > .tip, .warm .pinb:hover > .tip, .pinb:focus-visible > .tip { visibility: visible; }
 .dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: ${tokens.warning}; box-shadow: 0 0 0 1.5px ${tokens.background}; }
 .keyw { position: relative; display: inline-grid; }
 .kpop { position: absolute; z-index: 3; top: calc(100% + 6px); right: -6px; width: 236px; padding: 9px 11px; border: 1px solid ${tokens.border}; border-radius: ${tokens.controlRadius};
@@ -252,7 +265,7 @@ svg { display: block; flex: none; }
 }
 .tabs { display: flex; gap: 6px; flex: none; margin-top: 10px; border-bottom: 1px solid ${tokens.divider}; }
 .tab { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; height: 30px;
-  color: ${tokens.mutedForeground}; font: 700 12px/1 ${tokens.font}; white-space: nowrap; cursor: pointer; outline: none; }
+  color: ${tokens.mutedForeground}; font: 550 13px/1 ${tokens.font}; white-space: nowrap; cursor: pointer; outline: none; }
 .tab:hover { color: ${tokens.foreground}; }
 .tab[aria-selected="true"] { color: ${tokens.foreground}; box-shadow: inset 0 -2px 0 ${tokens.accent}; }
 .pinb { display: inline-flex; align-items: center; justify-content: flex-end; width: 23px; height: 28px; color: inherit; }
@@ -266,7 +279,7 @@ svg { display: block; flex: none; }
 .pinned .ic-pin path { fill: ${tokens.accent}; }
 .panel { flex: 0 1 auto; min-height: 0; margin-top: 10px; overflow: auto; white-space: pre-line; text-wrap: pretty; overflow-wrap: anywhere; }
 .panel.hold { min-height: 60px; }
-.panel b { font-weight: 700; }
+.panel b { font-weight: 650; }
 /* A long answer scrolls inside the card. Its last lines fade while more waits below, so a cut line reads as "there is more" and not as the end. */
 .panel { mask-image: linear-gradient(#000 calc(100% - var(--more, 0px)), transparent); }
 @supports (animation-timeline: scroll()) {
@@ -279,29 +292,29 @@ svg { display: block; flex: none; }
 .panel.dictp { margin-top: 6px; white-space: normal; }
 .panel.body { margin-top: 4px; }
 .dictl { display: grid; gap: 3px; }
-.gloss { font-weight: 700; }
+.gloss { font-weight: 650; }
 .sense { display: grid; grid-template-columns: 60px minmax(0, 1fr); column-gap: 8px; }
 .pos { color: ${tokens.faintForeground}; font-size: 12px; }
 .note { display: grid; gap: 8px; flex: none; margin-top: 10px; padding: 9px 10px 10px; border-radius: ${tokens.controlRadius}; background: ${tokens.errorBackground};
   font-size: 13px; line-height: 18px; }
 .note.limit { background: ${tokens.limitBackground}; }
-.note.ok { background: ${tokens.successBackground}; color: ${tokens.success}; font-weight: 600; }
+.note.ok { background: ${tokens.successBackground}; color: ${tokens.success}; font-weight: 550; }
 .note.ok .note-text svg { color: ${tokens.success}; }
 .note .dots { margin-top: 7px; color: ${tokens.primary}; }
 .note-text { display: flex; gap: 8px; align-items: flex-start; }
 .note-text svg { margin-top: 1px; color: ${tokens.error}; }
 .note.limit .note-text svg { color: ${tokens.foreground}; }
 .note-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: ${tokens.controlRadius}; background: ${tokens.background};
-  color: ${tokens.foreground}; font: 700 13px/1 ${tokens.font}; }
+.btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid ${tokens.border}; border-radius: ${tokens.controlRadius}; background: ${tokens.background};
+  color: ${tokens.foreground}; font: 550 13px/1 ${tokens.font}; }
 .btn:hover { background: ${tokens.muted}; }
-.btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; }
+.btn.primary { background: ${tokens.primary}; color: ${tokens.primaryForeground}; border-color: transparent; }
 .btn.primary:hover { background: ${tokens.primaryHover}; }
-.btn.ghost { background: transparent; }
-.btn.ghost:hover { background: rgba(255, 255, 255, .55); }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn.ghost:hover { background: ${tokens.veilHover}; }
 .cap { flex: none; margin-top: 8px; color: ${tokens.faintForeground}; font: 12px/16px ${tokens.font}; }
 .foot { flex: none; margin-top: 8px; font-size: 13px; line-height: 18px; color: ${tokens.mutedForeground}; }
-.link { color: ${tokens.primary}; font: 700 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
+.link { color: ${tokens.link}; font: 550 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
 /* The dot and the bloomed M stand at the left of the box, which starts after the selection, so the M grows rightwards and never covers the selected text. */
 .m { position: absolute; left: 0; top: 0; width: 28px; height: 28px; display: grid; align-items: center; justify-items: start; }
 .mv { width: 10px; height: 10px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: ${tokens.primary}; color: ${tokens.primaryForeground};
@@ -313,16 +326,16 @@ svg { display: block; flex: none; }
 .m:focus-visible .mv { outline: 2px solid ${tokens.focusRing}; outline-offset: 2px; }
 /* The tooltip hangs right under the M, its left edge on the M's, so it covers the line below the selection, not the selection. */
 .mtip { position: absolute; top: calc(100% - 2px); left: 0; display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 1px solid ${tokens.border}; border-radius: 6px;
-  background: rgba(255, 255, 255, .96); color: ${tokens.faintForeground}; font: 500 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none;
+  background: ${tokens.hint}; color: ${tokens.faintForeground}; font: 550 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none;
   box-shadow: 0 1px 2px rgba(16,16,20,.08); visibility: hidden; opacity: 0; translate: 0 -3px;
   transition: opacity 120ms ease-out, translate 120ms ease-out, visibility 0s linear 120ms; }
 .m.flip .mtip { left: auto; right: 8px; }
 .m.up .mtip { top: auto; bottom: calc(100% - 2px); translate: 0 3px; }
 .m:hover:not(.rest) .mtip, .m:focus-visible .mtip { visibility: visible; opacity: 1; translate: 0 0; transition: opacity 180ms ease-out ${TIP_DELAY_MS}ms, translate 180ms ease-out ${TIP_DELAY_MS}ms, visibility 0s linear ${TIP_DELAY_MS}ms; }
-.mtip .kbd { padding: 0 4px; border: 1px solid ${tokens.border}; border-radius: 4px; font: 600 11px/14px ${tokens.font}; }
+.mtip .kbd { padding: 0 4px; border: 1px solid ${tokens.border}; border-radius: 4px; font: 550 11px/14px ${tokens.font}; }
 /* Reduced motion drops the movement but keeps the delays: the dot still waits 150ms before it shrinks back, and the tooltip waits before it shows. */
 @media (prefers-reduced-motion: reduce) { .mv, .mtip { transition-duration: 0s !important; translate: none !important; } }
-.kbd { padding: 0 5px; border: 1.5px solid currentColor; border-radius: 5px; font: 700 11px/14px ${tokens.font}; }
+.kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 5px; font: 550 11px/14px ${tokens.font}; }
 /* What's new: one quiet line under a settled answer, the width of the card. The bird mark says it is Meng speaking, not the page. */
 .news { display: flex; align-items: center; gap: 2px; flex: none; margin: 10px -14px -12px; padding: 5px 5px 5px 6px; border-top: 1px solid ${tokens.divider};
   border-radius: 0 0 calc(${tokens.radius} - 1px) calc(${tokens.radius} - 1px); background: ${tokens.hover}; font: 13px/18px ${tokens.font}; color: ${tokens.mutedForeground}; }
@@ -334,8 +347,8 @@ svg { display: block; flex: none; }
 .news .mk { flex: none; width: 20px; height: 20px; }
 .news .mk svg { width: 20px; height: 20px; }
 .news .tx { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.news .tx b { font-weight: 700; color: ${tokens.foreground}; }
-.news .go { display: inline-flex; align-items: center; gap: 1px; flex: none; font-weight: 700; color: ${tokens.foreground}; }
+.news .tx b { font-weight: 600; color: ${tokens.foreground}; }
+.news .go { display: inline-flex; align-items: center; gap: 1px; flex: none; font-weight: 600; color: ${tokens.foreground}; }
 .news .no { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: ${tokens.controlRadius}; color: ${tokens.faintForeground}; }
 .news .no:hover { background: ${tokens.muted}; color: ${tokens.foreground}; }
 .news .main, .news .no { transition: background-color 160ms ease-out, scale 160ms ${EASE_OUT}; }
@@ -352,26 +365,49 @@ const outside = (rect: Box, box: Box): boolean => rect.bottom < box.top || rect.
 const offScreen = (rect: DOMRect, view: Viewport): boolean =>
   (rect.width === 0 && rect.height === 0) || outside(rect, { top: 0, left: 0, bottom: view.height, right: view.width })
   || (view.clips ?? []).some((clip) => outside(rect, clip));
+/** One ancestor of the anchor, as `clipping` reads it: its tag, its computed `overflow-x` and `overflow-y`, and whether it is the fullscreen element. */
+export interface Ancestor { tag: string; overflow: readonly [string, string]; fullscreen: boolean }
+const hides = (overflow: readonly [string, string]): boolean => overflow[0] !== 'visible' || overflow[1] !== 'visible';
+/** Which ancestors, nearest first and `<html>` left out, clip the anchor. `<body>` hands its overflow to the viewport while `<html>` keeps the default,
+ *  so then it clips nothing the viewport does not: YouTube's body hides its overflow and is 0px high, and counting it hid every card. Nothing above
+ *  the fullscreen element clips it, since the fullscreen element is drawn on top of the page. */
+export const clipping = (chain: readonly Ancestor[], root: readonly [string, string]): boolean[] => {
+  let above = false;
+  return chain.map((at) => {
+    if (above) return false;
+    if (at.fullscreen) above = true;
+    if (at.tag === 'BODY' && !hides(root)) return false;
+    return hides(at.overflow);
+  });
+};
 /** Read once per anchor: which ancestors clip rarely changes, where they are changes on every scroll. */
 const clippersOf = (anchor: Anchor): Element[] => {
-  const found: Element[] = [];
+  const chain: Element[] = [];
   const start = anchor.commonAncestorContainer;
-  for (let at = start instanceof Element ? start : start.parentElement; at !== null && at !== document.documentElement; at = at.parentElement) {
-    const { overflowX, overflowY } = getComputedStyle(at);
-    if (overflowX !== 'visible' || overflowY !== 'visible') found.push(at);
-  }
-  return found;
+  for (let at = start instanceof Element ? start : start.parentElement; at !== null && at !== document.documentElement; at = at.parentElement) chain.push(at);
+  const overflow = (element: Element): [string, string] => {
+    const { overflowX, overflowY } = getComputedStyle(element);
+    return [overflowX, overflowY];
+  };
+  const full = document.fullscreenElement;
+  const clips = clipping(chain.map((at) => ({ tag: at.tagName, overflow: overflow(at), fullscreen: at === full })), overflow(document.documentElement));
+  return chain.filter((_, index) => clips[index]);
 };
 /** The box the card stays out of, marked by whoever drew the text (`data-meng-clear`). */
 const clearOf = (anchor: Anchor): Element | null => {
   const start = anchor.commonAncestorContainer;
   return (start instanceof Element ? start : start.parentElement)?.closest('[data-meng-clear]') ?? null;
 };
+/** That box with what hangs out of it, such as the translation under a subtitle: the card covers none of it. */
+const clearBox = (element: Element): Box => [...element.children].map((child) => child.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0)
+  .reduce<Box>((all, rect) => ({ top: Math.min(all.top, rect.top), right: Math.max(all.right, rect.right), bottom: Math.max(all.bottom, rect.bottom), left: Math.min(all.left, rect.left) }), element.getBoundingClientRect());
 const viewport = (clippers: Element[]): Viewport =>
   ({ width: window.innerWidth, height: window.innerHeight, clips: clippers.map((clipper) => clipper.getBoundingClientRect()) });
 
 
 const CARD_WIDTH = 320;
+/** Most cards are about this high: enough of the box to read the page behind it before the card is drawn. */
+const CARD_HEIGHT = 260;
 /** The card's text column starts this far in from its edge (the line and the padding), so the card sits this far left of the word. */
 const CARD_INSET = 16;
 /** The M button rests as a 10px dot and blooms to 20px under the pointer; either way it takes clicks in a 28px box, so a click a little off still lands. */
@@ -383,6 +419,8 @@ const DOT_GAP = 3;
 const DOT_LIFT = 3;
 /** Room the tooltip needs below the M's box; with less, it opens above the M. */
 const TIP_ROOM = 26;
+/** About how wide the tooltip is. */
+const TIP_WIDTH = 200;
 /** The tooltip beside the bloomed M waits this long under the pointer, so a pointer that only passes over the dot does not flash it. */
 const TIP_DELAY_MS = 600;
 
@@ -402,21 +440,46 @@ export function bubbleSpot(rect: DOMRect, view: Viewport): { left: number; top: 
 export const pointerIn = (spot: { left: number; top: number }, pointer: { x: number; y: number }): boolean =>
   pointer.x >= spot.left && pointer.x <= spot.left + BUBBLE_BOX && pointer.y >= spot.top && pointer.y <= spot.top + BUBBLE_BOX;
 
+/** Room a card keeps from a box it stays out of. */
+const KEEP_GAP = 8;
+/** The least room, in px, for a card on the other side of its text, the side it opens on only to keep out of a box. */
+const KEEP_ROOM = 180;
 /** The card opens under its text, or over it when there is no room under. `clear` is a box around the text that the card stays out of: a subtitle on a video, whose other
- *  line and translation the reader is still reading. There the card opens over the box, on the picture, while there is room for it. */
-export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Box | null = null): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
+ *  line and translation the reader is still reading. There the card opens over the box, on the picture, while there is room for it.
+ *  `keep` are boxes the card keeps out of while it can (`Stage.kept`): an image Meng holds the words of, in its reading frame, while the reader looks up a
+ *  word beside it (Đông's hand test of 0.4.0, 20/12/2026, Wikipedia: the card and the frame overlapped and blended). The card slides sideways, still under its
+ *  text, then tries the other side of the text, counting its full height; where every place would cover a box, it opens where it would have and covers it
+ *  whole, the frame staying under it. */
+export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Box | null = null, keep: readonly Box[] = []): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
   if (offScreen(rect, view)) return null;
   const left = Math.min(Math.max(8, rect.left - CARD_INSET), view.width - width - 8);
   const edge = clear ?? rect;
   const below = view.height - edge.bottom - 16;
   const above = edge.top - 16;
-  if (clear === null ? below >= 240 || below >= above : above < 200 && below >= above) return { left, top: edge.bottom + 8, bottom: null, maxHeight: Math.min(420, below) };
-  return { left, top: null, bottom: view.height - edge.top + 8, maxHeight: Math.min(420, above) };
+  const under = { left, top: edge.bottom + 8, bottom: null, maxHeight: Math.min(420, below) };
+  const over = { left, top: null, bottom: view.height - edge.top + 8, maxHeight: Math.min(420, above) };
+  const first = (clear === null ? below >= 240 || below >= above : above < 200 && below >= above) ? under : over;
+  if (keep.length === 0) return first;
+  type Spot = typeof under | typeof over;
+  const covers = (spot: Spot): boolean => {
+    const top = spot.top ?? view.height - spot.bottom! - spot.maxHeight;
+    const bottom = top + spot.maxHeight;
+    return keep.some((box) => box.left < spot.left + width && box.right > spot.left && box.top < bottom && box.bottom > top);
+  };
+  const slid = (spot: Spot): Spot[] => [spot, ...keep.flatMap((box) => [box.left - KEEP_GAP - width, box.right + KEEP_GAP])
+    .filter((at) => at >= 8 && at + width <= view.width - 8 && at <= rect.right && at + width >= rect.left)
+    .sort((a, b) => Math.abs(a - left) - Math.abs(b - left))
+    .map((at) => ({ ...spot, left: at }))];
+  const sides = [first, first === under ? over : under].filter((spot) => spot === first || spot.maxHeight >= KEEP_ROOM);
+  return sides.flatMap(slid).find((spot) => !covers(spot)) ?? first;
 }
 
 function host(kind: 'popup' | 'bubble'): { element: HTMLElement; root: ShadowRoot; sheet: CSSStyleSheet; place: CSSStyleSheet } {
   const element = document.createElement('meng-root');
   element.dataset.mengRoot = kind;
+  // Inside a page's dialog or popover the root is a popover itself (`mount`), and the browser's own rules for one (a border, a margin that centres it) must
+  // not reach it, nor the page's rules for `[popover]`. Nothing here changes the root on the page, where it has no box of its own.
+  element.style.cssText = 'all: initial; margin: 0; padding: 0; border: 0; inset: auto; overflow: visible; background: none; width: 0; height: 0;';
   const root = element.attachShadow({ mode: 'closed' });
   const sheet = new CSSStyleSheet();
   const place = new CSSStyleSheet();
@@ -440,6 +503,34 @@ const dots = (): HTMLElement => {
   holder.append(make('i', null), make('i', null), make('i', null));
   return holder;
 };
+/** The first tooltip of the card's buttons waits this long under the pointer, so sweeping across the card does not flash them; once one shows,
+ *  the buttons beside it show theirs at once, until the pointer has been off the buttons for `TIP_COOL_MS`. */
+const TIP_WAIT_MS = 500;
+const TIP_COOL_MS = 300;
+const tipped = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.ib, .pinb') !== null;
+const warmTips = (card: HTMLElement): void => {
+  let warm: ReturnType<typeof setTimeout> | null = null;
+  let cool: ReturnType<typeof setTimeout> | null = null;
+  card.addEventListener('pointerover', (event) => {
+    if (!tipped(event.target)) return;
+    if (cool !== null) clearTimeout(cool);
+    cool = null;
+    if (warm !== null || card.classList.contains('warm')) return;
+    warm = setTimeout(() => {
+      warm = null;
+      card.classList.add('warm');
+    }, TIP_WAIT_MS);
+  });
+  card.addEventListener('pointerout', (event) => {
+    if (!tipped(event.target) || tipped(event.relatedTarget)) return;
+    if (warm !== null) clearTimeout(warm);
+    warm = null;
+    cool ??= setTimeout(() => {
+      cool = null;
+      card.classList.remove('warm');
+    }, TIP_COOL_MS);
+  });
+};
 const tip = (text: string): HTMLElement => {
   const element = make('span', 'tip', text);
   element.setAttribute('aria-hidden', 'true');
@@ -451,17 +542,57 @@ const TAB_HOVER_MS = 100;
 /** The red "Bỏ?" goes back to the bin icon after this long away from it. */
 const CONFIRM_MS = 3000;
 
-/** `news`: "Xem" or "Thử" on the what's-new line opens the side panel on "Có gì mới"; × quiets the card's hints. */
-export interface PopupHandlers { action(action: PopupAction): void; bubble(): void; pin(tab: PopupTab | null): void; mTipShown(): void; news?(choice: 'open' | 'quiet'): void; mark?(): SVGElement }
+/** The presses on Meng's card and M that the page never hears. Many pages close a menu or a popover on a press outside it (a mousedown, a pointerdown or a
+ *  click on the document), and a press on the M for a word of that menu is no press outside it. */
+const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu'];
+
+export interface PopupHandlers {
+  action(action: PopupAction): void; bubble(): void; pin(tab: PopupTab | null): void; mTipShown(): void;
+  /** How many lookups the card's "Bỏ" erases, the word's lookups on the page (`wordLookupCount`); left out, the confirmation names no count. */
+  discards?(): number;
+  /** The boxes the card keeps out of, around its text (`Stage.kept`). */
+  keep?(around: Box): Box[];
+  /** "Xem" or "Thử" on the what's-new line opens the side panel on "Có gì mới"; × quiets the card's hints. */
+  news?(choice: 'open' | 'quiet'): void;
+  /** Meng's mark beside the what's-new line (`markOf`), passed in so this module carries no picture. */
+  mark?(): SVGElement;
+}
 
 /** The words of the what's-new line, spelled out here rather than read from `FEATURES`, so the content script carries only these messages (`CONTENT_MESSAGES`). */
 const NEWS_HINT: Partial<Record<NewsLine['feature'], MessageKey>> = { image: 'news.image.hint', youtube: 'news.youtube.hint', quick: 'news.quick.hint' };
 const NEWS_TIP: Partial<Record<NewsLine['feature'], MessageKey>> = { image: 'news.image.tip', youtube: 'news.youtube.tip', quick: 'news.quick.tip', pdf: 'news.pdf.tip' };
-/** The bird mark of the what's-new line, parsed once, the first time a line shows. */
 
 export function createPopup(handlers: PopupHandlers) {
   const popup = host('popup');
   const bubble = host('bubble');
+  // The M stops them at the window as they go down, before every listener of the page but one the page put on the window ahead of this script; so its
+  // click is run here. It takes no focus either: the editor or the menu the word is in keeps it, and so does the selection.
+  // In a closed shadow root of the page the window sees only the page's host: the M's own listener catches those presses on their way up.
+  const ownsPath = (event: Event): boolean => {
+    const path = event.composedPath();
+    return path.includes(popup.element) || path.includes(bubble.element);
+  };
+  const handled = new WeakSet<Event>();
+  const press = (type: string, event: Event): void => {
+    if (handled.has(event)) return;
+    handled.add(event);
+    event.stopImmediatePropagation();
+    if (type === 'mousedown') event.preventDefault();
+    if (type === 'click' && event.isTrusted) handlers.bubble();
+  };
+  for (const type of STOPPED) {
+    addEventListener(type, (event) => { if (event.composedPath().includes(bubble.element)) press(type, event); }, true);
+    bubble.element.addEventListener(type, (event) => press(type, event));
+  }
+  // The card's buttons run on their own listeners, so the card stops these on their way up, at its shadow root: a page that listens in the capture phase
+  // hears them still. A press on a button keeps the focus where it was, in the editor the word came from or in the page's menu, which may close when it
+  // loses it. Only a listener inside the closed root sees which button was pressed.
+  for (const type of STOPPED) {
+    popup.root.addEventListener(type, (event) => {
+      event.stopPropagation();
+      if (type === 'mousedown' && event.composedPath().some((one) => one instanceof HTMLButtonElement || (one instanceof HTMLElement && one.role === 'tab'))) event.preventDefault();
+    });
+  }
   let model: PopupModel | null = null;
   /** A sign-in started from the card's notice: the card says it waits for the Google window, then that it looks the word up again. */
   let signing: PopupSignIn = null;
@@ -484,17 +615,130 @@ export function createPopup(handlers: PopupHandlers) {
   popup.element.dataset.mengPopup = 'closed';
   popup.sheet.replaceSync(popupCss(PAGE_STYLE));
   bubble.sheet.replaceSync(popupCss(PAGE_STYLE));
+  const nearOf = (anchor: Anchor): Element | null => {
+    const start = anchor.commonAncestorContainer;
+    return start instanceof Element ? start : start.parentElement;
+  };
+  /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or is a word read from the
+   *  picture of a video, whose layer (`ROOT`) sits at the end of the page, over that player or that `<video>`, as the reading frame and the chim Lạc on it do
+   *  (`inPlayer`). A word of the page's header that a scroll laid over the player is the page's own, and keeps the page's look. */
+  const inPlayer = (anchor: Anchor): boolean => {
+    if (nearOf(anchor)?.closest('[data-meng-home]') != null) return true;
+    const homes = document.querySelectorAll('[data-meng-home], video');
+    const root = anchor.commonAncestorContainer.getRootNode();
+    if (homes.length === 0 || !(root instanceof ShadowRoot) || root.host.localName !== ROOT) return false;
+    const word = anchor.getBoundingClientRect();
+    const x = word.left + word.width / 2;
+    const y = word.top + word.height / 2;
+    return [...homes].some((home) => {
+      const box = home.getBoundingClientRect();
+      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    });
+  };
+  /** The element whose text colour speaks for the page around the anchor. A word read from a picture lies in Meng's own layer over it, which has no colour
+   *  of the page: there the picture under the word stands in, with the colour the page gives the text around it. */
+  const besideOf = (anchor: Anchor): Element | null => {
+    const near = nearOf(anchor);
+    const root = near?.getRootNode();
+    if (near === null || !ours(root instanceof ShadowRoot ? root.host : near)) return near;
+    const word = anchor.getBoundingClientRect();
+    return document.elementsFromPoint(word.left + word.width / 2, word.top + word.height / 2).find((element) => !ours(element)) ?? null;
+  };
+  /** The box the card is about to take, where `toneBehind` reads the page. Null while the card has no spot. */
+  const cardBox = (): ToneBox | null => {
+    if (at === null) return null;
+    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), at.clear === null ? null : clearBox(at.clear));
+    if (spot === null) return null;
+    const height = Math.min(CARD_HEIGHT, spot.maxHeight);
+    const top = spot.top ?? window.innerHeight - (spot.bottom ?? 0) - height;
+    return { left: spot.left, right: spot.left + CARD_WIDTH, top, bottom: top + height };
+  };
+  /** The card is a guest on the page it opens on, so it dresses for that place each time it opens: as the player inside a video player, and anywhere else
+   *  light on a light page and dark on a dark one (`NIGHT_STYLE`), whatever scheme Chrome itself is in. */
+  let worn: PageStyle = PAGE_STYLE;
+  /** While the card is open it follows the page: a page switched from dark to light (its own switch, or Chrome's scheme) gets a light card (Đông, hand test of 0.4.0). */
+  let stopTone: (() => void) | null = null;
+  const dress = (anchor: Anchor): void => {
+    let next: PageStyle = VIDEO_STYLE;
+    if (inPlayer(anchor)) popup.element.dataset.mengTone = 'video';
+    else {
+      // A card with no spot yet reads the page around its word, so it never keeps the look of the card before, the player's included.
+      const read = toneBehind(cardBox() ?? anchor.getBoundingClientRect(), besideOf(anchor));
+      next = read.tone === 'dark' ? NIGHT_STYLE : PAGE_STYLE;
+      popup.element.dataset.mengTone = `${read.tone} ${read.by}`;
+    }
+    if (next === worn) return;
+    worn = next;
+    popup.sheet.replaceSync(popupCss(worn));
+  };
+  /** The M is the same red dot on every page. Its hint and its focus ring are not, so they dress for the page when the pointer or the keyboard reaches the
+   *  M, not on every selection. */
+  let bubbleWorn: PageStyle = PAGE_STYLE;
+  const dressBubble = (button: HTMLElement): void => {
+    if (bubbleAt === null) return;
+    const box = button.getBoundingClientRect();
+    const next = styleBehind({ left: box.left, right: box.left + TIP_WIDTH, top: box.top, bottom: box.bottom + TIP_ROOM }, besideOf(bubbleAt.anchor));
+    if (next === bubbleWorn) return;
+    bubbleWorn = next;
+    bubble.sheet.replaceSync(popupCss(bubbleWorn));
+  };
 
   /** A page in fullscreen shows only what lies inside its fullscreen element, so the card and the M go in there with it. A video or a frame in fullscreen draws no
-   *  children, and there they stay on the page. */
+   *  children, and there they stay on the page. A host that draws text of its own marks the element that holds it with `data-meng-home` (the player under Meng's
+   *  subtitles): in fullscreen the card goes in there, beside that text, whatever element the site put in fullscreen around it. */
   const home = (): Element => {
     const full = document.fullscreenElement;
-    return full === null || /^(VIDEO|IFRAME|IMG|CANVAS|EMBED|OBJECT)$/.test(full.tagName) ? document.documentElement : full;
+    if (full === null || /^(VIDEO|IFRAME|IMG|CANVAS|EMBED|OBJECT)$/.test(full.tagName)) return document.documentElement;
+    return full.matches('[data-meng-home]') ? full : full.querySelector('[data-meng-home]') ?? full;
   };
-  const attach = (element: HTMLElement): void => { if (element.parentNode !== home()) home().append(element); };
+  /** A word in a page's modal dialog or popover lies in the top layer, above every layer of the page: the card and the M for it go into that dialog or
+   *  popover and the top layer too (`mount`), or the dialog would cover them and take their clicks. A modal dialog makes everything outside it inert. */
+  /** A dialog or popover the page closes by itself (on a timer, from its own code) takes the card and the M inside it out of sight: they close with it, so
+   *  the next Esc is not spent on a card nobody sees and reaches the page. */
+  const watched = new WeakSet<Element>();
+  const watch = (overlay: Element): void => {
+    if (watched.has(overlay)) return;
+    watched.add(overlay);
+    const gone = (): void => {
+      if (overlay.matches('dialog:modal, :popover-open')) return;
+      if (model !== null && popup.element.parentNode === overlay) shut();
+      if (bubbleAt !== null && bubble.element.parentNode === overlay) unbubble();
+    };
+    overlay.addEventListener('toggle', gone);
+    overlay.addEventListener('close', gone);
+  };
+  const shut = (): void => {
+    stopTone?.();
+    stopTone = null;
+    model = null;
+    news = null;
+    signing = null;
+    card = null;
+    stopConfirm();
+    popup.element.dataset.mengPopup = 'closed';
+    popup.root.replaceChildren();
+    if (popup.element.hasAttribute('popover')) attach(popup.element, null);
+  };
+  const unbubble = (): void => {
+    bubbleAt = null;
+    bubble.root.replaceChildren();
+    bubble.element.remove();
+  };
+  const attach = (element: HTMLElement, anchor: Anchor | null): void => {
+    const near = anchor === null ? null : nearOf(anchor);
+    const overlay = near === null || !near.isConnected ? null : overlayOf(near);
+    if (overlay !== null) {
+      if (element.parentNode !== overlay || !element.matches(':popover-open')) mount(element, near);
+      watch(overlay);
+      return;
+    }
+    if (element.hasAttribute('popover')) element.removeAttribute('popover');
+    if (element.parentNode !== home()) home().append(element);
+  };
   const placeCard = (): void => {
     if (card === null || at === null) return;
-    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), at.clear?.getBoundingClientRect() ?? null);
+    const rect = at.anchor.getBoundingClientRect();
+    const spot = cardSpot(rect, CARD_WIDTH, viewport(at.clippers), (at.clear === null ? null : clearBox(at.clear)), handlers.keep?.(rect) ?? []);
     if (spot === null) {
       card.style.visibility = 'hidden';
       return;
@@ -504,6 +748,7 @@ export function createPopup(handlers: PopupHandlers) {
     card.style.top = spot.top === null ? '' : `${spot.top}px`;
     card.style.bottom = spot.bottom === null ? '' : `${spot.bottom}px`;
     card.style.maxHeight = `${spot.maxHeight}px`;
+    card.style.setProperty('--rise', spot.top === null ? '4px' : '-4px');
   };
   const placeBubble = (): void => {
     if (bubbleAt === null) return;
@@ -527,7 +772,8 @@ export function createPopup(handlers: PopupHandlers) {
   window.addEventListener('scroll', follow, { capture: true, passive: true });
   window.addEventListener('resize', follow, { passive: true });
   document.addEventListener('fullscreenchange', () => {
-    for (const element of [popup.element, bubble.element]) if (element.isConnected) attach(element);
+    if (popup.element.isConnected) attach(popup.element, model === null ? null : at?.anchor ?? null);
+    if (bubble.element.isConnected) attach(bubble.element, bubbleAt?.anchor ?? null);
     follow();
   });
 
@@ -590,7 +836,7 @@ export function createPopup(handlers: PopupHandlers) {
       key.dataset.mengBackup = '';
       key.setAttribute('aria-label', t('popup.fallbackIcon'));
       key.append(icon('key'), make('span', 'dot'));
-      const pop = make('span', 'kpop', `${t('popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })} `);
+      const pop = make('span', 'kpop', `${t(view.backup.from === view.backup.to ? 'popup.fallbackSame' : 'popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })} `);
       const fix = make('button', 'link', t('popup.fixKey'));
       fix.addEventListener('click', trusted(() => handlers.action('open_keys')));
       pop.append(fix);
@@ -604,7 +850,8 @@ export function createPopup(handlers: PopupHandlers) {
       confirm.dataset.action = 'discard';
       confirm.dataset.focus = 'discard';
       confirm.dataset.mengConfirm = '';
-      confirm.append(icon('discard', 14), document.createTextNode(t('popup.discardConfirm')));
+      const count = handlers.discards?.() ?? 1;
+      confirm.append(icon('discard', 14), document.createTextNode(count > 1 ? t('popup.discardConfirmMany', { count }) : t('popup.discardConfirm')));
       confirm.addEventListener('click', trusted(() => {
         stopConfirm();
         handlers.action('discard');
@@ -761,7 +1008,7 @@ export function createPopup(handlers: PopupHandlers) {
     const fresh = card === null;
     const focused = (popup.root.activeElement as HTMLElement | null)?.dataset.focus;
     card ??= make('div', still ? 'card' : 'card enter');
-    if (fresh) card.addEventListener('mousedown', (event) => event.stopPropagation());
+    if (fresh) warmTips(card);
     const parts: Node[] = [head(view)];
     if (view.lemma !== null) parts.push(lemmaLine(view.lemma));
     if (view.meaning === 'waiting') parts.push(make('span', 'skel'));
@@ -848,7 +1095,7 @@ export function createPopup(handlers: PopupHandlers) {
     popup.element.dataset.mengTab = view.open ?? '';
     if (model.error === null) delete popup.element.dataset.mengError;
     else popup.element.dataset.mengError = String(model.error.code);
-    attach(popup.element);
+    attach(popup.element, at.anchor);
   };
 
   return {
@@ -865,6 +1112,8 @@ export function createPopup(handlers: PopupHandlers) {
     },
     open(anchor: Anchor, next: PopupModel): void {
       at = { anchor, clippers: clippersOf(anchor), clear: clearOf(anchor) };
+      dress(anchor);
+      stopTone ??= watchTone(() => { if (at !== null && model !== null) dress(at.anchor); });
       if (model !== null && card !== null) card.classList.remove('enter');
       if (model === null) card = null;
       shownFrom = null;
@@ -880,7 +1129,7 @@ export function createPopup(handlers: PopupHandlers) {
     apply(event: ClientLookupEvent): void {
       if (model === null) return;
       if (event.type === 'dictionary') model.dictionary = event.entry;
-      else if (event.type === 'fallback') model.fallbacks = [...(model.fallbacks ?? []), { from: event.from, to: event.to }];
+      else if (event.type === 'fallback') model.fallbacks = [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key }];
       else if (event.type === 'section') {
         const held = model.sections.find((section) => section.key === event.key);
         if (held === undefined) model.sections.push({ key: event.key, text: event.append });
@@ -903,20 +1152,12 @@ export function createPopup(handlers: PopupHandlers) {
       if (model.dictionary === 'loading') model.dictionary = null;
       render();
     },
-    close(): void {
-      model = null;
-      news = null;
-      signing = null;
-      card = null;
-      stopConfirm();
-      popup.element.dataset.mengPopup = 'closed';
-      popup.root.replaceChildren();
-    },
+    close: shut,
     mark(count: number, underlined: number, ignored: boolean): void {
       popup.element.dataset.mengMarks = String(count);
       popup.element.dataset.mengUnderlined = String(underlined);
       popup.element.dataset.mengIgnored = String(ignored);
-      if (count > 0 || ignored) attach(popup.element);
+      if ((count > 0 || ignored) && !popup.element.isConnected) attach(popup.element, null);
     },
     /** Follows a sign-in the card's notice started. `done` lasts until the lookup that follows it ends. */
     signIn(next: PopupSignIn): void {
@@ -932,7 +1173,9 @@ export function createPopup(handlers: PopupHandlers) {
     isOpen: (): boolean => model !== null,
     /** Places the card again, when what it stands next to moved without a scroll or a resize of this window. */
     follow,
-    contains: (target: EventTarget | null): boolean => target === popup.element || target === bubble.element,
+    /** Whether an event happened on the card or the M, or a target is one of them. Ask with the event: inside a page's web component (a dialog of Material
+     *  Web) its target, seen from the window, is the component, and only the path shows the card in it. */
+    contains: (target: EventTarget | Event | null): boolean => (target instanceof Event ? ownsPath(target) : target === popup.element || target === bubble.element),
     /** `pointer` is where the mouse was released; a selection made with the keyboard has none. */
     showBubble(anchor: Anchor, pointer?: { x: number; y: number }): void {
       const button = make('button', 'm');
@@ -959,8 +1202,8 @@ export function createPopup(handlers: PopupHandlers) {
         button.addEventListener('mouseleave', stop);
         button.addEventListener('blur', stop);
       }
-      button.addEventListener('mousedown', (event) => event.preventDefault());
-      button.addEventListener('click', (event) => { if (event.isTrusted) handlers.bubble(); });
+      button.addEventListener('mouseenter', () => dressBubble(button));
+      button.addEventListener('focus', () => dressBubble(button));
       bubble.root.replaceChildren(button);
       bubbleAt = { anchor, clippers: clippersOf(anchor) };
       const spot = bubbleSpot(endRect(anchor), viewport(bubbleAt.clippers));
@@ -970,24 +1213,33 @@ export function createPopup(handlers: PopupHandlers) {
       }
       placeBubble();
       bubble.element.dataset.mengBubble = 'shown';
-      attach(bubble.element);
+      attach(bubble.element, anchor);
     },
-    hideBubble(): void {
-      bubbleAt = null;
-      bubble.root.replaceChildren();
-      bubble.element.remove();
-    },
+    bubbleShown: (): boolean => bubbleAt !== null,
+    hideBubble: unbubble,
   };
 }
 export type Popup = ReturnType<typeof createPopup>;
 
-/** A hover on a place looked up before shows what the device holds for it; nothing is fetched. */
-export const markModel = (mark: MarkView): PopupModel => ({
+/** How many lookups the card's "Bỏ" erases: every lookup of the same word (or passage) on the page, as the side panel's row holds them, the card's own included
+ *  while the page's marks do not have it yet. Case and spaces around aside, as the background folds the word. */
+export function wordLookupCount(marks: readonly Pick<MarkView, 'lookupId' | 'mode' | 'text'>[], id: MarkView['lookupId'], word: { mode: 'word' | 'passage'; text: string } | null): number {
+  const own = word ?? marks.find((mark) => mark.lookupId === id) ?? null;
+  if (own === null) return 1;
+  const folded = own.text.trim().toLowerCase();
+  const ids = new Set(marks.filter((mark) => mark.mode === own.mode && mark.text.trim().toLowerCase() === folded).map((mark) => mark.lookupId));
+  ids.add(id);
+  return ids.size;
+}
+
+/** The dictionary the device holds for a looked-up place (`Meng.markDictionary`). */
+export type MarkEntry = Pick<DictionaryEntry, 'phonetic' | 'senses'> | null;
+/** A hover on a place looked up before shows what the device holds for it; nothing goes to the network. Its dictionary is the mark's own, or `entry` for a
+ *  mark read without it (`details: false`). */
+export const markModel = (mark: MarkView, entry?: MarkEntry): PopupModel => ({
   text: mark.text,
   mode: mark.mode,
-  dictionary: mark.phonetic === null && mark.senses.length === 0 ? null : {
-    wordKey: mark.text as never, sources: [], translation: null, phonetic: mark.phonetic, senses: mark.senses, definitions: [], fetchedAt: 0 as never,
-  },
+  dictionary: markDictionary(mark, entry),
   sections: mark.meaning === null ? [] : mark.mode === 'passage' ? [{ key: 'translation', text: mark.meaning }] : [
     { key: 'meaning', text: mark.meaning },
     ...((mark.answerLemma ?? mark.lemma) === null ? [] : [{ key: 'lemma', text: (mark.answerLemma ?? mark.lemma)! }]),
@@ -995,3 +1247,9 @@ export const markModel = (mark: MarkView): PopupModel => ({
   ],
   state: 'mark', error: null,
 });
+/** The dictionary part of a mark's card: the phonetic and the senses, from the mark or from `entry`. */
+export function markDictionary(mark: MarkView, entry?: MarkEntry): Omit<DictionaryEntry, 'rev'> | null {
+  const phonetic = entry === undefined ? mark.phonetic : entry?.phonetic ?? null;
+  const senses = entry === undefined ? mark.senses : entry?.senses ?? [];
+  return phonetic === null && senses.length === 0 ? null : { wordKey: mark.text as never, sources: [], translation: null, phonetic, senses, definitions: [], fetchedAt: 0 as never };
+}

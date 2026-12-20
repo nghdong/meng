@@ -40,7 +40,7 @@ const MENU: Array<{ route: Route; label: MessageKey; icon: typeof Sparkles }> = 
   { route: { screen: 'data' }, label: 'web.nav.data', icon: Database },
 ];
 /** Shown only to an account that /v1/me calls an admin. */
-const ADMIN_MENU: (typeof MENU)[number] = { route: { screen: 'admin' }, label: 'nav.admin', icon: ChartColumn };
+const ADMIN_MENU: (typeof MENU)[number] = { route: { screen: 'admin', tab: 'numbers' }, label: 'nav.admin', icon: ChartColumn };
 
 export function App({ meng }: { meng: MengLibrary }) {
   const [session, setSession] = useState<Session>({ kind: 'loading' });
@@ -77,7 +77,7 @@ export function App({ meng }: { meng: MengLibrary }) {
               {route.screen === 'ai' && <AiScreen />}
               {route.screen === 'sessions' && <SessionsScreen />}
               {route.screen === 'data' && <DataScreen />}
-              {route.screen === 'admin' && <AdminScreen />}
+              {route.screen === 'admin' && <AdminScreen view={route} />}
             </main>
           </WebContext>
         )}
@@ -104,7 +104,7 @@ function Header({ route, email, menu, wide, onLocale, onSignOut }: {
             const here = screens.includes(route.screen);
             return (
               <a key={label} href={hrefOf(target)} aria-current={here ? 'page' : undefined} data-meng-nav={target.screen}
-                className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-bold whitespace-nowrap pointer-coarse:h-11 text-ink-soft transition-colors max-[359px]:px-2 hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">
+                className="inline-flex h-8 items-center rounded-lg px-3 text-sm font-medium whitespace-nowrap pointer-coarse:h-11 text-ink-soft transition-colors max-[359px]:px-2 hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">
                 {t(label)}
               </a>
             );
@@ -114,28 +114,28 @@ function Header({ route, email, menu, wide, onLocale, onSignOut }: {
           <LocaleSwitch onChange={onLocale} />
           <DropdownMenu>
             <DropdownMenuTrigger render={<button type="button" />} aria-label={t('web.account')} data-meng-account
-              className={`grid size-9 cursor-pointer place-items-center rounded-full text-sm font-extrabold pointer-coarse:size-11 transition-colors outline-none hover:bg-sunk-hover aria-expanded:bg-sunk-hover ${inMenu ? 'bg-ink text-paper hover:bg-ink aria-expanded:bg-ink' : 'bg-sunk text-ink'}`}>
+              className={`grid size-8 cursor-pointer place-items-center rounded-full text-[13px] font-medium pointer-coarse:size-11 transition-colors outline-none hover:bg-sunk-hover aria-expanded:bg-sunk-hover ${inMenu ? 'bg-ink text-paper hover:bg-ink aria-expanded:bg-ink' : 'bg-sunk text-ink'}`}>
               {initial}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8} className="w-64 rounded-xl p-1" data-meng-account-menu>
               <DropdownMenuGroup>
                 <DropdownMenuLabel className="grid gap-0 px-2.5 pt-2 pb-1.5">
-                  <span className="text-xs font-bold text-ink-muted">{t('web.signedInAs')}</span>
+                  <span className="text-xs font-medium text-ink-muted">{t('web.signedInAs')}</span>
                   <span className="truncate text-sm font-semibold text-ink" data-meng-email>{email ?? t('web.account')}</span>
                 </DropdownMenuLabel>
               </DropdownMenuGroup>
               <DropdownMenuSeparator className="mx-[7px] bg-hair-soft" />
               {menu.map(({ route: target, label, icon: Icon }) => (
-                <DropdownMenuItem key={label} className="min-h-10 gap-2.5 px-2.5 font-semibold" data-meng-nav={target.screen}
+                <DropdownMenuItem key={label} className="min-h-9 gap-2.5 px-2.5 font-medium" data-meng-nav={target.screen}
                   render={<a href={hrefOf(target)} aria-current={route.screen === target.screen ? 'page' : undefined} />}>
                   <Icon className="text-ink-soft" />{t(label)}
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator className="mx-[7px] bg-hair-soft" />
-              <DropdownMenuItem className="min-h-10 gap-2.5 px-2.5 font-semibold" render={<a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" />} data-meng-feedback>
+              <DropdownMenuItem className="min-h-9 gap-2.5 px-2.5 font-medium" render={<a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" />} data-meng-feedback>
                 <MessageSquareHeart className="text-ink-soft" />{t('web.feedback')}
               </DropdownMenuItem>
-              <DropdownMenuItem className="min-h-10 gap-2.5 px-2.5 font-semibold" onClick={onSignOut} data-meng-menu-sign-out>
+              <DropdownMenuItem className="min-h-9 gap-2.5 px-2.5 font-medium" onClick={onSignOut} data-meng-menu-sign-out>
                 <LogOut className="text-ink-soft" />{t('action.signOut')}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -158,10 +158,10 @@ function SignIn({ meng, code, onLocale }: { meng: MengLibrary; code: string | nu
       </div>
       <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col items-center justify-center gap-4 px-4 pb-24 text-center">
         <Mascot pose={expired ? 'think' : 'happy'} size={128} />
-        <h1 className="text-[28px] leading-9 font-extrabold text-balance">{t(expired ? 'web.signIn.expiredTitle' : 'web.signIn.title')}</h1>
+        <h1 className="text-2xl leading-8 font-semibold text-balance">{t(expired ? 'web.signIn.expiredTitle' : 'web.signIn.title')}</h1>
         <p className="text-[15px] leading-[22px] text-ink-soft text-pretty" data-meng-error={expired ? code : undefined}>{t(expired ? 'web.signIn.expired' : 'web.signIn.body')}</p>
         {shown !== null && <div className="w-full text-left"><ErrorNote code={shown} /></div>}
-        <Button size="lg" className="mt-2 h-11 px-6 text-[15px]" onClick={() => void meng.account.signIn()} data-meng-sign-in>{t('action.signInGoogle')}</Button>
+        <Button size="lg" className="mt-2 px-5" onClick={() => void meng.account.signIn()} data-meng-sign-in>{t('action.signInGoogle')}</Button>
         <p className="max-w-[340px] text-[13px] leading-5 text-ink-muted text-pretty">{t('web.signIn.privacy')}</p>
       </div>
     </section>
