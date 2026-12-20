@@ -423,16 +423,38 @@ export function bubbleSpot(rect: DOMRect, view: Viewport): { left: number; top: 
 export const pointerIn = (spot: { left: number; top: number }, pointer: { x: number; y: number }): boolean =>
   pointer.x >= spot.left && pointer.x <= spot.left + BUBBLE_BOX && pointer.y >= spot.top && pointer.y <= spot.top + BUBBLE_BOX;
 
+/** Room a card keeps from a box it stays out of. */
+const KEEP_GAP = 8;
+/** The least room, in px, for a card on the other side of its text, the side it opens on only to keep out of a box. */
+const KEEP_ROOM = 180;
 /** The card opens under its text, or over it when there is no room under. `clear` is a box around the text that the card stays out of: a subtitle on a video, whose other
- *  line and translation the reader is still reading. There the card opens over the box, on the picture, while there is room for it. */
-export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Box | null = null): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
+ *  line and translation the reader is still reading. There the card opens over the box, on the picture, while there is room for it.
+ *  `keep` are boxes the card keeps out of while it can (`Stage.kept`): an image Meng holds the words of, in its reading frame, while the reader looks up a
+ *  word beside it (Đông's hand test of 0.4.0, 20/12/2026, Wikipedia: the card and the frame overlapped and blended). The card slides sideways, still under its
+ *  text, then tries the other side of the text, counting its full height; where every place would cover a box, it opens where it would have and covers it
+ *  whole, the frame staying under it. */
+export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Box | null = null, keep: readonly Box[] = []): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
   if (offScreen(rect, view)) return null;
   const left = Math.min(Math.max(8, rect.left - CARD_INSET), view.width - width - 8);
   const edge = clear ?? rect;
   const below = view.height - edge.bottom - 16;
   const above = edge.top - 16;
-  if (clear === null ? below >= 240 || below >= above : above < 200 && below >= above) return { left, top: edge.bottom + 8, bottom: null, maxHeight: Math.min(420, below) };
-  return { left, top: null, bottom: view.height - edge.top + 8, maxHeight: Math.min(420, above) };
+  const under = { left, top: edge.bottom + 8, bottom: null, maxHeight: Math.min(420, below) };
+  const over = { left, top: null, bottom: view.height - edge.top + 8, maxHeight: Math.min(420, above) };
+  const first = (clear === null ? below >= 240 || below >= above : above < 200 && below >= above) ? under : over;
+  if (keep.length === 0) return first;
+  type Spot = typeof under | typeof over;
+  const covers = (spot: Spot): boolean => {
+    const top = spot.top ?? view.height - spot.bottom! - spot.maxHeight;
+    const bottom = top + spot.maxHeight;
+    return keep.some((box) => box.left < spot.left + width && box.right > spot.left && box.top < bottom && box.bottom > top);
+  };
+  const slid = (spot: Spot): Spot[] => [spot, ...keep.flatMap((box) => [box.left - KEEP_GAP - width, box.right + KEEP_GAP])
+    .filter((at) => at >= 8 && at + width <= view.width - 8 && at <= rect.right && at + width >= rect.left)
+    .sort((a, b) => Math.abs(a - left) - Math.abs(b - left))
+    .map((at) => ({ ...spot, left: at }))];
+  const sides = [first, first === under ? over : under].filter((spot) => spot === first || spot.maxHeight >= KEEP_ROOM);
+  return sides.flatMap(slid).find((spot) => !covers(spot)) ?? first;
 }
 
 function host(kind: 'popup' | 'bubble'): { element: HTMLElement; root: ShadowRoot; sheet: CSSStyleSheet; place: CSSStyleSheet } {
@@ -507,8 +529,13 @@ const CONFIRM_MS = 3000;
  *  click on the document), and a press on the M for a word of that menu is no press outside it. */
 const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu'];
 
-/** `discards`: how many lookups the card's "Bỏ" erases, the word's lookups on the page (`wordLookupCount`); left out, the confirmation names no count. */
-export interface PopupHandlers { action(action: PopupAction): void; bubble(): void; pin(tab: PopupTab | null): void; mTipShown(): void; discards?(): number }
+export interface PopupHandlers {
+  action(action: PopupAction): void; bubble(): void; pin(tab: PopupTab | null): void; mTipShown(): void;
+  /** How many lookups the card's "Bỏ" erases, the word's lookups on the page (`wordLookupCount`); left out, the confirmation names no count. */
+  discards?(): number;
+  /** The boxes the card keeps out of, around its text (`Stage.kept`). */
+  keep?(around: Box): Box[];
+}
 
 export function createPopup(handlers: PopupHandlers) {
   const popup = host('popup');
@@ -682,7 +709,8 @@ export function createPopup(handlers: PopupHandlers) {
   };
   const placeCard = (): void => {
     if (card === null || at === null) return;
-    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), (at.clear === null ? null : clearBox(at.clear)));
+    const rect = at.anchor.getBoundingClientRect();
+    const spot = cardSpot(rect, CARD_WIDTH, viewport(at.clippers), (at.clear === null ? null : clearBox(at.clear)), handlers.keep?.(rect) ?? []);
     if (spot === null) {
       card.style.visibility = 'hidden';
       return;

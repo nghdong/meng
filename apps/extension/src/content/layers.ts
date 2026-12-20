@@ -366,6 +366,7 @@ export function createLayers(host: LayerHost): Layers {
   const bird = createBird();
   stage.join('frame', {
     open: () => busyFrames().length > 0 || openFrames().length > 0,
+    held: () => [...busyFrames(), ...openFrames().map((layer) => layer.source)].map((image) => image.getBoundingClientRect()),
     close: () => {
       toast?.hide();
       closeFrames();

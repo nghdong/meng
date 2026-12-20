@@ -358,6 +358,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     pin: (tab) => { send({ type: 'pin', tab }).catch(() => {}); },
     mTipShown: () => { send({ type: 'm_tip_shown' }).catch(() => {}); },
     discards: discardCount,
+    keep: (around) => stage.kept('card', around),
   });
   card = popup;
   stage.join('card', {

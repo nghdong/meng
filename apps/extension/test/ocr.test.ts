@@ -5,7 +5,7 @@ import type { Sender } from '../src/background/hub.ts';
 import { createHub, senderOf } from '../src/background/hub.ts';
 import { CONNECT_MS, GRANT_MS, createOcr, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
 import { FRAGMENTS, fragmentsOnly, joined, mergeRead, partial, seenOf, unseen } from '../src/content/partial.ts';
-import { lettersOf } from '../src/content/images.ts';
+import { laidOver, lettersOf } from '../src/content/images.ts';
 import { INTENT_MS, OCR_TARGETS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
 import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
@@ -259,4 +259,15 @@ test('Test 39: a read left with only a few stray fragments, once the page\'s own
   assert.equal(fragmentsOnly(of(['WORK', 'PER', 'DAY'])), false, `a word of more than ${FRAGMENTS.letters} letters is text`);
   assert.equal(fragmentsOnly(of(['I', 'did', 'a', 'TED', 'Talk', 'once'])), false);
   assert.equal(fragmentsOnly([]), false, 'nothing is already nothing');
+});
+
+test('Test 39: what a page lays over an image, a glass, a zoom icon or a full screen layer, does not hide the image from Alt+M', () => {
+  const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  const image = { media: true, box: box(30, 100, 720, 200) };
+  assert.equal(laidOver({ media: false, box: box(30, 100, 720, 200) }, image), true, 'a magnifier drawn as the background of a layer over the whole image');
+  assert.equal(laidOver({ media: true, box: box(30, 100, 64, 64) }, image), true, 'a zoom icon in its corner');
+  assert.equal(laidOver({ media: true, box: box(100, 120, 400, 150) }, image), false, 'an image as big as a third of it is a picture of its own');
+  assert.equal(laidOver({ media: true, box: box(700, 280, 64, 64) }, image), false, 'an icon that stands mostly outside it');
+  assert.equal(laidOver({ media: true, box: box(30, 100, 64, 64) }, { media: false, box: box(0, 0, 1200, 3000) }), false,
+    'a small image on a section with a background pattern stays the image the reader points at');
 });
