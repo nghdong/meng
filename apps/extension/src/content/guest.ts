@@ -14,6 +14,13 @@ export const tooSmall = (size: { width: number; height: number }): boolean => si
 const rectsOf = (anchor: Anchor): GuestRect[] =>
   Array.from(anchor.getClientRects(), (rect) => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height })).filter((rect) => rect.width > 0 || rect.height > 0);
 
+/** The origin of the page around this frame, the only one the token is posted to, so a parent that went to another site meanwhile never sees it. A parent
+ *  with an opaque origin (a sandboxed page) cannot be named: the frame then keeps its card. */
+export const parentOrigin = (ancestors: ArrayLike<string> | undefined): string | null => {
+  const origin = ancestors?.[0];
+  return origin === undefined || origin === 'null' || origin === '' ? null : origin;
+};
+
 /**
  * The card of a small frame, shown by the top frame. Every call goes there through the background; the frame also posts a one-time token to its parent
  * window, by which the top frame finds the `<iframe>` element to place the card next to (a content script cannot learn its frame's element otherwise).
@@ -46,8 +53,15 @@ export function guestCard(relay: (message: FrameMessage) => Promise<unknown>, ow
       fallen = false;
       anchor = at;
       replay = [(card) => card.open(at, model)];
+      const parent = parentOrigin(location.ancestorOrigins);
+      if (parent === null) {
+        fallen = true;
+        for (const run of replay) run(own);
+        replay = [];
+        return;
+      }
       const token = crypto.randomUUID();
-      window.parent.postMessage({ mengCard: token }, '*');
+      window.parent.postMessage({ mengCard: token }, parent);
       void relay({ kind: 'card', call: { op: 'open', rects: rectsOf(at), model, token } }).then((shown) => {
         if (shown === true || !open) return;
         fallen = true;
