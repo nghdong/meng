@@ -1119,7 +1119,7 @@ function Viewer() {
     const offer = (event: MouseEvent | KeyboardEvent) => setTimeout(() => {
       if (inside(event.target, 'meng-root') || (event instanceof MouseEvent && (event.button !== 0 || event.ctrlKey))) return;
       const selection = document.getSelection();
-      if (selection === null || selection.isCollapsed || selection.rangeCount === 0 || !/\p{L}/u.test(selection.toString())) {
+      if (selection === null || selection.isCollapsed || selection.rangeCount === 0 || !/[\p{L}\p{N}]/u.test(selection.toString())) {
         setToolbar(null);
         setCross(null);
         if (event instanceof MouseEvent && inside(event.target, '[data-meng-pdf-container]')) {
