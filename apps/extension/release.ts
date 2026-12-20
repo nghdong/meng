@@ -126,8 +126,9 @@ export interface Settings { out: string; define: Record<string, string> }
  *  (`MESSAGES`), about 93 KB, and the content script, which runs on every page the user opens, needs a sixth of it. A key the content script names that is
  *  not kept fails the build (`refuseDroppedMessages`): add it here. */
 export const CONTENT_MESSAGES = ['popup.', 'error.', 'failure.', 'provider.', 'action.', 'signIn.again', 'signIn.failedTitle', 'signIn.offlineTitle', 'signIn.refusedTitle'];
-/** The messages `youtube.js` ships: Meng's subtitles on a video, which no other page shows. */
-export const VIDEO_MESSAGES = ['video.'];
+/** The messages `youtube.js` ships: Meng's subtitles on a video, which no other page shows. Single keys, not the `video.` group, since the settings panel's
+ *  share of that group rides in `video-panel.js`. */
+export const VIDEO_MESSAGES = ['video.button', 'video.button.none', 'video.preparing', 'video.failed', 'video.previous', 'video.replay', 'video.next', 'video.grip'];
 /** The messages `video-panel.js` ships: the settings panel on a video, loaded on the first press of its M button. */
 export const VIDEO_PANEL_MESSAGES = ['video.', 'videoPanel.'];
 export const keeps = (keep: readonly string[], key: string): boolean => keep.some((one) => (one.endsWith('.') ? key.startsWith(one) : key === one));

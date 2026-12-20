@@ -11,7 +11,7 @@ import { surfaceHost } from './host.ts';
 import type { Surfaced } from './page.ts';
 import { TRACKS_ANSWER, TRACKS_WANTED } from './tracks.ts';
 import { pageStage } from './stage.ts';
-import type { Panel, PanelHost, PanelSentence } from './video-panel.ts';
+import type { Panel, PanelHost, PanelSentence, SubtitleDrag } from './video-panel.ts';
 
 /** Meng's subtitles on a YouTube watch page: the video's own captions joined back into sentences (`captions.ts`), drawn as real text inside the player, so the
  *  page's surface looks a word up, underlines it and lists it in the side panel like any other text of the page. This script is loaded on YouTube only, and does
@@ -114,6 +114,16 @@ const BACKGROUNDS: Record<VideoBackground, { fill: string; shadow: string }> = {
   soft: { fill: 'rgba(8, 8, 8, .42)', shadow: '0 0 3px rgba(0, 0, 0, .6)' },
   none: { fill: 'transparent', shadow: '0 0 4px #000, 0 1px 3px #000, 0 0 1px #000' },
 };
+
+type PanelModule = typeof import('./video-panel.ts');
+let panelLoading: Promise<PanelModule> | null = null;
+/** `video-panel.js`, the settings panel and the subtitle's drag, loaded the first time either is wanted. A load that failed, as after the extension was
+ *  reloaded under the page, is tried again the next time. */
+const panelModule = (): Promise<PanelModule> => (panelLoading ??= (import(/* @vite-ignore */ chrome.runtime.getURL('video-panel.js')) as Promise<PanelModule>)
+  .catch((error: unknown) => {
+    panelLoading = null;
+    throw error;
+  }));
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
 /** Reads until there is a value or `ms` have passed. */
@@ -352,45 +362,25 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     Object.assign(offset, dropAt(x, y));
     place();
   };
-  /** The drag follows the pointer on the window, so a hand that runs ahead of the grip, over the video or out of the player, still moves it. A press that does
-   *  not move is no drag, so the two clicks of a double click stay on the grip. */
-  let dragging: { pointer: number; x: number; y: number; from: { x: number; y: number }; moved: boolean; done: AbortController } | null = null;
-  const DRAG_SLOP = 3;
-  const drop = (): void => {
-    if (dragging === null) return;
-    const { moved } = dragging;
-    dragging.done.abort();
-    dragging = null;
-    box.classList.remove('meng-yt-dragging');
-    if (!moved) return;
-    moveTo(offset.x, offset.y);
-    // The click that ends a drag lands on what the grip and the drop share, the player itself, which would take it as play or pause.
-    const swallow = new AbortController();
-    window.addEventListener('click', (click) => {
-      click.stopPropagation();
-      click.preventDefault();
-    }, { capture: true, once: true, signal: swallow.signal });
-    setTimeout(() => swallow.abort(), 0);
-  };
-  gripButton.addEventListener('pointerdown', (event) => {
-    if (!event.isTrusted || event.button !== 0 || dragging !== null) return;
-    event.preventDefault();
-    const done = new AbortController();
-    dragging = { pointer: event.pointerId, x: event.clientX, y: event.clientY, from: standing(), moved: false, done };
-    const listen = { capture: true, signal: AbortSignal.any([done.signal, signal]) };
-    window.addEventListener('pointermove', (move) => {
-      if (dragging === null || move.pointerId !== dragging.pointer) return;
-      move.stopPropagation();
-      if (!dragging.moved && Math.hypot(move.clientX - dragging.x, move.clientY - dragging.y) < DRAG_SLOP) return;
-      if (!dragging.moved) box.classList.add('meng-yt-dragging');
-      dragging.moved = true;
-      const { width, height } = player.getBoundingClientRect();
-      // Free while the hand moves; it goes back to its place only when dropped near it.
-      offset.x = dragging.from.x + ((move.clientX - dragging.x) / width) * 100;
-      offset.y = Math.min(dragging.from.y + ((move.clientY - dragging.y) / height) * 100, 0);
+  /** The drag itself is in `video-panel.js`, loaded once the pointer reaches the grip, so a video that is only watched never pays for it. `pressed` is the
+   *  pointer of a press on the grip until its drag ends. */
+  let pressed: number | null = null;
+  const subtitleDrag: SubtitleDrag = {
+    player, box, signal, standing,
+    move: (x, y) => {
+      offset.x = x;
+      offset.y = y;
       place();
-    }, listen);
-    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (up) => { if (up.pointerId === dragging?.pointer) drop(); }, listen);
+    },
+    drop: () => moveTo(offset.x, offset.y),
+    done: () => { pressed = null; },
+  };
+  grip.host.addEventListener('pointerenter', () => { void panelModule().catch(() => {}); }, { signal });
+  gripButton.addEventListener('pointerdown', (event) => {
+    if (!event.isTrusted || event.button !== 0 || pressed !== null) return;
+    event.preventDefault();
+    pressed = event.pointerId;
+    void panelModule().then((module) => module.dragSubtitle(event, subtitleDrag), () => { pressed = null; });
   });
   gripButton.addEventListener('dblclick', () => moveTo(0, 0));
   // From the keyboard: the arrows move it a step from where it stands, Home puts it back.
@@ -619,10 +609,11 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
 
   const drawTools = (): void => {
     const row = make('div', '');
-    for (const [name, step] of [['previous', -1], ['replay', 0], ['next', 1]] as const) {
+    // Each key written whole, so the build keeps only the messages this file names (`VIDEO_MESSAGES`).
+    for (const [name, key, step] of [['previous', 'video.previous', -1], ['replay', 'video.replay', 0], ['next', 'video.next', 1]] as const) {
       const one = make('button', '');
       one.type = 'button';
-      one.title = t(`video.${name}`);
+      one.title = t(key);
       one.setAttribute('aria-label', one.title);
       one.append(iconSvg(VIDEO_ICONS[name], { size: 16 }));
       one.addEventListener('click', (event) => { if (event.isTrusted) go(step); });
@@ -792,8 +783,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     drawPanel();
     aside();
   };
-  const loadPanel = (): Promise<Panel> => (loadingPanel ??= (import(/* @vite-ignore */ chrome.runtime.getURL('video-panel.js')) as Promise<typeof import('./video-panel.ts')>)
-    .then((module) => (panel = module.createPanel(menu.root, panelHost))));
+  const loadPanel = (): Promise<Panel> => (loadingPanel ??= panelModule().then((module) => (panel = module.createPanel(menu.root, panelHost))));
   // The click goes on to the page, so YouTube closes its ⚙ menu as it does on any click outside it: Meng's panel sits where that menu sits, and only one of
   // them is open at a time (Đông, 19/12/2026). Should YouTube keep it open, the stage closes it once the click is done.
   mButton.addEventListener('click', (event) => {
