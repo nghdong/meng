@@ -7,8 +7,17 @@ import { clip, pick, sentenceAround, squash } from './surface.ts';
 export type Field = HTMLInputElement | HTMLTextAreaElement;
 /** Input types that hold prose. A password, an e-mail address, a URL or a number is never read. */
 const PROSE = new Set(['text', 'search']);
-export const fieldOf = (element: Element | null): Field | null =>
-  element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && PROSE.has(element.type)) ? element : null;
+/** What a field's `autocomplete` names it for when it holds a secret: a password, a one-time code, or a card's number, code or expiry date. */
+const SECRET_FILLS = new Set(['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc', 'cc-exp', 'cc-exp-month', 'cc-exp-year']);
+/** Whether a field holds a secret whatever its type says: a page may draw a password or a card number in a plain text field, naming it by `autocomplete`
+ *  or hiding its letters with `-webkit-text-security`. Such a field is never read. */
+export const secretField = (autocomplete: string, textSecurity: string): boolean =>
+  (textSecurity !== '' && textSecurity !== 'none') || autocomplete.toLowerCase().split(/\s+/).some((token) => SECRET_FILLS.has(token));
+export const fieldOf = (element: Element | null): Field | null => {
+  const field = element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && PROSE.has(element.type)) ? element : null;
+  if (field === null) return null;
+  return secretField(field.getAttribute('autocomplete') ?? '', getComputedStyle(field).getPropertyValue('-webkit-text-security')) ? null : field;
+};
 export function fieldSpan(field: Field): { start: number; end: number } | null {
   const { selectionStart: start, selectionEnd: end } = field;
   return start === null || end === null || end <= start ? null : { start, end };

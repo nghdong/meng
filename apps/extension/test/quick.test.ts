@@ -28,6 +28,8 @@ test('quick lookup: English on the clipboard is looked up, with its spaces and l
 test('quick lookup: what does not read as English to look up is neither pasted nor sent', () => {
   const held = { kind: 'held', why: 'unlikely' } as const;
   for (const secret of ['hunter2', 'Tr0ub4dor&3', 'sk-ant-api03-AbCdEf123456ZZ', 'p@ssword', '482913', 'correct+horse', 'AKIAIOSFODNN7EXAMPLE']) assert.deepEqual(clipOf(secret), held, secret);
+  for (const letters of ['CorrectHorseBatteryStaple', 'xKqvTzRw', 'bcdfghjk', 'abcdfghjkl']) assert.deepEqual(clipOf(letters), held, `a password of letters only: ${letters}`);
+  for (const word of ['rhythm', 'strengths', 'twelfths', 'catchphrase', 'Hello', 'NASA', 'hmm']) assert.deepEqual(clipOf(word), { kind: 'ok', text: word }, word);
   for (const code of ['https://example.com/a?b=1', 'www.example.com', 'someone@example.com', 'snake_case_name', 'a=>b', '/usr/local/bin/', 'x'.repeat(41)]) assert.deepEqual(clipOf(code), held, code);
   assert.deepEqual(clipOf('export ANTHROPIC_API_KEY=sk-ant-api03-AbCdEf123456ZZ'), held, 'a key inside a line');
   assert.deepEqual(clipOf('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9abc123'), held, 'a token inside a line');
