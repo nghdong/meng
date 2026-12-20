@@ -337,7 +337,11 @@ function PersonRow({ person, overview, top }: { person: AdminUser; overview: Adm
         <div className="font-medium">{n(person.lookups)}</div>
         {person.ownKey > 0 && <div className="text-xs text-ink-muted">{t('admin.user.ownKey', { count: n(person.ownKey) })}</div>}
       </td>
-      <td className="px-2 py-2.5">{overview !== null && <Spark series={person.series} overview={overview} top={top} />}</td>
+      <td className="px-2 py-2.5">
+        {/* The people may come before the numbers: the empty spark keeps its width so the columns do not move when it is drawn. */}
+        {overview !== null ? <Spark series={person.series} overview={overview} top={top} />
+          : <div className="h-7" style={{ width: Math.max(0, person.series.length * (barWidth(person.series.length) + 2) - 2) }} aria-hidden />}
+      </td>
       <td className="w-36 px-2 py-2.5">
         {limit === null ? <span className="text-ink-muted">–</span> : (
           <div className="flex flex-col gap-1">
@@ -353,11 +357,13 @@ function PersonRow({ person, overview, top }: { person: AdminUser; overview: Adm
 }
 
 /** One thin bar per bucket of the range, on one scale for every row so rows compare; hovering a bar names its time and count. */
+const barWidth = (bars: number): number => (bars > 24 ? 3 : bars > 7 ? 4 : 10);
+
 function Spark({ series, overview, top }: { series: number[]; overview: AdminOverview; top: number }) {
   const t = useT();
   const n = useNumber();
   const [hovered, setHovered] = useState<number | null>(null);
-  const width = series.length > 24 ? 3 : series.length > 7 ? 4 : 10;
+  const width = barWidth(series.length);
   const text = hovered === null ? null : t('admin.spark.tip', { when: whenText(t, overview.range, overview.buckets[hovered]?.start ?? overview.now), count: n(series[hovered] ?? 0) });
   return (
     <div className="relative flex h-7 items-end gap-[2px]" onMouseLeave={() => setHovered(null)} data-meng-spark>
