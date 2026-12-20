@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@meng/ui/components/pop
 import { Spinner } from '@meng/ui/components/spinner';
 import { Switch } from '@meng/ui/components/switch';
 import type { Translate } from '@meng/ui/i18n';
-import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Columns2, FileText, FolderOpen, Globe, Laptop, Link2, LockKeyhole, MessageSquare, Minus, PanelLeft, Plus, RotateCw, Save, Search, TriangleAlert, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Columns2, FileText, FolderOpen, Globe, ImageOff, Info, Laptop, Link2, LockKeyhole, MessageSquare, Minus, PanelLeft, Plus, RotateCw, Save, Search, TriangleAlert, Undo2, X } from 'lucide-react';
 import type { PdfTab } from '../../protocol.ts';
 import type { Engine, FindResult } from './engine.ts';
 import type { Recent } from './recent.ts';
@@ -92,7 +92,7 @@ function ViewMenu({ t, engine, scale, split, onSplit, onJump }: {
         <Button variant="secondary" size="icon-sm" aria-label={t('viewer.zoomOut')} title={`${t('viewer.zoomOut')} (Ctrl −)`} onClick={() => { onJump(); engine.zoom(-1); }}><Minus /></Button>
         <Input value={typed} aria-label={t('viewer.zoomLevel')} title={t('viewer.zoomTyped')} onChange={(event) => setTyped(event.target.value)} data-meng-zoom-input
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commit(); } }} onBlur={commit}
-          className="h-8 min-w-0 flex-1 border-hair text-center font-medium tabular-nums" />
+          className="h-9 min-w-0 flex-1 border-hair text-center font-medium tabular-nums" />
         <Button variant="secondary" size="icon-sm" aria-label={t('viewer.zoomIn')} title={`${t('viewer.zoomIn')} (Ctrl +)`} onClick={() => { onJump(); engine.zoom(1); }}><Plus /></Button>
       </div>
       <div className="px-1 pb-1">
@@ -224,10 +224,11 @@ function FileMenu({ t, title, pages, page, ways, save, onReport }: { t: Translat
   );
 }
 
-function FindField({ t, engine, result, onClose, onJump }: { t: Translate; engine: Engine; result: FindResult | null; onClose: () => void; onJump: () => void }) {
+/** `focusKey`: each Ctrl+F while the field is open gives it the keyboard again, with its text selected, wherever the focus went meanwhile. */
+function FindField({ t, engine, result, focusKey, onClose, onJump }: { t: Translate; engine: Engine; result: FindResult | null; focusKey: number; onClose: () => void; onJump: () => void }) {
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  useEffect(() => { input.current?.focus(); input.current?.select(); }, [focusKey]);
   const run = (previous: boolean, again: boolean) => {
     if (query === '') return;
     onJump();
@@ -266,26 +267,29 @@ function FindField({ t, engine, result, onClose, onJump }: { t: Translate; engin
 
 export type Menu = 'view' | 'file' | null;
 /** The dock: a small floating bar at the bottom centre of the reading area. Collapsed, it shrinks in place to the page number. */
-export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, split, finding, found, menu, title, ways, save,
+export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, split, finding, findFocus, found, menu, title, ways, save,
   onSidebar, onPage, onFind, onCloseFind, onMenu, onSplit, onReveal, onJump, onHover, onReport }: {
   t: Translate; open: boolean; engine: Engine; pages: number; page: number; chapter: string | null; scale: { value: string; percent: number };
-  sidebar: boolean; split: boolean; finding: boolean; found: FindResult | null; menu: Menu; title: string; ways: OpenWays; save: SaveWay;
+  sidebar: boolean; split: boolean; finding: boolean; findFocus: number; found: FindResult | null; menu: Menu; title: string; ways: OpenWays; save: SaveWay;
   onSidebar: () => void; onPage: (page: number) => void; onFind: () => void; onCloseFind: () => void; onMenu: (menu: Menu) => void; onSplit: () => void;
   onReveal: () => void; onJump: () => void; onHover: (over: boolean) => void; onReport: () => void;
 }) {
   const [input, setInput] = useState(String(page));
   useEffect(() => setInput(String(page)), [page]);
+  /** A number out of range goes to the first or last page, and the field shows the page it went to, even when that is the page already shown. */
   const go = () => {
     const number = Number.parseInt(input, 10);
-    if (Number.isFinite(number)) onPage(Math.min(pages, Math.max(1, number)));
-    else setInput(String(page));
+    if (!Number.isFinite(number)) return setInput(String(page));
+    const target = Math.min(pages, Math.max(1, number));
+    setInput(String(target));
+    onPage(target);
   };
   const pageTitle = chapter === null ? t('viewer.pageHint') : `${chapter}. ${t('viewer.pageHint')}`;
   return (
     <div className="meng-dockwrap" data-open={open ? 'true' : 'false'} data-meng-dock={open ? 'open' : 'mini'}>
       <div className="meng-dock flex h-12 items-center gap-0.5 rounded-full border border-hair bg-surface px-1.5 whitespace-nowrap shadow-float" role="toolbar" aria-label={t('viewer.dock')} data-meng-toolbar
         onPointerEnter={() => onHover(true)} onPointerLeave={() => onHover(false)}>
-        {finding ? <FindField t={t} engine={engine} result={found} onClose={onCloseFind} onJump={onJump} /> : (
+        {finding ? <FindField t={t} engine={engine} result={found} focusKey={findFocus} onClose={onCloseFind} onJump={onJump} /> : (
           <>
             <Tool label={t('viewer.sidebarHint')} pressed={sidebar} onClick={onSidebar} data-meng-sidebar-toggle=""><PanelLeft className="size-4.5" /></Tool>
             <Sep />
@@ -329,6 +333,10 @@ export type Notice =
   | { kind: 'progress'; text: string; share: number | null; hint?: string }
   | { kind: 'warn'; text: string; hint: string; count: string }
   | { kind: 'done'; text: string }
+  /** Something the reader should know, with no failure: a page that is a picture (`picture`), or why a key press did nothing (`info`). */
+  | { kind: 'info'; icon: 'info' | 'picture'; text: string; hint: string | null; onClose: (() => void) | null }
+  /** A highlight just deleted, which the reader can bring back. */
+  | { kind: 'undo'; text: string; onUndo: () => void; onClose: () => void }
   | { kind: 'error'; text: string; hint: string | null; onRetry: (() => void) | null; actions: Array<{ label: string; run: () => void }>; onClose: () => void };
 /** One small card floating just above the dock, or above the page number when the dock is collapsed. Only while there is something to say. */
 export function StatusPill({ t, notice, low, step, inline = false }: { t: Translate; notice: Notice; low: boolean; step?: string; inline?: boolean }) {
@@ -347,6 +355,30 @@ export function StatusPill({ t, notice, low, step, inline = false }: { t: Transl
       <div className={`${base} bg-surface`} role="status" data-meng-saved>
         <CircleCheck className="size-4 shrink-0 text-ink-soft" />
         <b className="font-medium">{notice.text}</b>
+      </div>
+    );
+  }
+  if (notice.kind === 'info') {
+    const Icon = notice.icon === 'picture' ? ImageOff : Info;
+    return (
+      <div className={`${base} bg-surface ${notice.hint === null ? '' : 'items-start rounded-xl py-2.5'} ${notice.onClose === null ? '' : 'pr-2'}`} role="status" data-meng-info={notice.icon}>
+        <Icon className={`size-4 shrink-0 text-ink-soft ${notice.hint === null ? '' : 'mt-px'}`} />
+        {notice.hint === null ? <b className="font-medium">{notice.text}</b> : (
+          <span className="grid max-w-[min(440px,56vw)] gap-0.5 whitespace-normal">
+            <b className="font-medium">{notice.text}</b>
+            <span className="text-ink-soft">{notice.hint}</span>
+          </span>
+        )}
+        {notice.onClose !== null && <Button size="icon-sm" variant="ghost" className={notice.hint === null ? '' : '-my-1'} aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose} data-meng-info-close=""><X /></Button>}
+      </div>
+    );
+  }
+  if (notice.kind === 'undo') {
+    return (
+      <div className={`${base} bg-surface pr-2`} role="status" data-meng-undo>
+        <b className="font-medium">{notice.text}</b>
+        <Button size="sm" variant="secondary" onClick={notice.onUndo} data-meng-undo-button=""><Undo2 data-icon="inline-start" />{t('viewer.undo')}</Button>
+        <Button size="icon-sm" variant="ghost" aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose}><X /></Button>
       </div>
     );
   }
@@ -397,6 +429,19 @@ export function EmptyScreen({ t, dragging, ways, notice }: { t: Translate; dragg
   );
 }
 
+/** A file dragged over the file being read: dropping it opens it in its place, which the reader is told before letting go. */
+export function DropCover({ t }: { t: Translate }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-paper/80 p-6" data-meng-drop-cover>
+      <div className="grid w-[min(440px,100%)] justify-items-center gap-1.5 rounded-xl border-2 border-dashed border-ink-muted bg-surface px-8 py-7 text-center shadow-float">
+        <FolderOpen className="mb-1 size-6 text-ink-soft" />
+        <p className="text-base font-medium">{t('viewer.dropOpen')}</p>
+        <p className="text-sm text-ink-soft">{t('viewer.dropOpenHint')}</p>
+      </div>
+    </div>
+  );
+}
+
 /** While a file is fetched from a tab or opened, before anything can be read: the thinking bird. */
 /** A file locked with a password, over whatever the viewer shows. `wrong`: the last password did not open it. Cancel gives the file up. */
 export function PasswordForm({ t, name, wrong, onAnswer }: { t: Translate; name: string; wrong: boolean; onAnswer: (typed: string | null) => void }) {
@@ -404,6 +449,11 @@ export function PasswordForm({ t, name, wrong, onAnswer }: { t: Translate; name:
   return (
     <div className="absolute inset-0 z-30 grid place-items-center overflow-auto bg-paper px-6 py-8" data-meng-pdf-password={wrong ? 'wrong' : 'asked'}>
       <form className="grid w-[min(440px,100%)] justify-items-center gap-3 rounded-xl border border-hair bg-surface px-8 pt-7 pb-6 text-center shadow-float"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          onAnswer(null);
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (typed !== '') onAnswer(typed);
