@@ -46,6 +46,9 @@ export interface SurfaceDeps {
   frames?: { self: number; relay(to: number | 'top' | 'all', message: FrameMessage): Promise<unknown> };
   /** When the user last typed in a field or an editor of this frame. */
   lastEdit?(): number | null;
+  /** The PDF viewer, which reads no text in pictures. `on`: whether a point is on one, from what the viewer already knows, so that Alt can tell the
+   *  background at once. `altM`: Alt+M there with nothing selected, which only opens the side panel, so the viewer says why nothing else happens. */
+  pictures?: { on(at: { x: number; y: number }): boolean; altM(at: { x: number; y: number }): void };
   /** Text in images (`layers.ts`), on web pages only. */
   images?: {
     /** The image under a point that a double click would read, or null: never a video or a canvas, which only Alt+M reads. */
@@ -464,6 +467,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     const action = altAction(target);
     if (action === 'details') act('details');
     if (action === 'panel' && !blind) send({ type: 'open_panel' }).catch(() => {});
+    if (action === 'panel' && hoverAt !== null && deps.pictures?.on(hoverAt) === true) deps.pictures.altM(hoverAt);
     if ((action === 'scan' || action === 'panel') && deps.images !== undefined) {
       if (action === 'scan') {
         popup.hideBubble();
@@ -495,7 +499,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       const action = altAction(event.target);
       const panel = action === 'details' || action === 'panel';
       const now = performance.now();
-      if (action !== 'panel' || now - intended < INTENT_MS) {
+      // On a picture of the PDF viewer, Alt+M also says why it reads nothing there, so the background is told even though it only opens the side panel.
+      const picture = action === 'panel' && hoverAt !== null && deps.pictures?.on(hoverAt) === true;
+      if (action !== 'panel' || picture || now - intended < INTENT_MS) {
         said = now;
         intended = panel ? -Infinity : now;
         deps.request({ type: 'alt_intent', panel }).catch(() => {});

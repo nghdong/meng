@@ -1,11 +1,13 @@
 import type { PageRef, TextQuoteAnchor } from '@meng/domain';
 import { LIMITS } from '@meng/domain';
 import * as pdfjs from 'pdfjs-dist';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import type { Region, Regions } from '../../content/marks.ts';
 import type { Surface, TextIndex } from '../../content/surface.ts';
 import { bringsText, findQuote, offsetOf, rangeOf, stray, textSurface } from '../../content/surface.ts';
+import type { Box, ImageOps, Pictures } from './images.ts';
+import { imageBoxes, textless } from './images.ts';
 import { openErrorOf } from './open-error.ts';
 import { retireable } from './retire.ts';
 import { textOfContent } from './text.ts';
@@ -22,6 +24,17 @@ const viewerLibrary = async () => {
 const TEXT_OPTIONS = { includeMarkedContent: true, disableNormalization: true };
 /** The named zoom values of `PDFViewer.currentScaleValue`. A number is a scale, 1 for 100%. */
 const PRESETS = new Set(['auto', 'page-fit', 'page-width']);
+/** pdf.js's bounds for a scale, 10% to 1000%. */
+const SCALE = { min: 0.1, max: 10 };
+/** The room pdf.js keeps beside a page fitted to the width of its pane (`SCROLLBAR_PADDING`), with the page's border. */
+const FIT_PADDING = 42;
+const IMAGE_OPS: ImageOps = {
+  save: pdfjs.OPS.save, restore: pdfjs.OPS.restore, transform: pdfjs.OPS.transform,
+  formBegin: pdfjs.OPS.paintFormXObjectBegin, formEnd: pdfjs.OPS.paintFormXObjectEnd,
+  single: [pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageMaskXObject, pdfjs.OPS.paintSolidColorImageMask],
+  many: [pdfjs.OPS.paintImageMaskXObjectGroup, pdfjs.OPS.paintInlineImageXObjectGroup, pdfjs.OPS.paintImageXObjectRepeat, pdfjs.OPS.paintImageMaskXObjectRepeat],
+};
+
 export type Find = { query: string; previous: boolean; again: boolean };
 export type FindResult = { current: number; total: number; state: 'found' | 'not_found' | 'wrapped' | 'pending' };
 /** 0 is the main pane, 1 the second pane of the split view. */
@@ -56,6 +69,8 @@ export interface Engine {
   goTo(pageNumber: number): void;
   goToDestination(dest: string | unknown[]): void;
   zoom(step: 1 | -1): void;
+  /** Multiplies the scale by `factor`, within pdf.js's bounds: a pinch on a trackpad, or Ctrl and the mouse wheel. */
+  zoomBy(factor: number): void;
   setScale(value: string): void;
   rotate(): void;
   find(find: Find): void;
@@ -69,6 +84,14 @@ export interface Engine {
   locateQuote(pageIndex: number, anchor: TextQuoteAnchor): { range: Range; page: HTMLElement }[];
   /** The pane and page of a node inside a text layer. */
   placeOf(node: Node): { pane: PaneId; pageIndex: number } | null;
+  /** The page element and the page under a point, in either pane, text layer or not. */
+  pageAt(x: number, y: number): { element: HTMLElement; pageIndex: number } | null;
+  /** The pictures the page paints, read once from its operator list. Null for a page that cannot be read. */
+  picturesOn(pageIndex: number): Promise<Pictures | null>;
+  /** Whether a page's text, read ahead, holds nothing to look up (`textless`); null before it is read. */
+  pageTextless(pageIndex: number): boolean | null;
+  /** Whether no page of the file has text to look up (a scanned book); null while the text of the pages is still read. */
+  allTextless(): boolean | null;
 }
 
 interface Pane {
@@ -76,6 +99,10 @@ interface Pane {
   stop: AbortController;
   /** The page to show once the pages of a newly set document exist. */
   start: { page: number };
+  /** Sets the zoom to 'auto', fitted to the widest page (`fit`). */
+  fitAuto(): void;
+  /** Whether the pane is at 'auto': pdf.js's own, or shrunk so the widest page fits. */
+  fit: { auto: boolean };
 }
 
 export async function createEngine(main: HTMLDivElement, listener: EngineListener, snapToWord: () => boolean): Promise<Engine> {
@@ -89,6 +116,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
   let ref: PdfRef | null = null;
   let generation = 0;
   let texts: (string | undefined)[] = [];
+  let pictures = new Map<number, Promise<{ page: PDFPageProxy; boxes: Box[] } | null>>();
   let current = 0;
   let version = 0;
   const surfaces = new Map<string, Surface & { index(): TextIndex }>();
@@ -148,14 +176,29 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     const viewer: PDFViewer = new Viewer(options);
     linkService.setViewer(viewer);
     const start = { page: 1 };
-    eventBus.on('pagesinit', () => {
+    // pdf.js computes 'auto' from the current page alone, so a wider page further on (a landscape page in a portrait file, or one turned 90°) was cut
+    // on the right. The pane then shrinks to the widest page and still says 'auto'.
+    const fit = { auto: true };
+    const fitAuto = (): void => {
+      fit.auto = true;
       viewer.currentScaleValue = 'auto';
+      const room = container.clientWidth - FIT_PADDING;
+      let widest = 0;
+      for (let index = 0; index < viewer.pagesCount; index++) widest = Math.max(widest, viewer.getPageView(index)?.viewport.width ?? 0);
+      if (room > 0 && widest > room) viewer.currentScale = Math.max(SCALE.min, (viewer.currentScale * room) / widest);
+    };
+    eventBus.on('pagesinit', () => {
+      fitAuto();
       for (let index = 0; index < viewer.pagesCount; index++) viewer.getPageView(index)?.div.setAttribute('data-meng-pdf-page', String(index));
       if (start.page > 1) viewer.currentPageNumber = start.page;
     });
     eventBus.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => listener.page(id, pageNumber));
-    eventBus.on('scalechanging', ({ scale, presetValue }: { scale: number; presetValue?: string }) => listener.scale(id, scale, presetValue ?? String(scale)));
-    eventBus.on('rotationchanging', ({ pagesRotation }: { pagesRotation: number }) => listener.rotation(id, pagesRotation));
+    eventBus.on('pagesloaded', () => { if (fit.auto) fitAuto(); });
+    eventBus.on('scalechanging', ({ scale, presetValue }: { scale: number; presetValue?: string }) => listener.scale(id, scale, fit.auto ? 'auto' : presetValue ?? String(scale)));
+    eventBus.on('rotationchanging', ({ pagesRotation }: { pagesRotation: number }) => {
+      if (fit.auto) fitAuto();
+      listener.rotation(id, pagesRotation);
+    });
     eventBus.on('textlayerrendered', ({ pageNumber }: { pageNumber: number }) => {
       version++;
       viewer.getPageView(pageNumber - 1)?.div.setAttribute('data-meng-ready', '');
@@ -190,7 +233,8 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const value = viewer.currentScaleValue;
-        if (pdf !== null && PRESETS.has(value)) viewer.currentScaleValue = value;
+        if (pdf !== null && fit.auto) fitAuto();
+        else if (pdf !== null && PRESETS.has(value)) viewer.currentScaleValue = value;
       });
     });
     resized.observe(container);
@@ -199,7 +243,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       resized.disconnect();
       watch.disconnect();
     }, { once: true });
-    return { container, eventBus, linkService, findController, viewer, stop, start };
+    return { container, eventBus, linkService, findController, viewer, stop, start, fitAuto, fit };
   };
   const show = (pane: Pane, doc: PDFDocumentProxy, pageNumber = 1): void => {
     pane.start.page = pageNumber;
@@ -252,6 +296,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       shown = retireable(doc);
       pdf = doc;
       texts = Array.from({ length: doc.numPages });
+      pictures = new Map();
       surfaces.clear();
       current = 0;
       ref = { kind: 'pdf', fingerprint: doc.fingerprints[0] ?? '', url, title };
@@ -296,13 +341,24 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     },
     goToDestination(dest) { void activePane()?.linkService.goToDestination(dest as never); },
     zoom(step) {
-      const viewer = activePane()?.viewer;
-      if (step === 1) viewer?.increaseScale();
-      else viewer?.decreaseScale();
+      const pane = activePane();
+      if (pane === null) return;
+      pane.fit.auto = false;
+      if (step === 1) pane.viewer.increaseScale();
+      else pane.viewer.decreaseScale();
+    },
+    zoomBy(factor) {
+      const pane = activePane();
+      if (pane === null || pdf === null || !Number.isFinite(factor) || factor <= 0) return;
+      pane.fit.auto = false;
+      pane.viewer.currentScale = Math.min(SCALE.max, Math.max(SCALE.min, pane.viewer.currentScale * factor));
     },
     setScale(value) {
-      const viewer = activePane()?.viewer;
-      if (viewer !== undefined) viewer.currentScaleValue = value;
+      const pane = activePane();
+      if (pane === null) return;
+      if (value === 'auto') return pane.fitAuto();
+      pane.fit.auto = false;
+      pane.viewer.currentScaleValue = value;
     },
     rotate() {
       const viewer = activePane()?.viewer;
@@ -360,5 +416,35 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       });
     },
     placeOf,
+    pageAt(x, y) {
+      const element = document.elementFromPoint(x, y)?.closest<HTMLElement>('.page[data-page-number]') ?? null;
+      if (element === null || !panes.some((one) => one?.container.contains(element))) return null;
+      return { element, pageIndex: Number(element.dataset.pageNumber) - 1 };
+    },
+    async picturesOn(pageIndex) {
+      const doc = pdf;
+      if (doc === null || pageIndex < 0 || pageIndex >= doc.numPages) return null;
+      let read = pictures.get(pageIndex);
+      if (read === undefined) {
+        read = doc.getPage(pageIndex + 1).then(async (page) => {
+          const list = await page.getOperatorList();
+          return { page, boxes: imageBoxes(list.fnArray, list.argsArray, IMAGE_OPS, page.view as Box) };
+        }).catch(() => null);
+        pictures.set(pageIndex, read);
+      }
+      const found = await read;
+      if (found === null || doc !== pdf) return null;
+      const rotation = (found.page.rotate + (activePane()?.viewer.pagesRotation ?? 0)) % 360;
+      const viewport = found.page.getViewport({ scale: 1, rotation });
+      const boxes = found.boxes.map((box): Box => {
+        const [x1, y1] = viewport.convertToViewportPoint(box[0], box[1]) as [number, number];
+        const [x2, y2] = viewport.convertToViewportPoint(box[2], box[3]) as [number, number];
+        return [Math.min(x1, x2) / viewport.width, Math.min(y1, y2) / viewport.height, Math.max(x1, x2) / viewport.width, Math.max(y1, y2) / viewport.height];
+      });
+      const text = texts[pageIndex];
+      return { boxes, textless: text === undefined ? null : textless(text) };
+    },
+    pageTextless: (pageIndex) => (texts[pageIndex] === undefined ? null : textless(texts[pageIndex]!)),
+    allTextless: () => (texts.length === 0 || texts.some((text) => text === undefined) ? null : texts.every((text) => textless(text!))),
   };
 }

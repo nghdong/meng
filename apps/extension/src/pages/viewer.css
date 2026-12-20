@@ -23,6 +23,9 @@ body { margin: 0; }
 .meng-well .textLayer .highlight { --highlight-bg-color: rgba(240, 168, 32, 0.42); --highlight-selected-bg-color: rgba(240, 168, 32, 0.85); }
 .meng-well .textLayer .highlight.selected { outline: 1.5px solid #9a5b12; outline-offset: 1px; }
 
+/* A highlight: a band per line under the text layer, multiplied with the page, so its text stays black and the gaps of a justified line are filled. */
+.meng-note-fill { position: absolute; pointer-events: none; mix-blend-mode: multiply; border-radius: 2px; }
+
 /* A highlight with a note: a small mark in the right margin, level with the line, in the highlight's color. */
 .meng-note-mark {
   position: absolute; z-index: 10; right: max(6px, 2.5%); display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
