@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Layer, Rgb, Rgba } from '../src/content/tone.ts';
-import { backs, canvasUnder, DARK_BELOW, darkCanvas, flatten, layerOf, luminance, parseColor, spread, verdict } from '../src/content/tone.ts';
+import { backs, canvasUnder, DARK_BELOW, darkCanvas, flatten, groundOf, layerOf, luminance, parseColor, spread, verdict } from '../src/content/tone.ts';
 
 const WHITE: Rgb = [255, 255, 255];
 const CHROME_DARK: Rgb = [18, 18, 18];
@@ -147,4 +147,19 @@ test('only a dark, mostly opaque paint or a picture explains light text on it', 
   assert.equal(backs(layerOf('rgba(0, 0, 0, 0.3)', 'none')), false, 'a thin dark veil');
   assert.equal(backs(layerOf('rgb(250, 246, 238)', 'none')), false, 'a light block');
   assert.equal(backs(null), false, 'nothing painted');
+});
+
+test('where pictures hide every point, what the page paints under everything decides', () => {
+  const blind = [null, null, null, null, null];
+  const night = groundOf(spread(null, layerOf('oklab(0.27 -0.003 -0.01)', 'none')), WHITE);
+  assert.ok(night !== null && luminance(night) < DARK_BELOW, 'a body that paints dark in oklab, under a login page\'s full-window picture');
+  assert.deepEqual(verdict(blind, null, WHITE, night), { tone: 'dark', by: 'ground' }, 'the notice there has no text beside it');
+  assert.deepEqual(verdict(blind, [128, 128, 128, 1], WHITE, night), { tone: 'dark', by: 'ground' }, 'grey text says nothing');
+  assert.deepEqual(verdict(blind, [31, 35, 40, 1], WHITE, night), { tone: 'light', by: 'text' }, 'the text beside the box still goes first');
+  assert.deepEqual(verdict([PAPER, PAPER, null, null, null], null, WHITE, night), { tone: 'light', by: 'behind' }, 'and so do the points that could be read');
+  assert.deepEqual(verdict(blind, null, WHITE, groundOf(layerOf('rgb(255, 255, 255)', 'none'), CHROME_DARK)), { tone: 'light', by: 'ground' });
+  assert.equal(groundOf(null, WHITE), null, 'a page that paints nothing leaves it to the scheme');
+  assert.deepEqual(verdict(blind, null, CHROME_DARK, groundOf(null, CHROME_DARK)), { tone: 'dark', by: 'scheme' });
+  assert.equal(groundOf('blind', WHITE), null, 'a picture as the page\'s own background says nothing either');
+  assert.deepEqual(groundOf(layerOf('rgba(0, 0, 0, 0.5)', 'none'), WHITE), [127.5, 127.5, 127.5], 'a veil the page paints lies on the canvas');
 });
