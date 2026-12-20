@@ -8,8 +8,9 @@ import { NIGHT_STYLE, PAGE_STYLE } from '@meng/ui/themes';
 export type Rgb = readonly [number, number, number];
 export type Rgba = readonly [number, number, number, number];
 export type Tone = 'light' | 'dark';
-/** `by` is what decided: the page behind the box, the colour of the text beside it, the scheme the page declares, or nothing at all. */
-export interface ToneReading { tone: Tone; by: 'behind' | 'text' | 'scheme' | 'default' }
+/** `by` is what decided: the page behind the box, the colour of the text beside it, what the page paints under everything, the scheme the page declares, or
+ *  nothing at all. */
+export interface ToneReading { tone: Tone; by: 'behind' | 'text' | 'ground' | 'scheme' | 'default' }
 
 const decode = (part: number): number => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4);
 const linear = (channel: number): number => decode(channel / 255);
@@ -144,12 +145,13 @@ export const flatten = (layers: readonly Layer[], canvas: Rgb | null): Rgb | nul
   return [seen[0] + canvas[0] * rest, seen[1] + canvas[1] * rest, seen[2] + canvas[2] * rest];
 };
 
+const shadeOf = (text: Rgba | null): number | null => (text === null || text[3] <= 0.5 ? null : luminance(text));
 /**
  * The points vote, and the side with more of them wins; a point that could not be read (null) has no vote. With no winner the text beside the box decides,
- * since light text stands on something dark, then the canvas: what Chrome paints under a page that declares a dark scheme and paints nothing itself.
+ * since light text stands on something dark, then the ground: what the page itself paints under everything (`groundOf`), which still shows where a picture
+ * fills the whole window behind a login form; then the canvas: what Chrome paints under a page that declares a dark scheme and paints nothing itself.
  */
-const shadeOf = (text: Rgba | null): number | null => (text === null || text[3] <= 0.5 ? null : luminance(text));
-export const verdict = (points: ReadonlyArray<Rgb | null>, text: Rgba | null, canvas: Rgb): ToneReading => {
+export const verdict = (points: ReadonlyArray<Rgb | null>, text: Rgba | null, canvas: Rgb, ground: Rgb | null = null): ToneReading => {
   const read = points.filter((point) => point !== null);
   const dark = read.filter((point) => luminance(point) < DARK_BELOW).length;
   const light = read.length - dark;
@@ -157,6 +159,7 @@ export const verdict = (points: ReadonlyArray<Rgb | null>, text: Rgba | null, ca
   const shade = shadeOf(text);
   if (shade !== null && shade > LIGHT_TEXT) return { tone: 'dark', by: 'text' };
   if (shade !== null && shade < DARK_BELOW) return { tone: 'light', by: 'text' };
+  if (ground !== null) return { tone: luminance(ground) < DARK_BELOW ? 'dark' : 'light', by: 'ground' };
   return luminance(canvas) < DARK_BELOW ? { tone: 'dark', by: 'scheme' } : { tone: 'light', by: 'default' };
 };
 
@@ -194,6 +197,9 @@ const canvasOf = (): Rgb => {
 /** What the root element paints. With no background of its own it takes the one of `<body>`, which CSS spreads over the whole canvas: beside and below
  *  a short body the page is as dark as inside it, though only `<html>` is there. */
 export const spread = (root: Layer, body: Layer): Layer => root ?? body;
+/** The colour a page paints under everything (`page`: what the root paints, `spread` from the body), on the canvas. Null when it paints nothing of its own,
+ *  where the canvas speaks as the scheme instead, or a picture. */
+export const groundOf = (page: Layer, canvas: Rgb): Rgb | null => (page === null || page === 'blind' ? null : flatten([page], canvas));
 const paintOf = (element: Element): Layer => {
   const style = getComputedStyle(element);
   return layerOf(style.backgroundColor, style.backgroundImage);
@@ -236,7 +242,8 @@ export const toneBehind = (box: ToneBox, near: Element | null): ToneReading => {
   const text = near === null || near.localName === 'meng-root' ? null : parseColor(getComputedStyle(near).color);
   const under = canvasUnder(canvas, text, window === window.top, () => backedAt(near));
   const points = SPOTS.map(([x, y]) => flatten(layersAt(within(box.left + (box.right - box.left) * x, width), within(box.top + (box.bottom - box.top) * y, height)), under));
-  return verdict(points, text, canvas);
+  const ground = document.body === null ? null : groundOf(spread(paintOf(document.documentElement), paintOf(document.body)), canvas);
+  return verdict(points, text, canvas, ground);
 };
 
 /** What Meng wears on the page behind `box`: its day sheet on a light page, its night sheet on a dark one. */
