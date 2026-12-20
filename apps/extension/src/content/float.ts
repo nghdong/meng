@@ -10,18 +10,32 @@ export function lightOf(node: Node): Element | null {
   }
 }
 
+/** Meng's own holders, which turn into popovers to show in the top layer (`mount`): never the page's box. */
+const OURS = new Set(['meng-root', 'meng-ocr']);
 /** The box of the page's top layer that holds `element`: an open modal dialog, which makes the rest of the page inert, or an open popover (a menu or a card
- *  the page shows with the `popover` attribute), the innermost one when they nest. The page's own layers can never cover them, nor what Meng draws under them. */
+ *  the page shows with the `popover` attribute), the innermost one when they nest. The page's own layers can never cover them, nor what Meng draws under them.
+ *  The walk goes up the tree as it is drawn: through the slot a node is shown in and out of each shadow root to its host, so a dialog inside a web component
+ *  (`md-dialog` of Material Web, `wa-dialog` of Web Awesome) is found from the text the page put in it. */
 export function overlayOf(element: Element): Element | null {
-  let at: Element | null = lightOf(element);
+  let at: Node | null = element;
   while (at !== null) {
-    // Meng's own holders turn into popovers to show there (`mount`): they are never the page's box.
-    const box: Element | null = at.closest('dialog, [popover]:not(meng-root, meng-ocr)');
-    if (box === null) return null;
-    if (box.matches('dialog:modal, :popover-open')) return box;
-    at = box.parentElement === null ? null : lightOf(box.parentElement);
+    if (at instanceof Element && !OURS.has(at.localName) && at.matches('dialog:modal, :popover-open')) return at;
+    const slot: HTMLSlotElement | null = at instanceof Element || at instanceof Text ? at.assignedSlot : null;
+    const up: Node | null = slot ?? at.parentNode;
+    at = up instanceof ShadowRoot ? up.host : up;
   }
   return null;
+}
+
+/** Hides the backdrop of Meng's holders: a page that dims behind its own dialogs with a rule for every `::backdrop` would dim its dialog again, each time a
+ *  holder of Meng's shows over it. A rule of the document, since no style on the holder reaches its pseudo-element; put back if the page replaced its list. */
+let backdrops: CSSStyleSheet | null = null;
+function hideBackdrops(): void {
+  if (backdrops === null) {
+    backdrops = new CSSStyleSheet();
+    backdrops.replaceSync('[data-meng-float]::backdrop { display: none !important; background: none !important; backdrop-filter: none !important; }');
+  }
+  if (!document.adoptedStyleSheets.includes(backdrops)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, backdrops];
 }
 
 /** The part of the page that shows over everything else and holds an element: an open modal dialog or popover (`overlayOf`), or the element shown full
@@ -49,6 +63,10 @@ export function mount(holder: HTMLElement, near: Element | null, parent: Element
     return;
   }
   if (!holder.hasAttribute('popover')) holder.setAttribute('popover', 'manual');
+  holder.dataset.mengFloat = '';
+  try {
+    hideBackdrops();
+  } catch {}
   try {
     if (holder.matches(':popover-open')) holder.hidePopover();
     holder.showPopover();

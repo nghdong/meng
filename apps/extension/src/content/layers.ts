@@ -15,7 +15,7 @@ import type { BirdMood } from './bird.ts';
 import { createBird } from './bird.ts';
 import { floatOf, mount } from './float.ts';
 import type { Seen } from './partial.ts';
-import { joined, mergeRead, partial, seenOf, unseen } from './partial.ts';
+import { fragmentsOnly, joined, mergeRead, partial, seenOf, unseen } from './partial.ts';
 import { createReadingUi } from './reading.ts';
 import { stageOf } from './stage.ts';
 import { styleBehind } from './tone.ts';
@@ -665,7 +665,9 @@ export function createLayers(host: LayerHost): Layers {
           return;
         }
         const before = seen === null ? undefined : heldFor(source);
-        const text = uncovered(source, given);
+        const kept = uncovered(source, given);
+        // Only on a video: an image whose one word is "OK" means it.
+        const text = source instanceof HTMLVideoElement && fragmentsOnly(kept) ? [] : kept;
         const merged = before === undefined ? text : mergeRead(before.text, text, now);
         const count = merged.flat().reduce((sum, line) => sum + line.words.length, 0);
         if (count === 0) {
