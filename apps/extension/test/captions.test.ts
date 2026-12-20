@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CaptionEvent, Sentence } from '../src/content/captions.ts';
 import { pageAddress } from '../src/content/address.ts';
-import { LINE, NUDGE, PAGE, SNAP, captionsUrl, dropAt, languageName, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
+import { LINE, NUDGE, PAGE, SNAP, captionsUrl, dropAt, holds, languageName, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from '../src/content/captions.ts';
 
 /** A machine-heard track the way YouTube sends it: lines of `perLine` words, one `segs` entry per word with its offset, and an `aAppend` event after each line.
  *  A `|` in `text` is a silence of `pauseMs`. Each word takes 300 ms. */
@@ -192,6 +192,17 @@ test('the unit on screen: from a little before its first word until the next one
   assert.equal(unitAt(units, 11_900), 2);
   assert.equal(unitAt(units, 13_800), -1);
   assert.equal(unitAt([], 0), -1);
+});
+
+test('the sentence of an open card\'s word stays: paused just past its end, as a click at its last word stops there; playing, until the video leaves it', () => {
+  const sentence = { from: 1000, to: 5000 };
+  assert.equal(holds(sentence, 5030, true), true, 'clicked as it ended, paused a frame later');
+  assert.equal(holds(sentence, 7900, true), true);
+  assert.equal(holds(sentence, 8000, true), false, 'the reader moved the video elsewhere');
+  assert.equal(holds(sentence, 500, true), false);
+  assert.equal(holds(sentence, 900, false), true);
+  assert.equal(holds(sentence, 4990, false), true);
+  assert.equal(holds(sentence, 5000, false), false, 'the video played on into the next sentence');
 });
 
 test('a whole sentence is one page; a longer one is cut between units into pages of about equal length, none empty', () => {

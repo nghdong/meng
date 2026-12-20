@@ -371,6 +371,11 @@ export function unitAt(units: readonly { from: number; to: number }[], time: num
   return time < (next <= to + 2000 ? Math.max(next, to) : to + 700) ? found : -1;
 }
 
+/** Whether the sentence of an open card's word stays on screen at `time`, so the card keeps its word. Paused, it stays a little either side, for a word clicked
+ *  as its sentence ended, when the video stops just past it. Playing, it stays until the video leaves it. */
+export const holds = (sentence: { from: number; to: number }, time: number, paused: boolean): boolean =>
+  paused ? time >= sentence.from - 200 && time < sentence.to + 3000 : time >= sentence.from - 120 && time < sentence.to;
+
 /** One caption track of the player's list. `kind` is `asr` for a track heard by a machine. */
 export interface CaptionTrack { baseUrl: string; languageCode: string; kind: string | null; translatable: boolean }
 export interface TrackList { videoId: string; live: boolean; tracks: CaptionTrack[] }
