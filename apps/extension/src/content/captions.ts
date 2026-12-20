@@ -407,6 +407,29 @@ export function pickTracks(tracks: readonly CaptionTrack[]): { english: CaptionT
   const source = [heard, shown].find((track) => track?.translatable === true) ?? null;
   return { english: shown, translated: source, vietnamese: tracks.find((track) => /^vi(-|$)/i.test(track.languageCode) && track.kind !== 'asr') ?? null };
 }
+/** What a video gives Meng's subtitles, read from the player's track list when the video opens, before any CC: English to join; captions only in other
+ *  languages (`none`; `language` when they all share one, as a code); no caption at all (`empty`, and YouTube locks its CC); or a live stream, whose captions come
+ *  word by word and are not joined (`live`). */
+export type Offer = { kind: 'english' } | { kind: 'none'; language: string | null } | { kind: 'empty' } | { kind: 'live' };
+export function offerOf(list: TrackList): Offer {
+  if (list.live) return { kind: 'live' };
+  if (list.tracks.length === 0) return { kind: 'empty' };
+  if (pickTracks(list.tracks) !== null) return { kind: 'english' };
+  const languages = new Set(list.tracks.map((track) => track.languageCode.split('-')[0]!.toLowerCase()));
+  return { kind: 'none', language: languages.size === 1 ? [...languages][0]! : null };
+}
+/** The name of a language in the reader's language, as a sentence takes it in the middle ("phụ đề tiếng Nhật", "its Japanese captions"), or null when the
+ *  browser does not know the code. */
+export function languageName(code: string, locale: string): string | null {
+  let name: string | undefined;
+  try {
+    name = new Intl.DisplayNames([locale], { type: 'language', fallback: 'none' }).of(code);
+  } catch {
+    return null;
+  }
+  if (name === undefined || name === '') return null;
+  return locale === 'vi' ? name.charAt(0).toLocaleLowerCase('vi') + name.slice(1) : name;
+}
 /** A track's own address answers with an empty body. The player's request for its captions carries the proof YouTube asks for (`pot` and its companions), so the
  *  address to read is the track's, with every parameter of the player's request that the track's lacks. */
 export function captionsUrl(track: CaptionTrack, playerUrl: string, translateTo: string | null): string {

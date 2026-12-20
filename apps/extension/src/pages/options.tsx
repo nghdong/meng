@@ -19,7 +19,7 @@ import { LOCALES, LOCALE_NAMES, errorText, providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
 import type { ContentRequest, ExtensionPrefs, OptionsSection, VideoPrefs } from '../protocol.ts';
 import { QUICK_COMMAND, VIDEO_SIZES } from '../protocol.ts';
-import { BYOK_MAX, KEYS, clearKeyRefused, readByokKeys, readDevicePrefs, readRefusedKeys, writeByokKeys, writeDevicePrefs, writeExtensionPrefs, writeVideoPrefs } from '../storage.ts';
+import { BYOK_MAX, KEYS, clearKeyRefused, forgetQuickPlaces, readByokKeys, readDevicePrefs, readQuickPlaces, readRefusedKeys, writeByokKeys, writeDevicePrefs, writeExtensionPrefs, writeVideoPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import { pasteShortcut } from './quick-state.ts';
 import { SUPPORT_URL } from './report-state.ts';
@@ -842,6 +842,14 @@ function QuickBody({ t, shortcut }: { t: Translate; shortcut: string | null }) {
     asked.then((granted) => { setAuto(granted); setDenied(on && !granted); }, () => setDenied(on));
   };
   const paste = pasteShortcut();
+  // Whether the quick window keeps a place for some screen layout, read again when the person comes back from moving it.
+  const [kept, setKept] = useState(false);
+  useEffect(() => {
+    const read = (): void => { void readQuickPlaces().then((places) => setKept(Object.keys(places).length > 0), () => {}); };
+    read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
+  }, []);
   return (
     <>
       <div className="grid gap-1.5" data-meng-quick-setting data-meng-quick-key={shortcut ?? ''}>
@@ -857,6 +865,9 @@ function QuickBody({ t, shortcut }: { t: Translate; shortcut: string | null }) {
       <Setting id="meng-auto-paste" hook="auto-paste" bare title={t('options.quick.auto')} body={t('options.quick.autoBody', { paste })} checked={auto} onChange={toggle}>
         {denied && <span className="text-sm font-medium text-red-press" role="status" data-meng-auto-denied>{t('options.quick.autoDenied', { paste })}</span>}
       </Setting>
+      <hr className="border-hair-soft" />
+      <Row bare title={t('options.quick.place')} body={kept ? t('options.quick.placeKept') : t('options.quick.placeNone')}
+        control={<Button variant="secondary" size="sm" disabled={!kept} onClick={() => void forgetQuickPlaces().then(() => setKept(false), () => {})} data-meng-quick-place-reset>{t('options.quick.placeReset')}</Button>} />
     </>
   );
 }

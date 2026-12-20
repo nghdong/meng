@@ -75,7 +75,8 @@ function whenFocused(run: () => void): void {
 /** The box that looks up what is typed or pasted into it, and the cards under it.
  *  In its own window (`window`) it fills the page, reads the clipboard when the shortcut is pressed and closes on Esc.
  *  In the side panel (`panel`) it is the first thing of the panel's body: it reads no clipboard by itself, and an empty box gives the body back to the page's list. */
-export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; prefs: ExtensionPrefs | null; surface: 'window' | 'panel'; onActive?(active: boolean): void }) {
+/** `footer`: what the window shows at its foot, under the results. */
+export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Translate; prefs: ExtensionPrefs | null; surface: 'window' | 'panel'; onActive?(active: boolean): void; footer?: ReactNode }) {
   const inWindow = surface === 'window';
   const box = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
@@ -367,6 +368,7 @@ export function QuickLookup({ t, prefs, surface, onActive }: { t: Translate; pre
           </div>
         )}
       </div>
+      {footer}
     </div>
   );
 }

@@ -4,8 +4,8 @@ import { VIDEO_ICONS, iconSvg } from '@meng/ui/icons';
 import { MENG_COLORS, PAGE_FONT } from '@meng/ui/themes';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, Reply, VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
 import { VIDEO_SIZES, videoPrefsOf } from '../protocol.ts';
-import type { CaptionEvent, Sentence, Timed, TrackList, Unit } from './captions.ts';
-import { NUDGE, captionsUrl, dropAt, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
+import type { CaptionEvent, Offer, Sentence, Timed, TrackList, Unit } from './captions.ts';
+import { NUDGE, captionsUrl, dropAt, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
 import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
 import type { Surfaced } from './page.ts';
@@ -71,14 +71,17 @@ const PAGE_CSS = `
 .meng-yt-vi-shown .meng-yt-vi { display: block; }
 .meng-yt-menu { position: absolute; right: 12px; bottom: calc(var(--meng-yt-bar, 60px) + 8px); pointer-events: auto; font-size: 14px; }
 .meng-yt-pill { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 90%; }
-.meng-yt-m { display: inline-flex !important; align-items: center; justify-content: center; vertical-align: top; }
+.meng-yt-tip { position: absolute; bottom: calc(var(--meng-yt-bar, 60px) + 6px); transform: translateX(-50%); }
+.meng-yt-m { display: inline-flex !important; align-items: center; justify-content: center; vertical-align: top; position: relative; }
 .meng-yt-m svg { display: block; width: 24px !important; height: 24px !important; padding: 0 !important; flex: none; }
 .ytp-big-mode .meng-yt-m svg { width: 32px !important; height: 32px !important; }
 .meng-yt-m .meng-yt-f { fill: none; stroke: #fff; stroke-width: 1.8; }
 .meng-yt-m .meng-yt-g { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .meng-yt-m-on .meng-yt-f { fill: ${MENG_COLORS.redDeep}; stroke: ${MENG_COLORS.redDeep}; }
 .meng-yt-m-busy svg { animation: meng-yt-pulse .8s ease-in-out infinite alternate; }
-.meng-yt-m-none { opacity: .4; }
+.meng-yt-m-dash::after, .meng-yt-m-warn::after { content: ''; position: absolute; left: calc(50% + 5px); top: calc(50% - 12px); width: 10px; height: 10px; border-radius: 50%;
+  background: linear-gradient(#101010, #101010) center / 6px 1.6px no-repeat, #c9c7c4; box-shadow: 0 0 0 2px #101010; }
+.meng-yt-m-warn::after { background-color: #ffd23f; }
 @keyframes meng-yt-pulse { from { opacity: .3; } to { opacity: 1; } }
 `;
 const TOOLS_CSS = `
@@ -103,7 +106,18 @@ const VIETNAMESE_CSS = `
 .text { text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .whole .text { display: block; }
 `;
-const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba(8, 8, 8, .85); color: #fff; font: 500 13px/1.4 ${PAGE_FONT}; text-align: center; text-wrap: balance; }`;
+const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba(8, 8, 8, .85); color: #fff; font: 500 13px/1.4 ${PAGE_FONT}; text-align: center; text-wrap: balance; }
+.note { display: flex; gap: 10px; padding: 10px 14px; border-radius: 12px; background: rgba(28, 28, 28, .92); text-align: left; font-size: 14px; line-height: 20px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.note svg { flex: none; width: 22px; height: 22px; }
+.meng-yt-f { fill: ${MENG_COLORS.redDeep}; stroke: ${MENG_COLORS.redDeep}; }
+.meng-yt-g { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+p { margin: 0; }
+b { display: block; font-weight: 650; }
+.note span { color: rgba(255, 255, 255, .78); font-weight: 400; }`;
+/** Meng's tooltip on its M button, drawn as YouTube draws its own: at once, dark, above the controls. */
+const TIP_CSS = `div { padding: 5px 9px; border-radius: 4px; background: rgba(28, 28, 28, .9); color: #fff; font: 500 13px/18px ${PAGE_FONT}; white-space: nowrap; }`;
+/** The videos whose "no English captions" notice the reader has seen in this tab: it shows once a video. */
+const noticed = new Set<string>();
 const WORD = /[\p{L}\p{M}\p{N}'’-]/u;
 /** Past this length a lookup is a passage, at a passage's price (`deriveKeys`): of a longer chain of words joined by hyphens, a click takes the one link under the pointer. */
 const WORD_MAX = 40;
@@ -215,6 +229,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   // Read again here: a background of an older build, still running after an update, sends prefs without the fields this script knows.
   let prefs = videoPrefsOf(first.video);
   let state: State = 'off';
+  /** What the video's tracks give Meng, once the player's list for this video is read. */
+  let offer: Offer | null = null;
   let track: Track | null = null;
   let shown = -1;
   /** Each `enable` and `disable` takes a turn; an older `enable` still waiting on YouTube gives up when it sees a newer one. */
@@ -234,6 +250,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   vietnameseFrame.append(vietnameseLine);
   vietnamese.root.append(vietnameseFrame);
   const pill = shadowed('meng-yt-pill', PILL_CSS);
+  const tip = shadowed('meng-yt-tip', TIP_CSS);
   const menu = shadowed('meng-yt-menu', '');
   // The lookup card opens over this box, on the picture, not over the line under the word.
   box.dataset.mengClear = '';
@@ -664,6 +681,14 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     event.stopImmediatePropagation();
     go(step);
   }, { capture: true, signal });
+  // YouTube locks CC on a video with no captions, and neither its button nor the C key does anything: Meng tells why, once (`notice`).
+  window.addEventListener('keydown', (event) => {
+    if (event.isTrusted && event.code === 'KeyC' && !event.ctrlKey && !event.metaKey && !event.altKey && !typing(event) && offer?.kind === 'empty') notice();
+  }, { capture: true, signal });
+  player.addEventListener('pointerdown', (event) => {
+    const box = ccButton()?.getBoundingClientRect();
+    if (event.isTrusted && offer?.kind === 'empty' && box !== undefined && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) notice();
+  }, { capture: true, signal });
   window.addEventListener('mousedown', (event) => { if (panelOpen && event.target !== menu.host && event.target !== mButton && !mButton.contains(event.target as Node)) closePanel(); }, { capture: true, signal });
 
   video.addEventListener('play', () => {
@@ -686,7 +711,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   video.addEventListener('seeked', sync, { signal });
   video.addEventListener('timeupdate', () => { if (video.paused) sync(); }, { signal });
 
-  const say = (text: string | null, ms: number | null): void => {
+  /** `body`: a notice with a title (`text`) and a line under it, beside the M. */
+  const say = (text: string | null, ms: number | null, body?: string): void => {
     if (pillTimer !== null) clearTimeout(pillTimer);
     pillTimer = null;
     if (text === null) {
@@ -694,7 +720,15 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       return;
     }
     stage.saying('pill');
-    pill.root.replaceChildren(make('div', '', text));
+    if (body === undefined) pill.root.replaceChildren(make('div', '', text));
+    else {
+      const words = make('p', '');
+      words.append(make('b', '', text), make('span', '', body));
+      const note = make('div', 'note');
+      note.setAttribute('role', 'status');
+      note.append(glyph.cloneNode(true), words);
+      pill.root.replaceChildren(note);
+    }
     layer.append(pill.host);
     if (ms !== null) pillTimer = setTimeout(() => pill.host.remove(), ms);
   };
@@ -702,9 +736,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     state = next;
     mButton.classList.toggle('meng-yt-m-on', next === 'on');
     mButton.classList.toggle('meng-yt-m-busy', next === 'preparing');
-    mButton.classList.toggle('meng-yt-m-none', next === 'none');
-    mButton.title = t(next === 'none' ? 'video.button.none' : 'video.button');
-    mButton.setAttribute('aria-label', mButton.title);
+    mark();
     player.classList.toggle('meng-yt-on', next === 'on');
     layer.dataset.mengVideo = next;
     if (next !== 'on') show(-1);
@@ -713,6 +745,52 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     else say(null, null);
     drawPanel();
   };
+
+  /** The M button's sign of a video Meng has nothing to join for (a grey dot with a dash, always there, still) or whose captions it failed to get (amber), and
+   *  the words of its tooltip. */
+  const why = (): 'none' | 'empty' | 'live' | 'failed' | null => (state === 'failed' ? 'failed' : offer === null || offer.kind === 'english' ? null : offer.kind);
+  const mark = (): void => {
+    const now = why();
+    mButton.classList.toggle('meng-yt-m-dash', now !== null && now !== 'failed');
+    mButton.classList.toggle('meng-yt-m-warn', now === 'failed');
+    mButton.setAttribute('aria-label', t(now === null ? 'video.button' : now === 'failed' ? 'video.tip.failed' : `video.notice.${now}`));
+    if (tip.host.isConnected) showTip();
+  };
+  const showTip = (): void => {
+    if (panelOpen) return;
+    tip.root.replaceChildren(make('div', '', mButton.getAttribute('aria-label') ?? ''));
+    layer.append(tip.host);
+    const button = mButton.getBoundingClientRect();
+    const frame = player.getBoundingClientRect();
+    const half = tip.host.getBoundingClientRect().width / 2;
+    const middle = button.left + button.width / 2 - frame.left;
+    tip.host.style.left = `${Math.max(half + 4, Math.min(frame.width - half - 4, middle))}px`;
+  };
+  mButton.addEventListener('mouseenter', showTip, { signal });
+  for (const gone of ['mouseleave', 'click', 'blur']) mButton.addEventListener(gone, () => tip.host.remove(), { signal });
+  mButton.addEventListener('focus', () => { if (mButton.matches(':focus-visible')) showTip(); }, { signal });
+  /** The notice of a video Meng has nothing to join for, once a video, when the reader asks for captions: CC turned on, or pressed while YouTube locks it. */
+  const notice = (): void => {
+    if (offer === null || offer.kind === 'english' || !prefs.meng || noticed.has(id)) return;
+    noticed.add(id);
+    say(t(`video.notice.${offer.kind}`), 5000, t(`video.notice.${offer.kind}.body`));
+  };
+  /** The player's track list for this video, asked again while the player still answers for the video before. Read once, when the video opens. */
+  let listing: Promise<TrackList | null> | null = null;
+  const listOf = (): Promise<TrackList | null> => (listing ??= (async () => {
+    for (let tries = 0; tries < 15 && !signal.aborted; tries++) {
+      const answer = await askTracks();
+      if (answer?.videoId === id) {
+        offer = offerOf(answer);
+        mark();
+        drawPanel();
+        return answer;
+      }
+      await sleep(400);
+    }
+    listing = null;
+    return null;
+  })());
 
   // ---- The settings panel: `video-panel.js`, loaded on the first press of M ----
   const ccButton = (): HTMLElement | null => player.querySelector<HTMLElement>('.ytp-subtitles-button');
@@ -767,6 +845,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     prefs: () => prefs,
     save: (patch) => save(patch),
     state: () => state,
+    offer: () => offer,
     cc: () => cc,
     track: () => (track === null ? null : { heard: track.heard, translated: track.translation !== null, written: track.written }),
     places: placesInVideo,
@@ -814,6 +893,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     }
     stage.opening('videoPanel');
     panelOpen = true;
+    tip.host.remove();
     layer.append(menu.host);
     drawPanel();
     aside();
@@ -884,19 +964,22 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       wantVietnamese();
       return;
     }
+    const nothing = (): void => {
+      setState('none');
+      notice();
+    };
+    if (offer !== null && offer.kind !== 'english') {
+      nothing();
+      return;
+    }
     setState('preparing');
     try {
-      let list: TrackList | null = null;
-      for (let tries = 0; tries < 15 && live() && list === null; tries++) {
-        const answer = await askTracks();
-        if (answer?.videoId === id) list = answer;
-        else await sleep(400);
-      }
+      const list = await listOf();
       if (!live()) return;
       if (list === null) throw new Error('no track list');
-      const picked = list.live ? null : pickTracks(list.tracks);
+      const picked = offer?.kind === 'english' ? pickTracks(list.tracks) : null;
       if (picked === null) {
-        setState('none');
+        nothing();
         return;
       }
       const request = await playerRequest(live);
@@ -1027,6 +1110,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
 
   setState('off');
   apply();
+  // Before any CC: the M button tells at once a video Meng has nothing to join for.
+  void listOf();
   return {
     id, player,
     guest: {
