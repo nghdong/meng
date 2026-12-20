@@ -40,10 +40,10 @@ export function ColorSwatch({ color, label, pressed, onPick }: { color: NoteColo
 export function ColorDot({ t, color, side, onPick }: { t: Translate; color: NoteColor; side: 'above' | 'below'; onPick: (color: NoteColor) => void }) {
   const [open, setOpen] = useState(false);
   return (
-    <span className="meng-dots-anchor">
+    <span className="meng-swatches-anchor">
       <ColorSwatch color={color} label={t('viewer.pickColor')} onPick={() => setOpen(!open)} />
       {open && (
-        <span className={`meng-dots ${side === 'above' ? 'is-above' : 'is-below'}`} role="group" aria-label={t('viewer.pickColor')} data-meng-note-colors="">
+        <span className={`meng-swatches ${side === 'above' ? 'is-above' : 'is-below'}`} role="group" aria-label={t('viewer.pickColor')} data-meng-note-colors="">
           {NOTE_COLORS.map((one) => (
             <ColorSwatch key={one} color={one} label={t('viewer.highlightAs', { color: t(`viewer.color.${one}`) })} pressed={one === color}
               onPick={() => {

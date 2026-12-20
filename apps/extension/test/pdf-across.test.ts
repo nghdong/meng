@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { joinPages, spanFits } from '../src/pages/pdf/across.ts';
+import { footEnd, headStart, joinPages, spanFits } from '../src/pages/pdf/across.ts';
 import { besideNote, peekPlace } from '../src/pages/pdf/place.ts';
 import type { ReadNote } from '../src/pages/pdf/notes.ts';
 import { notesOf, piecesOf, rejoin } from '../src/pages/pdf/notes.ts';
@@ -68,4 +68,17 @@ test('the preview stands over the bubble, or under the last line at the top of t
   const size = { width: 240, height: 70 };
   assert.deepEqual(peekPlace(box(300, 300, 321, 315), box(100, 312, 302, 330), size, view), { left: 110, bottom: 506 });
   assert.deepEqual(peekPlace(box(300, 20, 321, 35), box(100, 32, 302, 50), size, view), { left: 110, top: 58 });
+});
+
+test('a sentence over a page break skips the page number and the running head between the pages', () => {
+  assert.equal(joinPages('learners who failed\nproved remarkably re-\n1', 'Chapter 2\nsilient when a method failed them.'), 'learners who failed\nproved remarkably resilient when a method failed them.');
+  assert.equal(joinPages('the end of the line\n- 12 -', 'THE ART OF READING\n13\nand so it went'), 'the end of the line and so it went');
+  assert.equal(joinPages('a short paragraph\nmild', 'Yes.'), 'a short paragraph\nmild Yes.');
+  assert.equal(footEnd('one line only 12'), 'one line only 12'.length);
+  assert.equal(footEnd('text\nxiv'), 4);
+  assert.equal(footEnd('text\ncivil'), 10);
+  // A head line that goes on in lower case is the sentence itself; one long line is text, not a title.
+  assert.equal(headStart('silient when\nmore'), 0);
+  assert.equal(headStart('This first line of the page is long enough to be text\nmore'), 0);
+  assert.equal(headStart('Chapter 2\nThe text'), 10);
 });

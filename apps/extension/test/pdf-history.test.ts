@@ -26,7 +26,7 @@ test('undo takes back only its own highlight: a change another tab made meanwhil
   const a = note('a');
   const b = note('b');
   const history = record(emptyHistory(), { kind: 'color', changes: changesOf([a], [{ ...a, color: 'blue' }]) });
-  const elsewhere = [{ ...a, color: 'blue' }, b];
+  const elsewhere: PdfNote[] = [{ ...a, color: 'blue' }, b];
   assert.deepEqual(undo(history, elsewhere)!.notes, [a, b]);
 });
 

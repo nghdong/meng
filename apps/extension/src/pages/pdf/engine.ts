@@ -7,9 +7,12 @@ import type { Region, Regions } from '../../content/marks.ts';
 import type { Surface, TextIndex } from '../../content/surface.ts';
 import { bringsText, clip, findQuote, offsetOf, rangeOf, sentenceAround, snap, squash, stray, textSurface } from '../../content/surface.ts';
 import type { PageSpan } from './across.ts';
-import { joinPages, spanFits } from './across.ts';
+import { footEnd, headStart, joinPages, spanFits } from './across.ts';
 import type { Box, ImageOps, Pictures } from './images.ts';
-import { imageBoxes, textless } from './images.ts';
+import { imageBoxes, isFigure, textless } from './images.ts';
+import type { PageScan, ShareBox } from './scan-text.ts';
+import { withScan } from './scan-text.ts';
+import { layScan } from './scan-layer.ts';
 import { openErrorOf } from './open-error.ts';
 import { retireable } from './retire.ts';
 import { textOfContent } from './text.ts';
@@ -100,6 +103,11 @@ export interface Engine {
   pageTextless(pageIndex: number): boolean | null;
   /** Whether no page of the file has text to look up (a scanned book); null while the text of the pages is still read. */
   allTextless(): boolean | null;
+  /** What Meng reads in a page's pictures: the whole page for a page that is a picture, the box of each figure for a page with text, as shares of the page
+   *  unturned; no crop for a page of text only. Null for a page that cannot be read. */
+  scanTargets(pageIndex: number): Promise<{ page: PDFPageProxy; crops: ShareBox[] } | null>;
+  /** Draws the words read in a page's pictures into its text layer, wherever it is drawn, and adds them to its text (`withScan`). */
+  setScan(pageIndex: number, scan: PageScan): void;
 }
 
 interface Pane {
@@ -124,6 +132,9 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
   let ref: PdfRef | null = null;
   let generation = 0;
   let texts: (string | undefined)[] = [];
+  /** The text of each page as the PDF holds it, before the words read in its pictures join it (`scans`). */
+  let ownTexts: (string | undefined)[] = [];
+  let scans = new Map<number, PageScan>();
   let pictures = new Map<number, Promise<{ page: PDFPageProxy; boxes: Box[] } | null>>();
   let current = 0;
   let version = 0;
@@ -208,6 +219,8 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       listener.rotation(id, pagesRotation);
     });
     eventBus.on('textlayerrendered', ({ pageNumber }: { pageNumber: number }) => {
+      const scan = scans.get(pageNumber - 1);
+      if (scan !== undefined) drawScan(viewer.getPageView(pageNumber - 1), scan);
       version++;
       viewer.getPageView(pageNumber - 1)?.div.setAttribute('data-meng-ready', '');
       listener.textReady(pageNumber - 1);
@@ -261,6 +274,27 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
   };
   panes[0] = makePane(0, main);
 
+  /** Draws a page's scan into the text layer of one of its views, at the page's size at scale 1, unturned. */
+  const drawScan = (view: ReturnType<PDFViewer['getPageView']> | undefined, scan: PageScan): void => {
+    const layer = view?.textLayer?.div;
+    const page = (view as { pdfPage?: PDFPageProxy } | undefined)?.pdfPage;
+    if (layer === undefined || page === undefined) return;
+    const unturned = page.getViewport({ scale: 1, rotation: 0 });
+    layScan(layer, scan, { width: unturned.width, height: unturned.height });
+  };
+  /** The page and the boxes of its pictures, read once from its operator list. */
+  const picturesRead = (doc: PDFDocumentProxy, pageIndex: number): Promise<{ page: PDFPageProxy; boxes: Box[] } | null> => {
+    let read = pictures.get(pageIndex);
+    if (read === undefined) {
+      read = doc.getPage(pageIndex + 1).then(async (page) => {
+        const list = await page.getOperatorList();
+        return { page, boxes: imageBoxes(list.fnArray, list.argsArray, IMAGE_OPS, page.view as Box) };
+      }).catch(() => null);
+      pictures.set(pageIndex, read);
+    }
+    return read;
+  };
+
   /** The pages a selection runs over in one pane. */
   const spanOf = (range: Range): PageSpan | null => {
     const at = placeOf(range.startContainer);
@@ -285,23 +319,37 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
   };
   /** A lookup of a selection over the break between two pages. It is saved on the first page, its place there the part on that page, and the lookup reads
    *  both parts as one text (`joinPages`): a word cut by a hyphen at the break, a sentence over it. */
-  const captureAcross = (range: Range): Capture | null => {
+  /** The piece on the first page of a selection over a page break, without the page numbers below it (`footEnd`): what is underlined, and what the card
+   *  opens by. */
+  const footPiece = (range: Range): { span: PageSpan; foot: TextIndex; head: TextIndex; upper: Range; from: number } | null => {
     const span = spanOf(range);
     if (span === null || span.to !== span.from + 1) return null;
-    const pane = span.pane as PaneId;
-    const foot = domOf(pane, span.from);
-    const head = domOf(pane, span.to);
+    const foot = domOf(span.pane as PaneId, span.from);
+    const head = domOf(span.pane as PaneId, span.to);
     const last = foot?.nodes[foot.nodes.length - 1];
-    const firstNode = head?.nodes[0];
-    if (foot === null || head === null || last === undefined || firstNode === undefined) return null;
-    const upper = range.cloneRange();
-    upper.setEnd(last, last.data.length);
+    if (foot === null || head === null || last === undefined || head.nodes.length === 0) return null;
+    const from = offsetOf(foot, range.startContainer, range.startOffset) ?? 0;
+    const footAt = footEnd(foot.text);
+    let upper = footAt > from ? rangeOf(foot, from, footAt) : null;
+    if (upper === null) {
+      upper = range.cloneRange();
+      upper.setEnd(last, last.data.length);
+    }
+    return { span, foot, head, upper, from };
+  };
+  const captureAcross = (range: Range): Capture | null => {
+    const piece = footPiece(range);
+    if (piece === null) return null;
+    const { span, foot, head, upper, from } = piece;
+    const pane = span.pane as PaneId;
+    const firstNode = head.nodes[0]!;
     const lower = range.cloneRange();
     lower.setStart(firstNode, 0);
     const above = surfaceOf(pane, span.from).captureSelection(upper);
     const end = offsetOf(head, range.endContainer, range.endOffset) ?? 0;
     const [, to] = snapToWord() ? snap(head.text, 0, end) : [0, end];
-    const below = head.text.slice(0, to).trim();
+    const headAt = headStart(head.text);
+    const below = head.text.slice(headAt < to ? headAt : 0, to).trim();
     if (above === null || below === '' || !/[\p{L}\p{N}]/u.test(below)) {
       current = above === null ? span.to : span.from;
       return above ?? surfaceOf(pane, span.to).captureSelection(lower);
@@ -309,7 +357,6 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     const text = joinPages(above.text, below);
     if (text.length > LIMITS.text) return null;
     current = span.from;
-    const from = offsetOf(foot, range.startContainer, range.startOffset) ?? 0;
     const joined = joinPages(foot.text, head.text);
     const start = joined.indexOf(text, Math.max(0, from - 2));
     const at = start === -1 ? from : start;
@@ -331,7 +378,8 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       if (mine !== generation) return;
       const content = await doc.getPage(number).then((page) => page.getTextContent(TEXT_OPTIONS), () => null).catch(() => null);
       if (mine !== generation) return;
-      texts[number - 1] = content === null ? '' : textOfContent(content.items);
+      ownTexts[number - 1] = content === null ? '' : textOfContent(content.items);
+      texts[number - 1] = withScan(ownTexts[number - 1]!, scans.get(number - 1) ?? null);
       listener.reading(number, doc.numPages);
     }
   };
@@ -367,6 +415,8 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       shown = retireable(doc);
       pdf = doc;
       texts = Array.from({ length: doc.numPages });
+      ownTexts = Array.from({ length: doc.numPages });
+      scans = new Map();
       pictures = new Map();
       surfaces.clear();
       current = 0;
@@ -461,6 +511,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
         current = at.pageIndex;
         return surfaceOf(at.pane, at.pageIndex).captureSelection(range);
       },
+      anchorOf: (range) => (placeOf(range.commonAncestorContainer) === null ? footPiece(range)?.upper ?? null : null),
       locate(spot, pageIndex) {
         const region = regionAt(pageIndex ?? 0);
         const at = findQuote(region.text, spot);
@@ -508,15 +559,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     async picturesOn(pageIndex) {
       const doc = pdf;
       if (doc === null || pageIndex < 0 || pageIndex >= doc.numPages) return null;
-      let read = pictures.get(pageIndex);
-      if (read === undefined) {
-        read = doc.getPage(pageIndex + 1).then(async (page) => {
-          const list = await page.getOperatorList();
-          return { page, boxes: imageBoxes(list.fnArray, list.argsArray, IMAGE_OPS, page.view as Box) };
-        }).catch(() => null);
-        pictures.set(pageIndex, read);
-      }
-      const found = await read;
+      const found = await picturesRead(doc, pageIndex);
       if (found === null || doc !== pdf) return null;
       const rotation = (found.page.rotate + (activePane()?.viewer.pagesRotation ?? 0)) % 360;
       const viewport = found.page.getViewport({ scale: 1, rotation });
@@ -525,10 +568,38 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
         const [x2, y2] = viewport.convertToViewportPoint(box[2], box[3]) as [number, number];
         return [Math.min(x1, x2) / viewport.width, Math.min(y1, y2) / viewport.height, Math.max(x1, x2) / viewport.width, Math.max(y1, y2) / viewport.height];
       });
-      const text = texts[pageIndex];
+      const text = ownTexts[pageIndex];
       return { boxes, textless: text === undefined ? null : textless(text) };
     },
-    pageTextless: (pageIndex) => (texts[pageIndex] === undefined ? null : textless(texts[pageIndex]!)),
-    allTextless: () => (texts.length === 0 || texts.some((text) => text === undefined) ? null : texts.every((text) => textless(text!))),
+    async scanTargets(pageIndex) {
+      const doc = pdf;
+      if (doc === null || pageIndex < 0 || pageIndex >= doc.numPages) return null;
+      const found = await picturesRead(doc, pageIndex);
+      if (found === null || doc !== pdf) return null;
+      const own = ownTexts[pageIndex] ?? await found.page.getTextContent(TEXT_OPTIONS).then((content) => textOfContent(content.items), () => '');
+      if (found.boxes.length === 0) return { page: found.page, crops: [] };
+      if (textless(own)) return { page: found.page, crops: [[0, 0, 1, 1]] };
+      const unturned = found.page.getViewport({ scale: 1, rotation: 0 });
+      const crops = found.boxes.flatMap((box): ShareBox[] => {
+        const [x1, y1] = unturned.convertToViewportPoint(box[0], box[1]) as [number, number];
+        const [x2, y2] = unturned.convertToViewportPoint(box[2], box[3]) as [number, number];
+        const share: Box = [Math.min(x1, x2) / unturned.width, Math.min(y1, y2) / unturned.height, Math.max(x1, x2) / unturned.width, Math.max(y1, y2) / unturned.height];
+        return isFigure(share) ? [[share[0], share[1], share[2] - share[0], share[3] - share[1]]] : [];
+      });
+      return { page: found.page, crops };
+    },
+    setScan(pageIndex, scan) {
+      if (pdf === null || pageIndex < 0 || pageIndex >= pdf.numPages) return;
+      scans.set(pageIndex, scan);
+      if (ownTexts[pageIndex] !== undefined) texts[pageIndex] = withScan(ownTexts[pageIndex]!, scan);
+      for (const pane of panes) {
+        const view = pane?.viewer.getPageView(pageIndex);
+        if (view?.textLayer?.div.isConnected === true) drawScan(view, scan);
+      }
+      version++;
+      listener.textReady(pageIndex);
+    },
+    pageTextless: (pageIndex) => (ownTexts[pageIndex] === undefined ? null : textless(ownTexts[pageIndex]!)),
+    allTextless: () => (ownTexts.length === 0 || ownTexts.some((text) => text === undefined) ? null : ownTexts.every((text) => textless(text!))),
   };
 }

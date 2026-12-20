@@ -16,9 +16,12 @@ import { movesSelection, onSelection } from '../content/surface.ts';
 import type { ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
 import type { RecentFiles, RecentSource } from '@meng/store-idb';
 import { openRecentFiles } from '@meng/store-idb';
-import { readExtensionPrefs, readPdfFile, readPdfNotes, readPdfView, readPdfViews, writePdfFile, writePdfNotes, writePdfView } from '../storage.ts';
+import {
+  forgetPdfScans, readExtensionPrefs, readPdfFile, readPdfNotes, readPdfScans, readPdfView, readPdfViews, readScanIndex, writePdfFile, writePdfNotes, writePdfScan,
+  writePdfView, writeScanIndex,
+} from '../storage.ts';
 import { codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
-import type { Menu, Notice, OpenWays, SaveState } from './pdf/chrome.tsx';
+import type { Menu, Notice, OpenWays, SaveState, ScanWay } from './pdf/chrome.tsx';
 import { Dock, DropCover, EmptyScreen, LoadScreen, PasswordForm, StatusPill } from './pdf/chrome.tsx';
 import { DOCK, onGreyArea, scrollRun, scrollStep } from './pdf/dock.ts';
 import type { Engine, FindResult, PaneId } from './pdf/engine.ts';
@@ -31,7 +34,12 @@ import { spanFits } from './pdf/across.ts';
 import type { Place } from './pdf/place.ts';
 import { besideNote, peekPlace } from './pdf/place.ts';
 import type { Pictures } from './pdf/images.ts';
-import { isPicturePage, pictureAt } from './pdf/images.ts';
+import { pictureAt } from './pdf/images.ts';
+import type { ScanRun, ScanState } from './pdf/scan-run.ts';
+import { startScanRun } from './pdf/scan-run.ts';
+import type { Scanner } from './pdf/scanner.ts';
+import { createScanner } from './pdf/scanner.ts';
+import { scanWordAt } from './pdf/scan-layer.ts';
 import { OPEN_CANCELLED } from './pdf/open-error.ts';
 import { urlsOf } from './pdf/url.ts';
 import type { FileNote, SaveGuard } from './pdf/file-notes.ts';
@@ -218,9 +226,9 @@ const isPdf = (file: File): boolean => file.type === 'application/pdf' || /\.pdf
 const hasFiles = (event: { dataTransfer: DataTransfer }): boolean => event.dataTransfer.types.includes('Files');
 const typingIn = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement);
-/** How long a note about a picture the reader tried stays, and how long a short note shows. */
-const PICTURE_MS = 8_000;
+/** How long a short note shows, and the line that Meng finished reading a page or the file. */
 const INFO_MS = 3_500;
+const SCANNED_MS = 6_000;
 /** How long the line after a delete stays, unless the pointer rests on it or the reader does something else. Undo stays as long as the tab. */
 const DELETED_MS = 4_000;
 /** The sizes the note card, the highlight toolbar and the preview are placed for (`besideNote`, `peekPlace`), and how far past the highlight's end they reach. */
@@ -228,8 +236,10 @@ const CARD = { width: 300, height: 170, reach: 100 };
 const TOOLS = { width: 290, height: 40, reach: 110 };
 const PEEK = { width: 240, height: 70 };
 const undoKeys = (): string => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z');
-/** A picture page the reader met, or what a double click or Alt+M on a picture tried. `tried`: shown again even after the reader closed it once. */
-type PictureNote = { kind: 'page' | 'file' | 'image'; tried: boolean };
+/** What the reader asked of a picture Meng had not read yet (a double click picks the word, Alt+M looks it up), done once its page is read. */
+type ScanWait = { pageIndex: number; x: number; y: number; then: 'pick' | 'lookup' | null };
+/** A line on a page Meng read: done (the first page read in this file), or nothing came out of it, said once per page. Or the whole file is read. */
+type ScanNote = { kind: 'done' | 'unreadable'; pageIndex: number } | { kind: 'finished'; unreadable: number[] };
 /** A file on this computer that Chrome showed at a `file://` URL. Chrome lets an extension page read such a URL once "Allow access to file URLs" is on,
  *  the same switch that lets the content script tell the side panel about the tab. The file is read again each time, never copied.
  *  The document opens with no URL, as a picked file does, so a lookup in it carries no path on disk to the server; only "Gần đây", on the device, keeps the URL. */
@@ -294,6 +304,8 @@ function Viewer() {
   const [error, setError] = useState<{ title?: string; text: string; retry: Load | null; actions: Array<{ label: string; run: () => void }>; actionsFor?: (code: string) => Array<{ label: string; run: () => void }> } | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [page, setPage] = useState(1);
+  const pageNow = useRef(1);
+  pageNow.current = page;
   const [scale, setScale] = useState<Scale>(AUTO);
   const [sidebar, setSidebar] = useState(false);
   const [chapters, setChapters] = useState<Chapter[] | null>(null);
@@ -341,10 +353,18 @@ function Viewer() {
   /** A short line on why a key did nothing (Ctrl+S on a file that takes no notes). */
   const [info, setInfo] = useState<string | null>(null);
   const infoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [pictureNote, setPictureNote] = useState<PictureNote | null>(null);
-  /** What the viewer has learnt of each page's pictures, so Alt+M can answer at once; and whether the reader closed the note about them in this file. */
+  /** What the viewer has learnt of each page's pictures, so Alt+M can answer at once. */
   const pictures = useRef(new Map<number, Pictures>());
-  const quietPictures = useRef(false);
+  /** Meng reading the words in the file's pictures, on this device (`startScanRun`), and where that stands. One reader serves every file of the tab. */
+  const scanner = useRef<Scanner | null>(null);
+  const scanRun = useRef<ScanRun | null>(null);
+  const [scan, setScan] = useState<ScanState | null>(null);
+  const [scanWait, setScanWait] = useState<ScanWait | null>(null);
+  const [scanNote, setScanNote] = useState<ScanNote | null>(null);
+  /** The pages whose "nothing came out" line was said, and whether the "done" line was, in this file. */
+  const scanTold = useRef<{ pages: Set<number>; done: boolean; finished: boolean }>({ pages: new Set(), done: false, finished: false });
+  /** "Hiện chữ mờ": the words Meng is not sure it read right get a dotted line. */
+  const [unsureShown, setUnsureShown] = useState(false);
   const busy = useRef(false);
   busy.current = toolbar !== null || picked !== null || editing !== null;
   const cards = useRef<Cards>({
@@ -567,6 +587,39 @@ function Viewer() {
     setInfo(text);
     infoTimer.current = setTimeout(() => setInfo(null), INFO_MS);
   };
+  /** The file closed: Meng stops reading its pictures, and what it was saying of them goes. */
+  const endScan = () => {
+    const run = scanRun.current;
+    scanRun.current = null;
+    if (run !== null && run.state().reading !== null) scanner.current?.stop();
+    run?.close();
+    setScan(null);
+    setScanWait(null);
+    setScanNote(null);
+    scanTold.current = { pages: new Set(), done: false, finished: false };
+  };
+  /** Meng starts on the pictures of a file just open: what this device kept of it is drawn at once, and the page in view is read if it needs to be. */
+  const beginScan = async (made: Engine, fingerprint: string, pages: number, mine: number) => {
+    scanner.current ??= createScanner();
+    const reader = scanner.current;
+    const run = await startScanRun({
+      pages,
+      targets: (pageIndex) => made.scanTargets(pageIndex),
+      read: (page, crops) => reader.read(page, crops),
+      apply: (pageIndex, scanned) => { if (mine === opens.current) made.setScan(pageIndex, scanned); },
+      load: (list) => readPdfScans(fingerprint, list),
+      save: (pageIndex, scanned) => writePdfScan(fingerprint, pageIndex, scanned),
+      index: { read: () => readScanIndex(fingerprint), write: (index) => writeScanIndex(fingerprint, index) },
+      onState: (state) => { if (mine === opens.current) setScan(state); },
+    }).catch(() => null);
+    if (run === null) return;
+    if (mine !== opens.current) return run.close();
+    scanRun.current = run;
+    // A file opened again shows what was read before without a word: only a page read now is told about.
+    scanTold.current.done = run.state().kept > 0;
+    scanTold.current.finished = run.state().finished;
+    run.want([pageNow.current - 1, pageNow.current]);
+  };
   /** The pictures of a page, from what the viewer knows or read once from the file. */
   const learnPictures = useCallback(async (pageIndex: number): Promise<Pictures | null> => {
     const known = pictures.current.get(pageIndex);
@@ -576,33 +629,44 @@ function Viewer() {
     if (found !== null && made === live.current.engine) pictures.current.set(pageIndex, found);
     return found;
   }, []);
-  const tellPicture = useCallback((kind: 'page' | 'image', tried: boolean) => {
-    if (!tried && quietPictures.current) return;
-    const scan = kind === 'page' && live.current.engine?.allTextless() === true;
-    setPictureNote({ kind: scan ? 'file' : kind, tried });
-  }, []);
-  /** What a point on a page is: a picture page, a picture on a page with text, or neither (`pictureAt`). Null also while the page is not read yet. */
-  const spotAt = useCallback(async (x: number, y: number): Promise<'page' | 'image' | null> => {
-    const at = live.current.engine?.pageAt(x, y) ?? null;
-    if (at === null) return null;
-    const found = await learnPictures(at.pageIndex);
-    const box = at.element.getBoundingClientRect();
-    return found === null || box.width === 0 ? null : pictureAt(found, (x - box.left) / box.width, (y - box.top) / box.height);
+  /** Whether a point is on a picture of a page Meng has not read (or read nothing in), from what the viewer knows already: Alt+M must answer at once. */
+  const pictureUnread = useCallback((at: { x: number; y: number }): number | null => {
+    const page = live.current.engine?.pageAt(at.x, at.y) ?? null;
+    const run = scanRun.current;
+    if (page === null || run === null) return null;
+    const state = run.page(page.pageIndex);
+    if (state === 'read' || state === 'none') return null;
+    const known = pictures.current.get(page.pageIndex);
+    if (known === undefined || known.textless === null) {
+      void learnPictures(page.pageIndex);
+      return page.pageIndex;
+    }
+    const box = page.element.getBoundingClientRect();
+    return box.width > 0 && pictureAt(known, (at.x - box.left) / box.width, (at.y - box.top) / box.height) !== null ? page.pageIndex : null;
   }, [learnPictures]);
-  /** For Alt+M, which must tell the background at once whether it does more than open the side panel: a page not learnt yet may be a picture. */
+  /** A double click or Alt+M on a picture Meng has not read: its page is read first, and the word under the pointer picked or looked up once it is.
+   *  On a page read with nothing in it, the reader hears why once more. */
+  const askScan = (pageIndex: number, at: { x: number; y: number }, then: ScanWait['then']) => {
+    const run = scanRun.current;
+    if (run === null) return;
+    const state = run.page(pageIndex);
+    if (state === 'empty') {
+      setScanNote({ kind: 'unreadable', pageIndex });
+      return;
+    }
+    if (state !== 'unread' && state !== 'reading') return;
+    setScanWait({ pageIndex, x: at.x, y: at.y, then });
+    run.want([pageIndex, page - 1, page]);
+  };
+  const askScanRef = useRef(askScan);
+  askScanRef.current = askScan;
+  /** For Alt+M with nothing selected (`pictures` of `runSurface`). */
   const pictureHost = useRef<PictureHost>({
-    on: (at) => {
-      const page = live.current.engine?.pageAt(at.x, at.y) ?? null;
-      if (page === null) return false;
-      const known = pictures.current.get(page.pageIndex);
-      if (known === undefined || known.textless === null) {
-        void learnPictures(page.pageIndex);
-        return true;
-      }
-      const box = page.element.getBoundingClientRect();
-      return box.width > 0 && pictureAt(known, (at.x - box.left) / box.width, (at.y - box.top) / box.height) !== null;
+    on: (at) => pictureUnread(at) !== null,
+    altM: (at) => {
+      const pageIndex = pictureUnread(at);
+      if (pageIndex !== null) askScanRef.current(pageIndex, at, 'lookup');
     },
-    altM: (at) => { void spotAt(at.x, at.y).then((spot) => { if (spot !== null) tellPicture(spot, true); }); },
   });
   useEffect(() => {
     const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
@@ -738,8 +802,7 @@ function Viewer() {
         hideDeleted();
         writing.current = null;
         pictures.current = new Map();
-        quietPictures.current = false;
-        setPictureNote(null);
+        endScan();
         reveal(DOCK.peekOpen);
         void chaptersOf(doc).then((list) => { if (live.current.engine?.document() === doc) setChapters(list); });
         live.current.fingerprint = fingerprint;
@@ -755,6 +818,7 @@ function Viewer() {
         setNotes(fingerprint === null ? [] : await readPdfNotes(fingerprint));
         channel.current ??= start(made, cards.current, pictureHost.current);
         await (await channel.current).refresh();
+        if (fingerprint !== null && mine === opens.current) void beginScan(made, fingerprint, doc.numPages, mine);
         if (!locked) void readFile(mine, { url, title: name, source }, actionsFor);
       })
       .catch((thrown: unknown) => {
@@ -1242,14 +1306,15 @@ function Viewer() {
     if (engine === null) return;
     const inside = (target: EventTarget | null, selector: string): boolean => target instanceof Element && target.closest(selector) !== null;
     let downAt: { x: number; y: number } | null = null;
-    /** A double click or a drag that selected no text, on a page that is a picture or on a picture of a page: the viewer says why nothing happened.
+    /** A double click or a drag that selected no text, on a picture Meng has not read yet: its page is read first, and a double click then picks its word.
      *  On a page with text only a double click counts, since a drag across a margin is common. */
     const tried = (event: MouseEvent) => {
       const dragged = downAt !== null && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 6;
       if (event.detail < 2 && !dragged) return;
-      void spotAt(event.clientX, event.clientY).then((spot) => {
-        if (spot === 'page' || (spot === 'image' && event.detail >= 2)) tellPicture(spot, true);
-      });
+      const at = { x: event.clientX, y: event.clientY };
+      const pageIndex = pictureUnread(at);
+      if (pageIndex === null || (event.detail < 2 && engine.pageTextless(pageIndex) !== true)) return;
+      askScanRef.current(pageIndex, at, event.detail >= 2 ? 'pick' : null);
     };
     const offer = (event: MouseEvent | KeyboardEvent) => setTimeout(() => {
       if (inside(event.target, 'meng-root') || (event instanceof MouseEvent && (event.button !== 0 || event.ctrlKey))) return;
@@ -1311,7 +1376,7 @@ function Viewer() {
       document.removeEventListener('mousedown', down);
       for (const box of boxes) box?.removeEventListener('scroll', scrolled);
     };
-  }, [engine, openTools, split, spotAt, tellPicture]);
+  }, [engine, openTools, split, pictureUnread]);
   /** A selection over highlights already there joins them into one, so no highlight hides under another with its note out of reach. */
   const highlight = (color: NoteColor, withNote: boolean) => {
     if (toolbar === null) return;
@@ -1373,36 +1438,107 @@ function Viewer() {
   };
   closeFindRef.current = closeFind;
 
-  // A page that is a picture with no text, once its text is read: the reader is told why nothing on it can be looked up, unless they closed that note
-  // in this file. Moving on to a page with text takes the note away, unless the reader asked for it with a double click or Alt+M.
-  const readUpTo = progress?.step === 'reading' ? progress.done : Number.POSITIVE_INFINITY;
-  const pageRead = pdf !== null && engine !== null && readUpTo >= page;
-  // Once every page is read, a scan of the whole file says so instead of naming one page.
-  const allRead = progress?.step !== 'reading';
+  // The page in view and the next are read for their pictures, after a page the reader asked for. A page read before with nothing in it is said once.
+  const scanOn = scan !== null;
   useEffect(() => {
-    if (!pageRead) return;
-    // Only a page with no text is read for its pictures here: reading a page's drawing again costs, and a page with text needs it only when asked.
-    if (live.current.engine?.pageTextless(page - 1) !== true) {
-      setPictureNote((now) => (now !== null && !now.tried ? null : now));
+    const run = scanRun.current;
+    if (run === null) return;
+    run.want(scanWait === null ? [page - 1, page] : [scanWait.pageIndex, page - 1, page]);
+    setScanNote((now) => (now?.kind === 'unreadable' && now.pageIndex !== page - 1 ? null : now));
+    if (run.page(page - 1) === 'empty' && !scanTold.current.pages.has(page - 1)) {
+      scanTold.current.pages.add(page - 1);
+      setScanNote({ kind: 'unreadable', pageIndex: page - 1 });
+    }
+  }, [page, scanOn, scanWait]);
+  /** The word under the point where the reader asked, once its page is read: a double click picks it (with the M dot and the highlight strip), Alt+M looks it up. */
+  const settleWait = (wait: ScanWait) => {
+    if (wait.then === null || engine === null) return;
+    const range = scanWordAt(wait.x, wait.y);
+    if (range === null) return;
+    if (wait.then === 'lookup') {
+      void channel.current?.then((surfaced) => surfaced.lookUpAt(range));
       return;
     }
-    let current = true;
-    void learnPictures(page - 1).then((found) => {
-      if (!current) return;
-      if (found !== null && isPicturePage(found)) tellPicture('page', false);
-      else setPictureNote((now) => (now !== null && !now.tried ? null : now));
-    });
-    return () => { current = false; };
-  }, [pageRead, allRead, page, pdf, learnPictures, tellPicture]);
-  // A note about a picture that the reader asked for goes once they read on.
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const quote = engine.quote(range);
+    if (quote !== null) setToolbar({ spot: toolbarSpot(endRect(range)), quote, range: range.cloneRange() });
+    void channel.current?.then((surfaced) => surfaced.offer({ x: wait.x, y: wait.y }, 2));
+  };
+  const settleRef = useRef(settleWait);
+  settleRef.current = settleWait;
+  const lastScanned = useRef<ScanState['last']>(null);
   useEffect(() => {
-    if (pictureNote?.tried !== true) return;
-    const timer = setTimeout(() => setPictureNote(null), pictureNote.kind === 'image' ? PICTURE_MS : PICTURE_MS * 2);
+    if (scan === null) {
+      lastScanned.current = null;
+      return;
+    }
+    if (scan.finished !== scanTold.current.finished) {
+      scanTold.current.finished = scan.finished;
+      if (scan.finished) setScanNote({ kind: 'finished', unreadable: scan.unreadable });
+    }
+    const last = scan.last;
+    if (last === null || last === lastScanned.current) return;
+    lastScanned.current = last;
+    const asked = scanWait?.pageIndex === last.pageIndex ? scanWait : null;
+    if (asked !== null) setScanWait(null);
+    const shown = last.pageIndex === pageNow.current - 1 || asked !== null;
+    if (!last.found) {
+      if (!shown || scanTold.current.pages.has(last.pageIndex)) return;
+      scanTold.current.pages.add(last.pageIndex);
+      setScanNote({ kind: 'unreadable', pageIndex: last.pageIndex });
+      return;
+    }
+    if (asked !== null) settleRef.current(asked);
+    // The first page read in this file says how to go on; the next ones only show their words.
+    if (shown && !scanTold.current.done && scan.whole === null) {
+      scanTold.current.done = true;
+      setScanNote({ kind: 'done', pageIndex: last.pageIndex });
+    }
+  }, [scan, scanWait]);
+  useEffect(() => {
+    if (scanNote === null || scanNote.kind === 'unreadable') return;
+    const timer = setTimeout(() => setScanNote(null), SCANNED_MS);
     return () => clearTimeout(timer);
-  }, [pictureNote]);
-  const closePicture = () => {
-    quietPictures.current = true;
-    setPictureNote(null);
+  }, [scanNote]);
+  // While Meng reads a page, a light sweeps over where it reads.
+  const readingAt = scan?.reading ?? null;
+  useEffect(() => {
+    if (readingAt === null) return;
+    const left = Math.min(...readingAt.crops.map((crop) => crop[0]));
+    const top = Math.min(...readingAt.crops.map((crop) => crop[1]));
+    const right = Math.max(...readingAt.crops.map((crop) => crop[0] + crop[2]));
+    const bottom = Math.max(...readingAt.crops.map((crop) => crop[1] + crop[3]));
+    const pages = [...document.querySelectorAll<HTMLElement>(`[data-meng-pdf-container] .page[data-page-number="${readingAt.pageIndex + 1}"]`)];
+    for (const one of pages) {
+      one.setAttribute('data-meng-scanning', '');
+      one.style.setProperty('--meng-scan-box', `${top * 100}% ${(1 - right) * 100}% ${(1 - bottom) * 100}% ${left * 100}%`);
+    }
+    return () => {
+      for (const one of pages) {
+        one.removeAttribute('data-meng-scanning');
+        one.style.removeProperty('--meng-scan-box');
+      }
+    };
+  }, [readingAt]);
+  const scanWay: ScanWay | null = scan === null || pdf === null ? null : {
+    kept: scan.kept,
+    seen: scan.seen,
+    whole: scan.whole,
+    unsure: unsureShown,
+    onWhole: (on) => scanRun.current?.whole(on),
+    onForget: () => {
+      const fingerprint = live.current.fingerprint;
+      if (scanRun.current !== null && scanRun.current.state().reading !== null) scanner.current?.stop();
+      scanRun.current?.forget();
+      scanRun.current = null;
+      if (fingerprint !== null) void forgetPdfScans(fingerprint);
+      setScan(null);
+      setScanNote(null);
+      setScanWait(null);
+    },
+    onUnsure: setUnsureShown,
   };
   const onChapter = (chapter: Chapter) => {
     jump();
@@ -1413,6 +1549,28 @@ function Viewer() {
   const here = chapters === null ? null : chapterAt(chapters, page);
   const chapterOf = (number: number): string | null => (chapters === null ? null : chapterAt(chapters, number)?.title ?? null);
 
+  /** What Meng says of the pictures it reads: a page asked for, the whole file, the page in view, or what came of them. */
+  const wholeOn = scan !== null && scan.whole !== null && !scan.finished;
+  const scanNotice: Notice | null = scan === null ? null
+    : scanWait !== null ? { kind: 'scan', text: t('viewer.scan.wait'), hint: t('viewer.scan.local'), busy: true, share: null, count: null, action: null, onClose: null }
+    : wholeOn ? {
+      kind: 'scan', text: t('viewer.scan.wholeReading'), hint: null, busy: scan.reading !== null, share: scan.whole!.done / Math.max(1, scan.whole!.total),
+      count: `${scan.whole!.done}/${scan.whole!.total}`, action: { label: t('viewer.scan.stop'), run: () => scanRun.current?.whole(false) }, onClose: null,
+    }
+    : scan.reading !== null && scan.reading.pageIndex === page - 1
+      ? { kind: 'scan', text: t('viewer.scan.reading'), hint: t('viewer.scan.local'), busy: true, share: null, count: null, action: null, onClose: null }
+    : scanNote?.kind === 'unreadable'
+      ? { kind: 'info', icon: 'picture', text: t('viewer.scan.unreadable', { page: scanNote.pageIndex + 1 }), hint: t('viewer.scan.unreadableHint'), onClose: () => setScanNote(null) }
+    : scanNote?.kind === 'done' ? {
+      kind: 'scan', text: t('viewer.scan.done', { page: scanNote.pageIndex + 1 }), hint: t('viewer.scan.doneHint'), busy: false, share: null, count: null,
+      action: scan.kept < live.current.pages ? { label: t('viewer.scan.whole'), run: () => { setScanNote(null); scanRun.current?.whole(true); } } : null,
+      onClose: () => setScanNote(null),
+    }
+    : scanNote?.kind === 'finished' ? {
+      kind: 'scan', text: t('viewer.scan.finished'), busy: false, share: null, count: null, action: null, onClose: () => setScanNote(null),
+      hint: scanNote.unreadable.length === 0 ? null : t('viewer.scan.finishedSome', { pages: scanNote.unreadable.map((index) => index + 1).join(', ') }),
+    }
+    : null;
   const notice: Notice | null = error !== null ? {
     kind: 'error',
     text: error.title ?? t(pdf === null ? 'viewer.openFailedFirst' : 'viewer.openFailed'),
@@ -1426,9 +1584,7 @@ function Viewer() {
     : saving === 'saving' ? { kind: 'progress', text: t('viewer.saving'), share: null }
     : typeof saving === 'object' ? { kind: 'done', text: t('viewer.savedTo', { name: saving.saved }) }
     : info !== null && pdf !== null ? { kind: 'info', icon: 'info', text: info, hint: null, onClose: null }
-    : pictureNote !== null && pdf !== null ? {
-      kind: 'info', icon: 'picture', text: t(`viewer.picture.${pictureNote.kind}`), hint: t(`viewer.picture.${pictureNote.kind}Hint`), onClose: closePicture,
-    }
+    : scanNotice !== null && pdf !== null ? scanNotice
     : progress === null || pdf === null ? null : progress.step === 'reading' && waiting ? {
     kind: 'warn', text: t('viewer.pageNotReady'), hint: t('viewer.pageNotReadyHint'), count: `${progress.done}/${progress.total}`,
   } : { kind: 'progress', text: progressText(t, progress), share: progressShare(progress), hint: progress.step === 'reading' ? t('viewer.readyPages') : undefined };
@@ -1454,7 +1610,7 @@ function Viewer() {
   };
 
   return (
-    <main data-meng-viewer data-meng-pages={pdf?.numPages ?? 0} data-meng-fingerprint={engine?.ref()?.fingerprint ?? ''}
+    <main data-meng-viewer data-meng-pages={pdf?.numPages ?? 0} data-meng-fingerprint={engine?.ref()?.fingerprint ?? ''} data-meng-unsure-shown={unsureShown ? '' : undefined}
       className="isolate flex h-svh flex-col overflow-hidden bg-paper font-sans text-sm text-ink antialiased"
       onDragEnter={(event) => {
         if (!hasFiles(event)) return;
@@ -1546,7 +1702,7 @@ function Viewer() {
             : notice !== null && pdf !== null && <StatusPill t={t} notice={notice} low={pdf !== null && !dockOpen} step={progress?.step} />}
           {pdf !== null && engine !== null && (
             <Dock t={t} open={dockOpen} engine={engine} pages={pdf.numPages} page={page} chapter={here?.title ?? null} scale={scale} sidebar={sidebar} split={split}
-              finding={finding} findFocus={findFocus} found={found} menu={menu} title={title} ways={ways} save={{ state: saveState, inPlace, signed, onSave: () => { void saveToFile(); } }}
+              finding={finding} findFocus={findFocus} found={found} menu={menu} title={title} ways={ways} save={{ state: saveState, inPlace, signed, onSave: () => { void saveToFile(); } }} scan={scanWay}
               onReport={() => { setMenu(null); void reportFromPdf(null); }}
               onSidebar={() => { jump(); setSidebar(!sidebar); }} onPage={goTo} onFind={() => { setFinding(true); setFindFocus((count) => count + 1); }} onCloseFind={closeFind}
               onMenu={(next) => {

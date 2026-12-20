@@ -480,7 +480,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     }
     const capture = deps.owns(range) ? surface.captureSelection(range) : null;
     // A copy, because the selection's own range changes with the next selection.
-    return capture === null ? null : { capture, anchor: range.cloneRange(), quiet: quietAt(range), editing: deps.where === 'popup' && editableAt(range) };
+    if (capture === null) return null;
+    return { capture, anchor: surface.anchorOf?.(range) ?? range.cloneRange(), quiet: quietAt(range), editing: deps.where === 'popup' && editableAt(range) };
   };
   /** `clicks` is the click count of the mouseup: after a double or triple click away from the text it selected, the selection stays without the M dot. */
   const offer = (pointer?: { x: number; y: number }, clicks = 0): void => {
