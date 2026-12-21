@@ -87,6 +87,7 @@
   --color-red-deep: var(--red-deep);
   --color-red-press: var(--red-press);
   --color-red-soft: var(--red-soft);
+  --color-red-soft-hover: var(--red-soft-hover);
   --color-yellow: var(--yellow);
   --color-amber: var(--amber);
   --color-jade: var(--jade);
@@ -158,6 +159,8 @@
   --red-deep: #c62a1a;
   --red-press: #a3200f;
   --red-soft: #fbe0d6;
+  /* A soft red button under the pointer: one step deeper than its rest. */
+  --red-soft-hover: #f7d0c3;
   --yellow: #ffd23f;
   --amber: #f0a820;
   --jade: #1d6b55;
@@ -267,6 +270,7 @@
     --field-line: #81807e;
     --red-press: #fa8978;
     --red-soft: #461d17;
+    --red-soft-hover: #57241c;
     --jade: #84d1af;
     --jade-soft: #193429;
     --night: #ebe3d8;
