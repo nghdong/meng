@@ -8,6 +8,7 @@ import type { AdminReport, AdminReportDetail, ReportId, Timestamp } from '@meng/
 import { translator } from '@meng/ui/i18n';
 import { LocaleContext } from '../src/locale.tsx';
 import { ReportBody, ReportRow } from '../src/screens/admin-reports.tsx';
+import { EmailsShown, maskEmail } from '../src/screens/admin-emails.tsx';
 import { WebContext } from '../src/use.ts';
 
 const ATTACK = '<script>alert(1)</script><img src=x onerror=alert(2)>"\'><svg onload=alert(3)>';
@@ -44,4 +45,18 @@ test('an open report shows markup as text in its message, details, image names a
   assert.ok(mailto.startsWith('mailto:%3Cscript%3E'), 'the address is encoded into the link');
   assert.ok(!/[<>"' ]/.test(mailto.replace(/&amp;/g, '&')), 'nothing in the link closes the attribute or the URL');
   assert.ok(!/href="(?!mailto:)/.test(html), 'the only link is the mailto link');
+});
+
+test('an email shows hidden until the owner asks to see it', () => {
+  assert.equal(maskEmail('nguyen.van@gmail.com'), 'n***@g***.com');
+  assert.equal(maskEmail('tester@example.test'), 't***@e***.test');
+  assert.equal(maskEmail('đông@công-ty.com.vn'), 'đ***@c***.vn');
+  assert.equal(maskEmail('a@localhost'), 'a***@***');
+  assert.equal(maskEmail('no-at-sign'), 'n***');
+  const report: AdminReportDetail = { id, at, keptUntil: at, kind: 'bug', from: null, message: '', replyTo: 'nguyen.van@gmail.com', details: [], images: [] };
+  const hidden = render(createElement(ReportBody, { report }));
+  assert.ok(hidden.includes('n***@g***.com'), 'the address shows hidden by default');
+  assert.ok(!hidden.replace(/href="[^"]*"/g, '').includes('nguyen.van'), 'nothing on the page shows the address except the mail link');
+  const shown = render(createElement(EmailsShown, { value: true }, createElement(ReportBody, { report })));
+  assert.ok(shown.includes('Trả lời qua nguyen.van@gmail.com'), 'the owner sees the address once they asked');
 });

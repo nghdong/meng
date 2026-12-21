@@ -13,6 +13,7 @@ import { hrefOf } from '../route.ts';
 import { useT } from '../locale.tsx';
 import { useFail, usePaged, useWeb } from '../use.ts';
 import { Badge } from '@meng/ui/components/badge';
+import { useEmail } from './admin-emails.tsx';
 
 const PAGE = 50;
 /** Below Tailwind's `lg`, where the list and the open report do not fit side by side. */
@@ -124,6 +125,7 @@ function ReportView({ id }: { id: ReportId }) {
 
 export function ReportBody({ report }: { report: AdminReportDetail }) {
   const t = useT();
+  const email = useEmail();
   return (
     <>
       <header className="flex flex-col gap-2">
@@ -140,7 +142,7 @@ export function ReportBody({ report }: { report: AdminReportDetail }) {
           ? <p className="text-sm text-ink-muted">{t('admin.reports.noReply')}</p>
           : (
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              <span className="[overflow-wrap:anywhere]">{t('admin.reports.replyTo', { email: report.replyTo })}</span>
+              <span className="[overflow-wrap:anywhere]">{t('admin.reports.replyTo', { email: email(report.replyTo) })}</span>
               <a
                 href={`mailto:${encodeURIComponent(report.replyTo)}?subject=${encodeURIComponent(t('admin.reports.mailSubject', { code: report.id }))}`}
                 className="inline-flex items-center gap-1.5 font-medium text-red-deep hover:underline" data-meng-report-reply
