@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { IconButton } from '@meng/ui/components/icon-button';
 import type { ReactNode } from 'react';
 import { ArrowLeft, Bug, Check, CircleDashed, Copy, Flag, ImageIcon, Lightbulb, Mail, RefreshCw } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -40,9 +41,9 @@ export function AdminReports({ open }: { open: ReportId | null }) {
         <div className={`flex flex-col gap-2 rounded-xl border border-hair bg-surface p-2 shadow-xs ${open === null ? '' : 'max-lg:hidden'}`} data-meng-reports>
           <div className="flex items-center justify-between gap-2 py-1 pr-1 pl-2">
             <h2 className="font-medium">{t('admin.reports.title')}</h2>
-            <Button variant="ghost" size="icon" aria-label={t('admin.refresh')} title={t('admin.refresh')} onClick={() => setTurn((value) => value + 1)} data-meng-reports-refresh>
+            <IconButton label={t('admin.refresh')} onClick={() => setTurn((value) => value + 1)} data-meng-reports-refresh>
               <RefreshCw />
-            </Button>
+            </IconButton>
           </div>
           {list.items.length > 0 && (
             <ul className="flex flex-col gap-0.5">
@@ -242,9 +243,9 @@ function CopyButton({ text, label, icon = false }: { text: string; label: string
   const Icon = copied ? Check : Copy;
   if (icon) {
     return (
-      <Button variant="ghost" size="icon-sm" aria-label={copied ? t('admin.reports.copied') : label} title={label} onClick={copy} data-meng-copy-code>
+      <IconButton size="icon-sm" label={copied ? t('admin.reports.copied') : label} onClick={copy} data-meng-copy-code>
         <Icon />
-      </Button>
+      </IconButton>
     );
   }
   return (

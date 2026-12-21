@@ -5,7 +5,8 @@ import type { LucideIcon } from 'lucide-react';
 import type { Answer, Lookup, PageRef, Timestamp } from '@meng/domain';
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut, errorText } from '@meng/ui/i18n';
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
+import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
+import { IconButton } from '@meng/ui/components/icon-button';
 import { Badge } from '@meng/ui/components/badge';
 import { Button } from '@meng/ui/components/button';
 import { Emphasis } from '@meng/ui/components/emphasis';
@@ -297,9 +298,7 @@ function LookupFoot({ lookup, onChanged }: { lookup: Lookup; onChanged: () => vo
   const t = useT();
   const fail = useFail();
   const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const confirm = useRef<HTMLButtonElement>(null);
   const send = async (change: Parameters<typeof meng.change>[0][number]) => {
     setBusy(true);
     setError(null);
@@ -324,30 +323,16 @@ function LookupFoot({ lookup, onChanged }: { lookup: Lookup; onChanged: () => vo
             <Eye />{t('history.unhide')}
           </Button>
         )}
-        <Tooltip>
-          <TooltipTrigger aria-label={t('web.lookup.erase')} disabled={busy} onClick={() => setAsking(true)} data-meng-erase={lookup.id}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-muted outline-none hover:bg-red-soft hover:text-red-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
-            <Trash2 size={16} />
-          </TooltipTrigger>
-          <TooltipContent side="left">{t('web.lookup.erase')}</TooltipContent>
-        </Tooltip>
+        <ConfirmPopover side="bottom" align="end" confirm={t('erase.action')} cancel={t('erase.cancel')} data-meng-erase-dialog={lookup.id}
+          onConfirm={() => send({ kind: 'lookup.erase', lookupId: lookup.id })}
+          trigger={<IconButton label={t('web.lookup.erase')} side="left" variant="destructive-quiet" disabled={busy} data-meng-erase={lookup.id}><Trash2 /></IconButton>}>
+          <p className="text-pretty text-ink-soft">
+            <span className="font-semibold text-ink">{t('erase.title', { word: lookup.mode === 'passage' && lookup.text.length > 40 ? `${lookup.text.slice(0, 40)}…` : lookup.text })}</span>{' '}
+            {t('erase.body')}
+          </p>
+        </ConfirmPopover>
       </div>
       {error !== null && <div className="pb-2"><ErrorNote code={error} /></div>}
-      <AlertDialog open={asking} onOpenChange={setAsking}>
-        <AlertDialogContent initialFocus={confirm} data-meng-erase-dialog={lookup.id}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('erase.title', { word: lookup.mode === 'passage' && lookup.text.length > 40 ? `${lookup.text.slice(0, 40)}…` : lookup.text })}</AlertDialogTitle>
-            <AlertDialogDescription>{t('erase.body')}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('erase.cancel')}</AlertDialogCancel>
-            <Button ref={confirm} variant="destructive" data-meng-erase-confirm
-              onClick={() => { setAsking(false); void send({ kind: 'lookup.erase', lookupId: lookup.id }); }}>
-              {t('erase.action')}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

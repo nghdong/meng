@@ -6,6 +6,7 @@ import type { KeyCheck, PendingSummary } from '@meng/client';
 import { exportFile } from '@meng/client';
 import type { DevicePrefs } from '@meng/client/extension';
 import type { Me, RemoteConfig } from '@meng/domain';
+import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
 import { Badge } from '@meng/ui/components/badge';
 import { Button } from '@meng/ui/components/button';
@@ -502,7 +503,11 @@ function KeyEditor({ t, keys, faults, form, unchecked, onClose, onForm, onSave, 
                 <span className="min-w-0 flex-1" />
                 {index > 0 && <Button variant="ghost" size="sm" onClick={() => onMoveFirst(one.id)} data-meng-key-first={one.id}><ArrowUp />{t('options.keys.moveUp')}</Button>}
                 <Button variant="secondary" size="sm" onClick={onOpenKeys(one)} data-meng-key-edit={one.id}>{t('options.keys.edit')}</Button>
-                <Button variant="destructive" size="sm" onClick={() => onRemove(one.id)} data-meng-key-remove={one.id}>{t('options.keys.remove')}</Button>
+                <ConfirmPopover side="bottom" align="end" confirm={t('options.keys.removeConfirm')} cancel={t('erase.cancel')} onConfirm={() => onRemove(one.id)}
+                  data-meng-key-remove-ask={one.id}
+                  trigger={<Button variant="destructive-quiet" size="sm" data-meng-key-remove={one.id}>{t('options.keys.remove')}</Button>}>
+                  <p className="text-pretty text-ink-soft">{t('options.keys.removeAsk', { name: providerText(t, one.provider), mask: maskOf(one.key) })}</p>
+                </ConfirmPopover>
                 {bad && (
                   <div className="flex basis-full items-start gap-2 text-sm text-red-press">
                     <CircleAlert className="mt-0.5" aria-hidden /><span className="font-medium">{t('options.keys.badRow', { name: providerText(t, one.provider) })}</span>

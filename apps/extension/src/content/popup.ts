@@ -216,7 +216,7 @@ export const popupCss = (tokens: PageStyle): string => `
 @keyframes meng-in { from { opacity: 0; translate: 0 var(--rise, 4px); } }
 @media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
 button { all: unset; box-sizing: border-box; cursor: pointer; }
-button:focus-visible, .tab:focus-visible { outline: 2px solid ${tokens.focusRing}; outline-offset: 1px; }
+button:focus-visible, .tab:focus-visible { outline: 2px solid ${tokens.focusRing}; outline-offset: 2px; }
 svg { display: block; flex: none; }
 .head { display: flex; align-items: center; flex: none; min-height: 28px; margin: -4px 0 -2px; }
 .htxt { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; flex: 1 1 auto; min-width: 0; }
@@ -231,13 +231,24 @@ svg { display: block; flex: none; }
 .ib { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: ${tokens.controlRadius}; color: ${tokens.foreground}; }
 .ib:hover { background: ${tokens.muted}; }
 /* A press answers at once: the control shrinks a little under the pointer. */
-.ib, .btn, .confirm { transition: background-color 160ms ease-out, scale 160ms ${EASE_OUT}; }
+.ib, .btn { transition: background-color 160ms ease-out, color 160ms ease-out, scale 160ms ${EASE_OUT}; }
 .ib:active { scale: .92; }
-.btn:active, .confirm:active { scale: .97; }
-.slot { position: relative; display: inline-grid; width: 28px; height: 28px; }
-.confirm { position: absolute; top: 1px; right: 2px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; white-space: nowrap; border-radius: ${tokens.controlRadius};
-  background: ${tokens.primary}; color: ${tokens.primaryForeground}; font: 550 13px/1 ${tokens.font}; }
-.confirm:hover { background: ${tokens.primaryHover}; }
+.btn:active { scale: .97; }
+/* The bin is quiet: grey at rest, soft red under the pointer and while its question is open (Meng's button system). */
+.ib.qd { color: ${tokens.mutedForeground}; }
+.ib.qd:hover, .ib.qd[aria-expanded="true"] { background: ${tokens.errorBackground}; color: ${tokens.error}; }
+/* "Bỏ" asks in place, under the bin, never under the pointer; nothing closes it by a timer. */
+.askw { position: relative; display: inline-grid; }
+.ask { position: absolute; z-index: 4; top: calc(100% + 6px); right: -6px; width: 248px; display: flex; flex-direction: column; gap: 10px; padding: 10px 11px;
+  border: 1px solid ${tokens.border}; border-radius: ${tokens.controlRadius}; background: ${tokens.background}; box-shadow: ${tokens.shadow};
+  font: 13px/18px ${tokens.font}; color: ${tokens.mutedForeground}; white-space: normal; cursor: default; }
+.ask b { font-weight: 650; color: ${tokens.foreground}; }
+.ask .row { display: flex; justify-content: flex-end; gap: 6px; }
+.ask .btn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: ${tokens.controlRadius}; font: 550 13px/1 ${tokens.font}; }
+.ask .quiet { color: ${tokens.foreground}; }
+.ask .quiet:hover { background: ${tokens.muted}; }
+.ask .danger { background: ${tokens.errorBackground}; color: ${tokens.error}; box-shadow: inset 0 0 0 1px color-mix(in srgb, ${tokens.error} 30%, transparent); }
+.ask .danger:hover { background: color-mix(in srgb, ${tokens.error} 12%, ${tokens.errorBackground}); }
 .tip { position: absolute; z-index: 3; top: calc(100% + 4px); right: 0; padding: 4px 8px; border-radius: 6px; background: ${tokens.tooltipBackground}; color: #fff;
   font: 550 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none; visibility: hidden; }
 /* Under the pointer a tooltip waits for the card's warm class (warmTips); from the keyboard it shows at once. */
@@ -520,9 +531,9 @@ const dots = (): HTMLElement => {
   holder.append(make('i', null), make('i', null), make('i', null));
   return holder;
 };
-/** The first tooltip of the card's buttons waits this long under the pointer, so sweeping across the card does not flash them; once one shows,
+/** The first tooltip of the card's buttons waits this long under the pointer (Meng's one tooltip, `TOOLTIP_DELAY` in `@meng/ui`), so sweeping across the card does not flash them; once one shows,
  *  the buttons beside it show theirs at once, until the pointer has been off the buttons for `TIP_COOL_MS`. */
-const TIP_WAIT_MS = 500;
+const TIP_WAIT_MS = 400;
 const TIP_COOL_MS = 300;
 const tipped = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.ib, .pinb') !== null;
 const warmTips = (card: HTMLElement): void => {
@@ -548,6 +559,10 @@ const warmTips = (card: HTMLElement): void => {
     }, TIP_COOL_MS);
   });
 };
+/** Lets a card held at its height (`render`) shrink to its content once the pointer leaves it. */
+const holdSize = (card: HTMLElement): void => {
+  card.addEventListener('pointerleave', () => { card.style.minHeight = ''; });
+};
 const tip = (text: string): HTMLElement => {
   const element = make('span', 'tip', text);
   element.setAttribute('aria-hidden', 'true');
@@ -556,8 +571,6 @@ const tip = (text: string): HTMLElement => {
 const TAB_LABEL: Record<PopupTab, MessageKey> = { explanation: 'popup.ai.explanation', translation: 'popup.ai.translation', dictionary: 'popup.tab.dictionary' };
 /** A tab moves to the one under the pointer after this long, so sweeping across the row does not flicker. */
 const TAB_HOVER_MS = 100;
-/** The red "Bỏ?" goes back to the bin icon after this long away from it. */
-const CONFIRM_MS = 3000;
 
 /** The presses on Meng's card and M that the page never hears. Many pages close a menu or a popover on a press outside it (a mousedown, a pointerdown or a
  *  click on the document), and a press on the M for a word of that menu is no press outside it. */
@@ -630,7 +643,6 @@ export function createPopup(handlers: PopupHandlers) {
   let tabTimer: ReturnType<typeof setTimeout> | null = null;
   /** The what's-new line of the lookup on the card; `entered` once it has drawn, so a later render does not play its entrance again. */
   let news: { line: NewsLine; entered: boolean } | null = null;
-  let confirmTimer: ReturnType<typeof setTimeout> | null = null;
   /** The card that asks about a word read unsure shows a field to type the word in. */
   let retyping = false;
   popup.element.dataset.mengPopup = 'closed';
@@ -735,7 +747,6 @@ export function createPopup(handlers: PopupHandlers) {
     news = null;
     signing = null;
     card = null;
-    stopConfirm();
     popup.element.dataset.mengPopup = 'closed';
     popup.root.replaceChildren();
     if (popup.element.hasAttribute('popover')) attach(popup.element, null);
@@ -813,17 +824,53 @@ export function createPopup(handlers: PopupHandlers) {
     handlers.pin(pinned);
     render();
   };
-  const stopConfirm = (): void => {
-    if (confirmTimer !== null) clearTimeout(confirmTimer);
-    confirmTimer = null;
+  /** Closes the question of "Bỏ", if it is open; with `refocus`, the focus goes back to the bin. */
+  const dropAsk = (refocus = false): boolean => {
+    if (!ui.confirming) return false;
+    ui = { ...ui, confirming: false };
+    render();
+    if (refocus) card?.querySelector<HTMLElement>('[data-focus="discard"]')?.focus();
+    return true;
   };
-  const armConfirm = (): void => {
-    stopConfirm();
-    confirmTimer = setTimeout(() => {
-      confirmTimer = null;
-      ui = { ...ui, confirming: false };
+  /** The quiet bin, and while it is open its question beside it: what goes, Huỷ with the focus, and the soft red "Bỏ lượt tra". The bin stays where it
+   *  is; it, Huỷ, Esc or a click elsewhere in the card closes the question (tier 2 of Meng's deletes). */
+  const discardButton = (): HTMLElement => {
+    const bin = iconButton('discard', t('popup.discard'), () => {
+      ui = { ...ui, confirming: !ui.confirming };
       render();
-    }, CONFIRM_MS);
+      if (ui.confirming) card?.querySelector<HTMLElement>('[data-focus="ask-cancel"]')?.focus();
+    });
+    bin.classList.add('qd');
+    bin.setAttribute('aria-expanded', String(ui.confirming));
+    if (!ui.confirming) return bin;
+    bin.querySelector('.tip')?.remove();
+    const count = handlers.discards?.() ?? 1;
+    const word = model === null ? '' : model.text.length > 40 ? `${model.text.slice(0, 40)}…` : model.text;
+    const ask = make('div', 'ask');
+    ask.setAttribute('role', 'dialog');
+    ask.dataset.mengAsk = 'discard';
+    const say = make('p', null);
+    say.style.margin = '0';
+    say.append(make('b', null, count > 1 ? t('popup.discardAskMany', { count, word }) : t('popup.discardAsk', { word })), document.createTextNode(` ${t('popup.discardBody')}`));
+    ask.setAttribute('aria-label', say.firstChild?.textContent ?? '');
+    const row = make('div', 'row');
+    const cancel = make('button', 'btn quiet', t('action.cancel'));
+    cancel.dataset.focus = 'ask-cancel';
+    cancel.addEventListener('click', trusted(() => dropAsk(true)));
+    const yes = make('button', 'btn danger');
+    yes.dataset.action = 'discard';
+    yes.dataset.focus = 'ask-yes';
+    yes.dataset.mengConfirm = '';
+    yes.append(icon('discard', 14), document.createTextNode(count > 1 ? t('popup.discardYesMany', { count }) : t('popup.discardYes')));
+    yes.addEventListener('click', trusted(() => {
+      ui = { ...ui, confirming: false };
+      handlers.action('discard');
+    }));
+    row.append(cancel, yes);
+    ask.append(say, row);
+    const wrap = make('span', 'askw');
+    wrap.append(bin, ask);
+    return wrap;
   };
   const iconButton = (name: 'details' | 'again' | 'discard', label: string, run: () => void): HTMLButtonElement => {
     const button = make('button', 'ib');
@@ -922,30 +969,7 @@ export function createPopup(handlers: PopupHandlers) {
     }
     acts.append(iconButton('details', t('popup.details'), () => handlers.action('details')));
     acts.append(iconButton('again', t('popup.again'), () => handlers.action('again')));
-    if (ui.confirming) {
-      const confirm = make('button', 'confirm');
-      confirm.dataset.action = 'discard';
-      confirm.dataset.focus = 'discard';
-      confirm.dataset.mengConfirm = '';
-      const count = handlers.discards?.() ?? 1;
-      confirm.append(icon('discard', 14), document.createTextNode(count > 1 ? t('popup.discardConfirmMany', { count }) : t('popup.discardConfirm')));
-      confirm.addEventListener('click', trusted(() => {
-        stopConfirm();
-        handlers.action('discard');
-      }));
-      confirm.addEventListener('mouseenter', stopConfirm);
-      confirm.addEventListener('mouseleave', armConfirm);
-      // A fixed 28px slot: the wider pill lies over the icons beside it, so the first line never rewraps and the card never jumps.
-      const slot = make('span', 'slot');
-      slot.append(confirm);
-      acts.append(slot);
-    } else {
-      acts.append(iconButton('discard', t('popup.discard'), () => {
-        ui = { ...ui, confirming: true };
-        armConfirm();
-        render();
-      }));
-    }
+    acts.append(discardButton());
     line.append(acts);
     return line;
   };
@@ -1085,7 +1109,14 @@ export function createPopup(handlers: PopupHandlers) {
     const fresh = card === null;
     const focused = (popup.root.activeElement as HTMLElement | null)?.dataset.focus;
     card ??= make('div', still ? 'card' : 'card enter');
-    if (fresh) warmTips(card);
+    if (fresh) {
+      warmTips(card);
+      holdSize(card);
+      const mine = card;
+      mine.addEventListener('pointerdown', (event) => { if (ui.confirming && !(event.target instanceof Element && event.target.closest('.askw') !== null)) dropAsk(); });
+    }
+    // While the pointer is inside, the card never shrinks under it (a shorter tab of a card above its word would pull the tab row down): it keeps its height until the pointer leaves.
+    if (card.matches(':hover')) card.style.minHeight = `${Math.max(card.offsetHeight, Number.parseFloat(card.style.minHeight) || 0)}px`;
     const parts: Node[] = [head(view)];
     if (view.scan === 'ask' && model.scan !== undefined) parts.push(askPart(model.scan));
     if (view.lemma !== null) parts.push(lemmaLine(view.lemma));
@@ -1197,11 +1228,13 @@ export function createPopup(handlers: PopupHandlers) {
       at = { anchor, clippers: clippersOf(anchor), clear: clearOf(anchor) };
       dress(anchor);
       stopTone ??= watchTone(() => { if (at !== null && model !== null) dress(at.anchor); });
-      if (model !== null && card !== null) card.classList.remove('enter');
+      if (model !== null && card !== null) {
+        card.classList.remove('enter');
+        card.style.minHeight = '';
+      }
       if (model === null) card = null;
       shownFrom = null;
       swappedAt = null;
-      stopConfirm();
       ui = { selected: null, openPin: pinned, confirming: false };
       news = null;
       retyping = false;
@@ -1255,6 +1288,8 @@ export function createPopup(handlers: PopupHandlers) {
       render();
     },
     isOpen: (): boolean => model !== null,
+    /** Esc closes the question of "Bỏ" before it closes the card. */
+    dropQuestion: (): boolean => dropAsk(true),
     /** Places the card again, when what it stands next to moved without a scroll or a resize of this window. */
     follow,
     /** Whether an event happened on the card or the M, or a target is one of them. Ask with the event: inside a page's web component (a dialog of Material

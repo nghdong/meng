@@ -7,7 +7,8 @@ import type { HistoryItem, MarkView, PageMarks, PendingSummary } from '@meng/cli
 import type { IgnoreRule, LookupId, Page, PageRef } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import { AiWait } from '@meng/ui/components/ai-wait';
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
+import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
+import { IconButton } from '@meng/ui/components/icon-button';
 import { Button } from '@meng/ui/components/button';
 import { Emphasis } from '@meng/ui/components/emphasis';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@meng/ui/components/dropdown-menu';
@@ -282,10 +283,10 @@ function Panel() {
       .then(({ count }) => setErasing((now) => (now?.key === asked.key && now.progress === null ? { ...now, count } : now)))
       .catch((thrown: unknown) => { setErasing(null); fail(thrown); });
   };
-  // The erase runs in the background: the dialog follows it, and the panel closing halfway does not stop it.
-  const erase = (asked: Erasing): void => {
+  // The erase runs in the background: the question follows it, and the panel closing halfway does not stop it.
+  const erase = (asked: Erasing): Promise<unknown> => {
     setErasing({ ...asked, progress: { done: 0, total: asked.count ?? 0 } });
-    void wordLookups({ type: 'word_lookups', page: asked.page, mode: asked.mark.mode, text: asked.mark.text, erase: true })
+    return wordLookups({ type: 'word_lookups', page: asked.page, mode: asked.mark.mode, text: asked.mark.text, erase: true })
       .then(() => {
         if (open === asked.key) setOpen(null);
         setErasing(null);
@@ -362,7 +363,9 @@ function Panel() {
     <WordRow key={row.key} t={t} row={row} onPage={onPage} images={images} open={open === row.key} flash={flash.has(row.key)} unsynced={signedIn && row.marks.some((mark) => mark.pending && !mark.waiting)}
       at={open === row.key ? at : null}
       refOf={(element) => { if (element === null) rows.current.delete(row.key); else rows.current.set(row.key, element); }}
-      onToggle={() => toggle(row, onPage)} onVisit={(lookupId) => visit(row, lookupId)} onErase={() => askErase(row)} onWrong={wrongAnswer} />
+      onToggle={() => toggle(row, onPage)} onVisit={(lookupId) => visit(row, lookupId)} erasing={erasing?.key === row.key ? erasing : null}
+      onErase={(asking) => { if (asking) askErase(row); else setErasing((now) => (now?.key === row.key && now.progress === null ? null : now)); }}
+      onEraseRun={() => (erasing?.key === row.key ? erase(erasing) : Promise.resolve())} onWrong={wrongAnswer} />
   );
   const sheet = (list: Row[], onPage: boolean, dashed = false) => (
     <div className={`overflow-hidden rounded-xl border ${dashed ? 'border-dashed border-line bg-transparent' : 'border-hair bg-surface shadow-xs'}`}>
@@ -498,7 +501,6 @@ function Panel() {
               : <Button onClick={signIn.start} data-meng-sign-in>{t('panel.signIn')}</Button>}
           </footer>
         )}
-        <EraseDialog t={t} erasing={erasing} onCancel={() => { if (erasing?.progress === null) setErasing(null); }} onErase={erase} />
       </main>
     </TooltipProvider>
   );
@@ -506,9 +508,10 @@ function Panel() {
 
 /** One word with its lookups on the page, or one passage. Closed it is the word and its meaning; open it carries the rest, one row at a time. A word looked up in more
  *  than one place says how many times, and its open row steps between those places only, showing the lookup of each; off the page it lists each lookup's sentence. */
-function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onToggle, onVisit, onErase, onWrong }: {
+function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onToggle, onVisit, erasing, onErase, onEraseRun, onWrong }: {
   t: Translate; row: Row; onPage: boolean; images: ReadonlySet<string>; open: boolean; flash: boolean; unsynced: boolean; at: LookupId | null;
-  refOf: (element: HTMLElement | null) => void; onToggle: () => void; onVisit: (lookupId: LookupId) => void; onErase: () => void; onWrong: (mark: MarkView) => void;
+  refOf: (element: HTMLElement | null) => void; onToggle: () => void; onVisit: (lookupId: LookupId) => void;
+  erasing: Erasing | null; onErase: (asking: boolean) => void; onEraseRun: () => Promise<unknown>; onWrong: (mark: MarkView) => void;
 }) {
   const [dictionary, setDictionary] = useState(false);
   /** Off the page an open row lists the word's lookups, the newest first, a few at a time: a word looked up hundreds of times keeps its actions in reach. */
@@ -590,10 +593,9 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
             </Fragment>
           ))}
           {unlisted > 0 && (
-            <button type="button" onClick={() => setListing(listing + OFF_PAGE_MORE)} data-meng-word-more={unlisted}
-              className="-ml-1 inline-flex h-7 w-fit cursor-pointer items-center gap-1.5 rounded-lg pr-2.5 pl-2 text-[13px] font-medium text-ink-soft hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
-              <ChevronDown size={14} />{t('panel.moreLookups', { count: Math.min(unlisted, OFF_PAGE_MORE), left: unlisted })}
-            </button>
+            <Button variant="ghost" size="sm" onClick={() => setListing(listing + OFF_PAGE_MORE)} data-meng-word-more={unlisted} className="-ml-1 w-fit text-ink-soft hover:bg-surface">
+              <ChevronDown data-icon="inline-start" />{t('panel.moreLookups', { count: Math.min(unlisted, OFF_PAGE_MORE), left: unlisted })}
+            </Button>
           )}
           {mark.mode === 'word' && mark.senses.length > 0 && (
             <div>
@@ -619,20 +621,8 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
                 <StepButton label={t('panel.next')} onClick={() => go(1)} data="next"><ArrowDown size={14} /></StepButton>
               </div>
             )}
-            <Tooltip>
-              <TooltipTrigger aria-label={t('panel.wrongAnswer')} onClick={() => onWrong(mark)} data-meng-wrong={mark.lookupId}
-                className="ml-auto grid size-8 cursor-pointer place-items-center rounded-lg text-ink-muted outline-none hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
-                <Flag />
-              </TooltipTrigger>
-              <TooltipContent side="left">{t('panel.wrongAnswer')}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger aria-label={t('panel.erase')} onClick={onErase} data-meng-erase={row.key}
-                className="grid size-8 cursor-pointer place-items-center rounded-lg text-ink-muted outline-none hover:bg-red-soft hover:text-red-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
-                <Trash />
-              </TooltipTrigger>
-              <TooltipContent side="left">{t('panel.erase')}</TooltipContent>
-            </Tooltip>
+            <IconButton label={t('panel.wrongAnswer')} side="left" className="ml-auto text-ink-muted" onClick={() => onWrong(mark)} data-meng-wrong={mark.lookupId}><Flag /></IconButton>
+            <EraseQuestion t={t} row={row} erasing={erasing} onErase={onErase} onEraseRun={onEraseRun} />
           </div>
         </div>
       </Reveal>
@@ -683,13 +673,9 @@ function Chevron({ open, size }: { open: boolean; size?: number }) {
   return <ChevronDown size={size} className={`shrink-0 transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />;
 }
 
+/** One arrow of the attached "Chỗ 1/2" pair: the one place Meng's buttons are 24 px tall, since the two touch and make one target together. */
 function StepButton({ label, onClick, data, children }: { label: string; onClick: () => void; data: string; children: ReactNode }) {
-  return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} data-meng-find-step={data}
-      className="grid h-6 w-7 cursor-pointer place-items-center rounded-md text-ink-soft hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink">
-      {children}
-    </button>
-  );
+  return <IconButton label={label} size="icon-xs" className="w-7 rounded-md text-ink-soft" onClick={onClick} data-meng-find-step={data}>{children}</IconButton>;
 }
 
 /** Meng PDF sits beside ⋯ with its name on it, since an icon alone went unnoticed (Đông, 15/12/2026). It stays quiet: on a tab that shows a PDF in Chrome's viewer the red button is in the bird's words,
@@ -852,10 +838,9 @@ function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate;
       {answer === null && (
         <div className={`flex flex-wrap justify-end gap-1.5 ${bird ? 'pl-16' : ''}`}>
           {choices.map((key) => (
-            <button key={key} type="button" onClick={() => setAnswer(key)} data-meng-chat-choice={key}
-              className="min-h-8 cursor-pointer rounded-lg border border-line bg-surface px-3.5 text-[13px] leading-[18px] font-medium text-ink shadow-xs hover:bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+            <Button key={key} variant="secondary" onClick={() => setAnswer(key)} data-meng-chat-choice={key} className="px-3.5 text-[13px]">
               {t(ANSWER[key])}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -908,46 +893,35 @@ function Trouble({ t, code, onRetry }: { t: Translate; code: string; onRetry: ()
   );
 }
 
-/** Opens with "Bỏ" in focus, so Enter discards. */
 /** A "Bỏ" on a row: the word's first lookup names it, `count` is how many lookups of it the page holds (null while counting), and `progress` is set once it runs. */
 interface Erasing { key: LookupId; page: PageRef; mark: MarkView; count: number | null; progress: { done: number; total: number } | null }
 
-function EraseDialog({ t, erasing, onCancel, onErase }: { t: Translate; erasing: Erasing | null; onCancel: () => void; onErase: (erasing: Erasing) => void }) {
-  const confirm = useRef<HTMLButtonElement>(null);
-  // The dialog keeps its words while it fades out.
-  const shown = useRef<Erasing | null>(null);
-  if (erasing !== null) shown.current = erasing;
-  const now = shown.current;
-  const word = now?.mark.text ?? '';
-  const count = now?.count ?? null;
-  const progress = now?.progress ?? null;
+/** "Bỏ" asks in place, beside the bin, with the focus on Huỷ (tier 2 of Meng's deletes): it counts the word's lookups on the page first, so the
+ *  question can say how many go, and follows the erase until it is done. */
+function EraseQuestion({ t, row, erasing, onErase, onEraseRun }: {
+  t: Translate; row: Row; erasing: Erasing | null; onErase: (asking: boolean) => void; onEraseRun: () => Promise<unknown>;
+}) {
+  const word = row.marks[0]?.text ?? '';
+  const count = erasing?.count ?? null;
+  const progress = erasing?.progress ?? null;
   return (
-    <AlertDialog open={erasing !== null} onOpenChange={(next) => { if (!next) onCancel(); }}>
-      <AlertDialogContent initialFocus={confirm} data-meng-erase-dialog={now?.key} data-meng-erase-count={count ?? ''}>
-        <AlertDialogHeader className="place-items-start text-left">
-          <AlertDialogTitle className="leading-6">{t('panel.eraseTitle', { word })}</AlertDialogTitle>
-          <AlertDialogDescription className="text-pretty">
-            {count === null ? t('panel.eraseCounting') : count > 1 ? t('panel.eraseBodyMany', { count, word }) : t('panel.eraseBody')}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {progress !== null && (
-          <div className="grid gap-1.5" data-meng-erase-progress={`${progress.done}/${progress.total}`}>
-            <div className="h-1.5 overflow-hidden rounded-full bg-sunk">
-              <div className="h-full rounded-full bg-red-deep transition-[width] duration-200" style={{ width: `${progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100)}%` }} />
-            </div>
-            <p className="text-[13px] leading-[18px] text-ink-soft" aria-live="polite">{t('panel.erasing', { done: progress.done, total: progress.total })}</p>
+    <ConfirmPopover side="bottom" align="end" ready={count !== null} onOpenChange={onErase} onConfirm={onEraseRun}
+      confirm={count !== null && count > 1 ? t('panel.eraseMany', { count }) : t('erase.action')} cancel={t('erase.cancel')}
+      data-meng-erase-dialog={row.key} data-meng-erase-count={count === null ? '' : String(count)}
+      trigger={<IconButton label={t('panel.erase')} side="left" variant="destructive-quiet" data-meng-erase={row.key}><Trash /></IconButton>}>
+      <p className="text-pretty text-ink-soft">
+        <span className="font-semibold text-ink">{t('panel.eraseTitle', { word })}</span>{' '}
+        {count === null ? t('panel.eraseCounting') : count > 1 ? t('panel.eraseBodyMany', { count, word }) : t('panel.eraseBody')}
+      </p>
+      {progress !== null && (
+        <div className="grid gap-1.5" data-meng-erase-progress={`${progress.done}/${progress.total}`}>
+          <div className="h-1.5 overflow-hidden rounded-full bg-sunk">
+            <div className="h-full rounded-full bg-red-deep transition-[width] duration-200" style={{ width: `${progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100)}%` }} />
           </div>
-        )}
-        <AlertDialogFooter className="flex-row justify-end">
-          <AlertDialogCancel variant="ghost" disabled={progress !== null}>{t('erase.cancel')}</AlertDialogCancel>
-          {/* Focusable while it waits for the count: the dialog opens with the focus on it, else the focus stays on the trash icon, under the dialog's
-              aria-hidden, and Chrome reports "Blocked aria-hidden" among the extension's errors. */}
-          <Button ref={confirm} data-meng-erase-confirm disabled={count === null || progress !== null} focusableWhenDisabled onClick={() => { if (erasing !== null) onErase(erasing); }}>
-            {count !== null && count > 1 ? t('panel.eraseMany', { count }) : t('erase.action')}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+          <p className="text-[13px] leading-[18px] text-ink-soft" aria-live="polite">{t('panel.erasing', { done: progress.done, total: progress.total })}</p>
+        </div>
+      )}
+    </ConfirmPopover>
   );
 }
 

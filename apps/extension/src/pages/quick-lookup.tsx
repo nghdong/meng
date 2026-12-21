@@ -6,6 +6,8 @@ import type { Capture, MengError } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
 import { AiWait } from '@meng/ui/components/ai-wait';
 import { Button } from '@meng/ui/components/button';
+import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
+import { IconButton } from '@meng/ui/components/icon-button';
 import { Emphasis } from '@meng/ui/components/emphasis';
 import type { MascotPose } from '@meng/ui/components/mascot';
 import { Mascot } from '@meng/ui/components/mascot';
@@ -26,7 +28,6 @@ type Slot = 'main' | 'word';
 type Held = 'unlikely' | 'long';
 
 const INTERRUPTED: MengError = { code: 'interrupted', message: 'the background closed the lookup' };
-const CONFIRM_MS = 3000;
 const TAB_LABEL: Record<PopupTab, MessageKey> = { explanation: 'popup.ai.explanation', translation: 'popup.ai.translation', dictionary: 'popup.tab.dictionary' };
 const ask = (request: ContentRequest): void => { void chrome.runtime.sendMessage(request).catch(() => {}); };
 /** A lookup the person dropped leaves the server, and so every other device, at once rather than at the next sync. */
@@ -313,11 +314,11 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
             }} />
           {text !== '' && (
             <>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={t('quick.clear')} title={t('quick.clear')} data-meng-quick-clear
+              <IconButton type="button" size="icon-sm" label={t('quick.clear')} data-meng-quick-clear
                 onClick={() => {
                   if (inWindow) { setText(''); setFromClipboard(false); setBoxNote(null); } else reset();
                   setSelectTick((tick) => tick + 1);
-                }}><X /></Button>
+                }}><X /></IconButton>
               <Button type="submit" variant="secondary" size="sm" data-meng-quick-go>{t('quick.go')}<CornerDownLeft /></Button>
             </>
           )}
@@ -395,8 +396,7 @@ function Bubble({ children }: { children: ReactNode }) {
 function Reply({ hook, onClick, children }: { hook: string; onClick(): void; children: ReactNode }) {
   return (
     <div className="flex justify-end">
-      <button type="button" onClick={onClick} {...{ [hook]: '' }}
-        className="min-h-8 cursor-pointer rounded-lg border border-line bg-surface px-3.5 text-[13px] leading-[18px] font-medium text-ink shadow-xs hover:bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{children}</button>
+      <Button variant="secondary" onClick={onClick} className="px-3.5 text-[13px]" {...{ [hook]: '' }}>{children}</Button>
     </div>
   );
 }
@@ -409,13 +409,8 @@ function Caption({ hook, children }: { hook: string; children: ReactNode }) {
 function Card({ t, run, slot, pinned, onAct, onSelect }: {
   t: Translate; run: Run; slot: Slot; pinned: PopupTab | null; onAct(action: PopupAction): void; onSelect(tab: PopupTab): void;
 }) {
+  /** "Bỏ" asks in place, beside the bin, until answered: no timer. */
   const [confirming, setConfirming] = useState(false);
-  useEffect(() => {
-    if (!confirming) return;
-    const timer = setTimeout(() => setConfirming(false), CONFIRM_MS);
-    return () => clearTimeout(timer);
-  }, [confirming]);
-  useEffect(() => setConfirming(false), [run.capture.id]);
   const { model, signing } = run;
   const view = quickView(model, { selected: run.selected, openPin: pinned, confirming }, run.bare, t);
   const offered = signing === null || typeof signing === 'string' || view.notice === null ? view.notice : signInNotice(signing, view.notice);
@@ -444,10 +439,12 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
         </div>
         {view.icons && (
           <div className="-mr-1.5 flex flex-none items-center">
-            <Button type="button" variant="ghost" size="icon-sm" aria-label={t('popup.again')} title={t('popup.again')} onClick={() => onAct('again')} data-meng-action="again"><RotateCw /></Button>
-            {confirming
-              ? <Button type="button" size="sm" onClick={() => { setConfirming(false); onAct('discard'); }} data-meng-action="discard" data-meng-confirm><Trash />{t('popup.discardConfirm')}</Button>
-              : <Button type="button" variant="ghost" size="icon-sm" aria-label={t('popup.discard')} title={t('popup.discard')} onClick={() => setConfirming(true)} data-meng-action="discard"><Trash /></Button>}
+            <IconButton type="button" size="icon-sm" label={t('popup.again')} onClick={() => onAct('again')} data-meng-action="again"><RotateCw /></IconButton>
+            <ConfirmPopover key={run.capture.id} side="bottom" align="end" confirm={t('popup.discardYes')} cancel={t('erase.cancel')} onOpenChange={setConfirming}
+              onConfirm={() => onAct('discard')} data-meng-confirm=""
+              trigger={<IconButton type="button" size="icon-sm" variant="destructive-quiet" label={t('popup.discard')} data-meng-action="discard"><Trash /></IconButton>}>
+              <p className="text-pretty text-ink-soft"><span className="font-semibold text-ink">{t('erase.title', { word: model.text.length > 40 ? `${model.text.slice(0, 40)}…` : model.text })}</span> {t('erase.body')}</p>
+            </ConfirmPopover>
           </div>
         )}
       </div>
