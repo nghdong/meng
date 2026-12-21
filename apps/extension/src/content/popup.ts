@@ -865,6 +865,9 @@ export function createPopup(handlers: PopupHandlers) {
       field.setAttribute('aria-label', t('popup.scan.retypeLabel'));
       field.spellcheck = false;
       field.autocomplete = 'off';
+      // The keys typed here are the field's: the page under the card must not take Ctrl+Z as its own undo. The card is in a closed root, so the page
+      // sees only Meng's host as the target and cannot tell it is a field. Esc still reaches the page, which closes the card.
+      field.addEventListener('keydown', (event) => { if (event.key !== 'Escape') event.stopPropagation(); });
       const go = make('button', 'btn primary', t('popup.scan.go'));
       go.type = 'submit';
       form.append(field, go);

@@ -21,8 +21,9 @@ import type { Surface, TextIndex } from './surface.ts';
 import { editableAt, editingQuiet, movesSelection, onSelection, quietAt, selectedRange } from './surface.ts';
 import { markOf } from './mark.ts';
 
-/** A word as the card compares it with the word read from a picture: lowered, its spaces made one, the marks around it left out. */
-const wordOf = (text: string): string => text.toLowerCase().replace(/\s+/gu, ' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+/** Text as the card compares it with the words read from a picture: lowered, with no spaces (a range's text drops the line breaks of a scan, which a
+ *  capture keeps) and no marks around it. */
+const wordOf = (text: string): string => text.toLowerCase().replace(/\s+/gu, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
 
 /** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
 export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }
@@ -55,8 +56,8 @@ export interface SurfaceDeps {
    *  background at once. `altM`: Alt+M there with nothing selected, which only opens the side panel, so the viewer says why nothing else happens. */
   pictures?: { on(at: { x: number; y: number }): boolean; altM(at: { x: number; y: number }): void };
   /** The PDF viewer, which reads words in the pictures of a page itself: for a range in those words, the words as read, whether Meng was not sure of a single
-   *  word, and the word of the file that word most likely is. Null for a range in the page's own text. */
-  scanAt?(range: Range): { read: string; unsure: boolean; guess: string | null } | null;
+   *  word, and the word of the file that word most likely is, worked out only when asked. Null for a range in the page's own text. */
+  scanAt?(range: Range): { read: string; unsure: boolean; guess(): string | null } | null;
   /** Text in images (`layers.ts`), on web pages only. */
   images?: {
     /** The image under a point that a double click would read, or null: never a video or a canvas, which only Alt+M reads. */
@@ -208,9 +209,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   /** Which card a lookup opens: its own, or, in a frame too small for it whose parent is the top frame, one the top frame shows (`guestCard`). */
   const guest = frames !== undefined && !deps.top && window.parent === window.top ? guestCard((message) => frames.relay('top', message), { open: (...args) => popup.open(...args), apply: (event) => popup.apply(event), fail: (error) => popup.fail(error), signIn: (state) => popup.signIn(state), close: () => popup.close(), isOpen: () => popup.isOpen() }) : null;
   let card: Card = { open: () => {}, apply: () => {}, fail: () => {}, signIn: () => {}, close: () => {}, isOpen: () => false };
-  const openCard = (anchor: Anchor, opened: Parameters<Card['open']>[1]): void => {
+  /** `read`: the words the lookup stands on, as read (its anchor), when the range may hold less or more: a selection that ends inside a word. */
+  const openCard = (anchor: Anchor, opened: Parameters<Card['open']>[1], read?: string): void => {
     const scan = opened.scan === undefined && anchor instanceof Range ? deps.scanAt?.(anchor) ?? null : null;
-    const model = scan === null ? opened : { ...opened, scan: { read: scan.read, guess: null, ask: false, fixed: wordOf(opened.text) !== wordOf(scan.read) } };
+    const model = scan === null ? opened : { ...opened, scan: { read: scan.read, guess: null, ask: false, fixed: wordOf(opened.text) !== wordOf(read ?? scan.read) } };
     stage.opening('card');
     const next: Card = guest !== null && tooSmall({ width: window.innerWidth, height: window.innerHeight }) ? guest : popup;
     if (next !== card) card.close();
@@ -262,7 +264,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     const scan = checked || force || !(anchor instanceof Range) ? null : deps.scanAt?.(anchor) ?? null;
     if (scan?.unsure === true && deriveKeys(capture).mode === 'word') {
       shown = { capture, lookupId: null, anchor };
-      openCard(anchor, { text: scan.read, mode: 'word', dictionary: null, sections: [], state: 'mark', error: null, scan: { read: scan.read, guess: scan.guess, ask: true, fixed: false } });
+      openCard(anchor, { text: scan.read, mode: 'word', dictionary: null, sections: [], state: 'mark', error: null, scan: { read: scan.read, guess: scan.guess(), ask: true, fixed: false } });
       lightUp();
       return;
     }
@@ -270,7 +272,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     last = snapshotOf(capture, anchor instanceof Range ? anchor : null, page.kind === 'web' ? page.url : page.url ?? `pdf:${page.fingerprint}`);
     if (anchor instanceof Range) deps.images?.kept(capture.id, anchor);
     shown = { capture, lookupId: capture.id, anchor };
-    openCard(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null });
+    openCard(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null }, capture.anchor?.exact);
     lightUp();
     let port: PortLike;
     try {

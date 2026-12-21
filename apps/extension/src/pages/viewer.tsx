@@ -103,7 +103,7 @@ const start = async (engine: Engine, cards: Cards, pictures: PictureHost): Promi
     pictures,
     scanAt: (range) => {
       const found = scanRead(range);
-      return found === null ? null : { ...found, guess: found.unsure ? guessWord(found.read, engine.vocabulary()) : null };
+      return found === null ? null : { ...found, guess: () => (found.unsure ? guessWord(found.read, engine.vocabulary()) : null) };
     },
   });
 };
