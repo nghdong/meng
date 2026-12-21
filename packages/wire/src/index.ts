@@ -1,5 +1,5 @@
 import type {
-  AdminBucket, AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportImage, AdminReportsQuery, AdminSplit, AdminUser, AdminUsersQuery, Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
+  AdminAllTime, AdminBucket, AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportImage, AdminReportsQuery, AdminSplit, AdminUser, AdminUsersQuery, Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
   Digest, DraftResult, DraftVerdict, Entity, ErasedLookup, ErrorCode, ExportHeader, ExportPage, FundView, GrantId, GrantView, IgnoreRule, ImportEntity,
   ImportResult, Json, LemmaKey, Lookup, LookupDraft, LookupEvent, LookupId, LookupOutcome, LookupQuery, Me, MengError, Page, PageRef, ProviderId, PushDraftsResult,
   QuotaConfig, Receipt, RemoteConfig, ReportDetail, ReportDraft, ReportId, ReportImage, ReportReceipt, Rev, SyncCursor, SyncPage, TextQuoteAnchor, Timestamp, TokenUsage, UsageReport, UserId, VaultHead, Word, WordDetail,
@@ -514,6 +514,8 @@ const adminOverview = object<AdminOverview>({
     start: timestamp, lookups: adminSplit, guestsOwnKey: num, people: adminSplit, seen: nullable(adminSplit), units: num, costMicroUsd: num,
   })),
   seenToday: object<AdminOverview['seenToday']>({ users: num, guests: num, runs: num }),
+  seen: object<AdminOverview['seen']>({ users: num, guests: num, runs: num }),
+  allTime: object<AdminAllTime>({ accounts: num, joinedThisMonth: num, extensions: num, guestsThisMonth: num, guestsLookedUp: num, guestLookups: num }),
   budget: nullable(budget), personalPerDay: nullable(num),
 });
 const adminReport = object<AdminReport>({

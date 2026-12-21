@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { AdminOverview, AdminReport, AdminReportDetail, AdminReportImage, AdminUser, Page, ReportDraft, Timestamp } from '@meng/domain';
 import { ADMIN_EXCERPT, REPORT_LIMITS } from '@meng/domain';
-import { adminWindow } from '@meng/core/admin';
+import { adminOverview, adminWindow, periodOfRange } from '@meng/core/admin';
 import { parseConfig } from '@meng/server';
 import type { Lane } from './kit.ts';
 import { T0, capture, env, events, guestToken, json, openLane, signIn, webSignIn } from './kit.ts';
@@ -72,16 +72,54 @@ describe('Test 37: the admin page', () => {
     assert.deepEqual(day.budget, { period: '2026-11', used: 3, limit: 100000 });
     assert.equal(day.personalPerDay, 1000);
 
-    lane.now = T0 + 3 * DAY_MS;
-    const week = await overview(lane, admin, 'week');
-    assert.deepEqual([week.firstDay, week.lastDay, week.buckets.length], ['2026-11-19', '2026-11-25', 7]);
-    assert.deepEqual(week.buckets[3].lookups, { users: 2, guests: 1 });
-    assert.equal(week.buckets[3].guestsOwnKey, 1);
-    assert.deepEqual(week.buckets[3].seen, { users: 1, guests: 2 });
-    assert.deepEqual(week.buckets[6].seen, { users: 1, guests: 0 }, 'today: the admin who asked');
-    assert.deepEqual(week.accounts, { total: 2, joined: 2 });
-    assert.equal((await overview(lane, admin, 'month')).buckets.length, 30);
+    assert.deepEqual(day.seen, day.seenToday, 'the period of today is today');
+    assert.deepEqual(day.allTime, { accounts: 2, joinedThisMonth: 2, extensions: 1, guestsThisMonth: 2, guestsLookedUp: 1, guestLookups: 1 });
+
+    const sunday = await overview(lane, admin, 'week');
+    assert.deepEqual([sunday.firstDay, sunday.lastDay, sunday.buckets.length, sunday.buckets[0].start], ['2026-11-16', '2026-11-22', 7, Date.UTC(2026, 10, 16)]);
+    assert.deepEqual(sunday.buckets[6].lookups, { users: 2, guests: 1 });
+    assert.equal(sunday.buckets[6].guestsOwnKey, 1);
+    assert.deepEqual(sunday.buckets[6].seen, { users: 1, guests: 2 });
+    assert.deepEqual(sunday.seen, { users: 1, guests: 2, runs: 1 });
+
+    lane.now = T0 + DAY_MS;
+    const monday = await overview(lane, admin, 'week');
+    assert.deepEqual([monday.firstDay, monday.lastDay, monday.buckets.length], ['2026-11-23', '2026-11-23', 7], 'a new ISO week starts on Monday, its days to come included');
+    assert.deepEqual(monday.totals.lookups, { users: 0, guests: 0 });
+    assert.deepEqual(monday.seen, { users: 1, guests: 0, runs: 1 }, 'only the admin who asked, this week');
+    assert.deepEqual(monday.buckets[0].seen, { users: 1, guests: 0 });
+    assert.deepEqual(monday.buckets[6].seen, { users: 0, guests: 0 });
+
+    const month = await overview(lane, admin, 'month');
+    assert.deepEqual([month.firstDay, month.lastDay, month.buckets.length, month.buckets[0].start], ['2026-11-01', '2026-11-23', 30, Date.UTC(2026, 10, 1)]);
+    assert.deepEqual(month.buckets[21].lookups, { users: 2, guests: 1 });
+    assert.deepEqual(month.totals.people, { users: 1, guests: 1 });
+    assert.deepEqual(month.seen, { users: 1, guests: 2, runs: 1 }, 'the month counts each person once, on any day');
+    assert.equal(month.allTime.guestsThisMonth, 2);
     assert.deepEqual((await overview(lane, admin, 'day')).totals.lookups, { users: 0, guests: 0 });
+
+    lane.now = Date.UTC(2026, 11, 1, 1);
+    const december = await overview(lane, admin, 'month');
+    assert.deepEqual([december.firstDay, december.buckets.length, december.allTime.guestsThisMonth], ['2026-12-01', 31, 0]);
+    assert.deepEqual([december.allTime.guestsLookedUp, december.allTime.guestLookups, december.allTime.accounts], [1, 1, 2], 'the guests who looked up count for ever');
+  });
+
+  test('a period never shows fewer people opening Meng than looking up, though the counting started after the ledger', async () => {
+    const { lane } = await seeded();
+    const now = lane.now as Timestamp;
+    const none = { seenUsers: 0, seenGuests: 0, lookupUsers: 0, lookupGuests: 0, runs: 0 };
+    const counted = adminOverview(lane.store.read, adminWindow('month', now), { now, quota: null, pending: () => none });
+    assert.deepEqual(counted.totals.people, { users: 1, guests: 1 });
+    assert.deepEqual(counted.seen, { users: 1, guests: 1, runs: 0 });
+    assert.deepEqual(counted.seenToday, { users: 0, guests: 0, runs: 0 }, 'a day keeps what the counter saw');
+  });
+
+  test('an extension counts as installed while its session was used in the last 30 days and is not revoked', async () => {
+    const { lane, admin } = await seeded();
+    await signIn(lane, 'carol');
+    assert.equal((await overview(lane, admin, 'day')).allTime.extensions, 2);
+    lane.now = T0 + 31 * DAY_MS;
+    assert.equal((await overview(lane, admin, 'day')).allTime.extensions, 0);
   });
 
   test('the users page sorts by lookups, holds counts and never what anyone looked up, and pages', async () => {
@@ -115,11 +153,15 @@ describe('Test 37: the admin page', () => {
     assert.throws(() => parseConfig(env({ MENG_ADMIN_EMAILS: 'đông' })), /MENG_ADMIN_EMAILS must list email addresses/);
   });
 
-  test('a window covers whole UTC days: today by the hour, or the last 7 or 30 days', () => {
+  test('a window covers whole UTC days: today by the hour, this ISO week or this month by the day', () => {
     const now = (Date.UTC(2026, 11, 17, 13, 27) as Timestamp);
     assert.deepEqual(adminWindow('day', now), { range: 'day', from: Date.UTC(2026, 11, 17), to: Date.UTC(2026, 11, 18), bucketMs: HOUR_MS, buckets: 24, firstDay: '2026-12-17', lastDay: '2026-12-17' });
-    assert.deepEqual(adminWindow('week', now), { range: 'week', from: Date.UTC(2026, 11, 11), to: Date.UTC(2026, 11, 18), bucketMs: DAY_MS, buckets: 7, firstDay: '2026-12-11', lastDay: '2026-12-17' });
-    assert.equal(adminWindow('month', now).firstDay, '2026-11-18');
+    assert.deepEqual(adminWindow('week', now), { range: 'week', from: Date.UTC(2026, 11, 14), to: Date.UTC(2026, 11, 21), bucketMs: DAY_MS, buckets: 7, firstDay: '2026-12-14', lastDay: '2026-12-17' });
+    assert.deepEqual(adminWindow('month', now), { range: 'month', from: Date.UTC(2026, 11, 1), to: Date.UTC(2027, 0, 1), bucketMs: DAY_MS, buckets: 31, firstDay: '2026-12-01', lastDay: '2026-12-17' });
+    const sunday = Date.UTC(2026, 11, 20, 23, 59) as Timestamp;
+    assert.deepEqual([adminWindow('week', sunday).firstDay, periodOfRange('week', sunday)], ['2026-12-14', '2026-W51'], 'Sunday ends the ISO week');
+    assert.deepEqual([adminWindow('month', Date.UTC(2028, 1, 10) as Timestamp).buckets, periodOfRange('month', Date.UTC(2028, 1, 10) as Timestamp)], [29, '2028-02']);
+    assert.equal(adminWindow('week', Date.UTC(2027, 0, 1) as Timestamp).firstDay, '2026-12-28', 'a week across the new year');
   });
 });
 
