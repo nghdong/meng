@@ -1,5 +1,5 @@
-/** Where a PDF page paints pictures, read from its operator list, and whether the page is a picture with no text to look up (a scan).
- *  Meng PDF reads no text in pictures yet, so the viewer says why nothing happens there instead of staying silent. */
+/** Where a PDF page paints pictures, read from its operator list, and whether the page is a picture with no text to look up (a scan): what Meng PDF reads
+ *  with Tesseract (`scanTargets`). */
 
 /** The operator codes this module reads, as `pdfjs.OPS` numbers them. Passed in, so the module needs no pdf.js. */
 export interface ImageOps {
@@ -64,11 +64,13 @@ export const isPicturePage = (pictures: Pictures): boolean => pictures.textless 
 export function pictureAt(pictures: Pictures, x: number, y: number): 'page' | 'image' | null {
   if (isPicturePage(pictures)) return 'page';
   if (pictures.textless !== false) return null;
-  return pictures.boxes.some((box) => {
-    const area = (box[2] - box[0]) * (box[3] - box[1]);
-    return area >= 0.02 && area <= 0.8 && x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
-  }) ? 'image' : null;
+  return pictures.boxes.some((box) => isFigure(box) && x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]) ? 'image' : null;
 }
+/** A picture (shares of the page) that is a figure of a page with text: not its background, which covers most of it, nor an icon or a rule. */
+export const isFigure = (box: Box): boolean => {
+  const area = (box[2] - box[0]) * (box[3] - box[1]);
+  return area >= 0.02 && area <= 0.8;
+};
 
 /** A page's text read ahead (`textOfContent`) holds nothing to look up: no letter, or only a stray few, such as a page number or a scanner's stamp. */
 export const textless = (text: string): boolean => (text.match(/\p{L}/gu)?.length ?? 0) < 3;

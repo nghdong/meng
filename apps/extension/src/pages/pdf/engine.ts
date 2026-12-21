@@ -1,13 +1,18 @@
-import type { PageRef, TextQuoteAnchor } from '@meng/domain';
+import type { Capture, PageRef, TextQuoteAnchor } from '@meng/domain';
 import { LIMITS } from '@meng/domain';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import type { Region, Regions } from '../../content/marks.ts';
 import type { Surface, TextIndex } from '../../content/surface.ts';
-import { bringsText, findQuote, offsetOf, rangeOf, stray, textSurface } from '../../content/surface.ts';
+import { bringsText, clip, findQuote, offsetOf, rangeOf, sentenceAround, snap, squash, stray, textSurface } from '../../content/surface.ts';
+import type { PageSpan } from './across.ts';
+import { footEnd, headStart, joinPages, spanFits } from './across.ts';
 import type { Box, ImageOps, Pictures } from './images.ts';
-import { imageBoxes, textless } from './images.ts';
+import { imageBoxes, isFigure, textless } from './images.ts';
+import type { PageScan, ShareBox } from './scan-text.ts';
+import { withScan } from './scan-text.ts';
+import { layScan } from './scan-layer.ts';
 import { openErrorOf } from './open-error.ts';
 import { retireable } from './retire.ts';
 import { textOfContent } from './text.ts';
@@ -52,6 +57,7 @@ export interface EngineListener {
 }
 
 export type Password = (wrong: boolean) => Promise<string | null>;
+export type Quote = { pageIndex: number; start: number; anchor: TextQuoteAnchor; next?: { start: number; anchor: TextQuoteAnchor } };
 export type PdfRef = Omit<Extract<PageRef, { kind: 'pdf' }>, 'pageIndex'>;
 export interface Engine {
   /** Opens a file in every pane, the main pane at `pageNumber`. A file locked with a password asks `password`, again with `wrong` after a wrong one; null gives
@@ -80,8 +86,11 @@ export interface Engine {
   surface: Surface & { index(): TextIndex };
   regions: Regions;
   owns(range: Range): boolean;
-  /** The quote of a selection inside one page's text layer, for a highlight. Null for a selection across pages or outside the text. */
-  quote(range: Range): { pageIndex: number; start: number; anchor: TextQuoteAnchor } | null;
+  /** The quote of a selection in the text layer, for a highlight: on one page, or on two pages that follow each other, the part on the second in `next`.
+   *  Null for a selection over more pages, over both panes, or outside the text. */
+  quote(range: Range): Quote | null;
+  /** The pages a selection runs over in its pane; null when it is not in the text layer of one pane. */
+  spanOf(range: Range): PageSpan | null;
   /** The ranges of a highlight's quote in each pane where its page is rendered, the active pane first, with that pane's page element. */
   locateQuote(pageIndex: number, anchor: TextQuoteAnchor): { range: Range; page: HTMLElement }[];
   /** The pane and page of a node inside a text layer. */
@@ -94,6 +103,11 @@ export interface Engine {
   pageTextless(pageIndex: number): boolean | null;
   /** Whether no page of the file has text to look up (a scanned book); null while the text of the pages is still read. */
   allTextless(): boolean | null;
+  /** What Meng reads in a page's pictures: the whole page for a page that is a picture, the box of each figure for a page with text, as shares of the page
+   *  unturned; no crop for a page of text only. Null for a page that cannot be read. */
+  scanTargets(pageIndex: number): Promise<{ page: PDFPageProxy; crops: ShareBox[] } | null>;
+  /** Draws the words read in a page's pictures into its text layer, wherever it is drawn, and adds them to its text (`withScan`). */
+  setScan(pageIndex: number, scan: PageScan): void;
 }
 
 interface Pane {
@@ -118,6 +132,9 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
   let ref: PdfRef | null = null;
   let generation = 0;
   let texts: (string | undefined)[] = [];
+  /** The text of each page as the PDF holds it, before the words read in its pictures join it (`scans`). */
+  let ownTexts: (string | undefined)[] = [];
+  let scans = new Map<number, PageScan>();
   let pictures = new Map<number, Promise<{ page: PDFPageProxy; boxes: Box[] } | null>>();
   let current = 0;
   let version = 0;
@@ -202,6 +219,8 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       listener.rotation(id, pagesRotation);
     });
     eventBus.on('textlayerrendered', ({ pageNumber }: { pageNumber: number }) => {
+      const scan = scans.get(pageNumber - 1);
+      if (scan !== undefined) drawScan(viewer.getPageView(pageNumber - 1), scan);
       version++;
       viewer.getPageView(pageNumber - 1)?.div.setAttribute('data-meng-ready', '');
       listener.textReady(pageNumber - 1);
@@ -255,6 +274,103 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
   };
   panes[0] = makePane(0, main);
 
+  /** Draws a page's scan into the text layer of one of its views, at the page's size at scale 1, unturned. */
+  const drawScan = (view: ReturnType<PDFViewer['getPageView']> | undefined, scan: PageScan): void => {
+    const layer = view?.textLayer?.div;
+    const page = (view as { pdfPage?: PDFPageProxy } | undefined)?.pdfPage;
+    if (layer === undefined || page === undefined) return;
+    const unturned = page.getViewport({ scale: 1, rotation: 0 });
+    layScan(layer, scan, { width: unturned.width, height: unturned.height });
+  };
+  /** The page and the boxes of its pictures, read once from its operator list. */
+  const picturesRead = (doc: PDFDocumentProxy, pageIndex: number): Promise<{ page: PDFPageProxy; boxes: Box[] } | null> => {
+    let read = pictures.get(pageIndex);
+    if (read === undefined) {
+      read = doc.getPage(pageIndex + 1).then(async (page) => {
+        const list = await page.getOperatorList();
+        return { page, boxes: imageBoxes(list.fnArray, list.argsArray, IMAGE_OPS, page.view as Box) };
+      }).catch(() => null);
+      pictures.set(pageIndex, read);
+    }
+    return read;
+  };
+
+  /** The pages a selection runs over in one pane. */
+  const spanOf = (range: Range): PageSpan | null => {
+    const at = placeOf(range.startContainer);
+    const end = placeOf(range.endContainer);
+    return at === null || end === null || end.pane !== at.pane ? null : { pane: at.pane, from: at.pageIndex, to: end.pageIndex };
+  };
+  /** The part of a selection on one page, trimmed of spaces: from its start (`head`) or from the top of the page, to its end (`tail`) or the end of the page.
+   *  Null when that part holds nothing to keep (`stray`). */
+  const pieceOf = (pane: PaneId, pageIndex: number, range: Range, head: boolean, tail: boolean): Quote | null => {
+    const index = domOf(pane, pageIndex);
+    if (index === null) return null;
+    let from: number | null = head ? offsetOf(index, range.startContainer, range.startOffset) : 0;
+    let to: number | null = tail ? offsetOf(index, range.endContainer, range.endOffset) : index.text.length;
+    if (from === null || to === null) return null;
+    while (from < to && /\s/.test(index.text[from]!)) from++;
+    while (to > from && /\s/.test(index.text[to - 1]!)) to--;
+    if (to <= from || stray(index.text, from, to)) return null;
+    return {
+      pageIndex, start: from,
+      anchor: { exact: index.text.slice(from, to), prefix: index.text.slice(Math.max(0, from - LIMITS.anchorContext), from), suffix: index.text.slice(to, to + LIMITS.anchorContext) },
+    };
+  };
+  /** A lookup of a selection over the break between two pages. It is saved on the first page, its place there the part on that page, and the lookup reads
+   *  both parts as one text (`joinPages`): a word cut by a hyphen at the break, a sentence over it. */
+  /** The piece on the first page of a selection over a page break, without the page numbers below it (`footEnd`): what is underlined, and what the card
+   *  opens by. */
+  const footPiece = (range: Range): { span: PageSpan; foot: TextIndex; head: TextIndex; upper: Range; from: number } | null => {
+    const span = spanOf(range);
+    if (span === null || span.to !== span.from + 1) return null;
+    const foot = domOf(span.pane as PaneId, span.from);
+    const head = domOf(span.pane as PaneId, span.to);
+    const last = foot?.nodes[foot.nodes.length - 1];
+    if (foot === null || head === null || last === undefined || head.nodes.length === 0) return null;
+    const from = offsetOf(foot, range.startContainer, range.startOffset) ?? 0;
+    const footAt = footEnd(foot.text);
+    let upper = footAt > from ? rangeOf(foot, from, footAt) : null;
+    if (upper === null) {
+      upper = range.cloneRange();
+      upper.setEnd(last, last.data.length);
+    }
+    return { span, foot, head, upper, from };
+  };
+  const captureAcross = (range: Range): Capture | null => {
+    const piece = footPiece(range);
+    if (piece === null) return null;
+    const { span, foot, head, upper, from } = piece;
+    const pane = span.pane as PaneId;
+    const firstNode = head.nodes[0]!;
+    const lower = range.cloneRange();
+    lower.setStart(firstNode, 0);
+    const above = surfaceOf(pane, span.from).captureSelection(upper);
+    const end = offsetOf(head, range.endContainer, range.endOffset) ?? 0;
+    const [, to] = snapToWord() ? snap(head.text, 0, end) : [0, end];
+    const headAt = headStart(head.text);
+    const below = head.text.slice(headAt < to ? headAt : 0, to).trim();
+    if (above === null || below === '' || !/[\p{L}\p{N}]/u.test(below)) {
+      current = above === null ? span.to : span.from;
+      return above ?? surfaceOf(pane, span.to).captureSelection(lower);
+    }
+    const text = joinPages(above.text, below);
+    if (text.length > LIMITS.text) return null;
+    current = span.from;
+    const joined = joinPages(foot.text, head.text);
+    const start = joined.indexOf(text, Math.max(0, from - 2));
+    const at = start === -1 ? from : start;
+    return {
+      ...above, text,
+      context: {
+        ...above.context,
+        sentence: clip(sentenceAround(joined, at, at + text.length), LIMITS.sentence),
+        paragraph: clip(squash(joined.slice(Math.max(0, at - LIMITS.paragraph / 2), at + text.length + LIMITS.paragraph / 2)), LIMITS.paragraph),
+        after: clip(squash(head.text.slice(to, to + LIMITS.neighbor)), LIMITS.neighbor),
+      },
+    };
+  };
+
   /** Reads the text of every page in order, so a lookup on a page that has not rendered is found and counted. A damaged page counts as one
    *  with no text, so the reading still ends. */
   const readAll = async (doc: PDFDocumentProxy, mine: number): Promise<void> => {
@@ -262,7 +378,8 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       if (mine !== generation) return;
       const content = await doc.getPage(number).then((page) => page.getTextContent(TEXT_OPTIONS), () => null).catch(() => null);
       if (mine !== generation) return;
-      texts[number - 1] = content === null ? '' : textOfContent(content.items);
+      ownTexts[number - 1] = content === null ? '' : textOfContent(content.items);
+      texts[number - 1] = withScan(ownTexts[number - 1]!, scans.get(number - 1) ?? null);
       listener.reading(number, doc.numPages);
     }
   };
@@ -298,6 +415,8 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       shown = retireable(doc);
       pdf = doc;
       texts = Array.from({ length: doc.numPages });
+      ownTexts = Array.from({ length: doc.numPages });
+      scans = new Map();
       pictures = new Map();
       surfaces.clear();
       current = 0;
@@ -386,11 +505,13 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     surface: {
       pageRef: () => (ref === null ? { kind: 'web', url: location.href, title: document.title } : { ...ref, pageIndex: current }),
       captureSelection(range) {
+        if (ref === null) return null;
         const at = placeOf(range.commonAncestorContainer);
-        if (at === null || ref === null) return null;
+        if (at === null) return captureAcross(range);
         current = at.pageIndex;
         return surfaceOf(at.pane, at.pageIndex).captureSelection(range);
       },
+      anchorOf: (range) => (placeOf(range.commonAncestorContainer) === null ? footPiece(range)?.upper ?? null : null),
       locate(spot, pageIndex) {
         const region = regionAt(pageIndex ?? 0);
         const at = findQuote(region.text, spot);
@@ -403,24 +524,23 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       regionOf: (pageIndex) => pageIndex ?? 0,
       reveal: (region) => { activePane()?.viewer.scrollPageIntoView({ pageNumber: region + 1 }); },
     },
-    owns: (range) => ref !== null && placeOf(range.commonAncestorContainer) !== null,
-    quote(range) {
-      const at = placeOf(range.startContainer);
-      const end = placeOf(range.endContainer);
-      if (at === null || ref === null || end === null || end.pane !== at.pane || end.pageIndex !== at.pageIndex) return null;
-      const index = domOf(at.pane, at.pageIndex);
-      if (index === null) return null;
-      let from = offsetOf(index, range.startContainer, range.startOffset);
-      let to = offsetOf(index, range.endContainer, range.endOffset);
-      if (from === null || to === null) return null;
-      while (from < to && /\s/.test(index.text[from]!)) from++;
-      while (to > from && /\s/.test(index.text[to - 1]!)) to--;
-      if (to <= from || stray(index.text, from, to)) return null;
-      return {
-        pageIndex: at.pageIndex, start: from,
-        anchor: { exact: index.text.slice(from, to), prefix: index.text.slice(Math.max(0, from - LIMITS.anchorContext), from), suffix: index.text.slice(to, to + LIMITS.anchorContext) },
-      };
+    owns: (range) => {
+      if (ref === null) return false;
+      if (placeOf(range.commonAncestorContainer) !== null) return true;
+      const span = spanOf(range);
+      return span !== null && span.to === span.from + 1;
     },
+    quote(range) {
+      const span = spanOf(range);
+      if (span === null || ref === null || !spanFits(span)) return null;
+      const pane = span.pane as PaneId;
+      const first = pieceOf(pane, span.from, range, true, span.to === span.from);
+      if (span.to === span.from) return first;
+      const second = pieceOf(pane, span.to, range, false, true);
+      if (first === null || second === null) return first ?? second;
+      return { ...first, next: { start: second.start, anchor: second.anchor } };
+    },
+    spanOf,
     locateQuote(pageIndex, anchor) {
       return [active, other(active)].flatMap((pane) => {
         const index = domOf(pane, pageIndex);
@@ -439,15 +559,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     async picturesOn(pageIndex) {
       const doc = pdf;
       if (doc === null || pageIndex < 0 || pageIndex >= doc.numPages) return null;
-      let read = pictures.get(pageIndex);
-      if (read === undefined) {
-        read = doc.getPage(pageIndex + 1).then(async (page) => {
-          const list = await page.getOperatorList();
-          return { page, boxes: imageBoxes(list.fnArray, list.argsArray, IMAGE_OPS, page.view as Box) };
-        }).catch(() => null);
-        pictures.set(pageIndex, read);
-      }
-      const found = await read;
+      const found = await picturesRead(doc, pageIndex);
       if (found === null || doc !== pdf) return null;
       const rotation = (found.page.rotate + (activePane()?.viewer.pagesRotation ?? 0)) % 360;
       const viewport = found.page.getViewport({ scale: 1, rotation });
@@ -456,10 +568,38 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
         const [x2, y2] = viewport.convertToViewportPoint(box[2], box[3]) as [number, number];
         return [Math.min(x1, x2) / viewport.width, Math.min(y1, y2) / viewport.height, Math.max(x1, x2) / viewport.width, Math.max(y1, y2) / viewport.height];
       });
-      const text = texts[pageIndex];
+      const text = ownTexts[pageIndex];
       return { boxes, textless: text === undefined ? null : textless(text) };
     },
-    pageTextless: (pageIndex) => (texts[pageIndex] === undefined ? null : textless(texts[pageIndex]!)),
-    allTextless: () => (texts.length === 0 || texts.some((text) => text === undefined) ? null : texts.every((text) => textless(text!))),
+    async scanTargets(pageIndex) {
+      const doc = pdf;
+      if (doc === null || pageIndex < 0 || pageIndex >= doc.numPages) return null;
+      const found = await picturesRead(doc, pageIndex);
+      if (found === null || doc !== pdf) return null;
+      const own = ownTexts[pageIndex] ?? await found.page.getTextContent(TEXT_OPTIONS).then((content) => textOfContent(content.items), () => '');
+      if (found.boxes.length === 0) return { page: found.page, crops: [] };
+      if (textless(own)) return { page: found.page, crops: [[0, 0, 1, 1]] };
+      const unturned = found.page.getViewport({ scale: 1, rotation: 0 });
+      const crops = found.boxes.flatMap((box): ShareBox[] => {
+        const [x1, y1] = unturned.convertToViewportPoint(box[0], box[1]) as [number, number];
+        const [x2, y2] = unturned.convertToViewportPoint(box[2], box[3]) as [number, number];
+        const share: Box = [Math.min(x1, x2) / unturned.width, Math.min(y1, y2) / unturned.height, Math.max(x1, x2) / unturned.width, Math.max(y1, y2) / unturned.height];
+        return isFigure(share) ? [[share[0], share[1], share[2] - share[0], share[3] - share[1]]] : [];
+      });
+      return { page: found.page, crops };
+    },
+    setScan(pageIndex, scan) {
+      if (pdf === null || pageIndex < 0 || pageIndex >= pdf.numPages) return;
+      scans.set(pageIndex, scan);
+      if (ownTexts[pageIndex] !== undefined) texts[pageIndex] = withScan(ownTexts[pageIndex]!, scan);
+      for (const pane of panes) {
+        const view = pane?.viewer.getPageView(pageIndex);
+        if (view?.textLayer?.div.isConnected === true) drawScan(view, scan);
+      }
+      version++;
+      listener.textReady(pageIndex);
+    },
+    pageTextless: (pageIndex) => (ownTexts[pageIndex] === undefined ? null : textless(ownTexts[pageIndex]!)),
+    allTextless: () => (ownTexts.length === 0 || ownTexts.some((text) => text === undefined) ? null : ownTexts.every((text) => textless(text!))),
   };
 }

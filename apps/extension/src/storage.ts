@@ -6,6 +6,8 @@ import type { PdfFileState } from './pages/pdf/file-notes.ts';
 import { fileKey, fileStateOf } from './pages/pdf/file-notes.ts';
 import { inReadingOrder, notesKey, notesOf } from './pages/pdf/notes.ts';
 import type { PdfView } from './pages/pdf/view.ts';
+import type { PageScan, ScanIndex } from './pages/pdf/scan-text.ts';
+import { SCAN_PREFIX, scanIndexKey, scanIndexOf, scanKey, scanOfStored, storedOf } from './pages/pdf/scan-text.ts';
 import { viewKey, viewOf } from './pages/pdf/view.ts';
 import type { LookupId, PageKey } from '@meng/domain';
 import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening, VideoPrefs } from './protocol.ts';
@@ -16,7 +18,7 @@ import { newsOf } from './news.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', quickPlaces: 'quickPlaces', news: 'news', newsView: 'newsView' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', news: 'news', newsView: 'newsView' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -119,6 +121,39 @@ export const writePdfFile = async (fingerprint: string, state: PdfFileState): Pr
 export const readPdfView = async (fingerprint: string): Promise<PdfView> => viewOf(await read<unknown>(viewKey(fingerprint)));
 export const writePdfView = async (fingerprint: string, view: PdfView): Promise<void> => {
   await chrome.storage.local.set({ [viewKey(fingerprint)]: view });
+};
+/** The words Meng PDF read in the pictures of a file (a scan), page by page, under its fingerprint: on this device only, never synced nor sent. The reader
+ *  erases them from the file menu, and sign-out erases them with the text read in images on the web (`forgetOcrLayers`). */
+export const readPdfScans = async (fingerprint: string, pages: readonly number[]): Promise<Map<number, PageScan>> => {
+  if (pages.length === 0) return new Map();
+  const stored = await chrome.storage.local.get(pages.map((page) => scanKey(fingerprint, page)));
+  return new Map(pages.flatMap((page) => {
+    const scan = scanOfStored(stored[scanKey(fingerprint, page)]);
+    return scan === null ? [] : [[page, scan] as const];
+  }));
+};
+export const writePdfScan = async (fingerprint: string, pageIndex: number, scan: PageScan): Promise<void> => {
+  await chrome.storage.local.set({ [scanKey(fingerprint, pageIndex)]: storedOf(scan) });
+};
+export const readScanIndex = async (fingerprint: string): Promise<ScanIndex> => scanIndexOf(await read<unknown>(scanIndexKey(fingerprint)));
+export const writeScanIndex = async (fingerprint: string, index: ScanIndex): Promise<void> => {
+  await chrome.storage.local.set({ [scanIndexKey(fingerprint)]: index });
+};
+/** Every key of a file's scans, a page saved but not listed in its index yet included. */
+const isScanOf = (fingerprint: string, key: string): boolean => key === scanIndexKey(fingerprint) || key.startsWith(`${scanIndexKey(fingerprint)}:`);
+export const forgetPdfScans = async (fingerprint: string): Promise<void> => {
+  const all = await chrome.storage.local.get(null);
+  await chrome.storage.local.remove(Object.keys(all).filter((key) => isScanOf(fingerprint, key)));
+};
+/** Calls `listener` when what this device kept of a file's scans is erased elsewhere: from the file menu of another tab of the file, or at sign-out
+ *  (`forgetOcrLayers`), which a viewer left open would otherwise not hear while it goes on reading and saving. */
+export const onPdfScansForgotten = (fingerprint: string, listener: () => void): (() => void) => {
+  const heard = (changes: Record<string, chrome.storage.StorageChange>, area: string): void => {
+    if (area !== 'local') return;
+    if (changes[KEYS.ocrForgotten] !== undefined || Object.entries(changes).some(([key, change]) => change.newValue === undefined && isScanOf(fingerprint, key))) listener();
+  };
+  chrome.storage.onChanged.addListener(heard);
+  return () => chrome.storage.onChanged.removeListener(heard);
 };
 /** The views of several files in one read, for the pages shown in "Gần đây". */
 export const readPdfViews = async (fingerprints: readonly string[]): Promise<Map<string, PdfView>> => {
@@ -233,7 +268,9 @@ export const pruneOcrPages = (pages: PageKey[] | 'all', alive: (page: PageKey) =
 });
 export const forgetOcrLayers = (): Promise<void> => ocrQueue(async () => {
   const all = await chrome.storage.local.get(null);
-  await chrome.storage.local.remove([KEYS.ocrPages, ...Object.keys(all).filter((key) => key.startsWith('ocr:'))]);
+  await chrome.storage.local.remove([KEYS.ocrPages, ...Object.keys(all).filter((key) => key.startsWith('ocr:') || key.startsWith(SCAN_PREFIX))]);
+  // Said even when nothing was kept: a Meng PDF tab still open may be about to save the first page it read (`onPdfScansForgotten`).
+  await chrome.storage.local.set({ [KEYS.ocrForgotten]: Date.now() });
 });
 
 /** Where the reader left the quick lookup window, by screen layout (`layoutKey`): kept on this device only, never synced nor exported. */

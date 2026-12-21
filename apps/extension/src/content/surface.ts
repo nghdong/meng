@@ -5,6 +5,8 @@ import { LIMITS, newLookupId } from '@meng/domain';
 export interface Surface {
   pageRef(): PageRef;
   captureSelection(range: Range): Capture | null;
+  /** The part of a selection the card opens by, when it is not the whole selection: the piece on the first page of a selection over a PDF page break. */
+  anchorOf?(range: Range): Range | null;
   /** `pageIndex` is the PDF page the anchor belongs to. Web pages ignore it. Null when the page no longer holds the place (`findQuote`). */
   locate(spot: Spot, pageIndex: number | null): Range | null;
 }

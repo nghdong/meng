@@ -1,5 +1,5 @@
 import type { NoteColor, PdfNote } from './notes.ts';
-import { FILLS, NOTE_COLORS } from './notes.ts';
+import { FILLS, NOTE_COLORS, piecesOf } from './notes.ts';
 
 /** The author Meng writes on the highlights it saves into a PDF file. Readers such as Preview and Acrobat show it beside each comment,
  *  and Meng knows its own highlights by it when the file opens again. */
@@ -64,9 +64,13 @@ export function inQuads(x: number, y: number, quads: ArrayLike<number>): boolean
 }
 
 const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
-/** What the file would need to hold for these notes. Two lists with the same signature write the same highlights. */
+/** What the file would need to hold for these notes. Two lists with the same signature write the same highlights. A highlight over a page break is
+ *  written as one highlight a page, its note on the last (`placeNotes`). */
 export const signatureOf = (notes: readonly PdfNote[]): string =>
-  JSON.stringify(notes.map((one) => [one.pageIndex, squash(one.anchor.exact), one.color, one.note.trim()]).sort());
+  JSON.stringify(notes.flatMap((one) => {
+    const pieces = piecesOf(one);
+    return pieces.map((piece, at) => [piece.pageIndex, squash(piece.anchor.exact), one.color, at === pieces.length - 1 ? one.note.trim() : '']);
+  }).sort());
 /** A highlight read from the file that Meng already holds: the same text on the same page. */
 export const sameNote = (a: Pick<PdfNote, 'pageIndex' | 'anchor'>, b: Pick<PdfNote, 'pageIndex' | 'anchor'>): boolean =>
   a.pageIndex === b.pageIndex && squash(a.anchor.exact) === squash(b.anchor.exact);

@@ -1,27 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { Translate } from '@meng/ui/i18n';
 import { Button } from '@meng/ui/components/button';
 import { Textarea } from '@meng/ui/components/textarea';
-import { Check, HardDrive, Info, MessageSquareText, Save, Trash2, X } from 'lucide-react';
+import { Check, HardDrive, Info, MessageSquareText, Save, X } from 'lucide-react';
 import { Spinner } from '@meng/ui/components/spinner';
 import type { SaveWay } from './chrome.tsx';
 import { SignedLine } from './chrome.tsx';
 import { caretAt } from '../../content/surface.ts';
 import type { Engine } from './engine.ts';
 import type { NoteColor, PdfNote } from './notes.ts';
-import { FILLS, NOTE_COLORS, lineBoxes } from './notes.ts';
+import { FILLS, NOTE_COLORS, SWATCHES, lineBoxes, piecesOf } from './notes.ts';
+import { ColorDot, ColorSwatch, DeleteButton, ToolButton } from './note-buttons.tsx';
+import type { Place } from './place.ts';
 
-/** The swatches, the note marks and the sidebar dots: the same colors, the yellow full. */
-export const SWATCHES: Record<NoteColor, string> = { ...FILLS, yellow: '#ffd23f' };
-const BADGE = 'data-meng-note-badge';
+const BUBBLE = 'data-meng-note-bubble';
 const FILL = 'data-meng-note-fill';
 
-const NOTE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10"/><path d="M7 15h6"/><path d="M7 7h8"/></svg>';
+/** Two lines of text in a speech bubble: the note's mark on the page. */
+const BUBBLE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9h12"/><path d="M6 14h8"/></svg>';
+/** The bubble's box in CSS pixels, and how it stands on the end of the highlight: 2 px before its end, 3 px down into its line. */
+const BUBBLE_SIZE = { width: 21, height: 15, back: 2, down: 3 };
 
 export interface NoteKeeper {
   /** Puts back on this page what pdf.js takes off it. */
   watch(page: Element): void;
-  /** Forgets the bands and marks taken off so far: `paintNotes` drew new ones. */
+  /** Forgets the bands and bubbles taken off so far: `paintNotes` drew new ones. */
   forget(): void;
   stop(): void;
 }
@@ -36,7 +40,7 @@ export function noteKeeper(): NoteKeeper {
       for (const node of record.removedNodes) {
         if (!(node instanceof HTMLElement) || node.isConnected) continue;
         if (node.hasAttribute(FILL)) page.insertBefore(node, page.querySelector(':scope > .textLayer'));
-        else if (node.hasAttribute(BADGE)) page.append(node);
+        else if (node.hasAttribute(BUBBLE)) page.append(node);
       }
     }
   });
@@ -47,68 +51,99 @@ export function noteKeeper(): NoteKeeper {
   };
 }
 
+/** What the reader does with a note's bubble: points at it (`hover`, null once the pointer leaves) or clicks it (`open`). */
+export interface BubbleHooks { open(id: string): void; hover(id: string, bubble: HTMLElement | null): void }
 /** Draws the highlights of the rendered pages, in both panes of a split view: one band per line, under the text (`lineBoxes`), in percent of the page
- *  so a zoom keeps them in place until the next paint, and `keeper` keeps them there while pdf.js draws the page again. A highlight with a note gets a small
- *  mark in the page's right margin, level with its last line, so nothing sits on the text. Returns the ranges of each drawn highlight, the active pane's first. */
-export function paintNotes(engine: Engine, notes: readonly PdfNote[], container: HTMLElement, label: string, onBadge: (id: string) => void, keeper?: NoteKeeper): Map<string, Range[]> {
+ *  so a zoom keeps them in place until the next paint, and `keeper` keeps them there while pdf.js draws the page again. A highlight over a page break is drawn
+ *  on both pages. A highlight with a note gets a small speech bubble in its color just above the end of its last line, as in Preview; bubbles that would
+ *  fall on the same spot stand side by side, one per note. Returns the ranges of each drawn highlight, those of the active pane first, in page order. */
+export function paintNotes(engine: Engine, notes: readonly PdfNote[], container: HTMLElement, label: string, hooks: BubbleHooks, keeper?: NoteKeeper): Map<string, Range[]> {
   const ranges = new Map<string, Range[]>();
-  const old = [...container.querySelectorAll(`[${BADGE}], [${FILL}]`)];
-  /** The highlights drawn again, by page. One whose page is between two text layers, as while pdf.js draws it at a new scale, keeps its old bands and mark. */
+  const old = [...container.querySelectorAll(`[${BUBBLE}], [${FILL}]`)];
+  /** The highlights drawn again, by page. One whose page is between two text layers, as while pdf.js draws it at a new scale, keeps its old bands and bubble. */
   const drawn = new Map<Element, Set<string>>();
+  const bubbles = new Map<Element, { x: number; y: number }[]>();
+  const active = engine.active();
   for (const note of notes) {
-    const places = engine.locateQuote(note.pageIndex, note.anchor);
-    if (places.length === 0) continue;
-    ranges.set(note.id, places.map(({ range }) => range));
-    for (const { range, page } of places) {
-      const rects = range.getClientRects();
-      const box = page.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) continue;
-      const bands = document.createDocumentFragment();
-      for (const line of lineBoxes([...rects])) {
-        const band = document.createElement('div');
-        band.setAttribute(FILL, note.id);
-        band.className = 'meng-note-fill';
-        band.style.left = `${((line.left - box.left) / box.width) * 100}%`;
-        band.style.top = `${((line.top - box.top) / box.height) * 100}%`;
-        band.style.width = `${((line.right - line.left) / box.width) * 100}%`;
-        band.style.height = `${((line.bottom - line.top) / box.height) * 100}%`;
-        band.style.background = FILLS[note.color];
-        bands.append(band);
+    const pieces = piecesOf(note);
+    const mine: Range[] = [];
+    const others: Range[] = [];
+    pieces.forEach((piece, pieceAt) => {
+      for (const { range, page } of engine.locateQuote(piece.pageIndex, piece.anchor)) {
+        (engine.placeOf(range.startContainer)?.pane === active ? mine : others).push(range);
+        const rects = range.getClientRects();
+        const box = page.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) continue;
+        const bands = document.createDocumentFragment();
+        for (const line of lineBoxes([...rects])) {
+          const band = document.createElement('div');
+          band.setAttribute(FILL, note.id);
+          band.className = 'meng-note-fill';
+          band.style.left = `${((line.left - box.left) / box.width) * 100}%`;
+          band.style.top = `${((line.top - box.top) / box.height) * 100}%`;
+          band.style.width = `${((line.right - line.left) / box.width) * 100}%`;
+          band.style.height = `${((line.bottom - line.top) / box.height) * 100}%`;
+          band.style.background = FILLS[note.color];
+          bands.append(band);
+        }
+        // pdf.js hides a page's text layer while it draws the page again: a quote found there has no box yet.
+        if (bands.childElementCount === 0) continue;
+        if (!drawn.has(page)) drawn.set(page, new Set());
+        drawn.get(page)!.add(note.id);
+        // Under the text layer, so the selection and the find matches stay on top.
+        page.insertBefore(bands, page.querySelector(':scope > .textLayer'));
+        keeper?.watch(page);
+        const last = rects[rects.length - 1];
+        if (note.note.trim() === '' || last === undefined || pieceAt !== pieces.length - 1) continue;
+        // Bubbles on one spot stand side by side.
+        const taken = bubbles.get(page) ?? [];
+        let x = last.right - box.left - BUBBLE_SIZE.back;
+        const y = last.top - box.top + BUBBLE_SIZE.down - BUBBLE_SIZE.height;
+        while (taken.some((one) => Math.abs(one.x - x) < BUBBLE_SIZE.width && Math.abs(one.y - y) < BUBBLE_SIZE.height)) x += BUBBLE_SIZE.width + 2;
+        taken.push({ x, y });
+        bubbles.set(page, taken);
+        const bubble = document.createElement('button');
+        bubble.type = 'button';
+        bubble.setAttribute(BUBBLE, note.id);
+        bubble.setAttribute('aria-label', label);
+        bubble.className = 'meng-note-bubble';
+        bubble.innerHTML = BUBBLE_ICON;
+        bubble.style.left = `${(x / box.width) * 100}%`;
+        bubble.style.top = `${(y / box.height) * 100}%`;
+        bubble.style.background = SWATCHES[note.color];
+        bubble.addEventListener('mousedown', (event) => event.stopPropagation());
+        bubble.addEventListener('click', (event) => {
+          event.stopPropagation();
+          hooks.open(note.id);
+        });
+        bubble.addEventListener('pointerenter', () => hooks.hover(note.id, bubble));
+        bubble.addEventListener('pointerleave', () => hooks.hover(note.id, null));
+        bubble.addEventListener('focus', () => hooks.hover(note.id, bubble));
+        bubble.addEventListener('blur', () => hooks.hover(note.id, null));
+        page.append(bubble);
       }
-      // pdf.js hides a page's text layer while it draws the page again: a quote found there has no box yet.
-      if (bands.childElementCount === 0) continue;
-      if (!drawn.has(page)) drawn.set(page, new Set());
-      drawn.get(page)!.add(note.id);
-      // Under the text layer, so the selection and the find matches stay on top.
-      page.insertBefore(bands, page.querySelector(':scope > .textLayer'));
-      keeper?.watch(page);
-      const last = rects[rects.length - 1];
-      if (note.note.trim() === '' || last === undefined) continue;
-      const badge = document.createElement('button');
-      badge.type = 'button';
-      badge.setAttribute(BADGE, note.id);
-      badge.setAttribute('aria-label', label);
-      badge.title = note.note;
-      badge.className = 'meng-note-mark';
-      badge.innerHTML = NOTE_ICON;
-      badge.style.top = `${(((last.top + last.bottom) / 2 - box.top) / box.height) * 100}%`;
-      badge.style.background = SWATCHES[note.color];
-      badge.addEventListener('mousedown', (event) => event.stopPropagation());
-      badge.addEventListener('click', (event) => {
-        event.stopPropagation();
-        onBadge(note.id);
-      });
-      page.append(badge);
-    }
+    });
+    if (mine.length + others.length > 0) ranges.set(note.id, [...mine, ...others]);
   }
   const kept = new Set(notes.map((note) => note.id));
   for (const element of old) {
-    const id = element.getAttribute(FILL) ?? element.getAttribute(BADGE) ?? '';
+    const id = element.getAttribute(FILL) ?? element.getAttribute(BUBBLE) ?? '';
     const page = element.parentElement;
     if (!kept.has(id) || page === null || drawn.get(page)?.has(id) === true) element.remove();
   }
   keeper?.forget();
   return ranges;
+}
+
+/** Rings the bands of one highlight (`ring`, while its card, toolbar or preview is open), or flashes them once (`flash`, after an undo brought it back). */
+export function lightNote(container: HTMLElement, id: string | null, how: 'ring' | 'flash'): void {
+  const name = how === 'ring' ? 'is-ring' : 'is-flash';
+  for (const band of container.querySelectorAll(`.${name}`)) if (band.getAttribute(FILL) !== id || how === 'flash') band.classList.remove(name);
+  if (id === null) return;
+  for (const band of container.querySelectorAll(`[${FILL}="${CSS.escape(id)}"]`)) {
+    if (how === 'flash') void (band as HTMLElement).offsetWidth;
+    band.classList.add(name);
+  }
 }
 
 /** The highlight under a point, if any. */
@@ -157,33 +192,22 @@ export const toolbarSpot = (rect: DOMRect): Spot => ({
   left: Math.max(8, Math.min(rect.right + 3, window.innerWidth - 32) + 20),
   top: rect.top > 50 ? rect.top - 47 : rect.bottom + 33,
 });
-export const editorSpot = (rect: DOMRect): Spot => ({
-  left: Math.min(Math.max(8, rect.left - 10), window.innerWidth - 302),
-  top: rect.bottom + 200 < window.innerHeight ? rect.bottom + 8 : Math.max(8, rect.top - 200),
-});
-
-/** After a selection: four colors and Ghi chú, right above the M button. On a highlight without a note: the same strip, its color pressed, and delete. */
-export function SelectionToolbar({ t, spot, current, onColor, onNote, onDelete }: {
-  t: Translate; spot: Spot; current?: NoteColor; onColor: (color: NoteColor) => void; onNote: () => void; onDelete?: () => void;
-}) {
+/** After a selection: four colors and Ghi chú, right above the M button. */
+export function SelectionToolbar({ t, spot, onColor, onNote }: { t: Translate; spot: Spot; onColor: (color: NoteColor) => void; onNote: () => void }) {
   return (
     <div className="fixed z-30 flex h-9 -translate-x-full items-center gap-0.5 rounded-full border border-hair bg-surface pr-1 pl-1 text-xs font-medium text-ink shadow-float" style={spot}
       role="toolbar" aria-label={t('viewer.highlight')} data-meng-note-toolbar onMouseDown={(event) => event.preventDefault()}>
-      {NOTE_COLORS.map((color) => <Swatch key={color} color={color} label={t('viewer.highlightAs', { color: t(`viewer.color.${color}`) })} pressed={current === undefined ? undefined : current === color} onPick={onColor} />)}
+      {NOTE_COLORS.map((color) => <Swatch key={color} color={color} label={t('viewer.highlightAs', { color: t(`viewer.color.${color}`) })} onPick={onColor} />)}
       <span className="mx-1 h-4 w-px bg-hair" />
       <button type="button" onClick={onNote} data-meng-note-add
         className="inline-flex h-7 items-center gap-1 rounded-full px-2 outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring">
         <MessageSquareText className="size-3.5" />{t('viewer.addNote')}
       </button>
-      {onDelete !== undefined && (
-        <button type="button" onClick={onDelete} aria-label={t('viewer.deleteNote')} title={t('viewer.deleteNote')} data-meng-note-delete
-          className="grid size-7 place-items-center rounded-full outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring"><Trash2 className="size-3.5" /></button>
-      )}
     </div>
   );
 }
 
-/** A selection that runs over two pages: neither a highlight nor a lookup can hold it, so a line where the strip would stand says so. */
+/** A selection that runs over more than two pages: neither a highlight nor a lookup takes it, so a line where the strip would stand says so. */
 export function SelectionHint({ t, spot }: { t: Translate; spot: Spot }) {
   return (
     <div className="fixed z-30 flex h-9 -translate-x-full items-center gap-2 rounded-full border border-hair bg-surface px-3 text-xs font-medium text-ink-soft shadow-float" style={spot}
@@ -193,40 +217,130 @@ export function SelectionHint({ t, spot }: { t: Translate; spot: Spot }) {
   );
 }
 
-export function NoteEditor({ t, note, spot, focus, onChange, onDelete, onClose }: {
-  t: Translate; note: PdfNote; spot: Spot; focus: boolean;
-  onChange: (patch: Partial<Pick<PdfNote, 'color' | 'note'>>) => void; onDelete: () => void; onClose: () => void;
+/** The first lines of a note, over its bubble, while the pointer rests there. It takes no pointer, so it never stands in the way. */
+export function NotePeek({ text, place }: { text: string; place: Place }) {
+  return (
+    <div className="pointer-events-none fixed z-30 w-60 rounded-[10px] border border-hair bg-surface px-3 py-2 shadow-float" style={place as CSSProperties} role="tooltip" data-meng-note-peek="">
+      <p className="line-clamp-3 text-[13px] leading-[19px] whitespace-pre-wrap text-ink">{text}</p>
+    </div>
+  );
+}
+
+/** The note of a highlight, opened from its bubble or the toolbar. It reads first: the note, one color dot, where it is kept, the bin. A click on the text
+ *  writes in place, saved as it is typed; Xong or Cmd/Ctrl+Enter goes back to reading, Esc closes. The card never covers the highlight (`besideNote`).
+ *  `onEditing` says when writing starts and ends, so one round of writing is one step of the history. */
+export function NoteCard({ t, note, place, where, editing: startEditing, onChange, onEditing, onDelete, onClose }: {
+  t: Translate; note: PdfNote; place: Place; where: string; editing: boolean;
+  onChange: (patch: Partial<Pick<PdfNote, 'color' | 'note'>>) => void; onEditing: (editing: boolean) => void; onDelete: () => void; onClose: () => void;
 }) {
+  const [editing, setEditing] = useState(startEditing || note.note.trim() === '');
   const [text, setText] = useState(note.note);
-  const latest = useRef({ text, saved: note.note, onChange });
+  const [saved, setSaved] = useState(false);
+  const [colors, setColors] = useState(false);
+  const latest = useRef({ text, saved: note.note, onChange, onEditing, editing });
   latest.current.onChange = onChange;
+  latest.current.onEditing = onEditing;
+  latest.current.editing = editing;
   const area = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (focus) area.current?.focus(); }, [focus]);
+  const flush = () => {
+    if (latest.current.text === latest.current.saved) return;
+    latest.current.saved = latest.current.text;
+    latest.current.onChange({ note: latest.current.text });
+  };
+  useEffect(() => {
+    if (!editing) return;
+    latest.current.onEditing(true);
+    const field = area.current;
+    if (field !== null) {
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    }
+  }, [editing]);
   useEffect(() => {
     latest.current.text = text;
     if (text === latest.current.saved) return;
     const timer = setTimeout(() => {
-      latest.current.saved = text;
-      latest.current.onChange({ note: text });
+      flush();
+      setSaved(true);
     }, 400);
     return () => clearTimeout(timer);
   }, [text]);
   useEffect(() => () => {
-    if (latest.current.text !== latest.current.saved) latest.current.onChange({ note: latest.current.text });
+    flush();
+    if (latest.current.editing) latest.current.onEditing(false);
   }, []);
+  const read = () => {
+    flush();
+    setEditing(false);
+    onEditing(false);
+    if (latest.current.text.trim() === '') onClose();
+  };
+  const startWriting = () => {
+    setText(note.note);
+    latest.current.saved = note.note;
+    setSaved(false);
+    setEditing(true);
+  };
   return (
-    <div className="fixed z-30 flex w-73 flex-col gap-2 rounded-xl border border-hair bg-surface p-2.5 shadow-float" style={spot} data-meng-note-editor={note.id}>
-      <div className="flex items-center gap-0.5">
-        {NOTE_COLORS.map((color) => <Swatch key={color} color={color} label={t('viewer.highlightAs', { color: t(`viewer.color.${color}`) })} pressed={note.color === color} onPick={(picked) => onChange({ color: picked })} />)}
-        <span className="flex-1" />
-        <Button variant="ghost" size="icon-sm" aria-label={t('viewer.closeNote')} title={t('viewer.closeNote')} onClick={onClose} data-meng-note-close><X /></Button>
+    <div className="fixed z-30 w-75 rounded-xl border border-hair bg-surface shadow-float" style={place as CSSProperties} data-meng-note-editor={note.id} data-meng-note-mode={editing ? 'edit' : 'read'}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          onClose();
+        }
+      }}>
+      <Button variant="ghost" size="icon-sm" className="absolute top-1.5 right-1.5" aria-label={t('viewer.closeNote')} title={t('viewer.closeNote')} onClick={onClose} data-meng-note-close=""><X /></Button>
+      {editing ? (
+        <Textarea ref={area} value={text} placeholder={t('viewer.notePlaceholder')} onChange={(event) => { setText(event.target.value); setSaved(false); }}
+          className="mx-2 mt-2 block min-h-21 w-[calc(100%-56px)] resize-none border-hair text-sm" data-meng-note-text=""
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              read();
+            }
+          }} />
+      ) : (
+        <div role="button" tabIndex={0} aria-label={t('viewer.editNote')} title={t('viewer.editNote')} onClick={startWriting} data-meng-note-body=""
+          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); startWriting(); } }}
+          className="mx-1 mt-1 max-h-60 cursor-text overflow-auto rounded-lg py-2 pr-9 pl-3 text-sm leading-[21px] whitespace-pre-wrap text-ink outline-none [overflow-wrap:anywhere] hover:bg-well focus-visible:ring-2 focus-visible:ring-ring">
+          {note.note}
+        </div>
+      )}
+      <div className="flex items-center gap-1 px-1.5 pt-1 pb-1.5">
+        <ColorSwatch color={note.color} label={t('viewer.pickColor')} pressed={colors} onPick={() => setColors(!colors)} />
+        {colors ? (
+          <span className="flex min-w-0 flex-1 items-center" role="group" aria-label={t('viewer.pickColor')} data-meng-note-colors="">
+            {NOTE_COLORS.map((one) => (
+              <ColorSwatch key={one} color={one} label={t('viewer.highlightAs', { color: t(`viewer.color.${one}`) })} pressed={one === note.color}
+                onPick={() => {
+                  setColors(false);
+                  if (one !== note.color) onChange({ color: one });
+                }} />
+            ))}
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-xs leading-4 text-ink-muted" data-meng-note-meta="">{editing ? (saved ? t('viewer.noteSaved') : '') : where}</span>
+        )}
+        {editing && <Button variant="secondary" size="sm" onClick={read} data-meng-note-done="">{t('viewer.noteDone')}</Button>}
+        <DeleteButton label={t('viewer.deleteNote')} onClick={onDelete} />
       </div>
-      <Textarea ref={area} value={text} placeholder={t('viewer.notePlaceholder')} onChange={(event) => setText(event.target.value)} className="min-h-19 border-hair text-sm"
-        onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }} />
-      {/* Delete sits at the foot, away from the close button, and the strip above the dock offers to undo it. */}
-      <div className="flex">
-        <Button variant="ghost" size="sm" className="-ml-1 text-ink-muted hover:text-ink" onClick={onDelete} data-meng-note-delete><Trash2 data-icon="inline-start" />{t('viewer.deleteNote')}</Button>
-      </div>
+    </div>
+  );
+}
+
+/** A highlight clicked on the page: its color as one dot, Ghi chú, Tra and the bin, under its last line. */
+export function HighlightTools({ t, note, place, onColor, onNote, onLookUp, onDelete }: {
+  t: Translate; note: PdfNote; place: Place; onColor: (color: NoteColor) => void; onNote: () => void; onLookUp: () => void; onDelete: () => void;
+}) {
+  return (
+    <div className="fixed z-30 flex items-center gap-0.5 rounded-xl border border-hair bg-surface p-1 whitespace-nowrap shadow-float" style={place as CSSProperties}
+      role="toolbar" aria-label={t('viewer.highlight')} data-meng-note-toolbar="" onMouseDown={(event) => event.preventDefault()}>
+      <ColorDot t={t} color={note.color} side={'top' in place ? 'below' : 'above'} onPick={onColor} />
+      <span className="mx-0.5 h-4.5 w-px bg-hair" />
+      <ToolButton onClick={onNote} data-meng-note-add=""><MessageSquareText aria-hidden="true" />{t('viewer.addNote')}</ToolButton>
+      <ToolButton onClick={onLookUp} data-meng-note-lookup=""><span className="meng-mdot" aria-hidden="true">M</span>{t('viewer.lookUp')}</ToolButton>
+      <span className="mx-0.5 h-4.5 w-px bg-hair" />
+      <DeleteButton label={t('viewer.deleteNote')} onClick={onDelete} />
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@meng/ui/components/pop
 import { Spinner } from '@meng/ui/components/spinner';
 import { Switch } from '@meng/ui/components/switch';
 import type { Translate } from '@meng/ui/i18n';
-import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Columns2, FileText, FolderOpen, Globe, ImageOff, Info, Laptop, Link2, LockKeyhole, MessageSquare, Minus, PanelLeft, Plus, RotateCw, Save, Search, TriangleAlert, Undo2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Columns2, FileText, FolderOpen, Globe, ImageOff, Info, Laptop, Link2, LockKeyhole, MessageSquare, Minus, PanelLeft, Plus, RotateCw, Save, ScanText, Search, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import type { PdfTab } from '../../protocol.ts';
 import type { Engine, FindResult } from './engine.ts';
 import type { Recent } from './recent.ts';
@@ -73,8 +73,8 @@ export function SignedLine({ t, className }: { t: Translate; className: string }
 const ZOOM_MIN = 10;
 const ZOOM_MAX = 1000;
 /** The "118%" menu: zoom by step or by a typed percent, the three fits, rotate and the split. It opens upward from the dock. */
-function ViewMenu({ t, engine, scale, split, onSplit, onJump }: {
-  t: Translate; engine: Engine; scale: { value: string; percent: number }; split: boolean; onSplit: () => void; onJump: () => void;
+function ViewMenu({ t, engine, scale, split, onSplit, onJump, scan }: {
+  t: Translate; engine: Engine; scale: { value: string; percent: number }; split: boolean; onSplit: () => void; onJump: () => void; scan: ScanWay | null;
 }) {
   const [typed, setTyped] = useState(`${scale.percent}%`);
   useEffect(() => setTyped(`${scale.percent}%`), [scale.percent]);
@@ -108,6 +108,12 @@ function ViewMenu({ t, engine, scale, split, onSplit, onJump }: {
         <span className="inline-flex items-center gap-2.5"><Columns2 className="size-4 text-ink-muted" />{t('viewer.split')}</span>
         <Switch checked={split} onCheckedChange={onSplit} aria-label={t('viewer.split')} data-meng-split-switch="" />
       </label>
+      {scan !== null && scan.kept > 0 && (
+        <label className="flex min-h-11 items-center justify-between gap-2.5 px-2.5 text-sm font-medium" title={t('viewer.scan.unsureHint')}>
+          <span className="inline-flex items-center gap-2.5"><ScanText className="size-4 text-ink-muted" />{t('viewer.scan.unsure')}</span>
+          <Switch checked={scan.unsure} onCheckedChange={scan.onUnsure} aria-label={t('viewer.scan.unsure')} data-meng-unsure-switch="" />
+        </label>
+      )}
     </div>
   );
 }
@@ -201,7 +207,40 @@ export interface OpenWays {
 const MENU_RECENT = 5;
 
 /** The file menu, at the end of the dock: the file being read, then the other ways to open a file. */
-function FileMenu({ t, title, pages, page, ways, save, onReport }: { t: Translate; title: string; pages: number; page: number; ways: OpenWays; save: SaveWay; onReport: () => void }) {
+/** What Meng read in the pictures of the open file: how many pages this device keeps, the whole file being read, and the reader's choices about them. */
+export interface ScanWay {
+  kept: number; seen: boolean; whole: { done: number; total: number } | null; unsure: boolean;
+  onWhole: (on: boolean) => void; onForget: () => void; onUnsure: (on: boolean) => void;
+}
+/** The file menu's lines on the words read in pictures: read the whole file (or stop), and how many pages this device keeps, with a button to erase them. */
+function ScanItems({ t, scan, pages }: { t: Translate; scan: ScanWay; pages: number }) {
+  if (!scan.seen && scan.kept === 0) return null;
+  const reading = scan.whole !== null && scan.whole.done < scan.whole.total;
+  return (
+    <>
+      <MenuSep />
+      {reading ? (
+        <MenuItem icon={<Spinner />} onClick={() => scan.onWhole(false)} data-meng-scan-whole="reading"
+          end={<span className="text-xs font-medium text-ink-muted tabular-nums">{t('viewer.scan.stop')}</span>}>
+          {t('viewer.scan.wholeCount', { done: scan.whole!.done, total: scan.whole!.total })}
+        </MenuItem>
+      ) : scan.kept < pages && <MenuItem icon={<ScanText />} onClick={() => scan.onWhole(true)} data-meng-scan-whole="">{t('viewer.scan.whole')}</MenuItem>}
+      {scan.kept > 0 && (
+        <div className="flex min-h-10 items-center gap-2.5 pr-1 pl-2.5" data-meng-scan-kept={scan.kept}>
+          <span className="grid min-w-0 flex-1">
+            <span className="text-sm font-medium">{t('viewer.scan.kept')}</span>
+            <span className="text-xs font-medium text-ink-muted">{t('viewer.scan.keptPages', { pages: scan.kept })}</span>
+          </span>
+          <Button size="sm" variant="ghost" onClick={scan.onForget} data-meng-scan-forget=""><Trash2 data-icon="inline-start" />{t('viewer.scan.forget')}</Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function FileMenu({ t, title, pages, page, ways, save, scan, onReport }: {
+  t: Translate; title: string; pages: number; page: number; ways: OpenWays; save: SaveWay; scan: ScanWay | null; onReport: () => void;
+}) {
   const [pasting, setPasting] = useState(false);
   return (
     <div className="grid">
@@ -210,6 +249,7 @@ function FileMenu({ t, title, pages, page, ways, save, onReport }: { t: Translat
         <span className="text-xs font-medium text-ink-muted">{t('viewer.fileNow', { pages, page })}</span>
       </div>
       <SaveItem t={t} save={save} />
+      {scan !== null && <ScanItems t={t} scan={scan} pages={pages} />}
       {ways.recent !== null && ways.recent.length > 0 && (
         <><MenuSep /><RecentList t={t} recent={ways.recent.slice(0, MENU_RECENT)} now={ways.now} onOpen={ways.reopen} onForget={ways.forget} variant="menu" /></>
       )}
@@ -267,10 +307,11 @@ function FindField({ t, engine, result, focusKey, onClose, onJump }: { t: Transl
 
 export type Menu = 'view' | 'file' | null;
 /** The dock: a small floating bar at the bottom centre of the reading area. Collapsed, it shrinks in place to the page number. */
-export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, split, finding, findFocus, found, menu, title, ways, save,
+export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, split, finding, findFocus, found, menu, title, ways, save, scan,
   onSidebar, onPage, onFind, onCloseFind, onMenu, onSplit, onReveal, onJump, onHover, onReport }: {
   t: Translate; open: boolean; engine: Engine; pages: number; page: number; chapter: string | null; scale: { value: string; percent: number };
   sidebar: boolean; split: boolean; finding: boolean; findFocus: number; found: FindResult | null; menu: Menu; title: string; ways: OpenWays; save: SaveWay;
+  scan: ScanWay | null;
   onSidebar: () => void; onPage: (page: number) => void; onFind: () => void; onCloseFind: () => void; onMenu: (menu: Menu) => void; onSplit: () => void;
   onReveal: () => void; onJump: () => void; onHover: (over: boolean) => void; onReport: () => void;
 }) {
@@ -306,7 +347,7 @@ export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, sp
                 <span>{scale.percent}%</span><ChevronUp className="size-3.5" />
               </PopoverTrigger>
               <PopoverContent side="top" align="end" sideOffset={14} className="w-75 gap-0 rounded-xl p-2">
-                <ViewMenu t={t} engine={engine} scale={scale} split={split} onSplit={onSplit} onJump={onJump} />
+                <ViewMenu t={t} engine={engine} scale={scale} split={split} onSplit={onSplit} onJump={onJump} scan={scan} />
               </PopoverContent>
             </Popover>
             <Popover open={menu === 'file'} onOpenChange={(next) => onMenu(next ? 'file' : null)}>
@@ -317,7 +358,7 @@ export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, sp
                 {save.state === 'unsaved' && <span className="absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-surface" style={{ background: UNSAVED }} aria-hidden="true" />}
               </PopoverTrigger>
               <PopoverContent side="top" align="end" sideOffset={14} className="w-86 gap-0 rounded-xl p-2">
-                <FileMenu t={t} title={title} pages={pages} page={page} ways={ways} save={save} onReport={onReport} />
+                <FileMenu t={t} title={title} pages={pages} page={page} ways={ways} save={save} scan={scan} onReport={onReport} />
               </PopoverContent>
             </Popover>
           </>
@@ -335,8 +376,10 @@ export type Notice =
   | { kind: 'done'; text: string }
   /** Something the reader should know, with no failure: a page that is a picture (`picture`), or why a key press did nothing (`info`). */
   | { kind: 'info'; icon: 'info' | 'picture'; text: string; hint: string | null; onClose: (() => void) | null }
-  /** A highlight just deleted, which the reader can bring back. */
-  | { kind: 'undo'; text: string; onUndo: () => void; onClose: () => void }
+  /** Meng reading the words in a page's pictures, or what came of it: `busy` while it reads, `share` and `count` while it reads the whole file. */
+  | { kind: 'scan'; text: string; hint: string | null; busy: boolean; share: number | null; count: string | null; action: { label: string; run: () => void } | null; onClose: (() => void) | null }
+  /** A highlight just deleted: the line says how to bring it back (`keys`) and goes by itself, unless the pointer rests on it (`onHold`). */
+  | { kind: 'undo'; text: string; keys: string; onUndo: () => void; onHold: (hold: boolean) => void }
   | { kind: 'error'; text: string; hint: string | null; onRetry: (() => void) | null; actions: Array<{ label: string; run: () => void }>; onClose: () => void };
 /** One small card floating just above the dock, or above the page number when the dock is collapsed. Only while there is something to say. */
 export function StatusPill({ t, notice, low, step, inline = false }: { t: Translate; notice: Notice; low: boolean; step?: string; inline?: boolean }) {
@@ -373,12 +416,32 @@ export function StatusPill({ t, notice, low, step, inline = false }: { t: Transl
       </div>
     );
   }
+  if (notice.kind === 'scan') {
+    return (
+      <div className={`${base} bg-surface ${notice.hint === null ? '' : 'items-start rounded-xl py-2.5'} ${notice.onClose === null && notice.action === null ? '' : 'pr-2'}`}
+        role="status" data-meng-scan-pill={notice.busy ? 'busy' : 'done'}>
+        {notice.busy ? <span className={`meng-dots ${notice.hint === null ? '' : 'mt-1.5'}`} aria-hidden="true"><i /><i /><i /></span>
+          : <ScanText className={`size-4 shrink-0 text-ink-soft ${notice.hint === null ? '' : 'mt-px'}`} />}
+        {notice.hint === null ? <b className="font-medium">{notice.text}</b> : (
+          <span className="grid max-w-[min(440px,56vw)] gap-0.5 whitespace-normal">
+            <b className="font-medium">{notice.text}</b>
+            <span className="text-ink-soft">{notice.hint}</span>
+          </span>
+        )}
+        {notice.share !== null && <span className="h-1.5 w-27.5 shrink-0 self-center overflow-hidden rounded-full bg-hair"><span className="block h-full rounded-full bg-ink-soft transition-[width]" style={{ width: `${notice.share * 100}%` }} /></span>}
+        {notice.count !== null && <b className="self-center font-medium tabular-nums">{notice.count}</b>}
+        {notice.action !== null && <Button size="sm" variant="secondary" className={notice.hint === null ? '' : 'self-center'} onClick={notice.action.run} data-meng-scan-action="">{notice.action.label}</Button>}
+        {notice.onClose !== null && <Button size="icon-sm" variant="ghost" className={notice.hint === null ? '' : 'self-center'} aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose} data-meng-scan-close=""><X /></Button>}
+      </div>
+    );
+  }
   if (notice.kind === 'undo') {
     return (
-      <div className={`${base} bg-surface pr-2`} role="status" data-meng-undo>
+      <div className={`${base} bg-surface pr-1.5`} role="status" data-meng-undo onPointerEnter={() => notice.onHold(true)} onPointerLeave={() => notice.onHold(false)}>
         <b className="font-medium">{notice.text}</b>
-        <Button size="sm" variant="secondary" onClick={notice.onUndo} data-meng-undo-button=""><Undo2 data-icon="inline-start" />{t('viewer.undo')}</Button>
-        <Button size="icon-sm" variant="ghost" aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose}><X /></Button>
+        <Button size="sm" variant="ghost" onClick={notice.onUndo} data-meng-undo-button="">
+          <Undo2 data-icon="inline-start" />{t('viewer.undo')}<kbd className="font-sans text-xs font-medium text-ink-muted">{notice.keys}</kbd>
+        </Button>
       </div>
     );
   }

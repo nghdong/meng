@@ -1,5 +1,5 @@
 /* The PDF viewer's own rules, for what utility classes cannot say: pdf.js's pages and text layer, the dock that collapses in place,
-   the note marks in the page margin. Plain CSS outside any layer, so it wins over pdf_viewer.css. */
+   the note bubbles and the buttons of the note card. Plain CSS outside any layer, so it wins over pdf_viewer.css. */
 :root { color-scheme: light; }
 html, body, #root { height: 100%; }
 body { margin: 0; }
@@ -26,13 +26,68 @@ body { margin: 0; }
 /* A highlight: a band per line under the text layer, multiplied with the page, so its text stays black and the gaps of a justified line are filled. */
 .meng-note-fill { position: absolute; pointer-events: none; mix-blend-mode: multiply; border-radius: 2px; }
 
-/* A highlight with a note: a small mark in the right margin, level with the line, in the highlight's color. */
-.meng-note-mark {
-  position: absolute; z-index: 10; right: max(6px, 2.5%); display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
-  translate: 0 -50%; border: 1px solid rgba(31, 11, 5, 0.3); border-radius: 6px; color: var(--ink); cursor: pointer;
+/* A highlight being looked at (its card, toolbar or preview is open) gets a thin ring; one an undo brought back flashes once. */
+.meng-note-fill.is-ring { outline: 1.5px solid var(--ink-soft); outline-offset: 1px; }
+.meng-note-fill.is-flash { animation: meng-note-flash 0.9s var(--ease-out) 1; }
+@keyframes meng-note-flash { 0%, 100% { outline: 1.5px solid transparent; outline-offset: 1px; } 25% { outline: 2px solid var(--ink); outline-offset: 2px; } }
+
+/* A highlight with a note: a small speech bubble in its color just above the end of its last line, as in Preview. It may cover a little of the line above. */
+.meng-note-bubble {
+  position: absolute; z-index: 10; display: grid; place-items: center; width: 21px; height: 15px; padding: 0;
+  border: 1px solid rgba(31, 11, 5, 0.24); border-radius: 6px; color: #4b413c; cursor: pointer;
 }
-.meng-note-mark:hover { border-color: var(--ink-soft); }
-.meng-note-mark:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.meng-note-bubble::after {
+  content: ""; position: absolute; left: 4px; bottom: -4px; width: 6px; height: 6px; background: inherit;
+  border-right: 1px solid rgba(31, 11, 5, 0.24); border-bottom: 1px solid rgba(31, 11, 5, 0.24); transform: rotate(45deg);
+}
+.meng-note-bubble svg { position: relative; z-index: 1; }
+.meng-note-bubble:hover { border-color: rgba(31, 11, 5, 0.5); }
+.meng-note-bubble:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* The buttons of the note card and the highlight toolbar (pdf/note-buttons.tsx), kept here to follow Meng's button system. No hover or focus changes the size
+   of a box its neighbours stand on. The bin keeps a 28 px slot; pointed at or focused it widens to the left over its neighbours, on soft red. */
+.meng-trash-slot { position: relative; flex: none; width: 28px; height: 28px; }
+.meng-trash {
+  position: absolute; top: 0; right: 0; z-index: 1; display: inline-flex; align-items: center; gap: 0; width: 28px; height: 28px;
+  padding: 0 7px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-muted); font: 550 12.5px/1 var(--font-sans); white-space: nowrap;
+  overflow: hidden; cursor: pointer; flex-direction: row-reverse;
+  transition: width 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), gap 0.18s, background-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.meng-trash svg { width: 14px; height: 14px; flex: none; }
+.meng-trash b { font-weight: 550; opacity: 0; transition: opacity 0.12s; }
+.meng-trash:hover, .meng-trash:focus-visible { width: 122px; gap: 6px; background: #fdecea; color: var(--red-press); box-shadow: inset 0 0 0 1px #f2c6bf; }
+.meng-trash:hover b, .meng-trash:focus-visible b { opacity: 1; }
+.meng-trash:active { background: #f9d6d0; }
+.meng-trash:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.meng-tb {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--ink);
+  font: 550 12.5px/1 var(--font-sans); cursor: pointer;
+}
+.meng-tb:hover { background: var(--sunk); }
+.meng-tb svg { width: 14px; height: 14px; }
+.meng-tb:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.meng-mdot { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--red); color: #fff; font: 800 9px/1 var(--font-sans); }
+.meng-dot { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.meng-dot span { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(31, 11, 5, 0.35); transition: transform 0.12s; }
+.meng-dot:hover span { transform: scale(1.12); }
+.meng-dot.is-on span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink-soft); }
+.meng-dot:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* The four colors of the toolbar open on a layer of their own, away from the highlight, so the toolbar keeps its size. */
+.meng-swatches-anchor { position: relative; display: inline-grid; }
+.meng-swatches {
+  position: absolute; left: -5px; z-index: 2; display: flex; padding: 4px; border: 1px solid var(--hair); border-radius: 12px; background: var(--surface);
+  box-shadow: var(--float);
+}
+.meng-swatches.is-below { top: calc(100% + 9px); }
+.meng-swatches.is-above { bottom: calc(100% + 9px); }
+
+/* After an undo or a redo: a small dark line that says what came back, and goes by itself. */
+.meng-quiet {
+  position: absolute; left: 50%; bottom: 76px; z-index: 14; translate: -50% 0; padding: 7px 14px; border-radius: 999px; background: rgba(31, 11, 5, 0.86);
+  color: #fff; font: 500 13px/18px var(--font-sans); white-space: nowrap; pointer-events: none; animation: meng-quiet 1.8s var(--ease-out) 1 forwards;
+}
+.meng-quiet.is-low { translate: -50% 14px; }
+@keyframes meng-quiet { 0% { opacity: 0; } 10%, 75% { opacity: 1; } 100% { opacity: 0; } }
 
 /* The dock floats at the bottom centre of the reading area. Collapsed, the bar fades and shrinks a little where it is,
    and the page number pill takes its place. Keyboard focus inside brings the bar back. */
@@ -61,5 +116,33 @@ body { margin: 0; }
 .meng-divider:hover::after { background: var(--ink-muted); }
 
 @media (prefers-reduced-motion: reduce) {
-  .meng-dock, .meng-dockmini, .meng-status { transition: none; }
+  .meng-dock, .meng-dockmini, .meng-status, .meng-trash, .meng-trash b { transition: none; }
+  .meng-note-fill.is-flash { animation: none; }
+}
+
+/* Words Meng read in a page's pictures (`layScan`). "Hiện chữ mờ" puts a dotted amber line under the ones it is not sure of. */
+[data-meng-unsure-shown] .textLayer [data-meng-unsure] {
+  text-decoration: underline dotted #d08a00;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+/* While Meng reads a page, a soft light sweeps down over where it reads (`--meng-scan-box`: top right bottom left, in shares of the page). */
+.page[data-meng-scanning]::after {
+  content: '';
+  position: absolute;
+  inset: var(--meng-scan-box, 0);
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 0%, color-mix(in oklab, var(--yellow) 26%, transparent) 46%, color-mix(in oklab, var(--yellow) 40%, transparent) 50%, transparent 54%) 0 0 / 100% 220% no-repeat;
+  animation: meng-scan-sweep 1.8s ease-in-out infinite;
+}
+@keyframes meng-scan-sweep {
+  from { background-position: 0 100%; }
+  to { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page[data-meng-scanning]::after {
+    animation: none;
+    background: color-mix(in oklab, var(--yellow) 12%, transparent);
+  }
 }
