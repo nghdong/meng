@@ -18,6 +18,8 @@ export const MENG_COLORS = {
   redDeep: '#c62a1a',
   redPress: '#a3200f',
   redSoft: '#fbe0d6',
+  /** A soft red button under the pointer: one step deeper than `redSoft`, with `redPress` on it. */
+  redSoftHover: '#f7d0c3',
   onRed: '#ffffff',
   yellow: '#ffd23f',
   amber: '#f0a820',
@@ -60,6 +62,7 @@ export const MENG_NIGHT: Record<keyof typeof MENG_COLORS, string> = {
   /** By night the red of an error or of what deletes, as text. The pressed fill of the red button stays the day's `redPress`. */
   redPress: '#fa8978',
   redSoft: '#461d17',
+  redSoftHover: '#57241c',
   onRed: '#ffffff',
   yellow: '#ffd23f',
   amber: '#f0a820',

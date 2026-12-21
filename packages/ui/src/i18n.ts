@@ -712,7 +712,7 @@ const vi = {
   'viewer.fileAccess': 'Meng chưa được phép đọc file trên máy. Bấm "Mở cài đặt của Meng" và bật "{switch}". Chrome sẽ khởi động lại Meng và đóng tab này; sau đó mở lại file từ tab của nó hoặc từ mục Gần đây.',
   'viewer.recentPage': 'trang {page}/{total}',
   'viewer.recentPageShort': 'tr. {page}/{total}',
-  'viewer.recentRemove': 'Xoá {name} khỏi Gần đây',
+  'viewer.recentRemove': 'Gỡ {name} khỏi Gần đây',
   'viewer.recentOpen': 'Mở lại {name}, {source}, mở {ago}',
   'viewer.recentHint': 'Danh sách này chỉ lưu trên máy này.',
   'viewer.openingLink': 'Đang mở lại link…',

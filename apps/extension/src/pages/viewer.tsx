@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { IconProvider } from '@meng/ui/components/icon-provider';
 import type { ClientLookupEvent, PageMarks } from '@meng/client';
 import { Button } from '@meng/ui/components/button';
+import { IconButton } from '@meng/ui/components/icon-button';
 import type { Translate } from '@meng/ui/i18n';
 import { errorText } from '@meng/ui/i18n';
 import { X } from 'lucide-react';
@@ -238,8 +239,8 @@ const SCANNED_MS = 6_000;
 const DELETED_MS = 4_000;
 /** The sizes the note card, the highlight toolbar and the preview are placed for (`besideNote`, `peekPlace`), and how far past the highlight's end they reach. */
 const CARD = { width: 300, height: 170, reach: 100 };
-const TOOLS = { width: 290, height: 40, reach: 110 };
-const PEEK = { width: 240, height: 70 };
+const TOOLS = { width: 236, height: 38, reach: 'start' as const };
+const PEEK = { width: 240, height: 70, rest: 300 };
 const undoKeys = (): string => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z');
 /** What the reader asked of a picture Meng had not read yet (a double click picks the word, Alt+M looks it up), done once its page is read. */
 type ScanWait = { pageIndex: number; x: number; y: number; then: 'pick' | 'lookup' | null };
@@ -449,16 +450,29 @@ function Viewer() {
     setGlance(null);
     setPicked({ id, place: besideNote(lines.first, lines.last, TOOLS, view(), TOOLS.reach) });
   }, []);
+  /** The preview waits until the pointer rests on a bubble (`PEEK.rest`), so a pointer crossing a page full of notes makes nothing flicker. Focus shows it at once. */
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bubbleHooks = useRef({
-    open: (id: string) => openCard(id, false),
-    hover: (id: string, bubble: HTMLElement | null) => {
+    open: (id: string) => {
+      if (peekTimer.current !== null) clearTimeout(peekTimer.current);
+      openCard(id, false);
+    },
+    hover: (id: string, bubble: HTMLElement | null, by: 'pointer' | 'focus') => {
+      if (peekTimer.current !== null) clearTimeout(peekTimer.current);
+      peekTimer.current = null;
       if (bubble === null) return setGlance((now) => (now?.id === id ? null : now));
-      const note = live.current.notes.find((one) => one.id === id);
-      const lines = linesOf(id);
-      if (note === undefined || lines === null || busy.current) return;
-      setGlance({ id, place: peekPlace(bubble.getBoundingClientRect(), lines.first, lines.last, PEEK, view()) });
+      const show = () => {
+        peekTimer.current = null;
+        const note = live.current.notes.find((one) => one.id === id);
+        const lines = linesOf(id);
+        if (note === undefined || lines === null || busy.current || !bubble.isConnected) return;
+        setGlance({ id, place: peekPlace(bubble.getBoundingClientRect(), lines.first, lines.last, PEEK, view()) });
+      };
+      if (by === 'focus') show();
+      else peekTimer.current = setTimeout(show, PEEK.rest);
     },
   });
+  useEffect(() => () => { if (peekTimer.current !== null) clearTimeout(peekTimer.current); }, []);
   const noteLabel = useRef('');
   noteLabel.current = t('viewer.openNote');
   const keeper = useRef<ReturnType<typeof noteKeeper> | null>(null);
@@ -1631,7 +1645,7 @@ function Viewer() {
         </button>
         <span className="flex-1" />
         {pane === 1 && (
-          <Button variant="ghost" size="icon-sm" aria-label={t('viewer.closePane')} title={t('viewer.closePane')} onClick={() => { jump(); setSplit(false); }} data-meng-close-pane><X /></Button>
+          <IconButton size="icon-sm" label={t('viewer.closePane')} onClick={() => { jump(); setSplit(false); }} data-meng-close-pane=""><X /></IconButton>
         )}
       </div>
     );

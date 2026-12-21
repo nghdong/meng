@@ -68,7 +68,7 @@ const PAIRS: ReadonlyArray<readonly [keyof typeof MENG_COLORS, keyof typeof MENG
   ['ink', 'paper', 7], ['ink', 'surface', 7], ['ink', 'well', 7], ['ink', 'sunk', 7], ['ink', 'sunkHover', 7], ['ink', 'cream', 7], ['ink', 'note', 7], ['ink', 'redSoft', 7],
   ['inkSoft', 'paper', 4.5], ['inkSoft', 'surface', 4.5], ['inkSoft', 'well', 4.5], ['inkSoft', 'sunk', 4.5], ['inkSoft', 'cream', 4.5],
   ['inkMuted', 'paper', 4.5], ['inkMuted', 'surface', 4.5], ['inkMuted', 'well', 4.5],
-  ['onRed', 'redDeep', 4.5], ['redInk', 'paper', 4.5], ['redInk', 'surface', 4.5], ['redPress', 'surface', 4.5], ['redPress', 'paper', 4.5], ['redPress', 'redSoft', 4.5],
+  ['onRed', 'redDeep', 4.5], ['redInk', 'paper', 4.5], ['redInk', 'surface', 4.5], ['redPress', 'surface', 4.5], ['redPress', 'paper', 4.5], ['redPress', 'redSoft', 4.5], ['redPress', 'redSoftHover', 4.5],
   ['onYellow', 'yellow', 7], ['yellow', 'onYellow', 7], ['jade', 'jadeSoft', 4.5], ['jade', 'surface', 4.5], ['bronze', 'surface', 4.5], ['bronze', 'cream', 4.5], ['onNight', 'night', 7],
   ['fieldLine', 'surface', 3], ['fieldLine', 'paper', 3], ['redDeep', 'paper', 3], ['redDeep', 'surface', 3], ['red', 'paper', 3], ['red', 'surface', 3],
 ];

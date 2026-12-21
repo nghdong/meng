@@ -1,38 +1,38 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Translate } from '@meng/ui/i18n';
+import { Button } from '@meng/ui/components/button';
+import { IconButton } from '@meng/ui/components/icon-button';
 import { Trash2 } from 'lucide-react';
 import type { NoteColor } from './notes.ts';
 import { NOTE_COLORS, SWATCHES } from './notes.ts';
 
-/** The buttons of the note card and the highlight toolbar, kept apart so a change of Meng's button system restyles them here and in `viewer.css`
- *  (`.meng-trash`, `.meng-tb`, `.meng-dot`). No hover or focus changes the size of a box the others stand on: the delete button grows over its
- *  neighbours from a slot of its own fixed size, and the color row opens on a layer of its own. */
+/** The buttons of the note card and the highlight toolbar, after Meng's button system (canvas "Hệ nút bấm của Meng", board 6). Nothing here changes
+ *  size or place on hover or focus: what a button does is said by Meng's tooltip, and the color row opens on a layer of its own. None takes the
+ *  focus from the text a click works on (`keep`). */
+const keep = (event: { preventDefault(): void }): void => event.preventDefault();
 
-/** A gray bin at rest. Pointed at or focused, it widens to the left over what stands beside it, to "Xoá highlight" on soft red. It asks nothing:
- *  every delete can be undone. */
+/** The quiet bin: 28 px, grey at rest, soft red under the pointer, its name in the tooltip. It asks nothing: a deleted highlight comes back with Hoàn tác. */
 export function DeleteButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <span className="meng-trash-slot">
-      <button type="button" className="meng-trash" aria-label={label} title={label} onClick={onClick} onMouseDown={(event) => event.preventDefault()} data-meng-note-delete="">
-        <Trash2 aria-hidden="true" /><b>{label}</b>
-      </button>
-    </span>
+    <IconButton label={label} variant="destructive-quiet" size="icon-sm" onClick={onClick} onMouseDown={keep} data-meng-note-delete="">
+      <Trash2 aria-hidden="true" />
+    </IconButton>
   );
 }
 
 /** A text button of the toolbar: an icon and a word. */
 export function ToolButton({ onClick, children, ...rest }: { onClick: () => void; children: ReactNode; [hook: `data-${string}`]: string }) {
-  return <button type="button" className="meng-tb" onClick={onClick} onMouseDown={(event) => event.preventDefault()} {...rest}>{children}</button>;
+  return <Button variant="ghost" size="sm" onClick={onClick} onMouseDown={keep} {...rest}>{children}</Button>;
 }
 
-/** One color: a 16 px dot in a 28 px button, so it is easy to hit. */
+/** One color: a 16 px dot in a 28 px button, so it is easy to hit, named by Meng's tooltip. Under the pointer the button's ground darkens; the dot keeps its size. */
 export function ColorSwatch({ color, label, pressed, onPick }: { color: NoteColor; label: string; pressed?: boolean; onPick: () => void }) {
   return (
-    <button type="button" className={`meng-dot ${pressed === true ? 'is-on' : ''}`} aria-label={label} title={label} aria-pressed={pressed}
-      onMouseDown={(event) => event.preventDefault()} onClick={onPick} data-meng-note-color={color}>
-      <span style={{ background: SWATCHES[color] }} />
-    </button>
+    <IconButton label={label} size="icon-sm" aria-pressed={pressed} onMouseDown={keep} onClick={onPick} data-meng-note-color={color}>
+      <span className={`size-4 rounded-full border border-ink/35 ${pressed === true ? 'shadow-[0_0_0_2px_var(--surface),0_0_0_3.5px_var(--ink-soft)]' : ''}`}
+        style={{ background: SWATCHES[color] }} />
+    </IconButton>
   );
 }
 
@@ -41,7 +41,7 @@ export function ColorDot({ t, color, side, onPick }: { t: Translate; color: Note
   const [open, setOpen] = useState(false);
   return (
     <span className="meng-swatches-anchor">
-      <ColorSwatch color={color} label={t('viewer.pickColor')} onPick={() => setOpen(!open)} />
+      <ColorSwatch color={color} label={t('viewer.pickColor')} pressed={open} onPick={() => setOpen(!open)} />
       {open && (
         <span className={`meng-swatches ${side === 'above' ? 'is-above' : 'is-below'}`} role="group" aria-label={t('viewer.pickColor')} data-meng-note-colors="">
           {NOTE_COLORS.map((one) => (
