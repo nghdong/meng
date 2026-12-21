@@ -12,6 +12,7 @@ import type { AdminView } from '../route.ts';
 import { hrefOf } from '../route.ts';
 import { AdminReports } from './admin-reports.tsx';
 import { SEGMENT } from '@meng/ui/lib/segment';
+import { EmailsShown, EmailsToggle, useEmail } from './admin-emails.tsx';
 
 const RANGES: Array<{ range: AdminRange; label: MessageKey }> = [
   { range: 'day', label: 'admin.range.day' }, { range: 'week', label: 'admin.range.week' }, { range: 'month', label: 'admin.range.month' },
@@ -24,23 +25,29 @@ const GUESTS = 'bg-[#d9a21b]';
 /** Two tabs: the numbers of the instance, and the reports people sent from the extension. */
 export function AdminScreen({ view }: { view: AdminView }) {
   const t = useT();
+  const [emails, setEmails] = useState(false);
   return (
     <section data-meng-screen="admin" data-meng-admin-tab={view.tab} className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
         <h1 className="text-xl font-semibold">{t('admin.title')}</h1>
-        <nav className="flex gap-1" aria-label={t('admin.tabsLabel')}>
-          {TABS.map(({ tab, label, icon: Icon }) => (
-            <a
-              key={tab} href={hrefOf(tab === 'numbers' ? { screen: 'admin', tab } : { screen: 'admin', tab, report: null })}
-              aria-current={view.tab === tab ? 'page' : undefined} data-meng-admin-nav={tab}
-              className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors pointer-coarse:h-11 hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink"
-            >
-              <Icon className="size-4" aria-hidden />{t(label)}
-            </a>
-          ))}
-        </nav>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <nav className="flex gap-1" aria-label={t('admin.tabsLabel')}>
+            {TABS.map(({ tab, label, icon: Icon }) => (
+              <a
+                key={tab} href={hrefOf(tab === 'numbers' ? { screen: 'admin', tab } : { screen: 'admin', tab, report: null })}
+                aria-current={view.tab === tab ? 'page' : undefined} data-meng-admin-nav={tab}
+                className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors pointer-coarse:h-11 hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink"
+              >
+                <Icon className="size-4" aria-hidden />{t(label)}
+              </a>
+            ))}
+          </nav>
+          <EmailsToggle shown={emails} onChange={setEmails} />
+        </div>
       </div>
-      {view.tab === 'numbers' ? <Numbers /> : <AdminReports open={view.report} />}
+      <EmailsShown value={emails}>
+        {view.tab === 'numbers' ? <Numbers /> : <AdminReports open={view.report} />}
+      </EmailsShown>
     </section>
   );
 }
@@ -319,11 +326,12 @@ function People({ list, overview }: { list: ReturnType<typeof usePaged<AdminUser
 function PersonRow({ person, overview, top }: { person: AdminUser; overview: AdminOverview | null; top: number }) {
   const t = useT();
   const n = useNumber();
+  const email = useEmail();
   const limit = overview?.personalPerDay ?? null;
   return (
     <tr className="border-b border-hair-soft align-middle last:border-0 hover:bg-paper/60" data-meng-person={person.user}>
       <td className="sticky left-0 z-[1] max-w-36 bg-surface px-4 py-2.5 sm:max-w-64">
-        <div className="truncate font-medium" title={person.email ?? undefined}>{person.email ?? t('admin.user.noEmail')}</div>
+        <div className="truncate font-medium" title={person.email === null ? undefined : email(person.email)}>{person.email === null ? t('admin.user.noEmail') : email(person.email)}</div>
         <div className="text-xs text-ink-muted">{t('admin.user.joined', { when: ago(t, person.joinedAt, overview?.now) })}</div>
       </td>
       <td className="px-2 py-2.5 whitespace-nowrap">
