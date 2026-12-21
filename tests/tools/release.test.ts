@@ -117,6 +117,10 @@ test('a rejection or a cancelled submission settles the line, and a submission w
   const next: StoreRelease[] = [...settled, { tag: 'ext-v0.5.1', line: DRAFT }];
   assert.deepEqual(storeEdits({ publishedItemRevisionStatus: live('0.5.1', 100) }, next, LATER).map((edit) => edit.tag), ['ext-v0.4.0', 'ext-v0.5.1'],
     'the rejected 0.5.0 keeps its line when 0.5.1 replaces 0.4.0');
+  assert.deepEqual(storeEdits({ publishedItemRevisionStatus: live('0.4.0', 100), submittedItemRevisionStatus: { state: 'PUBLISHED' } }, releases, LATER), [],
+    'a submitted revision that reads published, with no version, does not make the newest draft live or latest');
+  assert.deepEqual(storeEdits({ submittedItemRevisionStatus: { state: 'PUBLISHED', distributionChannels: [{ crxVersion: '0.5.0' }] } }, releases, LATER), [],
+    'only the published revision says what is live');
   assert.equal(storeEdits({ submittedItemRevisionStatus: { state: 'STAGED', distributionChannels: [{ crxVersion: '0.5.0' }] } }, releases, LATER)[0]?.line,
     'Chrome Web Store: approved and staged since 2026-12-21 08:30 UTC: publish it in the dashboard.');
 });

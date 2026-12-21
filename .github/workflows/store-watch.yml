@@ -48,6 +48,8 @@ jobs:
           service_account: ${{ vars.GCP_CWS_SA }}
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/chromewebstore.readonly
+          # The token is all this job needs; no credentials file is left in the checkout.
+          create_credentials_file: false
       - name: Ask the Chrome Web Store
         env:
           CWS_TOKEN: ${{ steps.auth.outputs.access_token }}

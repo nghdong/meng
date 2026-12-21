@@ -130,6 +130,7 @@ const STAMPED = /^Chrome Web Store: (.*?) (\d{4}-\d\d-\d\d \d\d:\d\d UTC)/;
 const LIVE = 'live since';
 const IN_REVIEW = 'in review since';
 /** A line that says how a version's story ended. A later state of the store does not rewrite it. */
+const LIVE_STATES = new Set(['PUBLISHED', 'PUBLISHED_TO_TESTERS']);
 const SETTLED = /^(?:rejected on|submission cancelled on|replaced by \S+ on)$/;
 
 export const storeStamp = (at: Date): string => `${at.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
@@ -137,7 +138,7 @@ export const storeStamp = (at: Date): string => `${at.toISOString().slice(0, 16)
 interface Wording { phrase: string; tail: string }
 
 function wordingOf(state: string, percentage: number | undefined, takenDown: boolean): Wording {
-  if (takenDown && (state === 'PUBLISHED' || state === 'PUBLISHED_TO_TESTERS')) {
+  if (takenDown && LIVE_STATES.has(state)) {
     return { phrase: 'taken down for a policy violation on', tail: ': read the dashboard.' };
   }
   switch (state) {
@@ -155,7 +156,8 @@ const versionOf = (tag: string): Triple | null => (tag.startsWith(EXT_PREFIX) ? 
 
 /** The new first line of each release whose store state changed, given the store's answer at `now`.
  *  A line keeps its time while its state stays the same, so the same answer twice changes nothing.
- *  A submitted revision that names no version is the newest release that is not live: the store takes uploads only from releases. */
+ *  A submitted revision that names no version is the newest release that is not live: the store takes uploads only from releases.
+ *  Only the published revision can make a release live, so a draft is never marked live or latest. */
 export function storeEdits(status: StoreStatus, releases: readonly StoreRelease[], now: Date): StoreEdit[] {
   const known = releases.flatMap((release) => {
     const version = versionOf(release.tag);
@@ -166,8 +168,9 @@ export function storeEdits(status: StoreStatus, releases: readonly StoreRelease[
   const wanted = new Map<string, Wording>();
   const takenDown = status.takenDown === true;
 
+  // Only the published revision says what is live: a submitted revision that reads published is not trusted for it.
   const submitted = status.submittedItemRevisionStatus;
-  if (submitted?.state !== undefined) {
+  if (submitted?.state !== undefined && !LIVE_STATES.has(submitted.state)) {
     const named = (submitted.distributionChannels ?? []).flatMap((channel) => (channel.crxVersion === undefined ? [] : [{ version: channel.crxVersion, percentage: channel.deployPercentage }]));
     const live = new Set((status.publishedItemRevisionStatus?.distributionChannels ?? []).map((channel) => channel.crxVersion));
     const channels = named.length > 0 ? named : live.has(show(newest.version)) ? [] : [{ version: show(newest.version), percentage: undefined }];
