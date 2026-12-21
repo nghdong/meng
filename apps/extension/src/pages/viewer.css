@@ -40,38 +40,14 @@ body { margin: 0; }
   content: ""; position: absolute; left: 4px; bottom: -4px; width: 6px; height: 6px; background: inherit;
   border-right: 1px solid rgba(31, 11, 5, 0.24); border-bottom: 1px solid rgba(31, 11, 5, 0.24); transform: rotate(45deg);
 }
+/* The drawing stays 21 by 15 so it covers little of the line above; the button it stands for is at least 24 by 24, the least WCAG asks for a target. */
+.meng-note-bubble::before { content: ""; position: absolute; inset: -6px -3px; }
 .meng-note-bubble svg { position: relative; z-index: 1; }
 .meng-note-bubble:hover { border-color: rgba(31, 11, 5, 0.5); }
 .meng-note-bubble:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-/* The buttons of the note card and the highlight toolbar (pdf/note-buttons.tsx), kept here to follow Meng's button system. No hover or focus changes the size
-   of a box its neighbours stand on. The bin keeps a 28 px slot; pointed at or focused it widens to the left over its neighbours, on soft red. */
-.meng-trash-slot { position: relative; flex: none; width: 28px; height: 28px; }
-.meng-trash {
-  position: absolute; top: 0; right: 0; z-index: 1; display: inline-flex; align-items: center; gap: 0; width: 28px; height: 28px;
-  padding: 0 7px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-muted); font: 550 12.5px/1 var(--font-sans); white-space: nowrap;
-  overflow: hidden; cursor: pointer; flex-direction: row-reverse;
-  transition: width 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), gap 0.18s, background-color 0.15s, color 0.15s, box-shadow 0.15s;
-}
-.meng-trash svg { width: 14px; height: 14px; flex: none; }
-.meng-trash b { font-weight: 550; opacity: 0; transition: opacity 0.12s; }
-.meng-trash:hover, .meng-trash:focus-visible { width: 122px; gap: 6px; background: #fdecea; color: var(--red-press); box-shadow: inset 0 0 0 1px #f2c6bf; }
-.meng-trash:hover b, .meng-trash:focus-visible b { opacity: 1; }
-.meng-trash:active { background: #f9d6d0; }
-.meng-trash:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.meng-tb {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--ink);
-  font: 550 12.5px/1 var(--font-sans); cursor: pointer;
-}
-.meng-tb:hover { background: var(--sunk); }
-.meng-tb svg { width: 14px; height: 14px; }
-.meng-tb:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* The buttons of the note card and the highlight toolbar are the kit's (pdf/note-buttons.tsx). The M of "Tra" is a small red disc. */
 .meng-mdot { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--red); color: #fff; font: 800 9px/1 var(--font-sans); }
-.meng-dot { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
-.meng-dot span { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(31, 11, 5, 0.35); transition: transform 0.12s; }
-.meng-dot:hover span { transform: scale(1.12); }
-.meng-dot.is-on span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink-soft); }
-.meng-dot:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 /* The four colors of the toolbar open on a layer of their own, away from the highlight, so the toolbar keeps its size. */
 .meng-swatches-anchor { position: relative; display: inline-grid; }
 .meng-swatches {
@@ -116,7 +92,7 @@ body { margin: 0; }
 .meng-divider:hover::after { background: var(--ink-muted); }
 
 @media (prefers-reduced-motion: reduce) {
-  .meng-dock, .meng-dockmini, .meng-status, .meng-trash, .meng-trash b { transition: none; }
+  .meng-dock, .meng-dockmini, .meng-status { transition: none; }
   .meng-note-fill.is-flash { animation: none; }
 }
 

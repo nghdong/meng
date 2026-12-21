@@ -11,6 +11,7 @@ function IconButton({
   side = "top",
   variant = "ghost",
   size = "icon",
+  children,
   ...props
 }: Omit<ComponentProps<typeof Button>, "aria-label" | "title"> & {
   label: string
@@ -22,7 +23,9 @@ function IconButton({
     <Tooltip disabled={expanded}>
       <TooltipTrigger
         render={<Button variant={variant} size={size} aria-label={label} data-slot="icon-button" {...props} />}
-      />
+      >
+        {children}
+      </TooltipTrigger>
       <TooltipContent side={side}>
         {label}
         {keys === undefined ? null : <span className="ml-1.5 opacity-70">{keys}</span>}

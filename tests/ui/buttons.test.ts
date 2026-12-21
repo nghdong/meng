@@ -10,8 +10,7 @@ const HAND_WRITTEN: Readonly<Record<string, number>> = {
   'apps/extension/src/pages/options.tsx': 5,
   'apps/extension/src/pages/panel.tsx': 8,
   'apps/extension/src/pages/pdf/chrome.tsx': 5,
-  'apps/extension/src/pages/pdf/note-buttons.tsx': 3,
-  'apps/extension/src/pages/pdf/notes-ui.tsx': 3,
+  'apps/extension/src/pages/pdf/notes-ui.tsx': 1,
   'apps/extension/src/pages/pdf/seg.tsx': 1,
   'apps/extension/src/pages/pdf/sidebar.tsx': 2,
   'apps/extension/src/pages/quick-lookup.tsx': 5,
@@ -29,12 +28,8 @@ const HAND_WRITTEN: Readonly<Record<string, number>> = {
 /** A native `title` on a button, where Meng's tooltip belongs (`IconButton`, or `Tooltip` round a `Button` with words). The same rule as above. */
 const NATIVE_TITLE: Readonly<Record<string, number>> = {
   'apps/extension/src/pages/panel.tsx': 1,
-  'apps/extension/src/pages/pdf/chrome.tsx': 12,
-  'apps/extension/src/pages/pdf/note-buttons.tsx': 2,
-  'apps/extension/src/pages/pdf/notes-ui.tsx': 2,
   'apps/extension/src/pages/quick-lookup.tsx': 3,
   'apps/extension/src/pages/report.tsx': 1,
-  'apps/extension/src/pages/viewer.tsx': 1,
   'apps/web/src/locale.tsx': 1,
   'apps/web/src/screens/admin-reports.tsx': 2,
   'apps/web/src/screens/admin.tsx': 1,

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Button } from '@meng/ui/components/button';
+import { IconButton } from '@meng/ui/components/icon-button';
 import { Input } from '@meng/ui/components/input';
 import { Mascot } from '@meng/ui/components/mascot';
 import { Popover, PopoverContent, PopoverTrigger } from '@meng/ui/components/popover';
 import { Spinner } from '@meng/ui/components/spinner';
 import { Switch } from '@meng/ui/components/switch';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@meng/ui/components/tooltip';
 import type { Translate } from '@meng/ui/i18n';
 import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Columns2, FileText, FolderOpen, Globe, ImageOff, Info, Laptop, Link2, LockKeyhole, MessageSquare, Minus, PanelLeft, Plus, RotateCw, Save, ScanText, Search, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import type { PdfTab } from '../../protocol.ts';
@@ -14,11 +16,20 @@ import type { Recent } from './recent.ts';
 import { agoText, sourceText } from './recent.ts';
 import { Seg } from './seg.tsx';
 
-/** A dock button: borderless, the sunk fill while its menu or panel is open. */
-function Tool({ label, title, onClick, pressed, children, ...rest }: { label: string; title?: string; onClick?: () => void; pressed?: boolean; children: ReactNode; [hook: `data-${string}`]: string }) {
+/** A dock button: borderless, the sunk fill while its menu or panel is open, its name and shortcut (`keys`) in Meng's tooltip. */
+function Tool({ label, keys, onClick, pressed, children, ...rest }: { label: string; keys?: string; onClick?: () => void; pressed?: boolean; children: ReactNode; [hook: `data-${string}`]: string }) {
   return (
-    <Button variant="ghost" size="icon" aria-label={label} title={title ?? label} aria-pressed={pressed} onClick={onClick}
-      className={`rounded-full ${pressed ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)] hover:bg-sunk' : ''}`} {...rest}>{children}</Button>
+    <IconButton label={label} keys={keys} aria-pressed={pressed} onClick={onClick}
+      className={`rounded-full ${pressed ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)] hover:bg-sunk' : ''}`} {...rest}>{children}</IconButton>
+  );
+}
+/** Meng's tooltip over a control whose words are cut short or that says more than its name: the full address of a file, the chapter. */
+function Hint({ text, side = 'top', children }: { text: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side={side} className="max-w-sm break-all">{text}</TooltipContent>
+    </Tooltip>
   );
 }
 const Sep = () => <span className="mx-1 h-5 w-px shrink-0 bg-hair" aria-hidden="true" />;
@@ -89,11 +100,11 @@ function ViewMenu({ t, engine, scale, split, onSplit, onJump, scan }: {
     <div className="grid" data-meng-view-menu>
       <Over>{t('viewer.zoom')}</Over>
       <div className="flex items-center gap-2 px-1 pb-2.5">
-        <Button variant="secondary" size="icon-sm" aria-label={t('viewer.zoomOut')} title={`${t('viewer.zoomOut')} (Ctrl −)`} onClick={() => { onJump(); engine.zoom(-1); }}><Minus /></Button>
+        <IconButton variant="secondary" size="icon-sm" label={t('viewer.zoomOut')} keys="Ctrl −" onClick={() => { onJump(); engine.zoom(-1); }}><Minus /></IconButton>
         <Input value={typed} aria-label={t('viewer.zoomLevel')} title={t('viewer.zoomTyped')} onChange={(event) => setTyped(event.target.value)} data-meng-zoom-input
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commit(); } }} onBlur={commit}
           className="h-9 min-w-0 flex-1 border-hair text-center font-medium tabular-nums" />
-        <Button variant="secondary" size="icon-sm" aria-label={t('viewer.zoomIn')} title={`${t('viewer.zoomIn')} (Ctrl +)`} onClick={() => { onJump(); engine.zoom(1); }}><Plus /></Button>
+        <IconButton variant="secondary" size="icon-sm" label={t('viewer.zoomIn')} keys="Ctrl +" onClick={() => { onJump(); engine.zoom(1); }}><Plus /></IconButton>
       </div>
       <div className="px-1 pb-1">
         <Seg label={t('viewer.fit')} value={fit} onChange={(value) => { if (value !== 'custom') { onJump(); engine.setScale(value); } }} options={[
@@ -129,14 +140,14 @@ function OtherTabs({ t, tabs, onPick, variant }: { t: Translate; tabs: PdfTab[] 
           {tabs.map((tab) => (
             <li key={tab.url}>
               {variant === 'menu' ? <MenuItem icon={<FileText />} onClick={() => onPick(tab)}>{tab.title}</MenuItem> : (
-                <button type="button" title={tab.url} onClick={() => onPick(tab)}
+                <Hint text={tab.url}><button type="button" onClick={() => onPick(tab)}
                   className="flex w-full items-center gap-3 rounded-xl border border-hair bg-surface px-3 py-2 text-left shadow-xs outline-none hover:bg-well focus-visible:ring-2 focus-visible:ring-ring">
                   <FileText className="size-4 shrink-0 text-ink-muted" />
                   <span className="grid min-w-0">
                     <span className="truncate text-sm font-medium">{tab.title}</span>
                     <span className="truncate text-xs text-ink-muted">{tab.url.replace(/^https?:\/\//, '')}</span>
                   </span>
-                </button>
+                </button></Hint>
               )}
             </li>
           ))}
@@ -174,8 +185,7 @@ function RecentList({ t, recent, now, onOpen, onForget, variant }: { t: Translat
           const where = row.source.kind === 'web' ? row.source.url : `${row.name} · ${source}`;
           return (
             <li key={row.id} className="group relative" data-meng-recent-row={row.source.kind}>
-              <button type="button" onClick={() => onOpen(row)} aria-label={t('viewer.recentOpen', { name: row.name, source, ago })}
-                title={card ? where : `${where} · ${ago}`}
+              <Hint text={card ? where : `${where} · ${ago}`}><button type="button" onClick={() => onOpen(row)} aria-label={t('viewer.recentOpen', { name: row.name, source, ago })}
                 className={card
                   ? 'flex w-full items-center gap-3 rounded-xl border border-hair bg-surface px-3 py-2 text-left shadow-xs outline-none hover:bg-well focus-visible:ring-2 focus-visible:ring-ring'
                   : 'flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left outline-none hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring'}>
@@ -187,10 +197,10 @@ function RecentList({ t, recent, now, onOpen, onForget, variant }: { t: Translat
                   </span>
                 ) : <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{row.name}</span>}
                 <span className="shrink-0 pl-2 text-xs leading-4 font-medium text-ink-muted tabular-nums group-focus-within:invisible group-hover:invisible" data-meng-recent-page>{page}</span>
-              </button>
-              <Button variant="ghost" size="icon-sm" aria-label={t('viewer.recentRemove', { name: row.name })} title={t('viewer.recentRemove', { name: row.name })}
+              </button></Hint>
+              <IconButton size="icon-sm" label={t('viewer.recentRemove', { name: row.name })} side="left"
                 onClick={() => onForget(row)} data-meng-recent-remove=""
-                className={`absolute top-1/2 ${card ? 'right-2' : 'right-1'} -translate-y-1/2 rounded-full opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100`}><X /></Button>
+                className={`absolute top-1/2 ${card ? 'right-2' : 'right-1'} -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100`}><X /></IconButton>
             </li>
           );
         })}
@@ -231,7 +241,7 @@ function ScanItems({ t, scan, pages }: { t: Translate; scan: ScanWay; pages: num
             <span className="text-sm font-medium">{t('viewer.scan.kept')}</span>
             <span className="text-xs font-medium text-ink-muted">{t('viewer.scan.keptPages', { pages: scan.kept })}</span>
           </span>
-          <Button size="sm" variant="ghost" onClick={scan.onForget} data-meng-scan-forget=""><Trash2 data-icon="inline-start" />{t('viewer.scan.forget')}</Button>
+          <Button size="sm" variant="destructive-quiet" onClick={scan.onForget} data-meng-scan-forget=""><Trash2 data-icon="inline-start" />{t('viewer.scan.forget')}</Button>
         </div>
       )}
     </>
@@ -298,8 +308,8 @@ function FindField({ t, engine, result, focusKey, onClose, onJump }: { t: Transl
       <span className="min-w-19 text-center text-[13px] font-medium text-ink-soft tabular-nums" data-meng-find-count>
         {query === '' || result === null ? '' : none ? t('viewer.findNone') : result.total === 0 ? '' : t('viewer.findCount', { current: result.current, total: result.total })}
       </span>
-      <Tool label={t('viewer.findPrev')} title={`${t('viewer.findPrev')} (Shift Enter)`} onClick={() => run(true, true)}><ChevronUp /></Tool>
-      <Tool label={t('viewer.findNext')} title={`${t('viewer.findNext')} (Enter)`} onClick={() => run(false, true)}><ChevronDown /></Tool>
+      <Tool label={t('viewer.findPrev')} keys="Shift Enter" onClick={() => run(true, true)}><ChevronUp /></Tool>
+      <Tool label={t('viewer.findNext')} keys="Enter" onClick={() => run(false, true)}><ChevronDown /></Tool>
       <Tool label={t('viewer.findClose')} onClick={onClose}><X /></Tool>
     </div>
   );
@@ -340,9 +350,9 @@ export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, sp
               <span data-meng-page-count>/ {pages}</span>
             </form>
             <Sep />
-            <Tool label={t('viewer.find')} title={`${t('viewer.find')} (Ctrl F)`} onClick={onFind}><Search className="size-4.5" /></Tool>
+            <Tool label={t('viewer.find')} keys="Ctrl F" onClick={onFind}><Search className="size-4.5" /></Tool>
             <Popover open={menu === 'view'} onOpenChange={(next) => onMenu(next ? 'view' : null)}>
-              <PopoverTrigger render={<Button variant="ghost" aria-label={t('viewer.view')} title={t('viewer.view')} data-meng-zoom={scale.value}
+              <PopoverTrigger render={<IconButton variant="ghost" size="default" label={t('viewer.view')} data-meng-zoom={scale.value}
                 className={`h-9 gap-1 rounded-full pr-2 pl-3 tabular-nums ${menu === 'view' ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)]' : ''}`} />}>
                 <span>{scale.percent}%</span><ChevronUp className="size-3.5" />
               </PopoverTrigger>
@@ -351,8 +361,7 @@ export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, sp
               </PopoverContent>
             </Popover>
             <Popover open={menu === 'file'} onOpenChange={(next) => onMenu(next ? 'file' : null)}>
-              <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label={save.state === 'unsaved' ? `${t('viewer.fileMenu')}. ${t('viewer.unsaved')}` : t('viewer.fileMenu')}
-                title={save.state === 'unsaved' ? `${t('viewer.fileMenu')}. ${t('viewer.unsaved')}` : t('viewer.fileMenu')} data-meng-open-menu="" data-meng-unsaved={save.state === 'unsaved' ? '' : undefined}
+              <PopoverTrigger render={<IconButton label={save.state === 'unsaved' ? `${t('viewer.fileMenu')}. ${t('viewer.unsaved')}` : t('viewer.fileMenu')} data-meng-open-menu="" data-meng-unsaved={save.state === 'unsaved' ? '' : undefined}
                 className={`relative rounded-full ${menu === 'file' ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--hair)]' : ''}`} />}>
                 <FolderOpen className="size-4.5" />
                 {save.state === 'unsaved' && <span className="absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-surface" style={{ background: UNSAVED }} aria-hidden="true" />}
@@ -364,8 +373,9 @@ export function Dock({ t, open, engine, pages, page, chapter, scale, sidebar, sp
           </>
         )}
       </div>
-      <button type="button" className="meng-dockmini" onClick={onReveal} title={chapter ?? t('viewer.showDockHint')}
-        aria-label={t('viewer.showDock', { page, total: pages })} data-meng-dock-mini>{page} / {pages}</button>
+      <Hint text={chapter ?? t('viewer.showDockHint')}>
+        <button type="button" className="meng-dockmini" onClick={onReveal} aria-label={t('viewer.showDock', { page, total: pages })} data-meng-dock-mini>{page} / {pages}</button>
+      </Hint>
     </div>
   );
 }
@@ -412,7 +422,7 @@ export function StatusPill({ t, notice, low, step, inline = false }: { t: Transl
             <span className="text-ink-soft">{notice.hint}</span>
           </span>
         )}
-        {notice.onClose !== null && <Button size="icon-sm" variant="ghost" className={notice.hint === null ? '' : '-my-1'} aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose} data-meng-info-close=""><X /></Button>}
+        {notice.onClose !== null && <IconButton size="icon-sm" className={notice.hint === null ? '' : '-my-1'} label={t('viewer.dismiss')} onClick={notice.onClose} data-meng-info-close=""><X /></IconButton>}
       </div>
     );
   }
@@ -431,7 +441,7 @@ export function StatusPill({ t, notice, low, step, inline = false }: { t: Transl
         {notice.share !== null && <span className="h-1.5 w-27.5 shrink-0 self-center overflow-hidden rounded-full bg-hair"><span className="block h-full rounded-full bg-ink-soft transition-[width]" style={{ width: `${notice.share * 100}%` }} /></span>}
         {notice.count !== null && <b className="self-center font-medium tabular-nums">{notice.count}</b>}
         {notice.action !== null && <Button size="sm" variant="secondary" className={notice.hint === null ? '' : 'self-center'} onClick={notice.action.run} data-meng-scan-action="">{notice.action.label}</Button>}
-        {notice.onClose !== null && <Button size="icon-sm" variant="ghost" className={notice.hint === null ? '' : 'self-center'} aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose} data-meng-scan-close=""><X /></Button>}
+        {notice.onClose !== null && <IconButton size="icon-sm" className={notice.hint === null ? '' : 'self-center'} label={t('viewer.dismiss')} onClick={notice.onClose} data-meng-scan-close=""><X /></IconButton>}
       </div>
     );
   }
@@ -460,7 +470,7 @@ export function StatusPill({ t, notice, low, step, inline = false }: { t: Transl
       {notice.hint !== null && <span className="max-w-[min(560px,60vw)] whitespace-normal">{notice.hint}</span>}
       {notice.actions.map((action) => <Button key={action.label} size="sm" variant="secondary" onClick={action.run} data-meng-error-action="">{action.label}</Button>)}
       {notice.onRetry !== null && <Button size="sm" variant="secondary" onClick={notice.onRetry} data-meng-error-retry="">{t('viewer.retry')}</Button>}
-      <Button size="icon-sm" variant="ghost" aria-label={t('viewer.dismiss')} title={t('viewer.dismiss')} onClick={notice.onClose}><X /></Button>
+      <IconButton size="icon-sm" label={t('viewer.dismiss')} onClick={notice.onClose}><X /></IconButton>
     </div>
   );
 }

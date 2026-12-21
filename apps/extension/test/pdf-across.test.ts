@@ -62,6 +62,7 @@ test('the card goes under the last line, or over the first line near the bottom,
   assert.deepEqual(low, { left: 100, bottom: 208 });
   // Kept in the window on the right.
   assert.equal((besideNote(box(1000, 100, 1190, 120), box(1000, 100, 1190, 120), size, view, 100) as { left: number }).left, 892);
+  assert.deepEqual(besideNote(box(100, 200, 400, 220), box(140, 240, 300, 260), size, view, 'start'), { left: 140, top: 268 }, 'a toolbar starts where the last line starts');
 });
 
 test('the preview stands over the highlight and its bubble, or under the last line at the top of the window', () => {
