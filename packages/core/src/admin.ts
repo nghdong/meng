@@ -1,21 +1,26 @@
-import type { AdminBucket, AdminOverview, AdminRange, AdminSplit, AdminUser, Page, QuotaConfig, Timestamp } from '@meng/domain';
+import type { AdminAllTime, AdminBucket, AdminOverview, AdminRange, AdminSplit, AdminUser, Page, QuotaConfig, Timestamp } from '@meng/domain';
+import { EXTENSION_ACTIVE_DAYS } from '@meng/domain';
 import type { ActivityCounts } from './activity.ts';
-import { dayPeriod } from './activity.ts';
+import { dayPeriod, monthPeriod, weekPeriod } from './activity.ts';
 import type { Reads } from './store.ts';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-const DAYS: Record<AdminRange, number> = { day: 1, week: 7, month: 30 };
 
-/** The time the admin page covers, `[from, to)`, cut into `buckets` of `bucketMs`: hours for `day`, UTC days otherwise. */
+/** The time the admin page covers, `[from, to)`, cut into `buckets` of `bucketMs`: the hours of today for `day`, else the UTC days of this ISO
+ *  week or this month, the days still to come included, so a week always has its seven bars. `lastDay` is today: no ledger row lies past it. */
 export interface AdminWindow { range: AdminRange; from: Timestamp; to: Timestamp; bucketMs: number; buckets: number; firstDay: string; lastDay: string }
 export function adminWindow(range: AdminRange, now: Timestamp): AdminWindow {
   const midnight = Math.floor(now / DAY_MS) * DAY_MS;
-  const days = DAYS[range];
-  const from = (midnight - (days - 1) * DAY_MS) as Timestamp;
+  const date = new Date(midnight);
+  const [from, days] = range === 'day' ? [midnight, 1]
+    : range === 'week' ? [midnight - ((date.getUTCDay() + 6) % 7) * DAY_MS, 7]
+    : [Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1), new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate()];
   const bucketMs = range === 'day' ? HOUR_MS : DAY_MS;
-  return { range, from, to: (midnight + DAY_MS) as Timestamp, bucketMs, buckets: (days * DAY_MS) / bucketMs, firstDay: dayPeriod(from), lastDay: dayPeriod(now) };
+  return { range, from: from as Timestamp, to: (from + days * DAY_MS) as Timestamp, bucketMs, buckets: (days * DAY_MS) / bucketMs, firstDay: dayPeriod(from as Timestamp), lastDay: dayPeriod(now) };
 }
+/** The period of the active people counts that a range covers. */
+export const periodOfRange = (range: AdminRange, now: Timestamp): string => (range === 'day' ? dayPeriod(now) : range === 'week' ? weekPeriod(now) : monthPeriod(now));
 
 /** The ledger in one bucket of a window: `bucket` is its index from 0. */
 export interface LedgerBucket { bucket: number; lookups: AdminSplit; people: AdminSplit; units: number; costMicroUsd: number }
@@ -26,6 +31,8 @@ export interface AdminReads {
   ledgerTotals(window: AdminWindow): LedgerTotals;
   guestsOwnKey(firstDay: string, lastDay: string): Array<{ day: string; lookups: number }>;
   accounts(joinedSince: Timestamp): { total: number; joined: number };
+  /** The counts of `AdminAllTime` that the store holds; the guests seen this month come from the active people counts. */
+  allTime(opts: { monthStart: Timestamp; extensionsSince: Timestamp }): Omit<AdminAllTime, 'guestsThisMonth'>;
   /** Accounts by their lookups in the window, then by their last use. `cursor` is where the page starts. */
   adminUsers(window: AdminWindow, page: { cursor: string | null; limit: number; liveSince: Timestamp; now: Timestamp }): Page<AdminUser>;
 }
@@ -38,7 +45,9 @@ export function adminOverview(reads: Reads, window: AdminWindow, opts: { now: Ti
   const daily = window.bucketMs === DAY_MS;
   const days = daily ? Array.from({ length: window.buckets }, (_, index) => dayPeriod((window.from + index * DAY_MS) as Timestamp)) : [];
   const today = dayPeriod(now);
-  const seenDays = new Map(reads.activity([...new Set([...days, today])]).map((row) => [row.period, row]));
+  const period = periodOfRange(window.range, now);
+  const month = monthPeriod(now);
+  const seenDays = new Map(reads.activity([...new Set([...days, today, period, month])]).map((row) => [row.period, row]));
   const seenOf = (day: string): AdminSplit & { runs: number } => {
     const row = seenDays.get(day);
     const live = pending(day);
@@ -55,11 +64,17 @@ export function adminOverview(reads: Reads, window: AdminWindow, opts: { now: Ti
     };
   });
   const totals = reads.ledgerTotals(window);
+  const seen = seenOf(period);
+  const monthStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1) as Timestamp;
+  const stored = reads.allTime({ monthStart, extensionsSince: (now - EXTENSION_ACTIVE_DAYS * DAY_MS) as Timestamp });
   return {
     range: window.range, now, firstDay: window.firstDay, lastDay: window.lastDay,
     accounts: reads.accounts(window.from),
     totals: { lookups: totals.lookups, guestsOwnKey: [...ownKey.values()].reduce((sum, value) => sum + value, 0), people: totals.people, units: totals.units, costMicroUsd: totals.costMicroUsd },
     buckets, seenToday: seenOf(today),
+    // The counting started after the ledger, so a period may hold lookups of people it never saw: someone who looked up opened Meng.
+    seen: { users: Math.max(seen.users, totals.people.users), guests: Math.max(seen.guests, totals.people.guests), runs: seen.runs },
+    allTime: { ...stored, guestsThisMonth: seenOf(month).guests },
     budget: quota === null ? null : reads.budget(quota, now), personalPerDay: quota?.personalPerDay ?? null,
   };
 }

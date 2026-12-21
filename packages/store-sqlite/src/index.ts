@@ -500,6 +500,17 @@ function adminReadsOn(sql: Sql, snapshot: <T>(read: () => T) => T): AdminReads {
       const row = sql.get<{ total: number; joined: number | null }>('SELECT COUNT(*) AS total, SUM(created_at >= ?) AS joined FROM users', joinedSince);
       return { total: row?.total ?? 0, joined: row?.joined ?? 0 };
     },
+    allTime: ({ monthStart, extensionsSince }) => snapshot(() => {
+      const accounts = sql.get<{ total: number; joined: number | null }>('SELECT COUNT(*) AS total, SUM(created_at >= ?) AS joined FROM users', monthStart);
+      const extensions = sql.get<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM grants WHERE client = 'extension' AND revoked_at IS NULL AND last_used_at >= ?", extensionsSince);
+      const guests = sql.get<{ guests: number; lookups: number }>(
+        "SELECT COUNT(DISTINCT principal_id) AS guests, COUNT(*) AS lookups FROM ledger INDEXED BY ix_ledger_principal WHERE principal_kind = 'guest'");
+      return {
+        accounts: accounts?.total ?? 0, joinedThisMonth: accounts?.joined ?? 0, extensions: extensions?.count ?? 0,
+        guestsLookedUp: guests?.guests ?? 0, guestLookups: guests?.lookups ?? 0,
+      };
+    }),
     adminUsers: (window, { cursor, limit, liveSince, now }) => snapshot(() => {
       const take = pageLimit(limit, BATCH_PAGE);
       const offset = cursor === null ? 0 : /^[0-9]{1,9}$/.test(cursor) ? Number(cursor) : invalidCursor(cursor);

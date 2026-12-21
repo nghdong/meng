@@ -89,7 +89,8 @@ export interface Me { principal: { kind: 'guest' } | { kind: 'user'; email: stri
 export interface GrantView { id: GrantId; client: Open<ClientId>; agent: { name: string; host: string } | null; createdAt: Timestamp; lastUsedAt: Timestamp; current: boolean }
 export interface Budget { period: string; used: number; limit: number }
 
-/** The periods of the admin page, in UTC days like every quota: `day` is today, `week` the last 7 days and `month` the last 30, today included. */
+/** The periods of the admin page, in UTC days like every quota: `day` is today, `week` this ISO week (Monday to Sunday) and `month` this calendar
+ *  month. They are the periods of the active people counts, so the people seen in a period are counted once. */
 export type AdminRange = 'day' | 'week' | 'month';
 export interface AdminSplit { users: number; guests: number }
 /** One bar of the admin page: an hour of today for `day`, a day otherwise. `lookups` and `people` come from the ledger: signed-in users with either
@@ -97,6 +98,7 @@ export interface AdminSplit { users: number; guests: number }
  *  `seen` is the active people count of that day, and null for an hour. `costMicroUsd` is what Meng's key cost; a user's own key costs Meng nothing. */
 export interface AdminBucket { start: Timestamp; lookups: AdminSplit; guestsOwnKey: number; people: AdminSplit; seen: AdminSplit | null; units: number; costMicroUsd: number }
 /** `seenToday` counts today's people with any signed call, the counts not yet written included; `runs` above 1 means it is an upper bound.
+ *  `seen` counts the same over the whole period of `range`, and never fewer than `totals.people`, since everyone who looked up was seen.
  *  `budget` and `personalPerDay` are null on an instance with no project key. */
 export interface AdminOverview {
   range: AdminRange; now: Timestamp; firstDay: string; lastDay: string;
@@ -104,9 +106,17 @@ export interface AdminOverview {
   totals: { lookups: AdminSplit; guestsOwnKey: number; people: AdminSplit; units: number; costMicroUsd: number };
   buckets: AdminBucket[];
   seenToday: AdminSplit & { runs: number };
+  seen: AdminSplit & { runs: number };
+  allTime: AdminAllTime;
   budget: Budget | null;
   personalPerDay: number | null;
 }
+/** The row of the admin page that does not follow the range. `accounts` and `joinedThisMonth` count the accounts there are, deleted ones gone.
+ *  `extensions` counts the extension sessions used in the last `EXTENSION_ACTIVE_DAYS` days, and `guestsThisMonth` the guest tokens seen this
+ *  month: together an estimate of the installs, since an install never opened calls nobody. `guestsLookedUp` counts the guest tokens with at
+ *  least one lookup on Meng's quota, ever, and `guestLookups` those lookups; a guest on their own key has no ledger row. */
+export interface AdminAllTime { accounts: number; joinedThisMonth: number; extensions: number; guestsThisMonth: number; guestsLookedUp: number; guestLookups: number }
+export const EXTENSION_ACTIVE_DAYS = 30;
 export interface AdminUsersQuery { range: AdminRange; cursor: string | null; limit: number }
 /** One account on the admin page. It holds counts, never what the person looked up. `lastActiveAt` is the last use of any of its sessions,
  *  `devices` its live sessions per client, `usedToday` the units of today's quota, `saved` the lookups its vault keeps, and `series` its lookups
