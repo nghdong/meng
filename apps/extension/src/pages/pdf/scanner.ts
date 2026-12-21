@@ -2,7 +2,7 @@ import type { PDFPageProxy } from 'pdfjs-dist';
 import type { Worker } from 'tesseract.js';
 import type { ReadBlock } from '../ocr-read.ts';
 import type { PageScan, ShareBox } from './scan-text.ts';
-import { flatten, scanOf } from './scan-text.ts';
+import { flatten, scanOf, turnBox, turnOf } from './scan-text.ts';
 
 /** Reads the words in the pictures of a PDF page, in the viewer itself: the viewer draws the page, so it needs no picture of the tab and no permission.
  *  Tesseract, its WebAssembly core and the English model ship inside the extension (`ocr/`, as for images on the web), so no picture leaves the device.
@@ -41,13 +41,15 @@ export function createScanner(): Scanner {
       try {
         const tesseract = await reader();
         const lines: PageScan['lines'] = [];
-        for (const crop of crops) {
-          // The page in its own orientation, unturned, as pdf.js lays out its text layer: the words land where the text layer expects them.
-          const base = page.getViewport({ scale: 1, rotation: 0 });
+        // The page is read upright, turned by its `/Rotate` as a reader shows it: a scan stored sideways reads as nothing. `layScan` turns the words back.
+        const turn = turnOf(page.rotate);
+        for (const unturned of crops) {
+          const crop = turnBox(unturned, turn);
+          const base = page.getViewport({ scale: 1, rotation: turn });
           const longest = Math.max(crop[2] * base.width, crop[3] * base.height);
           if (longest <= 0) continue;
           const scale = Math.min(MAX_SCALE, Math.max(1, LONG_SIDE / longest));
-          const viewport = page.getViewport({ scale, rotation: 0 });
+          const viewport = page.getViewport({ scale, rotation: turn });
           const canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.round(crop[2] * viewport.width));
           canvas.height = Math.max(1, Math.round(crop[3] * viewport.height));
@@ -61,7 +63,7 @@ export function createScanner(): Scanner {
           canvas.width = 0;
           canvas.height = 0;
         }
-        return { lines };
+        return turn === 0 ? { lines } : { lines, turn };
       } finally {
         idle = setTimeout(stop, IDLE_MS);
       }

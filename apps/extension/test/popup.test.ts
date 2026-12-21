@@ -362,3 +362,17 @@ test('the card\'s "Bỏ" counts every lookup of its word on the page, case and s
   const t = translator('vi');
   assert.equal(t('popup.discardConfirmMany', { count: 3 }), 'Bỏ 3 lần tra?');
 });
+
+test('a word read unsure from a picture asks first and shows nothing else; a word read from a picture says so', () => {
+  const ui = { selected: null, openPin: null, confirming: false };
+  const asking = viewOf({ text: 'rnodern', mode: 'word', dictionary: null, sections: [], state: 'mark', error: null, scan: { read: 'rnodern', guess: 'modern', ask: true, fixed: false } }, ui, t);
+  assert.equal(asking.scan, 'ask');
+  assert.equal(asking.icons, false);
+  assert.equal(asking.footer, null);
+  assert.deepEqual(asking.tabs, []);
+  const fixed = viewOf({ ...markModel(BILLS), scan: { read: 'bi11s', guess: null, ask: false, fixed: true } }, ui, t);
+  assert.equal(fixed.scan, 'fixed');
+  assert.equal(fixed.icons, true);
+  assert.equal(viewOf({ ...markModel(BILLS), scan: { read: 'bills', guess: null, ask: false, fixed: false } }, ui, t).scan, 'read');
+  assert.equal(viewOf(markModel(BILLS), ui, t).scan, null);
+});

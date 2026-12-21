@@ -12,6 +12,7 @@ import type { Box, ImageOps, Pictures } from './images.ts';
 import { imageBoxes, isFigure, textless } from './images.ts';
 import type { PageScan, ShareBox } from './scan-text.ts';
 import { withScan } from './scan-text.ts';
+import { vocabularyOf } from './guess.ts';
 import { layScan } from './scan-layer.ts';
 import { openErrorOf } from './open-error.ts';
 import { retireable } from './retire.ts';
@@ -108,6 +109,8 @@ export interface Engine {
   scanTargets(pageIndex: number): Promise<{ page: PDFPageProxy; crops: ShareBox[] } | null>;
   /** Draws the words read in a page's pictures into its text layer, wherever it is drawn, and adds them to its text (`withScan`). */
   setScan(pageIndex: number, scan: PageScan): void;
+  /** The words of the file read clearly, with how often each comes: its own text and the words of its scans Meng was sure of (`vocabularyOf`). */
+  vocabulary(): ReadonlyMap<string, number>;
 }
 
 interface Pane {
@@ -138,6 +141,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
   let pictures = new Map<number, Promise<{ page: PDFPageProxy; boxes: Box[] } | null>>();
   let current = 0;
   let version = 0;
+  let vocabulary: { read: string; words: Map<string, number> } | null = null;
   const surfaces = new Map<string, Surface & { index(): TextIndex }>();
   const empty = document.createElement('div');
   const other = (pane: PaneId): PaneId => (pane === 0 ? 1 : 0);
@@ -598,6 +602,15 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       }
       version++;
       listener.textReady(pageIndex);
+    },
+    vocabulary() {
+      // Read again once more pages are read, not on every drawing of a text layer.
+      const read = `${ownTexts.filter((text) => text !== undefined).length}:${scans.size}`;
+      if (vocabulary?.read !== read) {
+        const sure = [...scans.values()].map((scan) => scan.lines.map((line) => line.filter((word) => !word.unsure).map((word) => word.text).join(' ')).join('\n'));
+        vocabulary = { read, words: vocabularyOf([...ownTexts.filter((text) => text !== undefined), ...sure]) };
+      }
+      return vocabulary.words;
     },
     pageTextless: (pageIndex) => (ownTexts[pageIndex] === undefined ? null : textless(ownTexts[pageIndex]!)),
     allTextless: () => (ownTexts.length === 0 || ownTexts.some((text) => text === undefined) ? null : ownTexts.every((text) => textless(text!))),
