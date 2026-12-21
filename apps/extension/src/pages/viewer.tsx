@@ -239,7 +239,7 @@ const SCANNED_MS = 6_000;
 const DELETED_MS = 4_000;
 /** The sizes the note card, the highlight toolbar and the preview are placed for (`besideNote`, `peekPlace`), and how far past the highlight's end they reach. */
 const CARD = { width: 300, height: 170, reach: 100 };
-const TOOLS = { width: 230, height: 38, reach: 'start' as const };
+const TOOLS = { width: 236, height: 38, reach: 'start' as const };
 const PEEK = { width: 240, height: 70, rest: 300 };
 const undoKeys = (): string => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z');
 /** What the reader asked of a picture Meng had not read yet (a double click picks the word, Alt+M looks it up), done once its page is read. */

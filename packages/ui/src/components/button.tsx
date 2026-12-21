@@ -47,8 +47,8 @@ const buttonVariants = cva(
   }
 )
 
-/** `busy`: the work the button started is running. A 14px spinner takes the label's place, the button keeps its width and its label (for screen
- *  readers, under `aria-busy`), and a second click does nothing. */
+/** `busy`: the work the button started is running. A 14px spinner takes the label's place, the button keeps its width and its label (transparent,
+ *  so screen readers still read it, under `aria-busy`), and a second click does nothing. */
 function Button({
   className,
   variant = "default",
@@ -68,7 +68,7 @@ function Button({
     >
       {busy ? (
         <>
-          <span className="invisible contents">{children}</span>
+          <span className="inline-flex items-center justify-center gap-[inherit] opacity-0">{children}</span>
           <span aria-hidden="true" data-slot="button-busy" className="absolute top-1/2 left-1/2 size-3.5 -translate-1/2 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" />
         </>
       ) : (

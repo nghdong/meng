@@ -226,8 +226,9 @@ export function NoteCard({ t, note, place, where, editing: startEditing, onChang
   const [text, setText] = useState(note.note);
   const [saved, setSaved] = useState(false);
   const [colors, setColors] = useState(false);
-  /** A note opened with no text yet gets room for two lines. One that had text is written in a field as tall as the text read, so the card keeps its height. */
-  const [fresh] = useState(note.note.trim() === '');
+  /** Writing a note that has no text yet gets room for two lines. Writing one that has text is done in a field as tall as the text read, so the card keeps
+   *  its height: worked out each time writing starts, since a note written and read in the same card has text the second time. */
+  const [fresh, setFresh] = useState(note.note.trim() === '');
   const latest = useRef({ text, saved: note.note, onChange, onEditing, editing });
   latest.current.onChange = onChange;
   latest.current.onEditing = onEditing;
@@ -267,6 +268,7 @@ export function NoteCard({ t, note, place, where, editing: startEditing, onChang
     if (latest.current.text.trim() === '') onClose();
   };
   const startWriting = () => {
+    setFresh(note.note.trim() === '');
     setText(note.note);
     latest.current.saved = note.note;
     setSaved(false);
