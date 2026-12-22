@@ -38,7 +38,7 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `runLookup`, `openGate`, `closeGate` | [`packages/core/src/lookup.ts`](../packages/core/src/lookup.ts) |
 | `LedgerTx`, `chargesOf`, `poolLimits`, `heldLimits`, `groupLimits`, `reserve`, `settle`, `release`, `closeStale`, `recordByok`, `recordGuestUsage` | [`packages/core/src/billing.ts`](../packages/core/src/billing.ts) |
 | `HeldKey`, `HeldTx`, `HeldReads`, `KeySealer`, `HeldLane`, `depositHeldKey`, `changeHeldKey` | [`packages/core/src/held.ts`](../packages/core/src/held.ts) |
-| `KeyGroup`, `Membership`, `GroupsTx`, `GroupReads`, `createGroup`, `joinGroup`, `removeMember`, `pauseGroup`, `groupStatus`, `groupInvite` | [`packages/core/src/group.ts`](../packages/core/src/group.ts) |
+| `KeyGroup`, `Membership`, `GroupsTx`, `GroupReads`, `createGroup`, `joinGroup`, `removeMember`, `stopGroup`, `resumeGroup`, `groupStatus`, `groupInvite` | [`packages/core/src/group.ts`](../packages/core/src/group.ts) |
 | `AccountsTx`, `Grant`, `quotaKeyOf`, `userIdOf` | [`packages/core/src/accounts.ts`](../packages/core/src/accounts.ts) |
 | `ReportsTx`, `ReportReads`, `StoredReport`, `fileReport`, `withdrawReport`, `senderOf` | [`packages/core/src/reports.ts`](../packages/core/src/reports.ts) |
 | `ActivityTx`, `ActivityReads`, `ActivityCounts`, `ActivityCounter`, `ActivityFlush`, `ActivityKeys`, `periodsOf`, `daysOf` | [`packages/core/src/activity.ts`](../packages/core/src/activity.ts) |
@@ -287,6 +287,7 @@ The DDL is the first element of `MIGRATIONS` in [`store-sqlite`](../packages/sto
 | `funds` | `(owner, period)` | `used`, the gate counter derived from `ledger` |
 | `held_keys` | `user_id` | the AI key an account keeps at Meng: its ciphertext, vendor, model, last four characters, monthly cap, who paused it, why the vendor refused it, until when it rests, and `fingerprint`, a keyed hash that no two rows share |
 | `key_groups` | `id` | a group that shares its lead's held key: the lead (one group each), two names, the most people, the lookups of one member a day, who paused it, the invite code and when it ends |
+| `group_blocks` | `quota_key` | the lead of a group the operator paused, and the id of that group. While the row stands, this person creates no group |
 | `group_members` | `user_id` | the group a person is in (one each): the name they typed, whether they use the group's AI, when they joined and, for one the lead took out, when |
 | `usage_daily` | `(day, provider, model)` | the count and the four token counts of the BYOK lookups that guests report |
 | `closed_accounts` | `quota_key` | the number of accounts that an identity has deleted |
@@ -300,7 +301,7 @@ Notes on invariants:
 - `lookups.facts` has no `UPDATE` statement except the erase. Only `lemma`, `hidden`, and `rev` are updated. `raw` is the raw text of the answer. It stays on the server and is not synced. `answer` in `facts` is its parsed form, and it can be rebuilt when the parser is wrong.
 - The fingerprint of an entity family is the sum of `entityStamp` over every row of that family. Each write function of `VaultTx` moves it in the same transaction. The last sync page carries it to the device (section 3.3).
 - No row of the four entity tables is deleted while the account exists. An erased lookup leaves a tombstone. A removed ignore rule is a row with `ignored` equal to 0.
-- Deleting an account deletes its `users` row, and every table that points at it follows. `ledger`, `funds`, and `closed_accounts` do not point at `users`, because they are owned by a `QuotaKey`. `usage_daily`, `activity` and `activity_keys` belong to no one: the fingerprint of a deleted account stays until its period ends, and nothing in the file links it to the account.
+- Deleting an account deletes its `users` row, and every table that points at it follows. `ledger`, `funds`, `closed_accounts` and `group_blocks` do not point at `users`, because they are owned by a `QuotaKey`. `usage_daily`, `activity` and `activity_keys` belong to no one: the fingerprint of a deleted account stays until its period ends, and nothing in the file links it to the account.
 - `ledger` has one row for each AI call the project pays for, and one row for each BYOK lookup of a signed-in user. A guest BYOK lookup has no row there. It only adds to `usage_daily`.
 - `ledger.day` and `ledger.at` come from the server clock. The server does not compare a lookup `id` with its clock, so a device with a wrong clock can still look things up.
 
@@ -555,7 +556,7 @@ A person who keeps a key at Meng may share it with one group, such as a class. T
 
 **Leaving.** A member turns the group's AI off (`uses`) or leaves at any time. When the lead takes someone out, the row stays with `removedAt` until that person puts the note away or joins another group. Deleting the group or the lead's account deletes its members' rows. None of these rows is a synced entity.
 
-**When something is wrong.** Anyone signed in can report a group from the invite or from their own page. The report goes with the others (`POST /v1/reports`) and carries the id of the group. `meng groups pause <id>` then stops the group and its invite, and its lead cannot start it again; `meng groups list` shows every group with its lead's email. Names lose control and format characters and are at most `GROUP.nameLength` characters (`cleanName`), so a name cannot pose as other text of the page.
+**When something is wrong.** Anyone signed in can report a group from the invite or from their own page. The report goes with the others (`POST /v1/reports`) and carries the id of the group. `meng groups pause <id>` then stops the group and its invite. Its lead can neither start it again nor create another: `stopGroup` writes the lead's `QuotaKey` to `group_blocks`, which stands after the lead deletes the group, or the account and signs in again, until `meng groups resume <id>`. A lead who comes back with another Google account is another person to Meng, and the next report has to catch that; `meng groups list` shows every group with its lead's email. Names lose control and format characters and are at most `GROUP.nameLength` characters (`cleanName`), so a name cannot pose as other text of the page.
 
 ---
 

@@ -280,7 +280,7 @@ export const ERRORS = {
   held_key_taken: { http: 409, actions: [] },
   held_keys_full: { http: 409, actions: [] },               held_keys_closed: { http: 403, actions: [] },           held_key_rejected: { http: 422, actions: [] },
   no_held_key: { http: 409, actions: [] },                  invite_expired: { http: 410, actions: [] },              group_full: { http: 409, actions: [] },
-  leads_group: { http: 409, actions: [] },                  in_other_group: { http: 409, actions: [] },
+  leads_group: { http: 409, actions: [] },                  in_other_group: { http: 409, actions: [] },               group_blocked: { http: 403, actions: [] },
   server_too_old: { http: 0, actions: ['update_server'] },
   // The server refused a guest token because too many came from the client's address this hour (`guest_grant`). The device says so instead of "too fast".
   guest_grant_limited: { http: 0, actions: ['wait'] },

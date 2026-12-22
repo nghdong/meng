@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { KeyGroup } from '@meng/core/group';
-import { changeGroup, createGroup, deleteGroup, groupInvite, groupStatus, joinGroup, leaveGroup, pauseGroup, removeMember, renewInvite, turnGroup } from '@meng/core/group';
+import { changeGroup, createGroup, deleteGroup, groupInvite, groupStatus, joinGroup, leaveGroup, removeMember, renewInvite, resumeGroup, stopGroup, turnGroup } from '@meng/core/group';
 import { changeHeldKey } from '@meng/core/held';
 import type { GroupDraft, GroupStatus, Session, Timestamp } from '@meng/domain';
 import { GROUP, HELD_KEY, cleanName, maskEmail } from '@meng/domain';
@@ -124,7 +124,7 @@ describe('Test 46: a group on its lead\'s key', () => {
     const off: Array<[string, () => void, () => void]> = [
       ['turned off', () => write((tx) => turnGroup(tx, userOf(minh), false)), () => write((tx) => turnGroup(tx, userOf(minh), true))],
       ['paused group', () => write((tx) => changeGroup(tx, userOf(ha), { paused: true })), () => write((tx) => changeGroup(tx, userOf(ha), { paused: false }))],
-      ['paused by the operator', () => write((tx) => { pauseGroup(tx, group.id, true); }), () => write((tx) => { pauseGroup(tx, group.id, false); })],
+      ['paused by the operator', () => write((tx) => { stopGroup(tx, group.id); }), () => write((tx) => { resumeGroup(tx, group.id); })],
       ['paused key', () => write((tx) => changeHeldKey(tx, userOf(ha), { paused: true })), () => write((tx) => changeHeldKey(tx, userOf(ha), { paused: false }))],
       ['deleted key', () => write((tx) => tx.held.delete(userOf(ha))), () => deposit(server, ha)],
       ['left', () => write((tx) => leaveGroup(tx, userOf(minh))), () => join(server, minh, group.code)],
@@ -187,17 +187,40 @@ describe('Test 46: who may do what in a group', () => {
     const at = (now: number) => () => groupInvite(server.store.read, code, now as Timestamp);
     assert.deepEqual(at(server.now)(), { id, name: 'Lớp 11A2', lead: 'Chị Hà', size: 10, perDay: 50, full: false });
     assert.throws(at(server.now + GROUP.inviteMs), { code: 'invite_expired' });
-    server.store.write((tx) => { pauseGroup(tx, id, true); });
+    server.store.write((tx) => { stopGroup(tx, id); });
     assert.throws(at(server.now), { code: 'invite_expired' });
     server.store.write((tx) => changeGroup(tx, userOf(ha), { paused: false }));
     assert.equal(groupOf(server, ha).pausedBy, 'operator', 'the lead cannot undo what the operator did');
-    server.store.write((tx) => { pauseGroup(tx, id, false); });
+    server.store.write((tx) => { resumeGroup(tx, id); });
     for (let seat = 0; seat < 10; seat++) join(server, server.signUp(`m${seat}`), code);
     assert.equal(at(server.now)().full, true);
     assert.throws(() => join(server, server.signUp('late'), code), { code: 'group_full' });
     server.store.write((tx) => renewInvite(tx, userOf(ha), server.now));
     assert.throws(at(server.now), { code: 'invite_expired' });
     assert.equal(statusOf(server, ha).led?.members.length, 10, 'a new link keeps everyone in');
+  });
+
+  test('a lead whose group the operator stopped starts no other: not after deleting it, nor after deleting the account and coming back', () => {
+    const server = heldServer();
+    const [ha, tu] = [server.signUp('ha'), server.signUp('tu')];
+    const { id } = create(server, ha);
+    const own = create(server, tu, { name: 'Lớp 10A1' });
+    server.store.write((tx) => { assert.equal(stopGroup(tx, id), true); });
+    server.store.write((tx) => deleteGroup(tx, userOf(ha)));
+    assert.throws(() => create(server, ha), { code: 'group_blocked' });
+
+    server.store.write((tx) => tx.accounts.deleteUser(userOf(ha)));
+    const back = server.signUp('ha');
+    assert.notEqual(userOf(back), userOf(ha));
+    assert.throws(() => create(server, back), { code: 'group_blocked' });
+    assert.equal(groupOf(server, tu).pausedBy, null, 'another lead is not touched');
+    join(server, back, own.code);
+    server.store.write((tx) => leaveGroup(tx, userOf(back)));
+
+    assert.deepEqual(server.store.read.blockedGone(null, 500), [id]);
+    server.store.write((tx) => { assert.deepEqual([resumeGroup(tx, own.id), resumeGroup(tx, id), resumeGroup(tx, id)], [false, true, false]); });
+    assert.deepEqual(server.store.read.blockedGone(null, 500), []);
+    assert.equal(create(server, back).pausedBy, null);
   });
 
   test('a removed member is told so, cannot come back with the old link, and may put the note away', () => {

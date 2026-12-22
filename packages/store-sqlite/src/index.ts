@@ -194,6 +194,7 @@ CREATE TABLE group_members (
   name TEXT NOT NULL, uses INTEGER NOT NULL, joined_at INTEGER NOT NULL, removed_at INTEGER
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX ix_group_members ON group_members (group_id, joined_at, id);
+CREATE TABLE group_blocks (quota_key TEXT PRIMARY KEY, group_id TEXT NOT NULL UNIQUE) STRICT, WITHOUT ROWID;
 ALTER TABLE ledger ADD COLUMN group_id TEXT;
 ALTER TABLE ledger ADD COLUMN group_lead TEXT;
 ALTER TABLE held_keys ADD COLUMN fingerprint TEXT;
@@ -592,6 +593,13 @@ function groupsOn(sql: Sql): GroupsTx {
       const row = sql.get<MemberRow>('SELECT * FROM group_members WHERE id = ? AND group_id = ?', id, group);
       return row === undefined ? null : memberOf(row);
     },
+    block: (lead, group) => sql.run('INSERT OR REPLACE INTO group_blocks (quota_key, group_id) VALUES (?, ?)', lead, group),
+    isBlocked: (lead) => sql.get('SELECT 1 FROM group_blocks WHERE quota_key = ?', lead) !== undefined,
+    unblock(group) {
+      const stood = sql.get('SELECT 1 FROM group_blocks WHERE group_id = ?', group) !== undefined;
+      sql.run('DELETE FROM group_blocks WHERE group_id = ?', group);
+      return stood;
+    },
   };
 }
 const LARGEST_GROUP = Math.max(...GROUP.sizes);
@@ -607,6 +615,9 @@ function groupReadsOn(sql: Sql): GroupReads {
       `SELECT key_groups.*, email, (SELECT COUNT(*) FROM group_members WHERE group_id = key_groups.id AND removed_at IS NULL) AS members
        FROM key_groups JOIN users ON users.id = lead_id WHERE key_groups.id > ? ORDER BY key_groups.id LIMIT ?`, after ?? '', pageLimit(limit, BATCH_PAGE))
       .map((row) => ({ ...groupOf(row), email: row.email, members: row.members })),
+    blockedGone: (after, limit) => sql.all<{ group_id: string }>(
+      `SELECT group_id FROM group_blocks WHERE group_id > ? AND NOT EXISTS (SELECT 1 FROM key_groups WHERE id = group_id) ORDER BY group_id LIMIT ?`,
+      after ?? '', pageLimit(limit, BATCH_PAGE)).map((row) => row.group_id as GroupId),
   };
 }
 

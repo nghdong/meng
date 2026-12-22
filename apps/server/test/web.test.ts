@@ -28,6 +28,7 @@ describe('webapp files', () => {
     ]) {
       const response = await lane.send('GET', path);
       assert.deepEqual([response.status, response.headers.get('content-type'), response.headers.get('content-security-policy')], [200, type, CSP], path);
+      assert.equal(response.headers.get('cache-control'), path === '/' ? 'no-cache' : 'public, max-age=31536000, immutable', path);
       assert.ok((await response.text()).startsWith(body), path);
     }
   });

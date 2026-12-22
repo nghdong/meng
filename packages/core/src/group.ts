@@ -32,6 +32,11 @@ export interface GroupsTx extends GroupLookups {
   dropMember(user: UserId): void;
   /** The person behind a `MemberId`, only within this group. */
   memberById(group: GroupId, id: MemberId): Membership | null;
+  /** By `QuotaKey`, so it stands after the lead deletes the group, or the account and signs in again. */
+  block(lead: QuotaKey, group: GroupId): void;
+  isBlocked(lead: QuotaKey): boolean;
+  /** False when no block names this group. */
+  unblock(group: GroupId): boolean;
 }
 export interface GroupReads extends GroupLookups {
   /** Oldest first, at most the largest of `GROUP.sizes`. */
@@ -39,6 +44,8 @@ export interface GroupReads extends GroupLookups {
   used(key: FundKey): number;
   /** For the operator, a page of at most `BATCH.page`. */
   groups(after: GroupId | null, limit: number): Array<KeyGroup & { email: string | null; members: number }>;
+  /** Groups that are gone while the block on their lead stands, a page of at most `BATCH.page`. */
+  blockedGone(after: GroupId | null, limit: number): GroupId[];
 }
 
 const problem = (code: MengError['code'], message: string): MengError => ({ code, message });
@@ -50,6 +57,7 @@ export const groupErrors = {
   expired: problem('invite_expired', 'this invite does not work any more'),
   full: problem('group_full', 'the group has as many members as its lead allows'),
   leads: problem('leads_group', 'this account already leads a group'),
+  blocked: problem('group_blocked', 'the operator stopped a group of this person'),
   elsewhere: problem('in_other_group', 'this account is already in a group'),
   unauthenticated: problem('unauthenticated', 'this account no longer exists'),
 } as const;
@@ -79,8 +87,10 @@ export function createGroup(tx: Tx, lead: UserId, draft: GroupDraft, now: Timest
     id: randomUUID() as string as GroupId, lead, name: nameOf(draft.name, 'name'), leadName: nameOf(draft.lead, 'lead'), size: choice(draft.size, GROUP.sizes, 'size'),
     perDay: choice(draft.perDay, GROUP.perDay, 'perDay'), pausedBy: null, ...newInvite(now), createdAt: now,
   };
-  if (tx.accounts.account(lead) === null) throw groupErrors.unauthenticated;
+  const account = tx.accounts.account(lead);
+  if (account === null) throw groupErrors.unauthenticated;
   if (tx.groups.ledGroup(lead) !== null) throw groupErrors.leads;
+  if (tx.groups.isBlocked(account.quota)) throw groupErrors.blocked;
   const member = tx.groups.membership(lead);
   if (member !== null && member.removedAt === null) throw groupErrors.elsewhere;
   if (tx.held.key(lead) === null) throw groupErrors.noKey;
@@ -107,12 +117,20 @@ export function removeMember(tx: Tx, lead: UserId, id: MemberId, now: Timestamp)
   tx.groups.putMember({ ...member, removedAt: now });
   renewInvite(tx, lead, now);
 }
-/** For the operator, after a report. Null when there is no such group. */
-export function pauseGroup(tx: Tx, id: GroupId, paused: boolean): KeyGroup | null {
+/** For the operator, after a report: also keeps the lead from starting another group. False when there is no such group. */
+export function stopGroup(tx: Tx, id: GroupId): boolean {
   const group = tx.groups.group(id);
-  if (group === null) return null;
-  tx.groups.change(id, { ...group, pausedBy: paused ? 'operator' : null });
-  return group;
+  const lead = group === null ? null : tx.accounts.account(group.lead);
+  if (group === null || lead === null) return false;
+  tx.groups.change(id, { ...group, pausedBy: 'operator' });
+  tx.groups.block(lead.quota, id);
+  return true;
+}
+/** Works on a group that is gone too, to let its lead start another. False when nothing by this id was stopped. */
+export function resumeGroup(tx: Tx, id: GroupId): boolean {
+  const group = tx.groups.group(id);
+  if (group?.pausedBy === 'operator') tx.groups.change(id, { ...group, pausedBy: null });
+  return tx.groups.unblock(id);
 }
 export function deleteGroup(tx: Tx, lead: UserId): void {
   tx.groups.delete(led(tx, lead).id);

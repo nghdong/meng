@@ -407,6 +407,8 @@ Each row is a point the design left open, and the choice the code made. Golden v
 | A group's `removed` row stays until the person puts it away | Meng sends no email, so the page is the only place that can tell them, and without it their lookups would change payer with no word said |
 | `anonymous` went from 60 to 600 requests a minute per address | A class opens the invite in the same minute behind one address, and each student needs about ten requests before they are signed in: at 60 the sixth would have been turned away. What it counts is cheap: files in memory, a signature check, one indexed read. An invite code has more than 10^14 values, so 600 guesses a minute find nothing |
 | A group is reported through the reports the extension already sends; before sign-in, by email | The report lands next to the others on the admin page with the group's id, which `meng groups pause` takes. A visitor with no session has no token that `POST /v1/reports` accepts |
+| The operator's pause of a group is kept by the lead's `QuotaKey` (`group_blocks`), not only on the group | Review of PR 92: a lead deleted the paused group and created another. Members may be minors, so the one tool against a reported group has to hold. Refusing the delete would keep a person from removing their own data, and deleting the account would still have led around it |
+| Files under `/assets/` are served with a one-year cache, the others with `no-cache` | Their names carry a hash of the content. With `anonymous` at 600, Cloudflare and the browser answer most of what a class loads |
 
 ## Not verified
 

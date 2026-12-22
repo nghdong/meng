@@ -153,10 +153,13 @@ sudo docker exec meng meng held-keys owners      # who keeps a key here: email, 
 sudo docker exec meng meng held-keys pause-all   # pauses each key until its owner turns it on again
 sudo docker exec meng meng held-keys delete <email>   # deletes the key of one owner
 sudo docker exec meng meng groups list           # every group that shares a key: its id, names, the lead's email, how many are in
-sudo docker exec meng meng groups pause <id>     # after a report: stops the group and its invite until `groups resume <id>`
+sudo docker exec meng meng groups pause <id>     # after a report: stops the group and its invite, and keeps its lead from creating another
+sudo docker exec meng meng groups resume <id>    # lifts that, also when the lead has deleted the group (`groups list` still shows its id)
 ```
 
-- **After a restore**, run `pause-all` before the server starts. A backup brings back keys their owners deleted or paused since it was taken, and only the owner knows whether a key may still be used. Each owner sees why on the page of the key and turns it on again, or deletes it.
+- **A report about a group** carries its id. The two names are what the lead typed, and Meng checks neither: a lead may pose as a teacher or a school. When the report says so, or a name looks like it, pause the group first, then write to the lead's email from `groups list`.
+- **`held-keys delete` does not keep its owner out**: they can send a key again. To stop someone who leads a group, pause the group.
+- **After a restore**, pause again each group paused since the backup, and run `pause-all` before the server starts. A backup brings back keys their owners deleted or paused since it was taken, and only the owner knows whether a key may still be used. Each owner sees why on the page of the key and turns it on again, or deletes it.
 - **When the server may have been broken into**, set `paused`, disable the KMS key (`gcloud kms keys versions disable`), then write to the owners by hand and ask them to delete the key in the Claude Console. Pausing at Meng does not take back a key someone has read; the spend limit they set at Anthropic is what bounds the loss.
 
 ## Turn on the lookup cap

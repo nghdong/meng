@@ -232,7 +232,7 @@ The design is in [design.md](../design.md) section 3.7. Every route that writes 
 
 | Route | Refusals |
 |---|---|
-| `POST /v1/group` | `409 no_held_key`; `409 leads_group`; `409 in_other_group`; `422 invalid_request` for a name that `cleanName` refuses or a limit that is no choice of `GROUP` |
+| `POST /v1/group` | `409 no_held_key`; `409 leads_group`; `409 in_other_group`; `403 group_blocked` while the operator's pause of a group of this person stands; `422 invalid_request` for a name that `cleanName` refuses or a limit that is no choice of `GROUP` |
 | the other routes of the lead | `404 not_found` when the caller leads no group, or has no such member |
 | `POST /v1/group/join` | `410 invite_expired`; `409 leads_group`; `409 in_other_group` unless `leave` is true, which leaves that group in the same write; `409 group_full` |
 | `POST /v1/group/use` | `404 not_found` when the caller is in no group |

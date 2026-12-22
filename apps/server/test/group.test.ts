@@ -79,7 +79,7 @@ describe('Test 46: groups over HTTP', () => {
     assert.equal(await codeOf(lane.send('DELETE', '/v1/group', { token: ha })), 'not_found');
   });
 
-  test('meng groups lists the groups and pauses one for good', async () => {
+  test('meng groups lists the groups and pauses one, and its lead cannot get around it until it is resumed', async () => {
     const lane = openLane(ON);
     const { access, code } = await lead(lane);
     const id = (await statusOf(lane.send('GET', '/v1/group', { token: access }))).led?.id ?? '';
@@ -88,11 +88,24 @@ describe('Test 46: groups over HTTP', () => {
     const err = mock.method(console, 'error', () => {});
     const command = (...args: string[]) => run(['groups', ...args], { MENG_DB: lane.file });
     const codes = [await command('list'), await command('pause', id), await command('pause', 'nobody'), await command('pause'), await command()];
-    log.mock.restore();
-    err.mock.restore();
     assert.deepEqual(codes, [0, 0, 1, 2, 2]);
     assert.ok(lines[1]?.startsWith(`${id}\tLớp 11A2\tChị Hà\tha@example.com\t0\t10\t50\t-\t`), lines[1]);
     assert.equal((await statusOf(lane.send('POST', '/v1/group/change', { token: access, body: { paused: false } }))).led?.pausedBy, 'operator');
     assert.equal(await codeOf(lane.send('GET', `/v1/invites/${code}`)), 'invite_expired');
+
+    const again = (token: string) => codeOf(lane.send('POST', '/v1/group', { token, body: DRAFT }));
+    await lane.send('DELETE', '/v1/group', { token: access });
+    assert.equal(await again(access), 'group_blocked');
+    assert.equal((await lane.send('POST', '/v1/me/delete', { token: access, body: { confirm: 'delete' } })).status, 204);
+    const { access: back } = await signIn(lane, 'ha');
+    await lane.send('POST', '/v1/held-key', { token: back, body: { provider: 'anthropic', model: 'claude-haiku-5-5', secret: SECRET, capMicroUsd: HELD_KEY.defaultCap, mine: true } });
+    assert.equal(await again(back), 'group_blocked');
+    lines.length = 0;
+    assert.equal(await command('list'), 0);
+    assert.deepEqual(lines.slice(1), [`${id}\t(deleted)\t-\t-\t0\t-\t-\toperator\t-`]);
+    assert.deepEqual([await command('resume', id), await command('resume', id)], [0, 1]);
+    assert.equal(await again(back), 'ok');
+    log.mock.restore();
+    err.mock.restore();
   });
 });

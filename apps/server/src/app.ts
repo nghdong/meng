@@ -12,7 +12,7 @@ import type { ActivityReads } from '@meng/core/activity';
 import { ActivityCounter, dayPeriod, daysOf, monthPeriod, periodsOf, weekPeriod } from '@meng/core/activity';
 import { adminOverview, adminWindow } from '@meng/core/admin';
 import type { Grant } from '@meng/core/accounts';
-import { pauseGroup } from '@meng/core/group';
+import { resumeGroup, stopGroup } from '@meng/core/group';
 import type { GrantId, GroupId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
 import { GROUP_FEATURE, HELD_KEY_FEATURE } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
@@ -649,10 +649,13 @@ export function createApp(deps: ServerDeps): App {
     return c.text('ok', 200);
   }));
   hono.notFound(metered(async (c, limit) => {
-    const file = c.req.method === 'GET' ? web.get(new URL(c.req.url).pathname) : undefined;
+    const { pathname } = new URL(c.req.url);
+    const file = c.req.method === 'GET' ? web.get(pathname) : undefined;
     if (file === undefined) throw error('not_found', 'no such route');
     limit('anonymous', address(c));
-    return new Response(file.body, { status: 200, headers: { 'content-type': file.type, 'content-security-policy': WEB_CSP } });
+    // A name under `/assets/` carries a hash of its content. The other files keep theirs from one release to the next.
+    const cache = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+    return new Response(file.body, { status: 200, headers: { 'content-type': file.type, 'content-security-policy': WEB_CSP, 'cache-control': cache } });
   }));
 
   return {
@@ -979,14 +982,15 @@ export async function run(argv: string[], env: Record<string, string | undefined
         try {
           if (listing) {
             printGroups(store.read);
+            printBlockedGone(store.read);
             return 0;
           }
-          const paused = store.write((tx) => pauseGroup(tx, id as GroupId, action === 'pause'));
-          if (paused === null) {
-            console.error(`no group ${id}`);
+          const pause = action === 'pause';
+          if (!store.write((tx) => (pause ? stopGroup : resumeGroup)(tx, id as GroupId))) {
+            console.error(pause ? `no group ${id}` : `you paused no group ${id}`);
             return 1;
           }
-          console.log(action === 'pause' ? `paused ${id}: its lead cannot start it again, and its invite does not work` : `${id} runs again`);
+          console.log(pause ? `paused ${id}: its invite does not work, and its lead can neither start it again nor create another` : `resumed ${id}: its lead may lead a group again`);
         } finally {
           store.close();
         }
@@ -1059,6 +1063,16 @@ function printGroups(reads: Store['read']): void {
     const last = groups.at(-1);
     if (last === undefined || groups.length < BATCH.page) return;
     after = last.id;
+  }
+}
+function printBlockedGone(reads: Store['read']): void {
+  let after: GroupId | null = null;
+  for (;;) {
+    const gone = reads.blockedGone(after, BATCH.page);
+    for (const id of gone) console.log([id, '(deleted)', '-', '-', 0, '-', '-', 'operator', '-'].join('\t'));
+    const last = gone.at(-1);
+    if (last === undefined || gone.length < BATCH.page) return;
+    after = last;
   }
 }
 
