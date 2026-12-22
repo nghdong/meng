@@ -277,6 +277,7 @@ export const ERRORS = {
   in_progress: { http: 409, actions: ['wait'] },            already_processed: { http: 409, actions: [] },          internal: { http: 500, actions: ['retry'] },
   vault_full: { http: 507, actions: [] },                   shutting_down: { http: 503, actions: ['retry'] },
   offline: { http: 0, actions: ['retry'] },                 interrupted: { http: 0, actions: ['retry'] },           key_rejected: { http: 0, actions: ['fix_key'] },
+  held_key_taken: { http: 409, actions: [] },
   held_keys_full: { http: 409, actions: [] },               held_keys_closed: { http: 403, actions: [] },           held_key_rejected: { http: 422, actions: [] },
   no_held_key: { http: 409, actions: [] },                  invite_expired: { http: 410, actions: [] },              group_full: { http: 409, actions: [] },
   leads_group: { http: 409, actions: [] },                  in_other_group: { http: 409, actions: [] },

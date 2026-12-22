@@ -5,7 +5,7 @@ import type { KeySealer } from '@meng/core/held';
 import type { HeldKeyStatus, ProviderId, UserId } from '@meng/domain';
 import { HELD_KEY } from '@meng/domain';
 import { ProviderError } from '@meng/providers';
-import { kmsSealer, parseConfig, run } from '@meng/server';
+import { checkSealer, kmsSealer, parseConfig, run } from '@meng/server';
 import type { Lane } from './kit.ts';
 import { FAKE_KMS_KEY, ORIGIN, answer, capture, codeOf, env, events, fakeSealer, guestToken, json, openLane, signIn, webSignIn } from './kit.ts';
 
@@ -187,6 +187,31 @@ describe('Test 45: keys held at Meng, over HTTP', () => {
     assert.equal(body.heldKeys, null);
   });
 
+  test('the same key does not go in for a second account, whose own key still does', async () => {
+    const lane = openLane(ON);
+    const [alice, bob] = [(await signIn(lane, 'alice')).access, (await signIn(lane, 'bob')).access];
+    await statusOf(send(lane, alice));
+    assert.equal(await codeOf(send(lane, bob)), 'held_key_taken');
+    assert.equal((await get(lane, bob)).key, null);
+    assert.equal((await statusOf(send(lane, bob, deposit(secretEnding('Bob1'))))).key?.hint, 'Bob1');
+    assert.equal((await statusOf(send(lane, alice))).key?.hint, 'Lm4q');
+  });
+
+  test('meng held-keys delete removes the key of one owner', async () => {
+    const lane = openLane(ON);
+    const [alice, bob] = [(await signIn(lane, 'alice')).access, (await signIn(lane, 'bob')).access];
+    await statusOf(send(lane, alice));
+    await statusOf(send(lane, bob, deposit(secretEnding('Bob1'))));
+    const log = mock.method(console, 'log', () => {});
+    const error = mock.method(console, 'error', () => {});
+    const remove = (email: string) => run(['held-keys', 'delete', email], { MENG_DB: lane.file });
+    const codes = [await remove('Alice@example.com'), await remove('alice@example.com'), await run(['held-keys', 'delete'], { MENG_DB: lane.file })];
+    log.mock.restore();
+    error.mock.restore();
+    assert.deepEqual(codes, [0, 1, 2]);
+    assert.deepEqual([(await get(lane, alice)).key, (await get(lane, bob)).key?.hint], [null, 'Bob1']);
+  });
+
   test('meng held-keys lists the owners and pauses every key', async () => {
     const lane = openLane(ON);
     const { access } = await signIn(lane, 'alice');
@@ -247,6 +272,10 @@ describe('Test 45: sealing with Cloud KMS', () => {
     ]);
     assert.equal(asked[0]?.headers['metadata-flavor'], 'Google');
     assert.equal(asked[1]?.headers.authorization, 'Bearer vm-token');
+  });
+  test('the check at start says what is wrong with the KMS key, and nothing when it works', async () => {
+    assert.equal(await checkSealer({ sealer: cloud().sealer, providers: {} }), null);
+    assert.equal(await checkSealer({ sealer: cloud({ kms: () => new Response('', { status: 403 }) }).sealer, providers: {} }), 'Cloud KMS encrypt answered 403');
   });
   test('an error of KMS holds its status and nothing of its answer', async () => {
     const { sealer } = cloud({ kms: () => new Response(`no: ${SECRET}`, { status: 403 }) });

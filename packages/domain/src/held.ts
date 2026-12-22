@@ -18,8 +18,8 @@ export const HELD_TROUBLES = ['key_rejected', 'no_credit'] as const;
 export type HeldTrouble = (typeof HELD_TROUBLES)[number];
 /** 'ready': lookups use it. 'paused': see `pausedBy`. 'resting': the vendor refused it, and the first lookup after `restUntil` (null: the next one)
  *  tries it again. 'capped': the month's cap is reached.
- *  'stopped': the operator stopped every held key. */
-export type HeldKeyState = 'ready' | 'paused' | 'resting' | 'capped' | 'stopped';
+ *  'day_full': it took `HELD_KEY.lookupsPerDay` lookups this UTC day. 'stopped': the operator stopped every held key. */
+export type HeldKeyState = 'ready' | 'paused' | 'resting' | 'capped' | 'day_full' | 'stopped';
 /** A key held at Meng as its owner sees it: never the key, only its last `HELD_KEY.hintLength` characters. The counts are of this UTC month. */
 export interface HeldKeyView {
   provider: Open<ProviderId>; model: string; hint: string; createdAt: Timestamp; state: Open<HeldKeyState>; pausedBy: Open<'owner' | 'operator'> | null;

@@ -195,7 +195,9 @@ CREATE TABLE group_members (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX ix_group_members ON group_members (group_id, joined_at, id);
 ALTER TABLE ledger ADD COLUMN group_id TEXT;
-ALTER TABLE ledger ADD COLUMN group_lead TEXT;`,
+ALTER TABLE ledger ADD COLUMN group_lead TEXT;
+ALTER TABLE held_keys ADD COLUMN fingerprint TEXT;
+CREATE UNIQUE INDEX ix_held_keys_fingerprint ON held_keys (fingerprint);`,
 ];
 
 /** On macOS, Bun uses the system SQLite, which keeps the `-wal` and `-shm` files after the last close unless this is off. */
@@ -497,13 +499,13 @@ function activityReadsOn(sql: Sql): ActivityReads {
 }
 
 interface HeldRow {
-  user_id: string; id: string; provider: string; model: string; sealed: Uint8Array; hint: string; cap_micro_usd: number; paused_by: string | null; trouble: string | null;
+  user_id: string; id: string; provider: string; model: string; sealed: Uint8Array; fingerprint: string | null; hint: string; cap_micro_usd: number; paused_by: string | null; trouble: string | null;
   rest_until: number | null; created_at: number;
 }
 const heldKeyOf = (sql: Sql, user: UserId): HeldKey | null => {
   const row = sql.get<HeldRow>('SELECT * FROM held_keys WHERE user_id = ?', user);
   return row === undefined ? null : {
-    id: row.id, user, provider: row.provider, model: row.model, sealed: row.sealed, hint: row.hint, capMicroUsd: row.cap_micro_usd,
+    id: row.id, user, provider: row.provider, model: row.model, sealed: row.sealed, fingerprint: row.fingerprint ?? '', hint: row.hint, capMicroUsd: row.cap_micro_usd,
     pausedBy: row.paused_by as HeldKey['pausedBy'], trouble: row.trouble as HeldKey['trouble'], restUntil: row.rest_until as Timestamp | null, createdAt: row.created_at as Timestamp,
   };
 };
@@ -511,11 +513,12 @@ const changesOf = (sql: Sql): number => (sql.get<{ n: number }>('SELECT changes(
 function heldOn(sql: Sql): HeldTx {
   return {
     key: (user) => heldKeyOf(sql, user),
+    ownerOf: (fingerprint) => (sql.get<{ user_id: string }>('SELECT user_id FROM held_keys WHERE fingerprint = ?', fingerprint)?.user_id ?? null) as UserId | null,
     count: () => (sql.get<{ n: number }>('SELECT COUNT(*) AS n FROM held_keys') as { n: number }).n,
     put: (key) => sql.run(
-      `INSERT OR REPLACE INTO held_keys (user_id, id, provider, model, sealed, hint, cap_micro_usd, paused_by, trouble, rest_until, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      key.user, key.id, key.provider, key.model, key.sealed, key.hint, key.capMicroUsd, key.pausedBy, key.trouble, key.restUntil, key.createdAt),
+      `INSERT OR REPLACE INTO held_keys (user_id, id, provider, model, sealed, hint, cap_micro_usd, paused_by, trouble, rest_until, created_at, fingerprint)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      key.user, key.id, key.provider, key.model, key.sealed, key.hint, key.capMicroUsd, key.pausedBy, key.trouble, key.restUntil, key.createdAt, key.fingerprint),
     change: (id, to) => sql.run('UPDATE held_keys SET paused_by = ?, cap_micro_usd = ?, trouble = ?, rest_until = ? WHERE id = ?',
       to.pausedBy, to.capMicroUsd, to.trouble, to.restUntil, id),
     delete: (user) => sql.run('DELETE FROM held_keys WHERE user_id = ?', user),
@@ -532,7 +535,7 @@ function heldReadsOn(sql: Sql, snapshot: <T>(read: () => T) => T): HeldReads {
       const month = monthOf(now);
       const days = sql.get<{ lookups: number | null }>('SELECT SUM(used) AS lookups FROM funds WHERE owner = ? AND period > ? AND period < ?',
         heldFund(owner), `${month}-`, `${month}-~`);
-      return { microUsd: usedOf(sql, heldFund(owner), month), lookups: days?.lookups ?? 0 };
+      return { microUsd: usedOf(sql, heldFund(owner), month), lookups: days?.lookups ?? 0, today: usedOf(sql, heldFund(owner), dayOf(now)) };
     }),
     heldKeyCounts(now) {
       const row = sql.get<{ total: number; paused: number | null; resting: number | null; groups: number }>(

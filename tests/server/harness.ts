@@ -122,7 +122,7 @@ export function gate(server: Server, session: Session, source: Capture, force = 
   return server.store.write((tx) => openGate(tx, server.deps, session, source, { force }, server.now));
 }
 export function close(server: Server, session: Session, source: Capture, hold: LedgerEntry, end: StreamEnd): LookupOutcome {
-  return server.store.write((tx) => closeGate(tx, server.deps, session, source, hold, end, server.now));
+  return server.store.write((tx) => closeGate(tx, server.deps, session, source, { hold, held: null }, end, server.now));
 }
 export function call(server: Server, session: Session, source: Capture, end: StreamEnd = answered(), force = false): { gate: Gate; outcome: LookupOutcome | null } {
   const opened = gate(server, session, source, force);

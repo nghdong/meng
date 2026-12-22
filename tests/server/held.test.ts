@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { changeHeldKey, depositHeldKey, heldKeyView } from '@meng/core/held';
+import { changeHeldKey, depositHeldKey } from '@meng/core/held';
 import type { ProviderId, Session, Timestamp } from '@meng/domain';
 import { HELD_KEY, LIMITS } from '@meng/domain';
 import { CURRENT, buildPrompt } from '@meng/prompt';
 import { anthropicAdapter } from '@meng/providers';
 import { DAY_MS, QUOTA, contentOf, entry, guest, personal, project, used, userOf } from './harness.ts';
-import { ANSWER, BUSY, COST, CUT, DEAD, POOR, ask, deposit, heldServer, keyOf, spent } from './held-kit.ts';
+import { ANSWER, BUSY, COST, CUT, DEAD, POOR, ask, deposit, heldServer, keyOf, spent, viewOf } from './held-kit.ts';
 
 describe('Test 45: a key held at Meng', () => {
   test('pays for its owner, costs Meng nothing, and counts its real cost', async () => {
@@ -43,12 +43,12 @@ describe('Test 45: a key held at Meng', () => {
       assert.equal(entry(server, id)?.receipt.payer, 'personal_quota');
       assert.deepEqual(spent(server, alice), { microUsd: 0, lookups: 0 });
       assert.deepEqual([keyOf(server, alice).trouble, keyOf(server, alice).restUntil], [trouble, server.now + HELD_KEY.restMs]);
-      assert.equal(heldKeyView(keyOf(server, alice), spent(server, alice), false, server.now).state, 'resting');
+      assert.equal(viewOf(server, alice).state, 'resting');
 
       await ask(server, alice);
       assert.deepEqual(server.asked.slice(2), ['pool'], 'a resting key is not asked');
       server.now = (server.now + HELD_KEY.restMs) as Timestamp;
-      assert.equal(heldKeyView(keyOf(server, alice), spent(server, alice), false, server.now).state, 'resting', 'still in trouble until a lookup goes through');
+      assert.equal(viewOf(server, alice).state, 'resting', 'still in trouble until a lookup goes through');
       server.says = ANSWER;
       await ask(server, alice);
       assert.deepEqual(server.asked.slice(3), ['held Lm4q']);
@@ -85,7 +85,7 @@ describe('Test 45: a key held at Meng', () => {
     deposit(server, alice, 'Lm4q', HELD_KEY.holdMicroUsd + COST);
     await ask(server, alice);
     await ask(server, alice);
-    assert.equal(heldKeyView(keyOf(server, alice), spent(server, alice), false, server.now).state, 'capped');
+    assert.equal(viewOf(server, alice).state, 'capped');
     await ask(server, alice);
     server.now = (server.now + 10 * DAY_MS) as Timestamp;
     await ask(server, alice);
@@ -140,6 +140,14 @@ describe('Test 45: a key held at Meng', () => {
     server.during = () => deposit(server, alice, 'New1');
     await ask(server, alice);
     assert.deepEqual([keyOf(server, alice).hint, keyOf(server, alice).trouble], ['New1', null]);
+
+    server.says = ANSWER;
+    server.during = () => {
+      deposit(server, alice, 'New2');
+      server.store.write((tx) => tx.held.change(keyOf(server, alice).id, { ...keyOf(server, alice), trouble: 'no_credit', restUntil: (server.now + 1) as Timestamp }));
+    };
+    await ask(server, alice);
+    assert.deepEqual([keyOf(server, alice).hint, keyOf(server, alice).trouble], ['New2', 'no_credit']);
   });
 
   test('when every payer is out, the lookup gives the error of the pool and is saved without an answer', async () => {
@@ -180,11 +188,24 @@ describe('Test 45: a key held at Meng', () => {
     const server = heldServer();
     const [alice, bob] = [server.signUp('alice'), server.signUp('bob')];
     const send = (session: Session) => server.store.write((tx) => depositHeldKey(tx, {
-      user: userOf(session), provider: 'anthropic' as ProviderId, model: 'm', sealed: new Uint8Array([1]), hint: 'aaaa', capMicroUsd: 1,
+      user: userOf(session), provider: 'anthropic' as ProviderId, model: 'm', sealed: new Uint8Array([1]), fingerprint: userOf(session), hint: 'aaaa', capMicroUsd: 1,
     }, 1, server.now));
     send(alice);
     assert.throws(() => send(bob), { code: 'held_keys_full' });
     send(alice);
+  });
+
+  test('one key is held for one account, until that account lets it go', () => {
+    const server = heldServer();
+    const [alice, bob] = [server.signUp('alice'), server.signUp('bob')];
+    const send = (session: Session) => deposit(server, session, 'Lm4q', HELD_KEY.defaultCap, 'claude-haiku-5-5', 'same');
+    send(alice);
+    assert.throws(() => send(bob), { code: 'held_key_taken' });
+    assert.equal(server.store.read.heldKey(userOf(bob)), null);
+    send(alice);
+    server.store.write((tx) => tx.held.delete(userOf(alice)));
+    send(bob);
+    assert.equal(keyOf(server, bob).hint, 'Lm4q');
   });
 
   test('a day takes no more than its row limit from one key', async () => {
@@ -196,6 +217,7 @@ describe('Test 45: a key held at Meng', () => {
     server.store.write((tx) => tx.ledger.add(day, HELD_KEY.lookupsPerDay));
     await ask(server, alice);
     assert.deepEqual(server.asked, ['pool']);
+    assert.equal(viewOf(server, alice).state, 'day_full');
     server.store.write((tx) => tx.ledger.add(day, -HELD_KEY.lookupsPerDay));
   });
 

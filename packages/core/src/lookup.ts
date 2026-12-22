@@ -161,14 +161,14 @@ function exhaustedError(key: FundKey, now: Timestamp): MengError {
 export type StreamEnd =
   | { kind: 'end'; event: Extract<ExplainEvent, { type: 'end' }> }
   | { kind: 'failed'; error: MengError; sent: boolean };
-export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, hold: LedgerEntry, end: StreamEnd, now: Timestamp): LookupOutcome {
+export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, { hold, held }: Pick<Reserved, 'hold' | 'held'>, end: StreamEnd, now: Timestamp): LookupOutcome {
   let result: DraftResult;
   let outcome: Extract<LookupOutcome, { kind: 'answered' | 'unanswered' }>;
   if (end.kind === 'end') {
     const { raw, contract, usage } = end.event;
     const costMicroUsd = deps.price({ provider: hold.receipt.provider, model: hold.receipt.model, usage }) ?? hold.receipt.costMicroUsd;
     settle(tx.ledger, hold.lookupId, { outcome: 'completed', usage, costMicroUsd });
-    clearTrouble(tx, session, hold);
+    if (held !== null) clearTrouble(tx, held);
     const explained: Extract<DraftResult, { kind: 'explained' }> = {
       kind: 'explained', raw, contract, answer: parseAnswer(raw, contract), receipt: { ...hold.receipt, usage, costMicroUsd },
     };
@@ -188,10 +188,9 @@ export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: C
 }
 
 /** The key that just answered works, so whatever made it rest is over. */
-function clearTrouble(tx: Tx, { principal }: Session, { receipt, group }: LedgerEntry): void {
-  const owner = group !== undefined ? tx.groups.group(group.id)?.lead : receipt.payer === 'held_key' && principal.kind === 'user' ? principal.user : undefined;
-  const key = owner === undefined ? null : tx.held.key(owner);
-  if (key !== null && key.trouble !== null) tx.held.change(key.id, { ...key, trouble: null, restUntil: null });
+function clearTrouble(tx: Tx, { id, user }: HeldKey): void {
+  const key = tx.held.key(user);
+  if (key?.id === id && key.trouble !== null) tx.held.change(key.id, { ...key, trouble: null, restUntil: null });
 }
 
 type Reserved = Extract<Gate, { kind: 'reserved' }>;
@@ -209,15 +208,15 @@ async function* askLane(deps: LookupDeps, session: Session, capture: Capture, { 
 
 export async function* runLookup(deps: LookupDeps, session: Session, capture: Capture, opts: { force: boolean; signal: AbortSignal }): AsyncIterable<LookupEvent> {
   let gate = deps.store.write((tx) => openGate(tx, deps, session, capture, { force: opts.force }, deps.clock.now()));
-  let running: LedgerEntry | null = null;
-  const close = (hold: LedgerEntry, end: StreamEnd): LookupOutcome => {
+  let running: Reserved | null = null;
+  const close = (lane: Reserved, end: StreamEnd): LookupOutcome => {
     running = null;
-    return deps.store.write((tx) => closeGate(tx, deps, session, capture, hold, end, deps.clock.now()));
+    return deps.store.write((tx) => closeGate(tx, deps, session, capture, lane, end, deps.clock.now()));
   };
   try {
     while (gate.kind === 'reserved') {
       const lane: Reserved = gate;
-      running = lane.hold;
+      running = lane;
       const end: LaneEnd = yield* askLane(deps, session, capture, lane, opts.signal);
       if (end.type === 'failed' && !end.sent && lane.held !== null) {
         const { held } = lane;
@@ -225,7 +224,7 @@ export async function* runLookup(deps: LookupDeps, session: Session, capture: Ca
         gate = deps.store.write((tx) => leaveHeldLane(tx, deps, session, capture, { ...lane, held }, end, deps.clock.now()));
         continue;
       }
-      yield { type: 'done', outcome: close(lane.hold, end.type === 'end' ? { kind: 'end', event: end } : { kind: 'failed', error: errorOf(end.code), sent: end.sent }) };
+      yield { type: 'done', outcome: close(lane, end.type === 'end' ? { kind: 'end', event: end } : { kind: 'failed', error: errorOf(end.code), sent: end.sent }) };
       return;
     }
     if (gate.kind === 'refused') throw gate.error;

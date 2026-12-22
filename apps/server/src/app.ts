@@ -28,7 +28,7 @@ import { ENV, parseConfig } from './config.ts';
 import type { GroupRoutes } from './group.ts';
 import { groupRoutes } from './group.ts';
 import type { HeldParts, HeldRoutes } from './held.ts';
-import { heldLane, heldRoutes } from './held.ts';
+import { checkSealer, heldLane, heldRoutes } from './held.ts';
 import { kmsSealer } from './kms.ts';
 import { listen } from './node.ts';
 import type { AgentLogin } from './agent.ts';
@@ -46,6 +46,7 @@ export { listen } from './node.ts';
 export type { WebFiles } from './web.ts';
 export { loadWebFiles } from './web.ts';
 export type { HeldParts } from './held.ts';
+export { checkSealer } from './held.ts';
 export { kmsSealer, sealedForBytes } from './kms.ts';
 
 export interface ServerDeps {
@@ -117,7 +118,7 @@ const readOrSearch = (query: URLSearchParams): RateBucket => (query.has('search'
 export function createApp(deps: ServerDeps): App {
   const { config, store, clock } = deps;
   const lookups = lookupDepsOf(deps);
-  const held = config.held === null || deps.held === undefined ? null : heldRoutes(config.held, deps.held, store, clock);
+  const held = config.held === null || deps.held === undefined ? null : heldRoutes(config.held, deps.held, store, clock, config.signingKey);
   const heldKeys = (): HeldRoutes => {
     if (held === null) throw error('not_found', 'this server holds no keys');
     return held;
@@ -942,15 +943,23 @@ export async function run(argv: string[], env: Record<string, string | undefined
         return 0;
       }
       case 'held-keys': {
-        const [action] = args;
-        if (args.length !== 1 || (action !== 'owners' && action !== 'pause-all')) {
-          console.error('usage: meng held-keys owners | pause-all');
+        const [action, email] = args;
+        if (!((action === 'owners' || action === 'pause-all') && args.length === 1) && !(action === 'delete' && args.length === 2)) {
+          console.error('usage: meng held-keys owners | pause-all | delete <email>');
           return 2;
         }
         if (!existsSync(dbFile)) throw new Error(`no data file at ${dbFile}`);
         const store = openSqliteStore(dbFile);
         try {
-          if (action === 'pause-all') console.log(`paused ${store.write((tx) => tx.held.pauseAll())} held keys: each owner can turn theirs on again in the webapp`);
+          if (email !== undefined) {
+            const owner = heldKeyOwnerOf(store.read, email);
+            if (owner === null) {
+              console.error(`no held key of ${email}`);
+              return 1;
+            }
+            store.write((tx) => tx.held.delete(owner));
+            console.log(`deleted the held key of ${email}`);
+          } else if (action === 'pause-all') console.log(`paused ${store.write((tx) => tx.held.pauseAll())} held keys: each owner can turn theirs on again in the webapp`);
           else printHeldKeyOwners(store.read);
         } finally {
           store.close();
@@ -1017,15 +1026,24 @@ function printUsage(day: string, rows: ReturnType<Store['read']['usage']>): void
   if (rows.length === 0) console.log('no lookups on this day');
 }
 
-function printHeldKeyOwners(reads: Store['read']): void {
-  console.log(['email', 'key', 'paused_by', 'sent_at_utc'].join('\t'));
+function* heldKeyOwners(reads: Store['read']): Generator<ReturnType<Store['read']['heldKeyOwners']>[number]> {
   let after: UserId | null = null;
   for (;;) {
     const owners = reads.heldKeyOwners(after, BATCH.page);
-    for (const { email, hint, pausedBy, createdAt } of owners) console.log([email ?? '-', `…${hint}`, pausedBy ?? '-', new Date(createdAt).toISOString().slice(0, 16)].join('\t'));
+    yield* owners;
     const last = owners.at(-1);
     if (last === undefined || owners.length < BATCH.page) return;
     after = last.user;
+  }
+}
+function heldKeyOwnerOf(reads: Store['read'], email: string): UserId | null {
+  for (const owner of heldKeyOwners(reads)) if (owner.email?.toLowerCase() === email.toLowerCase()) return owner.user;
+  return null;
+}
+function printHeldKeyOwners(reads: Store['read']): void {
+  console.log(['email', 'key', 'paused_by', 'sent_at_utc'].join('\t'));
+  for (const { email, hint, pausedBy, createdAt } of heldKeyOwners(reads)) {
+    console.log([email ?? '-', `…${hint}`, pausedBy ?? '-', new Date(createdAt).toISOString().slice(0, 16)].join('\t'));
   }
 }
 
@@ -1120,6 +1138,12 @@ export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'provi
   const { server, port } = await listen(app, config.port, host);
   console.log(`meng listening on ${host}:${port}`);
   console.log(`meng webapp at ${config.publicUrl}`);
+  if (config.held !== null && parts.held !== undefined) {
+    void checkSealer(parts.held).then((problem) => {
+      if (problem === null) console.log('held keys: the KMS key seals and opens');
+      else console.error(`held keys: the KMS key does not work, so no key can be sent or used: ${problem}`);
+    });
+  }
   await stopping;
   console.log('meng stopping: waiting for running lookups');
   await app.drain(30_000);

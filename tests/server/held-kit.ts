@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { HeldKey } from '@meng/core/held';
-import { depositHeldKey } from '@meng/core/held';
+import { depositHeldKey, heldKeyView } from '@meng/core/held';
 import type { LookupDeps } from '@meng/core';
 import { runLookup } from '@meng/core';
 import type { Capture, LookupEvent, LookupOutcome, Session } from '@meng/domain';
@@ -31,8 +31,8 @@ export function heldServer(options: Parameters<typeof openServer>[0] = {}): Held
   const server: Held = Object.assign(plain, { asked: [], says: ANSWER, poolSays: ANSWER, during: () => {}, deps });
   return server;
 }
-export function deposit(server: Server, session: Session, hint = 'Lm4q', capMicroUsd: number = HELD_KEY.defaultCap, model = 'claude-haiku-5-5'): void {
-  server.store.write((tx) => depositHeldKey(tx, { user: userOf(session), provider: 'anthropic', model, sealed: new Uint8Array([1, 2, 3]), hint, capMicroUsd }, 100, server.now));
+export function deposit(server: Server, session: Session, hint = 'Lm4q', capMicroUsd: number = HELD_KEY.defaultCap, model = 'claude-haiku-5-5', fingerprint: string = userOf(session)): void {
+  server.store.write((tx) => depositHeldKey(tx, { user: userOf(session), provider: 'anthropic', model, sealed: new Uint8Array([1, 2, 3]), fingerprint, hint, capMicroUsd }, 100, server.now));
 }
 export const keyOf = (server: Server, session: Session): HeldKey => server.store.read.heldKey(userOf(session)) ?? assert.fail('no held key');
 export async function ask(server: Server, session: Session, source: Capture = capture(`word${++words}`)): Promise<{ id: Capture['id']; events: LookupEvent[]; outcome: LookupOutcome }> {
@@ -45,5 +45,10 @@ export async function ask(server: Server, session: Session, source: Capture = ca
 let words = 0;
 export const spent = (server: Server, session: Session) => {
   assert.ok(session.principal.kind === 'user');
-  return server.store.read.heldSpend(session.principal.quota, server.now);
+  const { microUsd, lookups } = server.store.read.heldSpend(session.principal.quota, server.now);
+  return { microUsd, lookups };
+};
+export const viewOf = (server: Server, session: Session) => {
+  assert.ok(session.principal.kind === 'user');
+  return heldKeyView(keyOf(server, session), server.store.read.heldSpend(session.principal.quota, server.now), false, server.now);
 };
