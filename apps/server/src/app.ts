@@ -13,9 +13,10 @@ import { ActivityCounter, dayPeriod, daysOf, monthPeriod, periodsOf, weekPeriod 
 import { adminOverview, adminWindow } from '@meng/core/admin';
 import type { Grant } from '@meng/core/accounts';
 import type { GrantId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
+import { HELD_KEY_FEATURE } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
 import type { ProviderAdapter } from '@meng/providers';
-import { ANTHROPIC_API_URL, anthropicAt, explain, googleAdapter } from '@meng/providers';
+import { ANTHROPIC_API_URL, anthropicAdapter, anthropicAt, explain, googleAdapter } from '@meng/providers';
 import { backupSqlite, openSqliteStore } from '@meng/store-sqlite';
 import type { RouteName, Routes, TokenResponse } from '@meng/wire';
 import { BATCH, encodeEvent, parseRequest, writeError, writeResponse } from '@meng/wire';
@@ -23,6 +24,9 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { ServerConfig } from './config.ts';
 import { ENV, parseConfig } from './config.ts';
+import type { HeldParts, HeldRoutes } from './held.ts';
+import { heldLane, heldRoutes } from './held.ts';
+import { kmsSealer } from './kms.ts';
 import { listen } from './node.ts';
 import type { AgentLogin } from './agent.ts';
 import { agentRoutes } from './agent.ts';
@@ -38,10 +42,14 @@ export { googleIdp } from './oauth.ts';
 export { listen } from './node.ts';
 export type { WebFiles } from './web.ts';
 export { loadWebFiles } from './web.ts';
+export type { HeldParts } from './held.ts';
+export { kmsSealer, sealedForBytes } from './kms.ts';
 
 export interface ServerDeps {
   config: ServerConfig; store: Store; providers: Partial<Record<ProviderId, ProviderAdapter>>; clock: Clock; rateLimiter: RateLimiter; idp: IdentityProvider;
   web?: WebFiles;
+  /** Required when `config.held` is set. */
+  held?: HeldParts;
 }
 
 export const RATE_LIMITS = {
@@ -56,11 +64,14 @@ export const RATE_LIMITS = {
   usage: { per: 'minute', max: 30 },
   report: { per: 'hour', max: 20 },
   report_bytes: { per: 'hour', max: 64 * 1024 * 1024 },
+  /** Sending a key asks its vendor whether it works, so nobody may use Meng to try out keys they found. */
+  held_key: { per: 'hour', max: 5 },
+  held_key_address: { per: 'day', max: 20 },
 } as const;
 export type RateBucket = keyof typeof RATE_LIMITS;
 /** `check` spends `amount` (1 by default) and says whether the bucket still holds; `allows` only looks. */
 export interface RateLimiter { check(bucket: RateBucket, key: string, amount?: number): boolean; allows(bucket: RateBucket, key: string): boolean }
-const PERIOD_MS = { minute: 60_000, hour: 3_600_000 } as const;
+const PERIOD_MS = { minute: 60_000, hour: 3_600_000, day: 86_400_000 } as const;
 const windowEnd = (bucket: RateBucket, now: number): Timestamp => {
   const period = PERIOD_MS[RATE_LIMITS[bucket].per];
   return ((Math.floor(now / period) + 1) * period) as Timestamp;
@@ -93,7 +104,7 @@ export interface App {
 
 type RouteSpec = { method: 'GET' | 'POST' | 'DELETE'; path: string; bucket: (query: URLSearchParams, body: unknown) => RateBucket } & (
   | { access: 'public'; serve: (call: PublicCall) => Promise<Response> }
-  | { access: 'session' | 'session_by_address'; takes: 'user' | 'guest' | 'both'; admin?: true; serve: ((call: Call) => Promise<Response>) | null }
+  | { access: 'session' | 'session_by_address'; takes: 'user' | 'guest' | 'both'; admin?: true; alsoByAddress?: RateBucket; serve: ((call: Call) => Promise<Response>) | null }
 );
 interface PublicCall { request: Request; query: URLSearchParams; body: unknown }
 interface Call extends PublicCall { session: Session }
@@ -103,6 +114,11 @@ const readOrSearch = (query: URLSearchParams): RateBucket => (query.has('search'
 export function createApp(deps: ServerDeps): App {
   const { config, store, clock } = deps;
   const lookups = lookupDepsOf(deps);
+  const held = config.held === null || deps.held === undefined ? null : heldRoutes(config.held, deps.held, store, clock);
+  const heldKeys = (): HeldRoutes => {
+    if (held === null) throw error('not_found', 'this server holds no keys');
+    return held;
+  };
   const web: WebFiles = deps.web ?? new Map();
   const running = new Set<Promise<void>>();
   let draining = false;
@@ -121,8 +137,11 @@ export function createApp(deps: ServerDeps): App {
     const { capture, force } = body as Routes['POST /v1/lookups']['request'];
     let opened = () => {};
     const gateOpen = new Promise<void>((resolve) => { opened = resolve; });
-    const { explain: port } = lookups;
-    const deps: LookupDeps = port === null ? lookups : { ...lookups, explain: (call) => { opened(); return port(call); } };
+    const { explain: port, held: lane } = lookups;
+    const deps: LookupDeps = {
+      ...lookups, explain: port === null ? null : (call) => { opened(); return port(call); },
+      held: lane === null || lane === undefined ? null : { ...lane, explain: (call) => { opened(); return lane.explain(call); } },
+    };
     let finish = () => {};
     const finished = new Promise<void>((resolve) => { finish = resolve; });
     running.add(finished);
@@ -281,6 +300,22 @@ export function createApp(deps: ServerDeps): App {
         return empty();
       },
     },
+    'GET /v1/held-key': {
+      method: 'GET', path: '/v1/held-key', access: 'session', takes: 'user', bucket: read,
+      serve: async ({ session }) => json('GET /v1/held-key', heldKeys().status(userOf(session))),
+    },
+    'POST /v1/held-key': {
+      method: 'POST', path: '/v1/held-key', access: 'session', takes: 'user', bucket: () => 'held_key', alsoByAddress: 'held_key_address',
+      serve: async ({ session, body }) => json('POST /v1/held-key', await heldKeys().deposit(userOf(session), body as Routes['POST /v1/held-key']['request'])),
+    },
+    'POST /v1/held-key/change': {
+      method: 'POST', path: '/v1/held-key/change', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/held-key/change', heldKeys().change(userOf(session), body as Routes['POST /v1/held-key/change']['request'])),
+    },
+    'DELETE /v1/held-key': {
+      method: 'DELETE', path: '/v1/held-key', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session }) => json('DELETE /v1/held-key', heldKeys().delete(userOf(session))),
+    },
     'GET /v1/budget': {
       method: 'GET', path: '/v1/budget', access: 'public', bucket: () => 'anonymous',
       async serve() {
@@ -308,7 +343,7 @@ export function createApp(deps: ServerDeps): App {
       method: 'GET', path: '/v1/config', access: 'public', bucket: () => 'anonymous',
       async serve() {
         const remote: RemoteConfig = {
-          api: { version: 1, features: FEATURES }, server: { version: config.version }, minClient: { extension: config.minExtension },
+          api: { version: 1, features: held === null ? FEATURES : [...FEATURES, HELD_KEY_FEATURE] }, server: { version: config.version }, minClient: { extension: config.minExtension },
           payers: { project: config.project !== null }, dictionary: config.dictionary, contracts: CURRENT, quota: config.project?.quota ?? null,
           lookupsKept: config.lookupsKept,
         };
@@ -320,7 +355,7 @@ export function createApp(deps: ServerDeps): App {
       async serve({ body }) {
         const { range } = body as Routes['GET /v1/admin/overview']['request'];
         const now = clock.now();
-        return json('GET /v1/admin/overview', adminOverview(store.read, adminWindow(range, now), { now, quota: config.project?.quota ?? null, pending: (period) => activity().pending(period) }));
+        return json('GET /v1/admin/overview', adminOverview(store.read, adminWindow(range, now), { now, quota: config.project?.quota ?? null, holdsKeys: held !== null, pending: (period) => activity().pending(period) }));
       },
     },
     'GET /v1/admin/users': {
@@ -462,6 +497,7 @@ export function createApp(deps: ServerDeps): App {
       activity().see(principalKey(session), 'seen', clock.now());
       if (name === 'POST /v1/reports') return takeReport(request, session, address(c), limit, spec);
       limit(spec.bucket(query, null), spec.access === 'session_by_address' ? address(c) : principalKey(session));
+      if (spec.alsoByAddress !== undefined) limit(spec.alsoByAddress, address(c));
       const body = spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes);
       const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body });
       if (spec.serve === null) throw error('not_found', `${name} is not served yet`);
@@ -618,9 +654,10 @@ const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/draf
 
 type Env = { Bindings: { peer: string } };
 export type Ctx = Context<Env>;
-/** The names in `RemoteConfig.api.features`. */
+/** The names in `RemoteConfig.api.features` that every server of this release has. */
 export const FEATURES = ['reports'];
-function lookupDepsOf({ config, store, clock, providers }: ServerDeps): LookupDeps {
+function lookupDepsOf({ config, store, clock, providers, held }: ServerDeps): LookupDeps {
+  if (config.held !== null && held === undefined) throw new Error('MENG_KMS_KEY is set, but this server got no way to seal a key');
   const project = config.project;
   const adapter = project === null ? undefined : providers[project.provider];
   if (project !== null && adapter === undefined) throw new Error(`no adapter for the project provider ${project.provider}`);
@@ -632,6 +669,7 @@ function lookupDepsOf({ config, store, clock, providers }: ServerDeps): LookupDe
     explain: project === null || adapter === undefined ? null
       : ({ capture, keys, signal }) => explain({ adapter, apiKey: project.apiKey, model: project.model, capture, keys, signal }),
     model: { provider: project?.provider ?? 'anthropic', model: project?.model ?? '' },
+    held: config.held === null || held === undefined ? null : heldLane(config.held, held),
   };
 }
 
@@ -786,7 +824,7 @@ function groupOf(raw: string): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
-export const COMMANDS = ['serve', 'backup', 'usage', 'reports', 'stats'] as const;
+export const COMMANDS = ['serve', 'backup', 'usage', 'reports', 'stats', 'held-keys'] as const;
 export async function run(argv: string[], env: Record<string, string | undefined>): Promise<number> {
   const [command = 'serve', ...args] = argv;
   const dbFile = env.MENG_DB || ENV.MENG_DB.default;
@@ -855,6 +893,22 @@ export async function run(argv: string[], env: Record<string, string | undefined
         }
         return 0;
       }
+      case 'held-keys': {
+        const [action] = args;
+        if (args.length !== 1 || (action !== 'owners' && action !== 'pause-all')) {
+          console.error('usage: meng held-keys owners | pause-all');
+          return 2;
+        }
+        if (!existsSync(dbFile)) throw new Error(`no data file at ${dbFile}`);
+        const store = openSqliteStore(dbFile);
+        try {
+          if (action === 'pause-all') console.log(`paused ${store.write((tx) => tx.held.pauseAll())} held keys: each owner can turn theirs on again in the webapp`);
+          else printHeldKeyOwners(store.read);
+        } finally {
+          store.close();
+        }
+        return 0;
+      }
       case 'serve': {
         let config: ServerConfig;
         try {
@@ -864,7 +918,11 @@ export async function run(argv: string[], env: Record<string, string | undefined
           return 2;
         }
         const webDir = join(import.meta.dirname, '../../web/dist');
-        await serve(config, { providers: { anthropic: anthropicAt(config.project?.baseUrl ?? ANTHROPIC_API_URL), google: googleAdapter }, idp: googleIdp(config.idp), webDir });
+        await serve(config, {
+          providers: { anthropic: anthropicAt(config.project?.baseUrl ?? ANTHROPIC_API_URL), google: googleAdapter }, idp: googleIdp(config.idp), webDir,
+          // Never at `ANTHROPIC_BASE_URL`: a person sent their key for Anthropic, not for whatever stands before it.
+          held: config.held === null ? undefined : { sealer: kmsSealer(config.held.kmsKey), providers: { anthropic: anthropicAdapter } },
+        });
         return 0;
       }
       default:
@@ -884,6 +942,18 @@ function printUsage(day: string, rows: ReturnType<Store['read']['usage']>): void
     console.log([payer, model, lookups, usage.input, usage.output, usage.cacheRead, usage.cacheWrite, cost].join('\t'));
   }
   if (rows.length === 0) console.log('no lookups on this day');
+}
+
+function printHeldKeyOwners(reads: Store['read']): void {
+  console.log(['email', 'key', 'paused_by', 'sent_at_utc'].join('\t'));
+  let after: UserId | null = null;
+  for (;;) {
+    const owners = reads.heldKeyOwners(after, BATCH.page);
+    for (const { email, hint, pausedBy, createdAt } of owners) console.log([email ?? '-', `…${hint}`, pausedBy ?? '-', new Date(createdAt).toISOString().slice(0, 16)].join('\t'));
+    const last = owners.at(-1);
+    if (last === undefined || owners.length < BATCH.page) return;
+    after = last.user;
+  }
 }
 
 const STATS_DAYS = 30;
@@ -946,7 +1016,7 @@ function printReport(report: StoredReport, folder: string | null): void {
   });
 }
 
-export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'providers' | 'idp'> & { host?: string; webDir?: string }): Promise<void> {
+export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'providers' | 'idp' | 'held'> & { host?: string; webDir?: string }): Promise<void> {
   const stopping = new Promise<void>((resolve) => { process.once('SIGTERM', resolve); process.once('SIGINT', resolve); });
   const store = openSqliteStore(config.dbFile);
   const clock: Clock = { now: () => Date.now() as Timestamp };
@@ -956,7 +1026,7 @@ export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'provi
   purge();
   const purging = setInterval(() => { try { purge(); } catch (thrown) { console.error(`report purge failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`); } }, REPORT_PURGE_MS);
   const web = parts.webDir === undefined ? undefined : loadWebFiles(parts.webDir);
-  const app = createApp({ config, store, providers: parts.providers, clock, rateLimiter: memoryRateLimiter(clock), idp: parts.idp, web });
+  const app = createApp({ config, store, providers: parts.providers, clock, rateLimiter: memoryRateLimiter(clock), idp: parts.idp, web, held: parts.held });
   const host = parts.host ?? '0.0.0.0';
   const flushActivity = () => { try { app.flushActivity(); } catch (thrown) { console.error(`activity flush failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`); } };
   const counting = setInterval(flushActivity, ACTIVITY_FLUSH_MS);

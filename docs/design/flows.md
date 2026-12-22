@@ -8,7 +8,7 @@ The user makes two independent choices. One is who explains the text. The other 
 
 | Combination | Who calls the AI | Where the lookup ends up | Requests that carry content to Meng |
 |---|---|---|---|
-| A. Signed in, quota (default) | the server, with the project key | the vault, saved by `POST /v1/lookups` itself | 1 |
+| A. Signed in, quota (default) | the server, with the user's key held at Meng if there is one ([design.md](../design.md) section 3.6), otherwise the project key | the vault, saved by `POST /v1/lookups` itself | 1 |
 | B. Signed in, BYOK | the device, with the user's key | the vault, through `POST /v1/drafts` | 1 |
 | C. Guest, quota | the server, with the project key | a draft on the device. The server saves nothing | 1 |
 | D. Guest, BYOK | the device, with the user's key | a draft on the device | 0 |
@@ -66,6 +66,7 @@ sequenceDiagram
 ```
 
 - **Reuse on the server** stops a second AI call when the replica of the device doing the lookup is stale. If another device already looked up the word, the gate returns `replayed` or `reused`, calls no AI, and spends no quota. With `replayed`, nothing is saved under the new id. With `reused`, the gate saves a lookup under the new id that copies the old answer, with `reusedFrom` pointing at the old lookup. In both cases the device deletes its draft. The gate considers only the candidates that `related` returns, which are the 250 lookups with the newest rev at the same place and the 250 lookups with the newest rev for the same word or the same passage. If the old lookup falls outside that window, the gate calls the AI and spends quota, as design.md section 3.1 says.
+- **A key held at Meng pays first.** `openGate` reserves on it when its owner has one that is in use and under its cap. If the vendor refuses it before doing any work, `leaveHeldLane` removes that ledger row and reserves on the project's quota, in one transaction, and the same stream goes on. The device sees one lookup and, in the receipt, who paid.
 - **No step depends on the client staying alive.** If the client disconnects, the server reads the stream to the end and saves the result, and the result reaches the client through sync.
 - **The client thinks the lookup failed while the server is still running it** (a proxy returns 504 before the stream opens). The `open` draft stays. The next pull brings back the real lookup and deletes the draft. If the draft becomes `ready` and is sent first, the server returns `in_progress` while the quota lookup is still running, or returns the saved lookup.
 
@@ -314,7 +315,7 @@ sequenceDiagram
   S-->>W: AppendResult → webapp redraws from entities
 ```
 
-The v1 webapp has these screens: the word list, the detail of one word, the history by time (passages included, with a "Hiện mục đã ẩn" switch that shows only while the account still holds a lookup an older version hid), the sessions, and the data page (export, import, delete the account). It erases lookups ("Bỏ", which asks first with "Bỏ" in focus, so Enter erases), shows again a hidden lookup, and revokes sessions. It does not show or change word status (decisions.md, open question 7). It does not look up words, and it has no screen that edits a lemma, hides a lookup or lists ignore rules ([design.md](../design.md) section 0).
+The v1 webapp has these screens: the word list, the detail of one word, the history by time (passages included, with a "Hiện mục đã ẩn" switch that shows only while the account still holds a lookup an older version hid), the sessions, the data page (export, import, delete the account), and, on a server that holds keys, the user's personal AI at Meng (`#/nhom/ai`): how Meng keeps the key, two steps to send it, then its state, spend and cap, with pause and delete. It erases lookups ("Bỏ", which asks first with "Bỏ" in focus, so Enter erases), shows again a hidden lookup, and revokes sessions. It does not show or change word status (decisions.md, open question 7). It does not look up words, and it has no screen that edits a lemma, hides a lookup or lists ignore rules ([design.md](../design.md) section 0).
 
 ## Export, import, leaving a server
 

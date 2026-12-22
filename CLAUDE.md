@@ -51,7 +51,7 @@ A line marked "Proposal" may be kept, changed or replaced, with the reason recor
 
 1. Application code talks only to `Meng` or `MengLibrary` (client), or to `Vault` and `runLookup` (server).
    Server routes also read through `Store.read` and `pullPage`.
-   Three groups of routes write directly with one `Store.write`, because they do not touch the vault: accounts and sessions (`Tx.accounts`), `POST /v1/usage` (`recordGuestUsage`), and the report routes (`fileReport`, `withdrawReport`). Outside the routes, `serve` writes the active people counts the same way (`App.flushActivity`).
+   Four groups of routes write directly with one `Store.write`, because they do not touch the vault: accounts and sessions (`Tx.accounts`), the held key routes (`Tx.held`), `POST /v1/usage` (`recordGuestUsage`), and the report routes (`fileReport`, `withdrawReport`). Outside the routes, `serve` writes the active people counts the same way (`App.flushActivity`).
    Every write rule of the vault runs on the server, inside `Store.write`. The function passed to `Store.write` is synchronous code. It has no `await` and returns no Promise.
    The device keeps the replica, the drafts and the change queue through `DeviceStore`. Each method of `DeviceStore` is one IndexedDB transaction, and the check "is the device session still this account" runs inside that transaction, not at the caller.
    No file outside `store-sqlite` writes SQL. No file outside `store-idb` opens IndexedDB.

@@ -1,11 +1,11 @@
 import type {
   AdminAllTime, AdminBucket, AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportImage, AdminReportsQuery, AdminSplit, AdminUser, AdminUsersQuery, Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
-  Digest, DraftResult, DraftVerdict, Entity, ErasedLookup, ErrorCode, ExportHeader, ExportPage, FundView, GrantId, GrantView, IgnoreRule, ImportEntity,
+  Digest, DraftResult, DraftVerdict, Entity, ErasedLookup, ErrorCode, ExportHeader, ExportPage, FundView, GrantId, GrantView, HeldKeyChange, HeldKeyCounts, HeldKeyDeposit, HeldKeyStatus, HeldKeyView, IgnoreRule, ImportEntity,
   ImportResult, Json, LemmaKey, Lookup, LookupDraft, LookupEvent, LookupId, LookupOutcome, LookupQuery, Me, MengError, Page, PageRef, ProviderId, PushDraftsResult,
   QuotaConfig, Receipt, RemoteConfig, ReportDetail, ReportDraft, ReportId, ReportImage, ReportReceipt, Rev, SyncCursor, SyncPage, TextQuoteAnchor, Timestamp, TokenUsage, UsageReport, UserId, VaultHead, Word, WordDetail,
   WordKey, WordQuery, WordSummary,
 } from '@meng/domain';
-import { ERRORS, LIMITS, REPORT_IMAGE_TYPES, REPORT_KINDS, REPORT_LIMITS, WORD_STATUSES, isLemmaKey, lemmaKey } from '@meng/domain';
+import { ERRORS, HELD_KEY, LIMITS, REPORT_IMAGE_TYPES, REPORT_KINDS, REPORT_LIMITS, WORD_STATUSES, isLemmaKey, lemmaKey } from '@meng/domain';
 
 export interface Routes {
   'POST /v1/lookups': { request: { capture: Capture; force: boolean }; response: AsyncIterable<LookupEvent> };
@@ -23,6 +23,10 @@ export interface Routes {
   'POST /v1/me/delete': { request: { confirm: 'delete' }; response: null };
   'GET /v1/grants': { request: null; response: GrantView[] };
   'DELETE /v1/grants/{id}': { request: { id: GrantId }; response: null };
+  'GET /v1/held-key': { request: null; response: HeldKeyStatus };
+  'POST /v1/held-key': { request: HeldKeyDeposit; response: HeldKeyStatus };
+  'POST /v1/held-key/change': { request: HeldKeyChange; response: HeldKeyStatus };
+  'DELETE /v1/held-key': { request: null; response: HeldKeyStatus };
   'GET /v1/budget': { request: null; response: Budget };
   'POST /v1/reports': { request: ReportDraft; response: ReportReceipt };
   'DELETE /v1/reports/{id}': { request: { id: ReportId }; response: null };
@@ -277,7 +281,7 @@ const whole = <T extends number = number>(max?: number): Decoder<T> => (value, c
   if (!Number.isSafeInteger(n)) fail(ctx, 'invalid_request', 'expected a safe integer');
   return n as T;
 };
-const literal = <const T extends string | number | null>(expected: T): Decoder<T> => (value, ctx) =>
+const literal = <const T extends string | number | boolean | null>(expected: T): Decoder<T> => (value, ctx) =>
   (value === expected ? expected : fail(ctx, 'invalid_request', `expected ${JSON.stringify(expected)}`));
 function oneOf<T extends string>(members: readonly T[] | Record<T, true>): Decoder<T> {
   const known: ReadonlySet<string> = new Set(Array.isArray(members) ? members : Object.keys(members));
@@ -344,6 +348,7 @@ const rev = whole<Rev>();
 const tokens = whole(LIMITS.tokens);
 const contract = refine(str<ContractId>(), (id) => /^(word|passage)@(0|[1-9][0-9]*)$/.test(id), 'expected a contract id');
 const openString = str();
+const providerId = oneOf<ProviderId>({ anthropic: true, openai: true, google: true });
 const lemma = str<LemmaKey>(LIMITS.lemma);
 const lemmaKeyOnly = refine(lemma, (key) => isLemmaKey(key), 'not a lemma key');
 const scope = oneOf<IgnoreRule['scope']>({ page: true, host: true });
@@ -375,7 +380,7 @@ const draftResult = tagged<DraftResult, 'kind'>('kind', {
 });
 const draft = object<LookupDraft>({ capture, result: draftResult });
 const usageReport = object<UsageReport>({
-  provider: oneOf<ProviderId>({ anthropic: true, openai: true, google: true }), model: str(LIMITS.model), usage,
+  provider: providerId, model: str(LIMITS.model), usage,
 });
 
 const CHANGE_KINDS = { 'word.status': true, 'lookup.lemma': true, 'lookup.hidden': true, 'lookup.erase': true, 'ignore.rule': true } satisfies Record<ChangeBody['kind'], true>;
@@ -503,6 +508,17 @@ const reportDraft = object<ReportDraft>({
   details: array(object<ReportDetail>({ key: str(REPORT_LIMITS.detailKey), value: str(REPORT_LIMITS.detailValue) }), REPORT_LIMITS.details),
   images: array(reportImage, REPORT_LIMITS.images),
 });
+const heldKeyStatus = object<HeldKeyStatus>({
+  accepting: openString,
+  key: nullable(object<HeldKeyView>({
+    provider: openString, model: openString, hint: openString, createdAt: timestamp, state: openString, pausedBy: nullable(openString), trouble: nullable(openString),
+    restUntil: nullable(timestamp), capMicroUsd: num, spentMicroUsd: num, lookups: num,
+  })),
+  offers: array(object<HeldKeyStatus['offers'][number]>({ provider: openString, models: array(openString) })), backupDays: nullable(num),
+});
+const heldKeyDeposit = object<HeldKeyDeposit>({
+  provider: providerId, model: str(LIMITS.model), secret: str(HELD_KEY.secretLength), capMicroUsd: whole(), mine: literal(true),
+});
 const adminRange = oneOf<AdminRange>({ day: true, week: true, month: true });
 const adminSplit = object<AdminSplit>({ users: num, guests: num });
 const budget = object<Budget>({ period: openString, used: num, limit: num });
@@ -516,7 +532,7 @@ const adminOverview = object<AdminOverview>({
   seenToday: object<AdminOverview['seenToday']>({ users: num, guests: num, runs: num }),
   seen: object<AdminOverview['seen']>({ users: num, guests: num, runs: num }),
   allTime: object<AdminAllTime>({ accounts: num, joinedThisMonth: num, extensions: num, guestsThisMonth: num, guestsLookedUp: num, guestLookups: num }),
-  budget: nullable(budget), personalPerDay: nullable(num),
+  budget: nullable(budget), personalPerDay: nullable(num), heldKeys: optional(nullable(object<HeldKeyCounts>({ total: num, paused: num, resting: num }))),
 });
 const adminReport = object<AdminReport>({
   id: str<ReportId>(), at: timestamp, kind: openString, from: nullable(openString), excerpt: openString, replyTo: nullable(openString), images: num,
@@ -644,6 +660,10 @@ const ROUTES: { [R in RouteName]: RouteCodec<R> } = {
   'POST /v1/me/delete': { request: { in: 'body', decode: object({ confirm: literal('delete') }) }, response: { in: 'none' } },
   'GET /v1/grants': { request: { in: 'none' }, response: { in: 'body', decode: array(grantView) } },
   'DELETE /v1/grants/{id}': { request: { in: 'path', shape: { id: refine(str<GrantId>(), (id) => id !== '', 'empty grant id') } }, response: { in: 'none' } },
+  'GET /v1/held-key': { request: { in: 'none' }, response: { in: 'body', decode: heldKeyStatus } },
+  'POST /v1/held-key': { request: { in: 'body', decode: heldKeyDeposit }, response: { in: 'body', decode: heldKeyStatus } },
+  'POST /v1/held-key/change': { request: { in: 'body', decode: object<HeldKeyChange>({ paused: optional(bool), capMicroUsd: optional(whole()) }) }, response: { in: 'body', decode: heldKeyStatus } },
+  'DELETE /v1/held-key': { request: { in: 'none' }, response: { in: 'body', decode: heldKeyStatus } },
   'GET /v1/budget': { request: { in: 'none' }, response: { in: 'body', decode: budget } },
   'POST /v1/reports': { request: { in: 'body', decode: reportDraft }, response: { in: 'body', decode: object<ReportReceipt>({ id: str<ReportId>(), keptUntil: timestamp }) } },
   'DELETE /v1/reports/{id}': { request: { in: 'path', shape: { id: reportCode } }, response: { in: 'none' } },

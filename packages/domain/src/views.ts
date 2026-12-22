@@ -2,6 +2,7 @@ import type {
   ChangeResult, ClientId, ContractId, DictionaryEntry, DictionarySourceId, Digest, DraftResult, Entity, EntityFamily, ErrorCode, GrantId, IgnoreRule,
   ImportEntity, LemmaKey, Lookup, LookupId, MengError, Open, ProviderId, QuotaConfig, Rev, Timestamp, TokenUsage, UserId, Word, WordKey, WordStatus,
 } from './model.ts';
+import type { HeldKeyCounts } from './held.ts';
 import type { ReportDetail, ReportId, ReportImageType, ReportKind } from './report.ts';
 
 type Brand<T, B extends string> = T & { readonly __brand: B };
@@ -93,13 +94,13 @@ export interface Budget { period: string; used: number; limit: number }
  *  month. They are the periods of the active people counts, so the people seen in a period are counted once. */
 export type AdminRange = 'day' | 'week' | 'month';
 export interface AdminSplit { users: number; guests: number }
-/** One bar of the admin page: an hour of today for `day`, a day otherwise. `lookups` and `people` come from the ledger: signed-in users with either
+/** One bar of the admin page: an hour of today for `day`, a day otherwise. `lookups` and `people` come from the ledger: signed-in users with any
  *  payer, and guests on Meng's quota. `guestsOwnKey` counts the lookups that guests on their own key reported, known only per day (0 for an hour).
  *  `seen` is the active people count of that day, and null for an hour. `costMicroUsd` is what Meng's key cost; a user's own key costs Meng nothing. */
 export interface AdminBucket { start: Timestamp; lookups: AdminSplit; guestsOwnKey: number; people: AdminSplit; seen: AdminSplit | null; units: number; costMicroUsd: number }
 /** `seenToday` counts today's people with any signed call, the counts not yet written included; `runs` above 1 means it is an upper bound.
  *  `seen` counts the same over the whole period of `range`, and never fewer than `totals.people`, since everyone who looked up was seen.
- *  `budget` and `personalPerDay` are null on an instance with no project key. */
+ *  `budget` and `personalPerDay` are null on an instance with no project key. `heldKeys` is null on one that holds no keys, and absent from an older server. */
 export interface AdminOverview {
   range: AdminRange; now: Timestamp; firstDay: string; lastDay: string;
   accounts: { total: number; joined: number };
@@ -110,6 +111,7 @@ export interface AdminOverview {
   allTime: AdminAllTime;
   budget: Budget | null;
   personalPerDay: number | null;
+  heldKeys?: HeldKeyCounts | null;
 }
 /** The row of the admin page that does not follow the range. `accounts` and `joinedThisMonth` count the accounts there are, deleted ones gone.
  *  `extensions` counts the extension sessions used in the last `EXTENSION_ACTIVE_DAYS` days, and `guestsThisMonth` the guest tokens seen this

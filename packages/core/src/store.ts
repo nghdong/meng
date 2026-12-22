@@ -7,6 +7,7 @@ import type { LedgerTx } from './billing.ts';
 import type { ActivityReads, ActivityTx } from './activity.ts';
 import type { ReportReads, ReportsTx } from './reports.ts';
 import type { AdminReads } from './admin.ts';
+import type { HeldReads, HeldTx } from './held.ts';
 
 type NotPromise<T> = T extends PromiseLike<unknown> ? never : T;
 
@@ -15,7 +16,7 @@ export interface Store {
   readonly read: Reads;
   close(): void;
 }
-export interface Tx { vault(owner: UserId): VaultTx; ledger: LedgerTx; accounts: AccountsTx; reports: ReportsTx; activity: ActivityTx }
+export interface Tx { vault(owner: UserId): VaultTx; ledger: LedgerTx; accounts: AccountsTx; reports: ReportsTx; activity: ActivityTx; held: HeldTx }
 
 export interface VaultTx {
   head(): VaultHead;
@@ -40,7 +41,7 @@ export interface VaultTx {
 /** `keptAt`: when the lookup was made, as the server can vouch for it, which orders the lookups a capped vault keeps. */
 export interface LookupIndex { keys: LookupKeys; raw: string | null; keptAt: Timestamp }
 
-export interface Reads extends ReportReads, ActivityReads, AdminReads {
+export interface Reads extends ReportReads, ActivityReads, AdminReads, HeldReads {
   account(user: UserId): Account | null;
   grantBySecret(secretHash: string): Grant | null;
   grant(id: GrantId): Grant | null;

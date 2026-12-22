@@ -302,13 +302,14 @@ function SplitBar({ split }: { split: Split | null }) {
   );
 }
 
-/** What Meng's key cost in the period, and the month's budget, which always covers the whole month. */
+/** What Meng's key cost in the period, the month's budget, which always covers the whole month, and how many keys people keep here. */
 function Money({ overview }: { overview: AdminOverview | null }) {
   const t = useT();
   const n = useNumber();
   const budget = overview?.budget ?? null;
+  const held = overview?.heldKeys ?? null;
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-meng-tiles={overview === null ? 'loading' : ''} aria-busy={overview === null || undefined}>
+    <div className={`grid grid-cols-1 gap-3 ${held === null ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`} data-meng-tiles={overview === null ? 'loading' : ''} aria-busy={overview === null || undefined}>
       <Tile
         label={t('admin.kpi.cost')} name="cost" value={overview === null ? BLANK : money(t, overview.totals.costMicroUsd)}
         detail={overview === null ? BLANK : t('admin.kpi.costSplit', { units: n(overview.totals.units) })}
@@ -320,6 +321,7 @@ function Money({ overview }: { overview: AdminOverview | null }) {
       >
         {(overview === null || budget !== null) && <Meter used={budget?.used ?? 0} limit={budget?.limit ?? 1} />}
       </Tile>
+      {held !== null && <Tile label={t('admin.kpi.heldKeys')} name="held-keys" value={n(held.total)} detail={t('admin.kpi.heldKeysSplit', { paused: n(held.paused), resting: n(held.resting) })} />}
     </div>
   );
 }
