@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { createElement } from 'react';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -32,7 +32,9 @@ const lead = (locale: Locale, change: Partial<LedGroup> = {}, key: HeldKeyView |
 const inside = (locale: Locale, change: Partial<JoinedGroup> = {}, ownFirst = false): string =>
   render(locale, createElement(JoinedView, { joined: { ...joined, ...change }, ownFirst, error: null, onUse: yes, onLeave: yes }));
 
-globalThis.window ??= { location: { origin: 'https://meng.example' } } as Window & typeof globalThis;
+const scope = globalThis as { window?: unknown };
+before(() => { scope.window = { location: { origin: 'https://meng.example' } }; });
+after(() => { delete scope.window; });
 
 test('the invite link opens the invite, whatever the case of its letters', () => {
   assert.deepEqual(routeOf(hrefOf({ screen: 'invite', code: '7KQ2M-9XT4B' })), { screen: 'invite', code: '7KQ2M-9XT4B' });
@@ -51,7 +53,7 @@ test('the form that starts a group says what it may cost, and who answers for it
 
 test('the lead sees the link, the places left and the lookups of each member', () => {
   const vi = lead('vi');
-  for (const text of ['Đang chạy', '412 / 3.000 lượt', '/#/vao/7KQ2M-9XT4B', 'còn 28 / 30 chỗ', 'mi***@gmail.com', '2 lượt hôm nay']) assert.ok(vi.includes(text), text);
+  for (const text of ['Đang chạy', '412 / 3.000 lượt', 'https://meng.example/#/vao/7KQ2M-9XT4B', 'còn 28 / 30 chỗ', 'mi***@gmail.com', '2 lượt hôm nay']) assert.ok(vi.includes(text), text);
   assert.ok(lead('en').includes('1 lookup today'));
   const many = lead('vi', { size: 50, members: Array.from({ length: 50 }, (_, n) => member(n)) });
   assert.equal(many.match(/data-meng-group-member=/g)?.length, 8);
