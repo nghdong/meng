@@ -6,9 +6,12 @@ import type { ReportId, ReportKind } from '@meng/domain';
 import { REPORT_LIMITS, reportImageTypeOf } from '@meng/domain';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
 import { Button } from '@meng/ui/components/button';
+import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
+import { IconButton } from '@meng/ui/components/icon-button';
 import { IconProvider } from '@meng/ui/components/icon-provider';
 import { Logo, Mascot } from '@meng/ui/components/mascot';
 import { Switch } from '@meng/ui/components/switch';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@meng/ui/components/tooltip';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
@@ -153,7 +156,7 @@ function Report() {
   };
   const withdraw = (id: ReportId) => {
     setWithdrawFailed(false);
-    call('withdrawReport', id).then(() => setPhase({ kind: 'deleted', id }), () => setWithdrawFailed(true));
+    return call('withdrawReport', id).then(() => setPhase({ kind: 'deleted', id }), () => setWithdrawFailed(true));
   };
   const flip = (id: ItemId) => setPicked((held) => (held === null ? held : { ...held, [id]: !held[id], ...(id === 'host' && held.host ? { url: false } : {}) }));
 
@@ -242,16 +245,19 @@ function Report() {
               <div className="flex flex-wrap gap-2.5 px-4 pt-1 pb-2">
                 {shots.map((shot, index) => (
                   <div key={`${shot.name}-${index}`} className="relative grid w-24 gap-1" data-meng-report-shot={shot.name}>
-                    <img src={`data:${shot.type};base64,${shot.data}`} alt={shot.name} title={shot.name} className="h-15 w-24 rounded-lg border border-hair object-cover" />
-                    <button type="button" aria-label={t('report.removeShot', { name: shot.name })} onClick={() => setShots((held) => held.filter((_, at) => at !== index))}
-                      className="absolute -top-2 -right-2 grid size-6 cursor-pointer place-items-center rounded-full bg-ink text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&_svg]:size-3"><X /></button>
+                    <img src={`data:${shot.type};base64,${shot.data}`} alt={shot.name} className="h-15 w-24 rounded-lg border border-hair object-cover" />
+                    <IconButton size="icon-sm" label={t('report.removeShot', { name: shot.name })} onClick={() => setShots((held) => held.filter((_, at) => at !== index))}
+                      className="absolute -top-2.5 -right-2.5 rounded-full bg-ink text-surface hover:bg-ink-soft hover:text-surface [&_svg]:size-3"><X /></IconButton>
                   </div>
                 ))}
               </div>
             )}
             <div className="flex items-center gap-2 px-2 pt-1.5 pb-2">
               {shots.length < REPORT_LIMITS.images && (
-                <Button variant="ghost" size="sm" onClick={() => file.current?.click()} title={t('report.addShotHint')} data-meng-report-add-shot><ImageIcon />{t('report.addShot')}</Button>
+                <Tooltip>
+                  <TooltipTrigger render={<Button variant="ghost" size="sm" onClick={() => file.current?.click()} data-meng-report-add-shot />}><ImageIcon />{t('report.addShot')}</TooltipTrigger>
+                  <TooltipContent>{t('report.addShotHint')}</TooltipContent>
+                </Tooltip>
               )}
               <input ref={file} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden onChange={(event) => { void addFiles([...(event.target.files ?? [])]); event.target.value = ''; }} />
               {fromError && kind === 'bug' && <span className="ml-auto pr-2 text-xs text-ink-muted">{t('report.optional')}</span>}
@@ -355,8 +361,13 @@ function Report() {
             <Button variant="secondary" onClick={() => void chrome.tabs.getCurrent().then((tab) => (tab?.id === undefined ? window.close() : chrome.tabs.remove(tab.id)))}>{t('report.closePage')}</Button>
             <Button variant="ghost" onClick={again}>{t('report.again')}</Button>
           </div>
-          <button type="button" onClick={() => withdraw(phase.id)} data-meng-report-withdraw
-            className="mt-1 cursor-pointer text-[13px] font-medium text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">{t('report.withdraw')}</button>
+          <p className="mt-1 flex items-center gap-1 text-[13px] text-ink-soft">
+            {t('report.withdrawLead')}
+            <ConfirmPopover side="bottom" align="center" confirm={t('report.withdraw')} cancel={t('erase.cancel')} onConfirm={() => withdraw(phase.id)}
+              trigger={<Button variant="destructive-quiet" size="sm" data-meng-report-withdraw>{t('report.withdraw')}</Button>}>
+              <p className="text-pretty text-ink-soft">{t('report.withdrawAsk')}</p>
+            </ConfirmPopover>
+          </p>
           {withdrawFailed && <p className="text-[13px] font-medium text-red-press" role="alert">{t('report.withdrawFailed')}</p>}
         </section>
       )}

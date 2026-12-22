@@ -67,7 +67,7 @@ Pick the screen by `data-meng-screen` and controls by their `data-meng-*` hooks:
 | `[data-meng-lemma="<lemma>"]` | word | on the word screen's section |
 | `[data-meng-dictionary="<form>"]` | word | one dictionary entry |
 | `[data-meng-lookup="<id>"]`, `[data-meng-lookup-toggle="<id>"]` | word, history | one lookup row, and its head, which opens and shuts it in place. The row's actions show only while it is open |
-| `[data-meng-erase="<id>"]`, `[data-meng-erase-confirm]` | word, history | the bin "Bỏ lượt tra này" at the foot of an open row (click `[data-meng-lookup-toggle="<id>"]` first), and "Bỏ" in its confirmation (in focus, so Enter erases) |
+| `[data-meng-erase="<id>"]`, `[data-meng-erase-dialog="<id>"] [data-slot=confirm-yes]` | word, history | the bin "Bỏ lượt tra này" at the foot of an open row (click `[data-meng-lookup-toggle="<id>"]` first), and "Bỏ" in the question that opens under it (focus starts on Huỷ, so Enter keeps the lookup) |
 | `[data-meng-unhide="<id>"]`, `[data-meng-hidden="true\|false"]` | word, history | "Hiện lại" at the foot of an open row, only on a lookup an older version hid; each row carries `data-meng-hidden` |
 | `[data-meng-hidden-switch]` | history | "Hiện mục đã ẩn", shown only while the account holds a hidden lookup; read it with `get attr … aria-checked` |
 | `[data-meng-grant="<id>"][data-meng-current="true\|false"]` | sessions | one session row |

@@ -360,7 +360,7 @@ test('the card\'s "Bỏ" counts every lookup of its word on the page, case and s
   assert.equal(wordLookupCount(marks, id(4), null), 1, 'a passage is its own');
   assert.equal(wordLookupCount([], id(9), null), 1);
   const t = translator('vi');
-  assert.equal(t('popup.discardConfirmMany', { count: 3 }), 'Bỏ 3 lần tra?');
+  assert.equal(t('popup.discardYesMany', { count: 3 }), 'Bỏ 3 lần tra');
 });
 
 test('a word read unsure from a picture asks first and shows nothing else; a word read from a picture says so', () => {

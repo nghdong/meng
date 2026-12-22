@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@meng/ui/components/tooltip';
 import type { Locale, Translate } from '@meng/ui/i18n';
 import { DEFAULT_LOCALE, LOCALES, LOCALE_NAMES, localeOf, translator } from '@meng/ui/i18n';
 import { SEGMENT } from '@meng/ui/lib/segment';
@@ -32,11 +33,16 @@ export function LocaleSwitch({ onChange }: { onChange: (locale: Locale) => void 
   return (
     <div role="radiogroup" aria-label={t('locale.label')} className={SEGMENT.group} data-meng-locale={t.locale}>
       {LOCALES.map((locale) => (
-        <button key={locale} type="button" role="radio" aria-checked={t.locale === locale} aria-label={LOCALE_NAMES[locale]} title={LOCALE_NAMES[locale]}
-          onClick={() => onChange(locale)} data-meng-locale-option={locale}
-          className={`${SEGMENT.item} tracking-wide uppercase`}>
-          {locale}
-        </button>
+        <Tooltip key={locale}>
+          <TooltipTrigger render={
+            <button type="button" role="radio" aria-checked={t.locale === locale} aria-label={LOCALE_NAMES[locale]}
+              onClick={() => onChange(locale)} data-meng-locale-option={locale}
+              className={`${SEGMENT.item} tracking-wide uppercase`} />
+          }>
+            {locale}
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{LOCALE_NAMES[locale]}</TooltipContent>
+        </Tooltip>
       ))}
     </div>
   );

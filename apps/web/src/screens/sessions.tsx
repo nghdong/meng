@@ -64,7 +64,7 @@ export function SessionsScreen() {
                     {t('web.sessions.when', { used: dayWord(t, grant.lastUsedAt), created: dayWord(t, grant.createdAt) })}
                   </p>
                 </div>
-                <Button variant="destructive" size="sm" disabled={busy} onClick={() => void act(() => meng.account.revokeGrant(grant.id), grant.current)} data-meng-revoke={grant.id}>
+                <Button variant="destructive-quiet" size="sm" disabled={busy} onClick={() => void act(() => meng.account.revokeGrant(grant.id), grant.current)} data-meng-revoke={grant.id}>
                   {t('sessions.revoke')}
                 </Button>
               </div>

@@ -5,7 +5,7 @@ The history screen lists every live lookup, newest first, 50 at a time, passages
 ## Sub-features
 
 - `history-page` shows 50 `[data-meng-lookup]` rows, newest first.
-- `history-erase` erases a row with "Bỏ": the confirmation opens with `[data-meng-erase-confirm]` in focus, Enter erases, and the row leaves the list.
+- `history-erase` erases a row with "Bỏ": the question opens under the bin with focus on Huỷ (Enter keeps the row), a click on its "Bỏ" erases, and the row leaves the list.
 - `history-erase-cancel` keeps the row when the confirmation is cancelled (Escape).
 - `history-hidden-switch` shows the switch only for an account with a hidden lookup (the default seed has some).
 - `history-hidden-on` adds hidden rows when the switch is on.
@@ -22,7 +22,7 @@ Preconditions:
 - A signed-in session `$S`. The default seed hides about 3% of lookups, unevenly: the newest 50 hold none and the newest 200 hold two.
 
 - **Open.** `$B/ab.sh $S click '[data-meng-nav="history"]'`, `wait '[data-meng-screen="history"] [data-meng-lookup]'`. `get attr '[data-meng-hidden-switch]' aria-checked` prints `false`, and `get count '[data-meng-hidden="true"]'` prints `0`.
-- **Erase one.** `ID=$($B/ab.sh $S get attr '[data-meng-lookup]' data-meng-lookup)`, `click "[data-meng-lookup-toggle=\"$ID\"]"` to open the row, `click "[data-meng-erase=\"$ID\"]"`, `wait '[data-meng-erase-confirm]'`, `press Enter`, wait 1500 ms. `get count "[data-meng-lookup=\"$ID\"]"` prints `0`.
+- **Erase one.** `ID=$($B/ab.sh $S get attr '[data-meng-lookup]' data-meng-lookup)`, `click "[data-meng-lookup-toggle=\"$ID\"]"` to open the row, `click "[data-meng-erase=\"$ID\"]"`, `wait "[data-meng-erase-dialog=\"$ID\"]"`, `click "[data-meng-erase-dialog=\"$ID\"] [data-slot=confirm-yes]"`, wait 1500 ms. `get count "[data-meng-lookup=\"$ID\"]"` prints `0`.
 - **Switch on.** `$B/ab.sh $S click '[data-meng-hidden-switch]'`, wait 1500 ms. `aria-checked` prints `true`, and `get count '[data-meng-hidden="true"]'` is at least `1` once the list is scrolled to the seed's hidden rows.
 - **Evidence.** `$B/shot.sh $S history-erase.png` with the confirmation open.
 

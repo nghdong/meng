@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { IconButton } from '@meng/ui/components/icon-button';
 import type { ReactNode } from 'react';
 import { ArrowRight, ChartColumn, ExternalLink, Globe, Info, MessageSquareWarning, Puzzle, RefreshCw } from 'lucide-react';
 import type { AdminBucket, AdminOverview, AdminRange, AdminSplit, AdminUser, Timestamp } from '@meng/domain';
@@ -96,9 +97,9 @@ function Numbers() {
         </div>
         <div className="flex items-center gap-2">
           <Segmented value={range} onChange={setRange} />
-          <Button variant="ghost" size="icon" aria-label={t('admin.refresh')} title={t('admin.refresh')} onClick={() => setTurn((value) => value + 1)} data-meng-refresh>
+          <IconButton label={t('admin.refresh')} onClick={() => setTurn((value) => value + 1)} data-meng-refresh>
             <RefreshCw />
-          </Button>
+          </IconButton>
         </div>
       </div>
       {(shown !== null || error === null) && (

@@ -114,8 +114,8 @@ export function DataScreen() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel ref={cancel} disabled={busy === 'delete'} data-meng-delete-cancel>{t('action.cancel')}</AlertDialogCancel>
-            <Button variant="default" disabled={busy === 'delete'} onClick={() => void onDelete()} data-meng-delete-confirm>
-              {busy === 'delete' && <Spinner />}{t('data.deleteForever')}
+            <Button variant="destructive" busy={busy === 'delete'} onClick={() => void onDelete()} data-meng-delete-confirm>
+              <Trash2 data-icon="inline-start" />{t('data.deleteForever')}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

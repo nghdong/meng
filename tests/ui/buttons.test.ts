@@ -8,32 +8,25 @@ import { test } from 'node:test';
 const HAND_WRITTEN: Readonly<Record<string, number>> = {
   'apps/extension/src/pages/news-view.tsx': 2,
   'apps/extension/src/pages/options.tsx': 5,
-  'apps/extension/src/pages/panel.tsx': 8,
+  'apps/extension/src/pages/panel.tsx': 5,
   'apps/extension/src/pages/pdf/chrome.tsx': 5,
   'apps/extension/src/pages/pdf/notes-ui.tsx': 1,
   'apps/extension/src/pages/pdf/seg.tsx': 1,
   'apps/extension/src/pages/pdf/sidebar.tsx': 2,
-  'apps/extension/src/pages/quick-lookup.tsx': 5,
-  'apps/extension/src/pages/report.tsx': 6,
+  'apps/extension/src/pages/quick-lookup.tsx': 4,
+  'apps/extension/src/pages/report.tsx': 4,
   'apps/extension/src/pages/viewer.tsx': 1,
   'apps/web/src/app.tsx': 1,
   'apps/web/src/locale.tsx': 1,
   'apps/web/src/screens/admin.tsx': 2,
   'apps/web/src/screens/ai.tsx': 2,
   'apps/web/src/screens/word.tsx': 1,
-  'apps/web/src/screens/words.tsx': 2,
+  'apps/web/src/screens/words.tsx': 1,
   'apps/web/src/show.tsx': 1,
 };
 
-/** A native `title` on a button, where Meng's tooltip belongs (`IconButton`, or `Tooltip` round a `Button` with words). The same rule as above. */
-const NATIVE_TITLE: Readonly<Record<string, number>> = {
-  'apps/extension/src/pages/panel.tsx': 1,
-  'apps/extension/src/pages/quick-lookup.tsx': 3,
-  'apps/extension/src/pages/report.tsx': 1,
-  'apps/web/src/locale.tsx': 1,
-  'apps/web/src/screens/admin-reports.tsx': 2,
-  'apps/web/src/screens/admin.tsx': 1,
-};
+/** A native `title` on a button, where Meng's tooltip belongs (`IconButton`, or `Tooltip` round a `Button` with words). None is left. */
+const NATIVE_TITLE: Readonly<Record<string, number>> = {};
 
 const ROOT = new URL('../../', import.meta.url);
 const sources = (): string[] =>
@@ -96,4 +89,5 @@ test('the kit: a pointer on every button, a delete is never solid red, one toolt
   assert.match(tooltip, /pointer-events-none/);
   assert.match(kit('icon-button.tsx'), /aria-label=\{label\}/);
   assert.match(kit('confirm-popover.tsx'), /initialFocus=\{keep\}/);
+  assert.match(kit('confirm-popover.tsx'), /modal=\{busy\}/);
 });

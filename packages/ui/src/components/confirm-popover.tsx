@@ -17,6 +17,8 @@ function ConfirmPopover({
   confirm,
   cancel,
   onConfirm,
+  onOpenChange,
+  ready = true,
   side = "bottom",
   align = "end",
   className,
@@ -28,16 +30,38 @@ function ConfirmPopover({
   children: ReactNode
   confirm: string
   cancel: string
-  onConfirm: () => void
+  /** A promise keeps the question open, its confirm `busy` and Huỷ off, until the work is done. Meanwhile the question is modal: the rest of the
+   *  page takes no click, so nothing can fold the row that holds it or start a second question. */
+  onConfirm: () => void | Promise<unknown>
+  /** Told when the question opens and closes: an asker may count what would go when it opens. */
+  onOpenChange?: (open: boolean) => void
+  /** False while the question cannot be answered yet (still counting): the confirm is off. */
+  ready?: boolean
   side?: PopoverPrimitive.Positioner.Props["side"]
   align?: PopoverPrimitive.Positioner.Props["align"]
   className?: string
   [hook: `data-${string}`]: string | undefined
 }) {
   const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
   const keep = useRef<HTMLButtonElement>(null)
+  const turn = (next: boolean) => {
+    if (busy) return
+    setOpen(next)
+    onOpenChange?.(next)
+  }
+  const yes = () => {
+    const work = onConfirm()
+    if (!(work instanceof Promise)) return turn(false)
+    setBusy(true)
+    void work.finally(() => {
+      setBusy(false)
+      setOpen(false)
+      onOpenChange?.(false)
+    })
+  }
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+    <PopoverPrimitive.Root open={open} onOpenChange={turn} modal={busy}>
       <PopoverPrimitive.Trigger render={trigger} />
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Positioner side={side} align={align} sideOffset={6} collisionPadding={8} className="isolate z-50">
@@ -50,18 +74,10 @@ function ConfirmPopover({
             )}
             {...rest}
           >
-            <PopoverPrimitive.Description render={<p />}>{children}</PopoverPrimitive.Description>
+            <PopoverPrimitive.Description render={<div className="grid gap-2" />}>{children}</PopoverPrimitive.Description>
             <div className="flex justify-end gap-2">
-              <PopoverPrimitive.Close render={<Button ref={keep} variant="ghost" size="sm" data-slot="confirm-cancel" />}>{cancel}</PopoverPrimitive.Close>
-              <Button
-                variant="destructive"
-                size="sm"
-                data-slot="confirm-yes"
-                onClick={() => {
-                  setOpen(false)
-                  onConfirm()
-                }}
-              >
+              <PopoverPrimitive.Close render={<Button ref={keep} variant="ghost" size="sm" disabled={busy} focusableWhenDisabled data-slot="confirm-cancel" />}>{cancel}</PopoverPrimitive.Close>
+              <Button variant="destructive" size="sm" disabled={!ready} busy={busy} data-slot="confirm-yes" onClick={yes}>
                 <Trash2 data-icon="inline-start" />
                 {confirm}
               </Button>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { IconButton } from '@meng/ui/components/icon-button';
 import { ChevronRight, Search, X } from 'lucide-react';
 import type { WordQuery } from '@meng/domain';
 import type { MessageKey } from '@meng/ui/i18n';
@@ -43,10 +44,10 @@ export function WordsScreen() {
             <input type="search" placeholder={t('web.words.search')} value={typed} onChange={(event) => setTyped(event.target.value)} data-meng-search
               className="h-9 w-full rounded-lg border border-field-line bg-surface pr-9 pl-9 text-sm transition-[border-color,box-shadow] outline-none pointer-coarse:h-11 pointer-coarse:text-base placeholder:text-ink-muted focus-visible:border-ink focus-visible:ring-3 focus-visible:ring-halo [&::-webkit-search-cancel-button]:hidden" />
             {typed !== '' && (
-              <button type="button" aria-label={t('web.words.clear')} onClick={() => { setTyped(''); setSearch(''); }} data-meng-search-clear
-                className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-sunk hover:text-ink">
-                <X size={14} />
-              </button>
+              <IconButton size="icon-sm" label={t('web.words.clear')} onClick={() => { setTyped(''); setSearch(''); }} data-meng-search-clear
+                className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md text-ink-muted">
+                <X />
+              </IconButton>
             )}
           </label>
           <div role="radiogroup" aria-label={t('words.sort')} className={SEGMENT.group} data-meng-sort={sort}>
