@@ -1161,8 +1161,8 @@ const vi = {
   'news.r050.notesText': 'Rê vào bong bóng để xem, bấm để sửa ngay tại chỗ. Tô được cả câu vắt qua hai trang.',
   'news.r050.undo': 'Lỡ tay thì hoàn tác',
   'news.r050.undoText': 'Tô màu, ghi chú hay xoá trong Meng PDF đều lùi lại được.',
-  'news.r050.youtube': 'Biết ngay khi YouTube thiếu phụ đề',
-  'news.r050.youtubeText': 'Video không có phụ đề tiếng Anh thì Meng báo ngay. Thoát toàn màn hình, thẻ tra vẫn còn đó.',
+  'news.r050.youtube': 'Biết khi YouTube thiếu phụ đề',
+  'news.r050.youtubeText': 'Bật CC ở video không có phụ đề tiếng Anh, Meng sẽ báo cho bạn. Thoát toàn màn hình, thẻ tra vẫn còn đó.',
   'news.r050.quick': 'Cửa sổ Tra nhanh nhớ chỗ',
   'news.r050.quickText': 'Bạn kéo tới đâu, lần sau nó mở ở đó. Tra một từ là thấy luôn phần từ điển.',
   'news.r050.erase': 'Bỏ một từ là bỏ hẳn',
@@ -1189,7 +1189,7 @@ const vi = {
   'news.r020.pdfText': 'Đọc file PDF như đọc trang web: tra từ, tô màu, ghi chú bên lề.',
   'news.r020.recall': 'Rê chuột xem lại',
   'news.r020.recallText': 'Từ đã tra có nét gạch nhạt. Rê vào là thấy lại nghĩa.',
-  'news.hero': 'Meng giờ tra được ở {count} chỗ mới.',
+  'news.hero': 'Meng vừa có gì mới?',
   'news.places': 'Chữ ở đâu, Meng tra ở đó.',
 } as const;
 
@@ -2350,7 +2350,7 @@ const en: Record<MessageKey, string> = {
   'news.r050.undo': 'Undo a slip',
   'news.r050.undoText': 'Highlights, notes and deletions in Meng PDF can all be undone.',
   'news.r050.youtube': 'Know when subtitles are missing',
-  'news.r050.youtubeText': 'Meng tells you when a video has no English subtitles. Leave fullscreen, and the card stays open.',
+  'news.r050.youtubeText': 'Turn on CC on a video with no English subtitles, and Meng tells you. Leave fullscreen, and the card stays open.',
   'news.r050.quick': 'Quick lookup remembers its place',
   'news.r050.quickText': 'Move the window anywhere and it opens there next time. Look up a word and the dictionary shows right away.',
   'news.r050.erase': 'Discard a word for good',
@@ -2377,7 +2377,7 @@ const en: Record<MessageKey, string> = {
   'news.r020.pdfText': 'Read a PDF like a web page: look things up, highlight, add notes in the margin.',
   'news.r020.recall': 'Hover to see it again',
   'news.r020.recallText': 'Words you looked up get a faint underline. Hover to see the meaning again.',
-  'news.hero': 'Meng now looks things up in {count} new places.',
+  'news.hero': 'What\'s new in Meng?',
   'news.places': 'Wherever the words are, Meng looks them up.',
 };
 
