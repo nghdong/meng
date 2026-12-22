@@ -15,7 +15,7 @@ export const LANDING = {
     'wn.allNews': 'Xem mọi thứ mới qua từng bản',
     'wn.pageTitle': 'Có gì mới · Meng',
     'wn.pageOver': 'Có gì mới',
-    'wn.pageLead': 'Mỗi bản một khối, mới nhất ở trên. Khỏi đọc gì cả: nhìn hình là biết làm gì.',
+    'wn.pageLead': 'Mỗi bản một khối, mới nhất ở trên.',
     'wn.practiceTitle': 'Thử ngay trên ảnh này',
     'wn.practiceSay': 'Trỏ chuột vào ảnh, bấm {key}, rồi nhấp đúp vào chữ <b>unshakable</b>.',
     'wn.practiceAlt': 'Ảnh có dòng chữ tiếng Anh: Small steps, taken every day, build unshakable confidence.',
@@ -38,7 +38,7 @@ export const LANDING = {
     'wn.allNews': 'See everything new, version by version',
     'wn.pageTitle': 'What\'s new · Meng',
     'wn.pageOver': 'What\'s new',
-    'wn.pageLead': 'One block per version, newest on top. Nothing to read: the pictures show what to do.',
+    'wn.pageLead': 'One block per version, newest on top.',
     'wn.practiceTitle': 'Try it on this image',
     'wn.practiceSay': 'Point at the image, press {key}, then double-click the word <b>unshakable</b>.',
     'wn.practiceAlt': 'An image with English text: Small steps, taken every day, build unshakable confidence.',
@@ -186,7 +186,7 @@ export function newsParts(manifest) {
     ${also(one)}
   </div>
 </section>`);
-  const hero = say('news.hero', (tr) => esc(tr('news.hero', { count: release.features.length })));
+  const hero = say('news.hero');
   const page = RELEASES.map(block).join('\n');
   en['wn.pageTitle'] = LANDING.en['wn.pageTitle'];
   en.title = LANDING.en['wn.pageTitle'];
