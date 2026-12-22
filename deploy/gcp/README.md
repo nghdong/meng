@@ -133,13 +133,13 @@ Set it up once, from a laptop signed in to gcloud. It costs well under 1 USD a m
 P=gen-lang-client-0182936557
 gcloud services enable cloudkms.googleapis.com --project $P
 gcloud kms keyrings create meng --location us-west1 --project $P
-gcloud kms keys create held-keys --keyring meng --location us-west1 --purpose encryption --rotation-period 90d --next-rotation-time +p90d --project $P
+gcloud kms keys create held-keys --keyring meng --location us-west1 --purpose encryption --project $P
 gcloud kms keys add-iam-policy-binding held-keys --keyring meng --location us-west1 --project $P \
   --member "serviceAccount:meng-server@$P.iam.gserviceaccount.com" --role roles/cloudkms.cryptoKeyEncrypterDecrypter
 gcloud compute instances describe meng-server --zone us-west1-a --project $P --format 'value(serviceAccounts[].scopes)'   # must list cloud-platform
 ```
 
-Then uncomment `MENG_KMS_KEY`, copy `compose.yaml` to `/opt/meng/compose.yaml`, run `setup.sh` again if `backup.sh` changed, and restart `meng`. The privacy page that covers held keys must already be live. Never destroy a version of the KMS key while keys sealed with it are held: they would open no more. Rotation keeps the older versions.
+Then uncomment `MENG_KMS_KEY`, copy `compose.yaml` to `/opt/meng/compose.yaml`, run `setup.sh` again if `backup.sh` changed, and restart `meng`. The log must say `held keys: the KMS key seals and opens`; any other line says what is wrong. The privacy page that covers held keys must already be live. Never destroy a version of the KMS key while keys sealed with it are held: they would open no more. Set no rotation period: a new version is billed and re-encrypts nothing.
 
 The switches, all in `compose.yaml`:
 
@@ -151,6 +151,9 @@ The commands, on the VM:
 ```sh
 sudo docker exec meng meng held-keys owners      # who keeps a key here: email, last characters, paused by whom. For writing to them after an incident
 sudo docker exec meng meng held-keys pause-all   # pauses each key until its owner turns it on again
+sudo docker exec meng meng held-keys delete <email>   # deletes the key of one owner
+sudo docker exec meng meng groups list           # every group that shares a key: its id, names, the lead's email, how many are in
+sudo docker exec meng meng groups pause <id>     # after a report: stops the group and its invite until `groups resume <id>`
 ```
 
 - **After a restore**, run `pause-all` before the server starts. A backup brings back keys their owners deleted or paused since it was taken, and only the owner knows whether a key may still be used. Each owner sees why on the page of the key and turns it on again, or deletes it.
