@@ -96,6 +96,7 @@ export function createWebMeng(opts: { baseUrl: string; build?: string; fetch?: t
       leave: () => call('POST /v1/group/leave', null),
       use: (uses) => call('POST /v1/group/use', { uses }),
       invite: (code) => call('GET /v1/invites/{code}', { code }),
+      report: (draft) => call('POST /v1/reports', draft),
     },
     admin: {
       overview: (range) => call('GET /v1/admin/overview', { range }),

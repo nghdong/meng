@@ -147,7 +147,7 @@ export function turnGroup(tx: Tx, user: UserId, uses: boolean): void {
 export function groupInvite(read: Reads, code: string, now: Timestamp): GroupInvite {
   const group = read.invitedGroup(code);
   if (!opens(group, now)) throw groupErrors.expired;
-  return { id: group.id, name: group.name, lead: group.leadName, size: group.size, full: read.memberCount(group.id) >= group.size };
+  return { id: group.id, name: group.name, lead: group.leadName, size: group.size, perDay: group.perDay, full: read.memberCount(group.id) >= group.size };
 }
 
 /** `stopped`: the operator stopped every held key. */

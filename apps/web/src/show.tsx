@@ -53,6 +53,18 @@ export function Sheet({ children, data }: { children: ReactNode; data?: string }
   return <div className="overflow-hidden rounded-xl border border-hair bg-surface shadow-xs" data-meng-sheet={data}>{children}</div>;
 }
 
+/** A short message about how things stand: 'good' for what just worked, 'note' for what the reader should know. */
+export function Notice({ tone, icon: Icon, children, data }: { tone: 'good' | 'note'; icon: LucideIcon; children: ReactNode; data: string }) {
+  const good = tone === 'good';
+  return (
+    <div role={good ? 'status' : undefined} data-meng-notice={data}
+      className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm leading-5 ${good ? 'border-jade/30 bg-jade-soft text-jade' : 'border-note-line bg-note text-ink'}`}>
+      <Icon size={16} className="mt-0.5 shrink-0" aria-hidden />
+      <div className="grid min-w-0 gap-2">{children}</div>
+    </div>
+  );
+}
+
 /** The bird and a few words, where a screen has nothing to show or could not load. One bird per screen. */
 export function Said({ pose, title, children, data }: { pose: MascotPose; title: string; children?: ReactNode; data: string }) {
   return (

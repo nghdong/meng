@@ -47,6 +47,8 @@ export interface MengLibrary extends LibraryReads {
     use(uses: boolean): Promise<GroupStatus>;
     /** What an invite code opens. It needs no sign-in. */
     invite(code: string): Promise<GroupInvite>;
+    /** Tells the operator about a group. It goes where the reports of the extension go. */
+    report(draft: ReportDraft): Promise<ReportReceipt>;
   };
   /** Webapp only, and only for an account that the server lists in `MENG_ADMIN_EMAILS`: anyone else gets 'not_found'. */
   admin: {

@@ -321,7 +321,7 @@ function Money({ overview }: { overview: AdminOverview | null }) {
       >
         {(overview === null || budget !== null) && <Meter used={budget?.used ?? 0} limit={budget?.limit ?? 1} />}
       </Tile>
-      {held !== null && <Tile label={t('admin.kpi.heldKeys')} name="held-keys" value={n(held.total)} detail={t('admin.kpi.heldKeysSplit', { paused: n(held.paused), resting: n(held.resting) })} />}
+      {held !== null && <Tile label={t('admin.kpi.heldKeys')} name="held-keys" value={n(held.total)} detail={`${t('admin.kpi.heldKeysSplit', { paused: n(held.paused), resting: n(held.resting) })} · ${t('admin.kpi.heldKeysGroups', { groups: n(held.groups) })}`} />}
     </div>
   );
 }

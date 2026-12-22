@@ -29,7 +29,7 @@ export interface JoinedGroup {
 /** One group per person: they lead it, or they are in it. `removed`: the group whose lead took them out, until they put the note away. */
 export interface GroupStatus { led: LedGroup | null; joined: JoinedGroup | null; removed: Pick<JoinedGroup, 'name' | 'lead'> | null }
 /** What anyone with the link sees. */
-export interface GroupInvite { id: GroupId; name: string; lead: string; size: number; full: boolean }
+export interface GroupInvite { id: GroupId; name: string; lead: string; size: number; perDay: number; full: boolean }
 
 /** `lead`: the name members see. */
 export interface GroupDraft { name: string; lead: string; size: number; perDay: number }

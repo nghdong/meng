@@ -34,7 +34,7 @@ describe('Test 46: groups over HTTP', () => {
     const lane = openLane(ON);
     const { access: ha, code } = await lead(lane);
     const invite = await json(await lane.send('GET', `/v1/invites/${code}`));
-    assert.deepEqual({ ...invite.body, id: '' }, { id: '', name: 'Lớp 11A2', lead: 'Chị Hà', size: 10, full: false }, 'the public page shows two names and the seats');
+    assert.deepEqual({ ...invite.body, id: '' }, { id: '', name: 'Lớp 11A2', lead: 'Chị Hà', size: 10, perDay: 50, full: false }, 'the public page shows two names and the seats');
     const { access: minh } = await signIn(lane, 'minhanh');
     assert.equal((await joined(lane, minh, code)).joined?.uses, true);
     const { names, done } = await events(await lane.send('POST', '/v1/lookups', { token: minh, body: { capture: capture(), force: false } })) as unknown as { names: string[]; done?: unknown };

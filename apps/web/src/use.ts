@@ -10,6 +10,10 @@ export function useWeb(): Web {
   return web;
 }
 
+/** The landing's support page, and the email it lists. */
+export const SUPPORT_URL = 'https://meng.nguyenhuydong.com/support';
+export const SUPPORT_EMAIL = 'nguyenhuydong1998@gmail.com';
+
 export function codeOf(error: unknown): string {
   return typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : 'internal';
 }

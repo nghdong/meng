@@ -703,7 +703,7 @@ const ROUTES: { [R in RouteName]: RouteCodec<R> } = {
   'POST /v1/group/use': { request: { in: 'body', decode: object({ uses: bool }) }, response: { in: 'body', decode: groupStatus } },
   'GET /v1/invites/{code}': {
     request: { in: 'path', shape: { code: inviteCode } },
-    response: { in: 'body', decode: object<GroupInvite>({ id: str<GroupId>(), name: openString, lead: openString, size: num, full: bool }) },
+    response: { in: 'body', decode: object<GroupInvite>({ id: str<GroupId>(), name: openString, lead: openString, size: num, perDay: num, full: bool }) },
   },
   'GET /v1/budget': { request: { in: 'none' }, response: { in: 'body', decode: budget } },
   'POST /v1/reports': { request: { in: 'body', decode: reportDraft }, response: { in: 'body', decode: object<ReportReceipt>({ id: str<ReportId>(), keptUntil: timestamp }) } },

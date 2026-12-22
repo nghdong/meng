@@ -57,7 +57,8 @@ export interface ServerDeps {
 }
 
 export const RATE_LIMITS = {
-  anonymous: { per: 'minute', max: 60 },
+  /** By address, which a whole class shares when its students open an invite in the same minute, each with about ten requests until they are signed in. */
+  anonymous: { per: 'minute', max: 600 },
   guest_grant: { per: 'hour', max: 60 },
   /** By address, for the calls an AI's own servers make before they hold a token: many users share a few of those addresses. */
   agent: { per: 'minute', max: 600 },

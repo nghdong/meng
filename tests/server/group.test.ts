@@ -185,7 +185,7 @@ describe('Test 46: who may do what in a group', () => {
     const ha = server.signUp('ha');
     const { code, id } = create(server, ha);
     const at = (now: number) => () => groupInvite(server.store.read, code, now as Timestamp);
-    assert.deepEqual(at(server.now)(), { id, name: 'Lớp 11A2', lead: 'Chị Hà', size: 10, full: false });
+    assert.deepEqual(at(server.now)(), { id, name: 'Lớp 11A2', lead: 'Chị Hà', size: 10, perDay: 50, full: false });
     assert.throws(at(server.now + GROUP.inviteMs), { code: 'invite_expired' });
     server.store.write((tx) => { pauseGroup(tx, id, true); });
     assert.throws(at(server.now), { code: 'invite_expired' });
