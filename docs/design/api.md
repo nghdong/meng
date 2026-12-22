@@ -13,7 +13,7 @@
 - **Errors.** An error body is `{ "error": MengError }`. The HTTP status comes from `ERRORS`. An error after the stream has opened goes in the `done` event.
 - **Bodies that are not Meng's.** A captive portal, a WAF, or a self-hoster's proxy can each return its own `200`, `403`, or `502`. `readResponse` returns null for any body that does not have Meng's shape, whatever the status, and the client treats null as "no verdict yet".
 - **Size limits.** `BATCH` holds every number. A request body is at most 1 MiB. A batch carries at most 50 drafts, 200 changes, 200 import entities, or 100 usage reports. A read page holds at most 500 rows, and the server lowers a larger `limit` to that number. The length of each field follows `LIMITS` and is counted in Unicode code points, not UTF-16 code units, so an emoji counts as one. `parseRequest` enforces those numbers on every request, the `raw` of a BYOK draft included. `maxTokens` cannot cap the number of characters that the provider returns, so `explain` stops `raw` at `LIMITS.raw` and reports `stop: 'max_tokens'`. A batch over the limit receives `413 too_large`. The client splits batches with `chunk`, by both item count and byte count. A batch of 200 long passages can weigh more than 1 MiB, while one item within `LIMITS` always fits in a batch.
-- **Rate limits.** Every request passes through exactly one bucket of `RATE_LIMITS`, read requests and requests that the budget gate will refuse included. A request over the limit receives `429 rate_limited` with `retryAt`. The counters live in the memory of the process.
+- **Rate limits.** Every request passes through exactly one bucket of `RATE_LIMITS` (two for `POST /v1/held-key`), read requests and requests that the budget gate will refuse included. A request over the limit receives `429 rate_limited` with `retryAt`. The counters live in the memory of the process.
 
   | Bucket | Cap | Counted by | Applies to |
   |---|---|---|---|
@@ -24,6 +24,8 @@
   | `read` | 120 per minute | principal | every `GET` under `/v1` without `search` |
   | `search` | 20 per minute | principal | a `GET` with `search` |
   | `usage` | 30 per minute | client address | `POST /v1/usage` |
+  | `held_key` | 5 per hour | principal | `POST /v1/held-key` |
+  | `held_key_address` | 20 per day | client address | `POST /v1/held-key`, after `held_key` |
   | `report` | 20 per hour, counting only the reports the server kept | client address | `POST /v1/reports` |
   | `report_bytes` | 64 MiB of bodies per hour, every body counts | client address | `POST /v1/reports` |
 
@@ -59,7 +61,7 @@
 - **Untrusted content in the webapp.** Text taken from pages and the answers of the AI render in the same origin that holds the cookie. The server sends `Content-Security-Policy: script-src 'self'; frame-ancestors 'none'` with the webapp's files. The webapp shows page text and answers only as text, and it creates only `http(s)` links.
 - **Webapp files.** At start-up the server reads every regular file in the webapp's build directory into memory once (`loadWebFiles`), and it skips symbolic links. `GET /` returns `index.html`, and every other file is served at its own path, such as `/assets/index-…js`, through the `anonymous` bucket. Any other path is still a JSON `404 not_found`, and no path reads the disk. If the build directory is missing, or `index.html` is missing, the server prints one line at start-up and `/` returns `404`. The webapp routes by hash (`#/words`), so the server needs no fallback to `index.html`.
 - **Validation at the boundary.** `parseRequest` turns JSON into domain types once. The code inside trusts the types and does not check them again.
-- **Timeouts.** Every client request has a 10-second timeout. The stream of `POST /v1/lookups` instead has a 30-second timeout between two events, and the server sends a `: ping` line every 15 seconds. A timeout is `offline`.
+- **Timeouts.** Every client request has a 10-second timeout, except `POST /v1/held-key`, which waits for the vendor and the key service and has 30 seconds. The stream of `POST /v1/lookups` instead has a 30-second timeout between two events, and the server sends a `: ping` line every 15 seconds. A timeout is `offline`.
 - **Operational logs.** The logs never record a request body. They record only ids, error codes, and token counts.
 
 ## Endpoints
@@ -82,6 +84,10 @@
 | `GET /v1/grants` | user | → every live `GrantView` of the account, meaning neither revoked nor unused for more than 180 days. `current` marks the session of the request itself. The list is not paged. The server filters the newest `BATCH.page` sessions that `Reads.grants` returns | read-only |
 | `DELETE /v1/grants/{id}` | user | → `204`. Revokes one of the caller's own sessions, the current one included. The id of another account, or an id that does not exist → `404 not_found`. The owner check runs in the same `Store.write` as the revocation | calling again → `204` |
 | `GET /v1/budget` | public | → `Budget`, the project units spent this month and the cap | read-only |
+| `GET /v1/held-key` | user | → `HeldKeyStatus`: whether the server takes a key now, the caller's key as `HeldKeyView`, and what may be sent. On a server that holds no keys, all four held key routes are `404 not_found` | read-only |
+| `POST /v1/held-key` | user | `HeldKeyDeposit` → `HeldKeyStatus`. See "Held keys" | replaces the key |
+| `POST /v1/held-key/change` | user | `HeldKeyChange` → `HeldKeyStatus`. `paused: false` also ends a rest. No key → `404 not_found` | sets the same values |
+| `DELETE /v1/held-key` | user | → `HeldKeyStatus` with no key | changes nothing |
 | `POST /v1/reports` | guest, user | `ReportDraft` → `ReportReceipt`. The body cap is `BATCH.reportBytes`, not 1 MiB. See "Reports" | each call keeps one more report |
 | `DELETE /v1/reports/{id}` | guest, user | → `204`. Deletes a report the caller sent. Another sender's code, or a code that does not exist → `404 not_found` | calling again → `404` |
 | `GET /v1/config` | public | → `RemoteConfig`; `lookupsKept` (since PR 13) is how many lookups an account keeps, 0 for all, and an older server leaves it out | read-only |
@@ -108,6 +114,7 @@ Every read route of the webapp (`words`, `lookups`, `ignore-rules`) calls the `L
 | The ledger already has a row for this id, still `reserved` | `409 in_progress` | no | unchanged |
 | The ledger already has a row for this id, closed | `409 already_processed` | no | unchanged |
 | User, vault full | `done` with `unanswered` and the error `vault_full`. Nothing is saved, because the server does not call the AI for an answer it has no room to save. The gate treats the vault as full when `bytes + LARGEST_LOOKUP_BYTES > vaultBytes`, that is, when there is no room left for the largest possible lookup (about 260 KB). So quota lookups stop that much short of the cap, while drafts from `POST /v1/drafts` can still be written up to the exact cap | no | unchanged |
+| User with a held key that is neither paused nor resting, and whose counters have room | inserts a `reserved` row with the payer `held_key`, adds to the two `h_` counters, then streams with that key. If the vendor refuses before it does any work, the row goes away and the lookup goes on with the rows below | yes | one row |
 | The instance has no project key | `done` with `unanswered` and the error `project_quota_off` | no | unchanged |
 | A counter is full | `done` with `unanswered` and the error for that counter (table below) | no | unchanged |
 | Anything else | inserts a `reserved` row, adds to every counter, then streams | yes | one row |
@@ -192,6 +199,21 @@ The extension's report page ("Báo lỗi hoặc góp ý") sends what the user wr
 - **Size.** `fileReport` purges expired reports. The reports with screenshots of one UTC day weigh at most `REPORT_LIMITS.dayImageBytes` together: past it, a report with images gets `503 capacity_exhausted` until the next day, and a report without images still goes through. When the reports weigh `REPORT_LIMITS.storeBytes`, the oldest go to make room, so the disk of the vaults never fills and a flood never blocks reports for weeks.
 - **Deleting.** The receipt's `id` is the code the page shows (`M-` and six characters). The sender can delete the report with it, through the same token. The check that the caller sent it runs in the same `Store.write` as the delete.
 - **Feature.** `RemoteConfig.api.features` lists `reports`. A server without the route answers `404 not_found`, which the extension's `report` turns into `server_too_old`, and the page offers the support email instead.
+
+## Held keys (`POST /v1/held-key`)
+
+The design is in [design.md](../design.md) section 3.6. The route checks in this order, and each refusal leaves the caller's earlier key as it was:
+
+| Check | Refusal |
+|---|---|
+| The operator takes new keys (`MENG_HELD_KEYS` is `open`) | `403 held_keys_closed` |
+| The vendor and model are in `offers`, the cap is one of `HELD_KEY.caps`, and the text has the shape of an API key (`heldSecretProblem`) | `422 invalid_request`, with a message that never repeats the text |
+| The server holds fewer than `MENG_HELD_KEYS_MAX` keys, or the caller already has one | `409 held_keys_full` |
+| The vendor takes the key. The question costs nothing: it lists one model | `422 held_key_rejected`, or `502 provider_unavailable` when the vendor did not answer |
+
+Then the server seals the key, opens the ciphertext once to be sure it can, and writes the row. The count is checked again inside that write. The body carries `mine: true`: the sender says the key is theirs and has a spend limit at the vendor.
+
+`HeldKeyView.state` is `ready`, `paused` (`pausedBy` says by whom), `resting` (with `trouble` and `restUntil`), `capped` until the UTC month ends or the cap grows, or `stopped` while the operator pauses every key. It is an open list.
 
 ## Sync (`GET /v1/sync`)
 

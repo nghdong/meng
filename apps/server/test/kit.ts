@@ -3,10 +3,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Store } from '@meng/core';
+import type { KeySealer } from '@meng/core/held';
 import type { Capture, DictionaryEntry, IgnoreRule, Lookup, LookupId, PageRef, Rev, Timestamp, UserId } from '@meng/domain';
 import { captureOf, deriveKeys, lemmaKey, newLookupId, wordKey } from '@meng/domain';
 import type { ProviderAdapter, ProviderEvent } from '@meng/providers';
-import { anthropicAdapter } from '@meng/providers';
+import { ProviderError, anthropicAdapter } from '@meng/providers';
 import type { App, IdentityProvider, ServerConfig, WebFiles } from '@meng/server';
 import { createApp, memoryRateLimiter, parseConfig } from '@meng/server';
 import { openSqliteStore } from '@meng/store-sqlite';
@@ -32,6 +33,8 @@ export const fakeGoogle: IdentityProvider = {
 
 export interface Lane {
   app: App; config: ServerConfig; store: Store; now: number; calls: number; file: string;
+  /** The key each AI call went out with. */
+  apiKeys: string[];
   script: (signal: AbortSignal) => AsyncIterable<ProviderEvent>;
   send(method: string, path: string, options?: { token?: string; cookie?: string; body?: unknown; raw?: string; headers?: Record<string, string>; peer?: string; signal?: AbortSignal }): Promise<Response>;
 }
@@ -40,6 +43,26 @@ export async function* answer(): AsyncIterable<ProviderEvent> {
   yield { type: 'end', usage: { input: 40, output: 12, cacheRead: 0, cacheWrite: 0 }, stop: 'complete' };
 }
 
+export const FAKE_KMS_KEY = 'projects/fake/locations/local/keyRings/dev/cryptoKeys/held-keys';
+/** Flips every bit, which protects nothing, and like Cloud KMS opens a ciphertext only for the owner it was sealed for. */
+export const fakeSealer: KeySealer = {
+  seal: async (secret, { user, provider }) => Buffer.from(JSON.stringify([user, provider, secret])).map((byte) => byte ^ 0xff),
+  open: async (sealed, { user, provider }) => {
+    const [ofUser, ofProvider, secret] = JSON.parse(Buffer.from(sealed.map((byte) => byte ^ 0xff)).toString()) as [string, string, string];
+    if (ofUser !== user || ofProvider !== provider) throw new Error('sealed for another owner');
+    return secret;
+  },
+};
+/** For keys held at Meng: a key ending in `nope` is refused when it is sent, `away` gets no answer, and `poor` has no money left once it is used. */
+const heldProvider = (provider: ProviderAdapter): ProviderAdapter => ({
+  ...provider,
+  check: async ({ apiKey }) => (apiKey.endsWith('nope') ? 'key_rejected' : apiKey.endsWith('away') ? 'unreachable' : 'ok'),
+  async *stream(request, credentials, signal) {
+    if (credentials.apiKey.endsWith('poor')) throw new ProviderError('provider_refused', false, 'fake: HTTP 400', true);
+    yield* provider.stream(request, credentials, signal);
+  },
+});
+
 export function openLane(extra: Record<string, string | undefined> = {}, web?: WebFiles): Lane {
   const file = join(mkdtempSync(join(tmpdir(), 'meng-server-')), 'meng.sqlite');
   const config = parseConfig(env({ MENG_DB: file, ...extra }));
@@ -47,14 +70,16 @@ export function openLane(extra: Record<string, string | undefined> = {}, web?: W
   const clock = { now: () => lane.now as Timestamp };
   const provider: ProviderAdapter = {
     ...anthropicAdapter,
-    stream: (_request, _credentials, signal) => {
+    stream: (_request, { apiKey }, signal) => {
       lane.calls++;
+      lane.apiKeys.push(apiKey);
       return lane.script(signal);
     },
   };
-  const app = createApp({ config, store, providers: { anthropic: provider }, clock, rateLimiter: memoryRateLimiter(clock), idp: fakeGoogle, web });
+  const held = config.held === null ? undefined : { sealer: fakeSealer, providers: { anthropic: heldProvider(provider) } };
+  const app = createApp({ config, store, providers: { anthropic: provider }, clock, rateLimiter: memoryRateLimiter(clock), idp: fakeGoogle, web, held });
   const lane: Lane = {
-    app, config, store, now: T0, calls: 0, file, script: answer,
+    app, config, store, now: T0, calls: 0, file, apiKeys: [], script: answer,
     send(method, path, options = {}) {
       const headers = new Headers(options.headers);
       if (options.token !== undefined) headers.set('authorization', `Bearer ${options.token}`);

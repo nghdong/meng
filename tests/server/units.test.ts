@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { StreamEnd } from '@meng/core';
-import { gatesOf } from '@meng/core/billing';
+import { chargesOf } from '@meng/core/billing';
 import type { GuestId, QuotaKey, Timestamp } from '@meng/domain';
 import {
-  QUOTA, T0, WORD_RAW, answered, call, capture, close, entry, failed, funds, gate, guest, hold, lifetime, openServer, personal, pool, project, used,
+  MODEL, QUOTA, T0, USAGE, WORD_RAW, answered, call, capture, close, entry, failed, funds, gate, guest, hold, lifetime, openServer, personal, pool, project, used,
 } from './harness.ts';
 
 const passage = (): ReturnType<typeof capture> =>
@@ -127,7 +127,8 @@ describe('Test 6: units', () => {
   });
 
   test('a ledger row with a payer this code does not know goes through the project counter only', () => {
-    assert.deepEqual(gatesOf({ kind: 'user', quota: 'q' as QuotaKey }, 'a_newer_payer', T0, QUOTA), [{ key: project(), limit: QUOTA.projectPerMonth }]);
-    assert.deepEqual(gatesOf({ kind: 'guest', guest: 'g' as GuestId }, 'byok', T0, QUOTA), []);
+    const receipt = { ...MODEL, usage: USAGE, costMicroUsd: 7 };
+    assert.deepEqual(chargesOf({ principal: { kind: 'user', quota: 'q' as QuotaKey }, receipt: { ...receipt, payer: 'a_newer_payer' }, at: T0, units: 3 }), [{ key: project(), amount: 3 }]);
+    assert.deepEqual(chargesOf({ principal: { kind: 'guest', guest: 'g' as GuestId }, receipt: { ...receipt, payer: 'byok' }, at: T0, units: 0 }), []);
   });
 });

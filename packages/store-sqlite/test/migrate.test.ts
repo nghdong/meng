@@ -175,7 +175,7 @@ test('the kept_at migration gives every live lookup stored before it its committ
   store.write((tx) => tx.vault(alice.user).eraseLookup({ id: (gone ?? assert.fail()).id, rev: tx.vault(alice.user).nextRev(T0), erasedAt: T0 }));
   store.close();
   exec(file, `DROP INDEX ix_lookups_kept; ALTER TABLE lookups DROP COLUMN kept_at;
-    CREATE INDEX ix_lookups_live ON lookups (user_id, facts ->> '$.committedAt', id) WHERE erased_at IS NULL; PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+    CREATE INDEX ix_lookups_live ON lookups (user_id, facts ->> '$.committedAt', id) WHERE erased_at IS NULL; DROP TABLE held_keys; PRAGMA user_version = 7`);
   store = openSqliteStore(file);
   assert.ok(live !== undefined && gone !== undefined);
   assert.deepEqual(rowsOf(file, 'SELECT kept_at FROM lookups WHERE id = ?', live.id), [{ kept_at: live.committedAt }]);

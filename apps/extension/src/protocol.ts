@@ -158,7 +158,7 @@ export const QUICK_COMMAND = 'quick-lookup';
 /** The command was given again while the quick lookup window is open: the window comes to the front and starts over, as if it had just opened. */
 export interface QuickWake { type: 'quick_wake' }
 
-export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'admin'>]: { type: 'call'; method: M; args: Parameters<Meng[M]> } }[Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'admin'>]
+export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'heldKey' | 'admin'>]: { type: 'call'; method: M; args: Parameters<Meng[M]> } }[Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'heldKey' | 'admin'>]
   | { [M in keyof Meng['account']]: { type: 'call'; method: `account.${M}`; args: Parameters<Meng['account'][M]> } }[keyof Meng['account']];
 
 /** Without the `tabs` permission the panel sees a tab's id but not its URL, so it cannot tell which kind of surface the tab holds.

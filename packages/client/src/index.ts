@@ -1,5 +1,5 @@
 import type {
-  AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportsQuery, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView,
+  AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportsQuery, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView, HeldKeyChange, HeldKeyDeposit, HeldKeyStatus,
   IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig,
   ReportDraft, ReportId, ReportReceipt, TextQuoteAnchor, Timestamp, WordKey, WordStatus,
 } from '@meng/domain';
@@ -24,6 +24,14 @@ export interface MengLibrary extends LibraryReads {
   importEntities(entities: ImportEntity[]): Promise<ImportResult>;
   budget(): Promise<Budget>;
   config(): Promise<RemoteConfig>;
+  /** Webapp only: the AI key this account keeps at Meng. Every method returns how things stand after it. */
+  heldKey: {
+    status(): Promise<HeldKeyStatus>;
+    /** Meng asks the vendor about the key before it keeps it, so this can take several seconds. The key goes to Meng once, here, and never comes back. */
+    send(deposit: HeldKeyDeposit): Promise<HeldKeyStatus>;
+    change(change: HeldKeyChange): Promise<HeldKeyStatus>;
+    delete(): Promise<HeldKeyStatus>;
+  };
   /** Webapp only, and only for an account that the server lists in `MENG_ADMIN_EMAILS`: anyone else gets 'not_found'. */
   admin: {
     overview(range: AdminRange): Promise<AdminOverview>;

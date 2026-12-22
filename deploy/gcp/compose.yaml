@@ -25,6 +25,13 @@ services:
       MENG_MIN_EXTENSION: "0.0.0"
       # The only account that may open the admin page of the webapp (#/admin). The same address is public on the privacy page.
       MENG_ADMIN_EMAILS: nguyenhuydong1998@gmail.com
+      # Keys that people keep at Meng (deploy/gcp/README.md, "Keys held at Meng"). Off until MENG_KMS_KEY names the Cloud KMS key.
+      # MENG_KMS_KEY: projects/gen-lang-client-0182936557/locations/us-west1/keyRings/meng/cryptoKeys/held-keys
+      # open, closed (no new key) or paused (no held key is used either).
+      MENG_HELD_KEYS: "open"
+      MENG_HELD_KEYS_MAX: "100"
+      # How long backup.sh keeps a backup, told to whoever deletes a key. Change its DAYS together with this.
+      MENG_BACKUP_DAYS: "14"
     volumes:
       - meng-data:/data
       - meng-backup:/backup

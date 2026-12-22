@@ -8,7 +8,8 @@
     "./accounts": "./src/accounts.ts",
     "./reports": "./src/reports.ts",
     "./activity": "./src/activity.ts",
-    "./admin": "./src/admin.ts"
+    "./admin": "./src/admin.ts",
+    "./held": "./src/held.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

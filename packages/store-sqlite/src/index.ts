@@ -5,9 +5,11 @@ import { constants, Database, type SQLQueryBindings, type Statement } from 'bun:
 import type { LookupIndex, Reads, Store, Tx, VaultTx } from '@meng/core';
 import { userIdOf } from '@meng/core/accounts';
 import type { Account, AccountsTx, AgentGrant, Grant } from '@meng/core/accounts';
+import { heldFund, monthOf } from '@meng/core/billing';
 import type { LedgerTx } from '@meng/core/billing';
 import type { ActivityReads, ActivityRow, ActivityTx, LedgerPeople } from '@meng/core/activity';
 import type { AdminReads, AdminWindow, LedgerTotals } from '@meng/core/admin';
+import type { HeldKey, HeldReads, HeldTx } from '@meng/core/held';
 import type { ReportReads, ReportSummary, ReportsTx, StoredReport } from '@meng/core/reports';
 import { SENDER_DETAIL } from '@meng/core/reports';
 import type {
@@ -178,6 +180,10 @@ CREATE TABLE report_images (
 UPDATE lookups SET kept_at = facts ->> '$.committedAt' WHERE erased_at IS NULL;
 DROP INDEX ix_lookups_live;
 CREATE INDEX ix_lookups_kept ON lookups (user_id, kept_at, id) WHERE erased_at IS NULL;`,
+`CREATE TABLE held_keys (
+  user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE, id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, model TEXT NOT NULL,
+  sealed BLOB NOT NULL, hint TEXT NOT NULL, cap_micro_usd INTEGER NOT NULL, paused_by TEXT, trouble TEXT, rest_until INTEGER, created_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;`,
 ];
 
 /** On macOS, Bun uses the system SQLite, which keeps the `-wal` and `-shm` files after the last close unless this is off. */
@@ -307,7 +313,7 @@ function storeOn(db: Database): Store {
 }
 
 function txOn(sql: Sql): Tx {
-  return { vault: (owner) => vaultOn(sql, owner), ledger: ledgerOn(sql), accounts: accountsOn(sql), reports: reportsOn(sql), activity: activityOn(sql) };
+  return { vault: (owner) => vaultOn(sql, owner), ledger: ledgerOn(sql), accounts: accountsOn(sql), reports: reportsOn(sql), activity: activityOn(sql), held: heldOn(sql) };
 }
 
 interface LedgerRow {
@@ -476,13 +482,66 @@ function activityReadsOn(sql: Sql): ActivityReads {
   };
 }
 
+interface HeldRow {
+  user_id: string; id: string; provider: string; model: string; sealed: Uint8Array; hint: string; cap_micro_usd: number; paused_by: string | null; trouble: string | null;
+  rest_until: number | null; created_at: number;
+}
+const heldKeyOf = (sql: Sql, user: UserId): HeldKey | null => {
+  const row = sql.get<HeldRow>('SELECT * FROM held_keys WHERE user_id = ?', user);
+  return row === undefined ? null : {
+    id: row.id, user, provider: row.provider, model: row.model, sealed: row.sealed, hint: row.hint, capMicroUsd: row.cap_micro_usd,
+    pausedBy: row.paused_by as HeldKey['pausedBy'], trouble: row.trouble as HeldKey['trouble'], restUntil: row.rest_until as Timestamp | null, createdAt: row.created_at as Timestamp,
+  };
+};
+const changesOf = (sql: Sql): number => (sql.get<{ n: number }>('SELECT changes() AS n') as { n: number }).n;
+function heldOn(sql: Sql): HeldTx {
+  return {
+    key: (user) => heldKeyOf(sql, user),
+    count: () => (sql.get<{ n: number }>('SELECT COUNT(*) AS n FROM held_keys') as { n: number }).n,
+    put: (key) => sql.run(
+      `INSERT OR REPLACE INTO held_keys (user_id, id, provider, model, sealed, hint, cap_micro_usd, paused_by, trouble, rest_until, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      key.user, key.id, key.provider, key.model, key.sealed, key.hint, key.capMicroUsd, key.pausedBy, key.trouble, key.restUntil, key.createdAt),
+    change: (id, to) => sql.run('UPDATE held_keys SET paused_by = ?, cap_micro_usd = ?, trouble = ?, rest_until = ? WHERE id = ?',
+      to.pausedBy, to.capMicroUsd, to.trouble, to.restUntil, id),
+    delete: (user) => sql.run('DELETE FROM held_keys WHERE user_id = ?', user),
+    pauseAll() {
+      sql.run("UPDATE held_keys SET paused_by = 'operator' WHERE paused_by IS NULL");
+      return changesOf(sql);
+    },
+  };
+}
+function heldReadsOn(sql: Sql, snapshot: <T>(read: () => T) => T): HeldReads {
+  return {
+    heldKey: (user) => heldKeyOf(sql, user),
+    heldSpend: (owner, now) => snapshot(() => {
+      const month = monthOf(now);
+      const days = sql.get<{ lookups: number | null }>('SELECT SUM(used) AS lookups FROM funds WHERE owner = ? AND period > ? AND period < ?',
+        heldFund(owner), `${month}-`, `${month}-~`);
+      return { microUsd: usedOf(sql, heldFund(owner), month), lookups: days?.lookups ?? 0 };
+    }),
+    heldKeyCounts(now) {
+      const row = sql.get<{ total: number; paused: number | null; resting: number | null }>(
+        'SELECT COUNT(*) AS total, SUM(paused_by IS NOT NULL) AS paused, SUM(paused_by IS NULL AND rest_until > ?) AS resting FROM held_keys', now);
+      return { total: row?.total ?? 0, paused: row?.paused ?? 0, resting: row?.resting ?? 0 };
+    },
+    heldKeyOwners: (after, limit) => sql.all<{ user_id: string; email: string | null; hint: string; paused_by: string | null; created_at: number }>(
+      `SELECT user_id, email, hint, paused_by, held_keys.created_at FROM held_keys JOIN users ON users.id = held_keys.user_id
+       WHERE user_id > ? ORDER BY user_id LIMIT ?`, after ?? '', pageLimit(limit, BATCH_PAGE)).map((row) => ({
+      user: row.user_id as UserId, email: row.email, hint: row.hint, pausedBy: row.paused_by as HeldKey['pausedBy'], createdAt: row.created_at as Timestamp,
+    })),
+  };
+}
+
 /** The ledger rows of a window: the day range keeps the read on `ix_ledger_day`, the times cut it exactly. */
 const IN_WINDOW = 'day BETWEEN ? AND ? AND at >= ? AND at < ?';
 const windowParams = (window: AdminWindow): SQLQueryBindings[] => [window.firstDay, window.lastDay, window.from, window.to];
+/** The lookups that cost Meng nothing: a key on the device, or the person's key held at Meng. */
+const ON_OWN_KEY = "payer IN ('byok', 'held_key')";
 const LEDGER_SUMS = `SUM(principal_kind = 'user') AS lookup_users, SUM(principal_kind = 'guest') AS lookup_guests,
   COUNT(DISTINCT CASE WHEN principal_kind = 'user' THEN principal_id END) AS people_users,
   COUNT(DISTINCT CASE WHEN principal_kind = 'guest' THEN principal_id END) AS people_guests,
-  SUM(units) AS units, SUM(CASE WHEN payer <> 'byok' THEN cost_micro_usd END) AS cost`;
+  SUM(units) AS units, SUM(CASE WHEN ${ON_OWN_KEY} THEN NULL ELSE cost_micro_usd END) AS cost`;
 interface LedgerSumRow { lookup_users: number | null; lookup_guests: number | null; people_users: number; people_guests: number; units: number | null; cost: number | null }
 const totalsOf = (row: LedgerSumRow | undefined): LedgerTotals => ({
   lookups: { users: row?.lookup_users ?? 0, guests: row?.lookup_guests ?? 0 }, people: { users: row?.people_users ?? 0, guests: row?.people_guests ?? 0 },
@@ -520,7 +579,7 @@ function adminReadsOn(sql: Sql, snapshot: <T>(read: () => T) => T): AdminReads {
       }
       const rows = sql.all<UserDbRow>(
         `WITH counts AS (
-           SELECT principal_id, COUNT(*) AS lookups, SUM(payer = 'byok') AS own_key, SUM(units) AS units, SUM(CASE WHEN payer <> 'byok' THEN cost_micro_usd END) AS cost
+           SELECT principal_id, COUNT(*) AS lookups, SUM(${ON_OWN_KEY}) AS own_key, SUM(units) AS units, SUM(CASE WHEN ${ON_OWN_KEY} THEN NULL ELSE cost_micro_usd END) AS cost
            FROM ledger INDEXED BY ix_ledger_day WHERE ${IN_WINDOW} AND principal_kind = 'user' GROUP BY principal_id
          ), people AS (
            SELECT users.id, users.quota_key, users.email, users.created_at, users.bytes,
@@ -616,7 +675,6 @@ const reportOf = (row: ReportRow) => ({
 interface SummaryRow { id: string; at: number; sender: string; kind: string; excerpt: string; reply_to: string | null; bytes: number; named: number; images: number }
 
 const dayOf = (at: Timestamp): string => new Date(at).toISOString().slice(0, 10);
-const monthOf = (at: Timestamp): string => new Date(at).toISOString().slice(0, 7);
 const nextUtcMidnight = (at: Timestamp): Timestamp => ((Math.floor(at / 86_400_000) + 1) * 86_400_000) as Timestamp;
 
 type Family = (typeof FAMILIES)[number];
@@ -661,6 +719,7 @@ function readsOn(sql: Sql, snapshot: <T>(read: () => T) => T): Reads {
     ...reportReadsOn(sql),
     ...activityReadsOn(sql),
     ...adminReadsOn(sql, snapshot),
+    ...heldReadsOn(sql, snapshot),
     account: (user) => accountOf(sql, user),
     grant(id) {
       const row = sql.get<GrantRow>(`SELECT ${GRANT_COLUMNS} FROM grants WHERE id = ?`, id);

@@ -88,8 +88,11 @@ gcloud compute ssh meng-server --zone us-west1-a --project gen-lang-client-01829
 sudo systemctl stop meng
 sudo docker run --rm -u 0 --entrypoint sh -v meng-data:/data -v meng-backup:/backup "$(cat /var/lib/meng/image)" \
   -c 'aside=/backup/before-restore-$(date -u +%Y%m%dT%H%M%SZ) && mkdir "$aside" && mv /data/* "$aside"/ && cp /backup/<backup file> /data/meng.sqlite && chown 1000:1000 /data/meng.sqlite'
+sudo docker run --rm --entrypoint meng -v meng-data:/data "$(cat /var/lib/meng/image)" held-keys pause-all   # before the server starts, see "Keys held at Meng"
 sudo systemctl start meng
 ```
+
+Delete the `before-restore-*` directory within 14 days: it holds what people deleted since, and `backup.sh` does not prune it.
 
 A migration runs once and has no down step, so going back from a release that adds one always means a restore.
 
@@ -118,7 +121,40 @@ gcloud compute ssh meng-server --zone us-west1-a --command 'cd /tmp && sudo sh s
 
 ## Backup and restore
 
-The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
+The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones, and drops both kinds once they are 14 days old, which is what the webapp and the privacy page tell people who delete something. Backups made by hand (`cap`, `before-restore`) stay until someone deletes them, so delete them within 14 days too. A change to `backup.sh` reaches the VM only when `setup.sh` runs again. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
+
+## Keys held at Meng
+
+Anyone signed in may keep an Anthropic key at Meng (design.md, "Keys held at Meng"). The server offers it only when `MENG_KMS_KEY` in [`compose.yaml`](compose.yaml) names a Cloud KMS key, which encrypts each key before it reaches the database. The KMS key never leaves Google, so a copy of the disk or of a backup opens nothing.
+
+Set it up once, from a laptop signed in to gcloud. It costs well under 1 USD a month (one key version and a few thousand calls):
+
+```bash
+P=gen-lang-client-0182936557
+gcloud services enable cloudkms.googleapis.com --project $P
+gcloud kms keyrings create meng --location us-west1 --project $P
+gcloud kms keys create held-keys --keyring meng --location us-west1 --purpose encryption --rotation-period 90d --next-rotation-time +p90d --project $P
+gcloud kms keys add-iam-policy-binding held-keys --keyring meng --location us-west1 --project $P \
+  --member "serviceAccount:meng-server@$P.iam.gserviceaccount.com" --role roles/cloudkms.cryptoKeyEncrypterDecrypter
+gcloud compute instances describe meng-server --zone us-west1-a --project $P --format 'value(serviceAccounts[].scopes)'   # must list cloud-platform
+```
+
+Then uncomment `MENG_KMS_KEY`, copy `compose.yaml` to `/opt/meng/compose.yaml`, run `setup.sh` again if `backup.sh` changed, and restart `meng`. The privacy page that covers held keys must already be live. Never destroy a version of the KMS key while keys sealed with it are held: they would open no more. Rotation keeps the older versions.
+
+The switches, all in `compose.yaml`:
+
+- `MENG_HELD_KEYS`: `open`; `closed` takes no new key and keeps using those it holds; `paused` also uses none of them, and every lookup falls to Meng's quota.
+- `MENG_HELD_KEYS_MAX`: how many keys the server holds at most (100).
+
+The commands, on the VM:
+
+```sh
+sudo docker exec meng meng held-keys owners      # who keeps a key here: email, last characters, paused by whom. For writing to them after an incident
+sudo docker exec meng meng held-keys pause-all   # pauses each key until its owner turns it on again
+```
+
+- **After a restore**, run `pause-all` before the server starts. A backup brings back keys their owners deleted or paused since it was taken, and only the owner knows whether a key may still be used. Each owner sees why on the page of the key and turns it on again, or deletes it.
+- **When the server may have been broken into**, set `paused`, disable the KMS key (`gcloud kms keys versions disable`), then write to the owners by hand and ask them to delete the key in the Claude Console. Pausing at Meng does not take back a key someone has read; the spend limit they set at Anthropic is what bounds the loss.
 
 ## Turn on the lookup cap
 

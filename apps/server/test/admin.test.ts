@@ -108,7 +108,7 @@ describe('Test 37: the admin page', () => {
     const { lane } = await seeded();
     const now = lane.now as Timestamp;
     const none = { seenUsers: 0, seenGuests: 0, lookupUsers: 0, lookupGuests: 0, runs: 0 };
-    const counted = adminOverview(lane.store.read, adminWindow('month', now), { now, quota: null, pending: () => none });
+    const counted = adminOverview(lane.store.read, adminWindow('month', now), { now, quota: null, holdsKeys: false, pending: () => none });
     assert.deepEqual(counted.totals.people, { users: 1, guests: 1 });
     assert.deepEqual(counted.seen, { users: 1, guests: 1, runs: 0 });
     assert.deepEqual(counted.seenToday, { users: 0, guests: 0, runs: 0 }, 'a day keeps what the counter saw');

@@ -1,11 +1,13 @@
 import type {
   Capture, DraftResult, ErrorCode, FundKey, LedgerEntry, LedgerPrincipal, LookupEvent, LookupKeys, LookupOutcome, MengError,
-  Open, Principal, ProviderId, Session, Timestamp,
+  Open, Principal, ProviderId, Receipt, Session, Timestamp, UserId,
 } from '@meng/domain';
-import { LIFETIME, LIMITS, decideRecall, deriveKeys } from '@meng/domain';
+import { HELD_KEY, LIFETIME, LIMITS, decideRecall, deriveKeys } from '@meng/domain';
 import type { ExplainEvent } from '@meng/prompt';
 import { CURRENT, parseAnswer } from '@meng/prompt';
-import { STALE_AFTER_MS, STREAM_DEADLINE_MS, closeStale, dayOf, payerOf, release, reserve, settle } from './billing.ts';
+import { STALE_AFTER_MS, STREAM_DEADLINE_MS, closeStale, dayOf, heldLimits, payerOf, poolLimits, release, reserve, settle } from './billing.ts';
+import type { HeldKey, HeldLane } from './held.ts';
+import { isResting } from './held.ts';
 import type { Store, Tx } from './store.ts';
 import type { Clock, VaultRules } from './vault.ts';
 import { commitDraft, lookupEntity } from './vault.ts';
@@ -15,12 +17,15 @@ export interface LookupDeps extends VaultRules {
   store: Store; clock: Clock;
   explain: ExplainPort | null;
   model: { provider: ProviderId; model: string };
+  /** Null when this instance holds no keys, or when its operator stopped them all. */
+  held?: HeldLane | null;
 }
 
 export type Gate =
   | { kind: 'settled'; outcome: Exclude<LookupOutcome, { kind: 'answered' }> }
   | { kind: 'refused'; error: MengError }
-  | { kind: 'reserved'; hold: LedgerEntry; keys: LookupKeys };
+  /** `held`: the key that pays, when the lookup is on a held key and not on Meng's. */
+  | { kind: 'reserved'; hold: LedgerEntry; keys: LookupKeys; held: HeldKey | null };
 export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, opts: { force: boolean }, now: Timestamp): Gate {
   const { principal } = session;
   const keys = deriveKeys(capture);
@@ -52,24 +57,56 @@ export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Ca
     return settled({ kind: 'unanswered', error: errorOf('vault_full'), entities: null });
   }
 
+  return takeLane(tx, deps, session, capture, keys, null, now);
+}
+
+/** Who pays, in order: the person's key held at Meng, then Meng's own quota. `failed` is what the held key answered when the lookup already tried it. */
+function takeLane(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, keys: LookupKeys, failed: MengError | null, now: Timestamp): Gate {
+  const { principal } = session;
+  const holdFor = (receipt: Pick<Receipt, 'payer' | 'provider' | 'model' | 'costMicroUsd'>, units: number): LedgerEntry => ({
+    lookupId: capture.id, at: now, day: dayOf(now), principal: ledgerPrincipalOf(principal),
+    receipt: { ...receipt, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }, contract: CURRENT[keys.mode], outcome: 'reserved', units,
+  });
+  const held = failed === null && principal.kind === 'user' ? usableKey(tx, deps, principal.user, now) : null;
+  if (held !== null) {
+    const hold = holdFor({ payer: 'held_key', provider: held.provider, model: held.model, costMicroUsd: HELD_KEY.holdMicroUsd }, 0);
+    const reserved = reserve(tx.ledger, hold, heldLimits(held.capMicroUsd));
+    if (reserved === 'reserved') return { kind: 'reserved', hold, keys, held };
+    if (reserved === 'exists') return refused('in_progress');
+  }
   const payer = payerOf(principal, deps.quota);
   let error: MengError;
   if (payer === null || deps.quota === null) {
-    error = errorOf('project_quota_off');
+    error = failed ?? errorOf('project_quota_off');
   } else {
-    const hold: LedgerEntry = {
-      lookupId: capture.id, at: now, day: dayOf(now), principal: ledgerPrincipalOf(principal),
-      receipt: { payer, provider: deps.model.provider, model: deps.model.model, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, costMicroUsd: null },
-      contract: CURRENT[keys.mode], outcome: 'reserved', units: deps.quota.weights[keys.mode],
-    };
-    const reserved = reserve(tx.ledger, hold, deps.quota);
-    if (reserved === 'reserved') return { kind: 'reserved', hold, keys };
+    const hold = holdFor({ payer, provider: deps.model.provider, model: deps.model.model, costMicroUsd: null }, deps.quota.weights[keys.mode]);
+    const reserved = reserve(tx.ledger, hold, poolLimits(deps.quota));
+    if (reserved === 'reserved') return { kind: 'reserved', hold, keys, held: null };
     if (reserved === 'exists') return refused('in_progress');
     error = exhaustedError(reserved.exhausted, now);
   }
-  if (principal.kind === 'guest') return settled({ kind: 'unanswered', error, entities: null });
+  if (principal.kind === 'guest' || tx.accounts.account(principal.user) === null) return settled({ kind: 'unanswered', error, entities: null });
   const { verdict, entities } = commitDraft(tx, principal.user, { capture, result: { kind: 'none', aiError: error.code } }, deps, now, true);
   return settled({ kind: 'unanswered', error, entities: verdict.status === 'saved' ? entities : null });
+}
+function usableKey(tx: Tx, { held }: LookupDeps, user: UserId, now: Timestamp): HeldKey | null {
+  if (held === null || held === undefined) return null;
+  const key = tx.held.key(user);
+  return key === null || key.pausedBy !== null || isResting(key, now) || !held.takes(key) ? null : key;
+}
+
+type LookupFailure = Extract<ExplainEvent, { type: 'failed' }>;
+/** The held key's vendor refused before it did any work, so the same lookup goes on with the next payer. A key the vendor calls wrong or out of money rests,
+ *  since the next lookup would only wait for the same answer. Any other failure is this lookup's alone. */
+export function leaveHeldLane(
+  tx: Tx, deps: LookupDeps, session: Session, capture: Capture, gate: Reserved & { held: HeldKey }, failure: LookupFailure, now: Timestamp,
+): Gate {
+  release(tx.ledger, gate.hold.lookupId);
+  const trouble = failure.spent === true ? 'no_credit' : failure.code === 'key_rejected' ? 'key_rejected' : null;
+  const current = tx.held.key(gate.held.user);
+  if (trouble !== null && current?.id === gate.held.id) tx.held.change(current.id, { ...current, trouble, restUntil: (now + HELD_KEY.restMs) as Timestamp });
+  // To the extension `key_rejected` names a key on the device, which this is not.
+  return takeLane(tx, deps, session, capture, gate.keys, errorOf(failure.code === 'key_rejected' ? 'provider_refused' : failure.code), now);
 }
 
 /** Each character takes at most 6 bytes in JSON (`\u` plus four digits) and at most 4 bytes of UTF-8 in the `raw` column. */
@@ -101,14 +138,13 @@ export type StreamEnd =
   | { kind: 'end'; event: Extract<ExplainEvent, { type: 'end' }> }
   | { kind: 'failed'; error: MengError; sent: boolean };
 export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, hold: LedgerEntry, end: StreamEnd, now: Timestamp): LookupOutcome {
-  const { quota } = deps;
-  if (quota === null) throw new Error('a ledger hold exists, so this instance has a project quota');
   let result: DraftResult;
   let outcome: Extract<LookupOutcome, { kind: 'answered' | 'unanswered' }>;
   if (end.kind === 'end') {
     const { raw, contract, usage } = end.event;
-    const costMicroUsd = deps.price({ provider: hold.receipt.provider, model: hold.receipt.model, usage });
+    const costMicroUsd = deps.price({ provider: hold.receipt.provider, model: hold.receipt.model, usage }) ?? hold.receipt.costMicroUsd;
     settle(tx.ledger, hold.lookupId, { outcome: 'completed', usage, costMicroUsd });
+    if (hold.receipt.payer === 'held_key' && session.principal.kind === 'user') clearTrouble(tx, session.principal.user);
     const explained: Extract<DraftResult, { kind: 'explained' }> = {
       kind: 'explained', raw, contract, answer: parseAnswer(raw, contract), receipt: { ...hold.receipt, usage, costMicroUsd },
     };
@@ -116,7 +152,7 @@ export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: C
     outcome = { kind: 'answered', explained, entities: null };
   } else {
     if (end.sent) settle(tx.ledger, hold.lookupId, { outcome: 'aborted', usage: hold.receipt.usage, costMicroUsd: hold.receipt.costMicroUsd });
-    else release(tx.ledger, hold.lookupId, quota);
+    else release(tx.ledger, hold.lookupId);
     result = { kind: 'none', aiError: end.error.code };
     outcome = { kind: 'unanswered', error: end.error, entities: null };
   }
@@ -127,32 +163,48 @@ export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: C
   return { ...outcome, entities };
 }
 
-export async function* runLookup(deps: LookupDeps, session: Session, capture: Capture, opts: { force: boolean; signal: AbortSignal }): AsyncIterable<LookupEvent> {
-  const gate = deps.store.write((tx) => openGate(tx, deps, session, capture, { force: opts.force }, deps.clock.now()));
-  if (gate.kind === 'refused') throw gate.error;
-  if (gate.kind === 'settled') {
-    yield { type: 'done', outcome: gate.outcome };
-    return;
+function clearTrouble(tx: Tx, user: UserId): void {
+  const key = tx.held.key(user);
+  if (key !== null && key.trouble !== null) tx.held.change(key.id, { ...key, trouble: null, restUntil: null });
+}
+
+type Reserved = Extract<Gate, { kind: 'reserved' }>;
+type LaneEnd = Extract<ExplainEvent, { type: 'end' }> | LookupFailure;
+async function* askLane(deps: LookupDeps, session: Session, capture: Capture, { keys, held }: Reserved, leaving: AbortSignal): AsyncGenerator<LookupEvent, LaneEnd> {
+  const deadline = AbortSignal.timeout(STREAM_DEADLINE_MS);
+  const signal = session.principal.kind === 'guest' ? AbortSignal.any([leaving, deadline]) : deadline;
+  const events = held === null ? deps.explain?.({ capture, keys, signal }) : deps.held?.explain({ key: held, capture, keys, signal });
+  for await (const event of events ?? []) {
+    if (event.type !== 'section') return event;
+    yield event;
   }
-  const close = (end: StreamEnd): LookupOutcome => deps.store.write((tx) => closeGate(tx, deps, session, capture, gate.hold, end, deps.clock.now()));
-  let closed = false;
+  return { type: 'failed', code: 'provider_unavailable', sent: events !== undefined };
+}
+
+export async function* runLookup(deps: LookupDeps, session: Session, capture: Capture, opts: { force: boolean; signal: AbortSignal }): AsyncIterable<LookupEvent> {
+  let gate = deps.store.write((tx) => openGate(tx, deps, session, capture, { force: opts.force }, deps.clock.now()));
+  let running: LedgerEntry | null = null;
+  const close = (hold: LedgerEntry, end: StreamEnd): LookupOutcome => {
+    running = null;
+    return deps.store.write((tx) => closeGate(tx, deps, session, capture, hold, end, deps.clock.now()));
+  };
   try {
-    let end: StreamEnd = { kind: 'failed', error: errorOf('provider_unavailable'), sent: false };
-    if (deps.explain !== null) {
-      const deadline = AbortSignal.timeout(STREAM_DEADLINE_MS);
-      const signal = session.principal.kind === 'guest' ? AbortSignal.any([opts.signal, deadline]) : deadline;
-      end = { kind: 'failed', error: errorOf('provider_unavailable'), sent: true };
-      for await (const event of deps.explain({ capture, keys: gate.keys, signal })) {
-        if (event.type === 'section') yield event;
-        else {
-          end = event.type === 'end' ? { kind: 'end', event } : { kind: 'failed', error: errorOf(event.code), sent: event.sent };
-          break;
-        }
+    while (gate.kind === 'reserved') {
+      const lane: Reserved = gate;
+      running = lane.hold;
+      const end: LaneEnd = yield* askLane(deps, session, capture, lane, opts.signal);
+      if (end.type === 'failed' && !end.sent && lane.held !== null) {
+        const { held } = lane;
+        running = null;
+        gate = deps.store.write((tx) => leaveHeldLane(tx, deps, session, capture, { ...lane, held }, end, deps.clock.now()));
+        continue;
       }
+      yield { type: 'done', outcome: close(lane.hold, end.type === 'end' ? { kind: 'end', event: end } : { kind: 'failed', error: errorOf(end.code), sent: end.sent }) };
+      return;
     }
-    closed = true;
-    yield { type: 'done', outcome: close(end) };
+    if (gate.kind === 'refused') throw gate.error;
+    yield { type: 'done', outcome: gate.outcome };
   } finally {
-    if (!closed) close({ kind: 'failed', error: errorOf('provider_unavailable'), sent: true });
+    if (running !== null) close(running, { kind: 'failed', error: errorOf('provider_unavailable'), sent: true });
   }
 }

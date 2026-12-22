@@ -41,7 +41,7 @@ const open = new Set<{ server: Server; recorded: Recorded; check: () => void }>(
 let checked = 0;
 let failures = 0;
 
-export function openServer(options: { quota?: QuotaConfig | null; vaultBytes?: number; lookupsKept?: number; file?: string } = {}): Server {
+export function openServer(options: { quota?: QuotaConfig | null; vaultBytes?: number; lookupsKept?: number; file?: string; held?: LookupDeps['held'] } = {}): Server {
   const dir = options.file === undefined ? mkdtempSync(join(tmpdir(), 'meng-core-')) : null;
   const file = options.file ?? join(dir ?? '', 'meng.sqlite');
   const inner = openSqliteStore(file);
@@ -51,7 +51,7 @@ export function openServer(options: { quota?: QuotaConfig | null; vaultBytes?: n
     store, file, now: T0, aiCalls: 0,
     deps: {
       store, clock: { now: () => server.now }, quota: options.quota === undefined ? QUOTA : options.quota, vaultBytes: options.vaultBytes ?? 1 << 30, lookupsKept: options.lookupsKept,
-      explain: null, model: MODEL, price: priceOf, knownModels: KNOWN_MODELS,
+      explain: null, model: MODEL, price: priceOf, knownModels: KNOWN_MODELS, held: options.held,
     },
     signUp(subject) {
       const account = signUp(store, subject);
@@ -205,7 +205,7 @@ function wrapTx(tx: Tx, recorded: Recorded, pending: Pending): Tx {
     deleteUser(user) { tx.accounts.deleteUser(user); pending.deleted.push(user); },
   };
   return {
-    ledger, accounts, reports: tx.reports, activity: tx.activity,
+    ledger, accounts, reports: tx.reports, activity: tx.activity, held: tx.held,
     vault(owner) {
       recorded.owners.add(owner);
       const vault = tx.vault(owner);
@@ -218,13 +218,20 @@ function wrapTx(tx: Tx, recorded: Recorded, pending: Pending): Tx {
   };
 }
 
-function countersByDesignTable({ receipt: { payer }, principal, day }: LedgerEntry): FundKey[] {
+function countersByDesignTable({ receipt: { payer, costMicroUsd }, principal, day, units }: LedgerEntry): Array<{ key: FundKey; amount: number }> {
+  const month = day.slice(0, 7);
+  if (payer === 'byok') return [];
+  if (payer === 'held_key') {
+    assert.ok(principal.kind === 'user', 'only a signed-in user has a held key');
+    assert.equal(units, 0, 'a held key spends nothing of Meng');
+    return [{ key: { owner: `h_${principal.quota}`, period: day }, amount: 1 }, { key: { owner: `h_${principal.quota}`, period: month }, amount: costMicroUsd ?? 0 }];
+  }
   const keys: FundKey[] = [];
   if (payer === 'personal_quota' && principal.kind === 'user') keys.push({ owner: `q_${principal.quota}`, period: day });
   if (payer === 'anonymous_pool' && principal.kind === 'guest') keys.push({ owner: `g_${principal.guest}`, period: 'lifetime' });
   if (payer === 'anonymous_pool') keys.push({ owner: 'pool', period: day });
-  if (payer !== 'byok') keys.push({ owner: 'project', period: day.slice(0, 7) });
-  return keys;
+  keys.push({ owner: 'project', period: month });
+  return keys.map((key) => ({ key, amount: units }));
 }
 function countersMatchLedger(store: Store, recorded: Recorded): void {
   store.write((tx) => {
@@ -234,7 +241,7 @@ function countersMatchLedger(store: Store, recorded: Recorded): void {
       sums.set(name, { key, units: (sums.get(name)?.units ?? 0) + units });
     };
     const rows = [...recorded.ids].map((id) => tx.ledger.entry(id)).filter((row) => row !== null);
-    for (const row of rows) for (const key of countersByDesignTable(row)) add(key, row.units);
+    for (const row of rows) for (const { key, amount } of countersByDesignTable(row)) add(key, amount);
     for (const row of tx.ledger.reserved(END_OF_TIME)) assert.ok(recorded.ids.has(row.lookupId), `reserved row ${row.lookupId} was not written by core`);
     for (const [name, key] of recorded.keys) if (!sums.has(name)) sums.set(name, { key, units: 0 });
     for (const [name, { key, units }] of sums) assert.equal(tx.ledger.used(key), units, `counter ${name} against the ledger`);

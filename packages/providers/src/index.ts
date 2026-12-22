@@ -32,10 +32,13 @@ async function checkWith(send: () => Promise<Response>, rejected: (status: numbe
 export class ProviderError extends Error {
   readonly code: Extract<ExplainEvent, { type: 'failed' }>['code'];
   readonly sent: boolean;
-  constructor(code: ProviderError['code'], sent: boolean, message: string) {
+  /** The key's account has no money or limit left. */
+  readonly spent: boolean;
+  constructor(code: ProviderError['code'], sent: boolean, message: string, spent = false) {
     super(message);
     this.code = code;
     this.sent = sent;
+    this.spent = spent;
   }
 }
 
@@ -90,9 +93,9 @@ async function* anthropicStream(
     throw new ProviderError('provider_unavailable', signal.aborted, `anthropic: ${String(error)}`);
   }
   if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
+    const spent = isSpent(response.status, await response.text().catch(() => ''));
     const code = response.status === 401 || response.status === 403 ? 'key_rejected' : response.status === 400 || response.status === 404 || response.status === 413 ? 'provider_refused' : 'provider_unavailable';
-    throw new ProviderError(code, false, `anthropic: HTTP ${response.status}`);
+    throw new ProviderError(code, false, `anthropic: HTTP ${response.status}`, spent);
   }
   if (response.body === null) throw new ProviderError('provider_unavailable', true, 'anthropic: empty body');
 
@@ -119,6 +122,20 @@ async function* anthropicStream(
     throw new ProviderError('provider_unavailable', true, `anthropic: ${String(error)}`);
   }
   throw new ProviderError('provider_unavailable', true, 'anthropic: the stream ended before message_stop');
+}
+
+/** Anthropic refuses a key whose account is out of money in four ways: 402, a 400 that says the credit balance is too low, a 400 that says the organization or
+ *  the workspace reached its own spend limit, and a 429 whose details name the monthly limit of the tier. Any other 429 passes by itself. */
+function isSpent(status: number, body: string): boolean {
+  if (status === 402) return true;
+  let error: { message?: unknown; details?: { error_code?: unknown } | null } | undefined;
+  try {
+    error = (JSON.parse(body) as { error?: typeof error }).error;
+  } catch {
+    return false;
+  }
+  if (status === 429) return error?.details?.error_code === 'enforced_spend_limit_reached';
+  return status === 400 && typeof error?.message === 'string' && /credit balance is too low|reached your specified (workspace )?API usage limits/i.test(error.message);
 }
 
 interface AnthropicData {
@@ -280,7 +297,7 @@ export async function* explain(request: {
       for (const section of prompt.parser.push(text)) yield { type: 'section', ...section };
     }
   } catch (error) {
-    if (error instanceof ProviderError) failure = { type: 'failed', code: error.code, sent: error.sent };
+    if (error instanceof ProviderError) failure = { type: 'failed', code: error.code, sent: error.sent, ...(error.spent ? { spent: true } : {}) };
   }
   yield failure;
 }

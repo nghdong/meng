@@ -167,6 +167,26 @@ describe('anthropicAt', () => {
     }
   });
 
+  test('an account with no money or limit left is told from a passing refusal', async () => {
+    const error = (message: string, details?: object) => JSON.stringify({ type: 'error', error: { type: 'some_error', message, ...(details === undefined ? {} : { details }) } });
+    const cases: Array<[number, string, boolean]> = [
+      [402, error('Billing problem'), true],
+      [400, error('Your credit balance is too low to access the Anthropic API.'), true],
+      [400, error('You have reached your specified API usage limits. You will regain access on 2027-01-01.'), true],
+      [400, error('You have reached your specified workspace API usage limits.'), true],
+      [429, error('Monthly spend limit', { error_code: 'enforced_spend_limit_reached' }), true],
+      [429, error('Number of request tokens has exceeded your per-minute rate limit'), false],
+      [429, 'not json', false],
+      [400, error('max_tokens: must be positive'), false],
+      [401, error('credit balance is too low'), false],
+      [529, error('Overloaded'), false],
+    ];
+    for (const [status, body, spent] of cases) {
+      handler = (_request, _body, response) => { response.writeHead(status, { 'content-type': 'application/json' }).end(body); };
+      assert.equal((await failureOf()).spent, spent, `HTTP ${status} ${body}`);
+    }
+  });
+
   test('an error event or a cut after the response started is sent', async () => {
     handler = (_request, _body, response) => sse(response, [['message_start', { message: { usage: { input_tokens: 1 } } }], ['error', { error: { type: 'overloaded_error' } }]]);
     const error = await failureOf();

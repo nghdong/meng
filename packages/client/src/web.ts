@@ -7,6 +7,8 @@ import type { MengLibrary } from './index.ts';
 const REQUEST_MS = 10_000;
 /** An image of a report weighs up to 5 MB, a third more in base64. */
 const IMAGE_MS = 60_000;
+/** The server waits up to 10 seconds for the vendor's word on a key, then for the key service. */
+const KEY_MS = 30_000;
 
 type Reply<R extends RouteName> = { ok: true; value: Routes[R]['response'] } | { ok: false; error: MengError };
 
@@ -77,6 +79,12 @@ export function createWebMeng(opts: { baseUrl: string; build?: string; fetch?: t
     importEntities: (entities) => call('POST /v1/vault/import', { entities }),
     budget: () => call('GET /v1/budget', null),
     config: () => call('GET /v1/config', null),
+    heldKey: {
+      status: () => call('GET /v1/held-key', null),
+      send: (deposit) => call('POST /v1/held-key', deposit, KEY_MS),
+      change: (change) => call('POST /v1/held-key/change', change),
+      delete: () => call('DELETE /v1/held-key', null),
+    },
     admin: {
       overview: (range) => call('GET /v1/admin/overview', { range }),
       users: (query) => call('GET /v1/admin/users', query),

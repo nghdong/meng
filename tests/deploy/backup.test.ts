@@ -68,6 +68,29 @@ test('backup.sh keeps the newest 7 backups of each kind and never counts a cut .
   }
 });
 
+test('backup.sh drops nightly and pre-deploy backups of more than 14 days, and none made by hand', () => {
+  const root = mkdtempSync(join(tmpdir(), 'meng-backup-sh-'));
+  const volume = join(root, 'volume');
+  const bin = join(root, 'bin');
+  mkdirSync(volume);
+  mkdirSync(bin);
+  try {
+    const days = (count: number): number => Date.now() / 1000 - count * 86_400;
+    for (const [name, age] of [['nightly-a', 15], ['nightly-b', 13], ['pre-0.1.0-a', 40], ['pre-0.2.0-b', 13], ['cap-c', 90]] as const) {
+      const file = join(volume, `${name}.sqlite`);
+      writeFileSync(file, 'db');
+      utimesSync(file, days(age), days(age));
+    }
+    assert.notEqual(run(volume, bin, 'nightly', 'all').status, 0);
+    assert.equal(readdirSync(volume).length, 5, 'with no new backup, the old ones stay');
+    const { status, stdout } = run(volume, bin, 'nightly');
+    assert.equal(status, 0);
+    assert.deepEqual(readdirSync(volume).sort(), ['cap-c.sqlite', 'nightly-b.sqlite', 'pre-0.2.0-b.sqlite', stdout.slice('/backup/'.length)].sort());
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('when meng does not answer, backup.sh copies with a one-off container of the given image', () => {
   const root = mkdtempSync(join(tmpdir(), 'meng-backup-sh-'));
   const volume = join(root, 'volume');

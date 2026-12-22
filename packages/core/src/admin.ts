@@ -38,7 +38,7 @@ export interface AdminReads {
 }
 
 /** `pending` gives what the in-memory counter has not written yet for a period, so today's numbers are live. */
-export function adminOverview(reads: Reads, window: AdminWindow, opts: { now: Timestamp; quota: QuotaConfig | null; pending: (period: string) => ActivityCounts }): AdminOverview {
+export function adminOverview(reads: Reads, window: AdminWindow, opts: { now: Timestamp; quota: QuotaConfig | null; holdsKeys: boolean; pending: (period: string) => ActivityCounts }): AdminOverview {
   const { now, quota, pending } = opts;
   const ledger = new Map(reads.ledgerBuckets(window).map((row) => [row.bucket, row]));
   const ownKey = new Map(reads.guestsOwnKey(window.firstDay, window.lastDay).map((row) => [row.day, row.lookups]));
@@ -76,5 +76,6 @@ export function adminOverview(reads: Reads, window: AdminWindow, opts: { now: Ti
     seen: { users: Math.max(seen.users, totals.people.users), guests: Math.max(seen.guests, totals.people.guests), runs: seen.runs },
     allTime: { ...stored, guestsThisMonth: seenOf(month).guests },
     budget: quota === null ? null : reads.budget(quota, now), personalPerDay: quota?.personalPerDay ?? null,
+    heldKeys: opts.holdsKeys ? reads.heldKeyCounts(now) : null,
   };
 }

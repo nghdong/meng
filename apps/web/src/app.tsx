@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { ChartColumn, Database, LogOut, MessageSquareHeart, MonitorSmartphone, Sparkles } from 'lucide-react';
+import { ChartColumn, Database, KeyRound, LogOut, MessageSquareHeart, MonitorSmartphone, Sparkles } from 'lucide-react';
 import type { MengLibrary } from '@meng/client';
+import { HELD_KEY_FEATURE } from '@meng/domain';
 import { Button } from '@meng/ui/components/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@meng/ui/components/dropdown-menu';
 import { Logo, Mascot } from '@meng/ui/components/mascot';
@@ -11,6 +12,7 @@ import { AdminScreen } from './screens/admin.tsx';
 import { DataScreen } from './screens/data.tsx';
 import { HistoryScreen } from './screens/history.tsx';
 import { AiScreen } from './screens/ai.tsx';
+import { HeldKeyScreen } from './screens/held-key.tsx';
 import { SessionsScreen } from './screens/sessions.tsx';
 import { WordScreen } from './screens/word.tsx';
 import { WordsScreen } from './screens/words.tsx';
@@ -39,6 +41,8 @@ const MENU: Array<{ route: Route; label: MessageKey; icon: typeof Sparkles }> = 
   { route: { screen: 'sessions' }, label: 'nav.sessions', icon: MonitorSmartphone },
   { route: { screen: 'data' }, label: 'web.nav.data', icon: Database },
 ];
+/** Shown only where the server keeps keys (`HELD_KEY_FEATURE`). */
+const HELD_MENU: (typeof MENU)[number] = { route: { screen: 'held' }, label: 'nav.held', icon: KeyRound };
 /** Shown only to an account that /v1/me calls an admin. */
 const ADMIN_MENU: (typeof MENU)[number] = { route: { screen: 'admin', tab: 'numbers' }, label: 'nav.admin', icon: ChartColumn };
 
@@ -47,6 +51,7 @@ export function App({ meng }: { meng: MengLibrary }) {
   const asked = useRoute();
   const [t, setLocale] = useLocale();
   const signedOut = useCallback((code: string | null) => setSession({ kind: 'signed_out', code }), []);
+  const [holdsKeys, setHoldsKeys] = useState<boolean | null>(null);
   const web = useMemo<Web>(() => ({ meng, signedOut }), [meng, signedOut]);
 
   useEffect(() => {
@@ -55,11 +60,16 @@ export function App({ meng }: { meng: MengLibrary }) {
       (error: unknown) => setSession({ kind: 'signed_out', code: codeOf(error) }),
     );
   }, [meng]);
+  const signedIn = session.kind === 'signed_in';
+  useEffect(() => {
+    if (!signedIn) return;
+    meng.config().then(({ api }) => setHoldsKeys(api.features.includes(HELD_KEY_FEATURE)), () => setHoldsKeys(false));
+  }, [meng, signedIn]);
   const admin = session.kind === 'signed_in' && session.admin;
   /** For anyone but the admin, `#/admin` is an unknown page like any other, so it opens the words and says nothing about an admin page. */
-  const route: Route = asked.screen === 'admin' && !admin ? { screen: 'words' } : asked;
+  const route: Route = (asked.screen === 'admin' && !admin) || (asked.screen === 'held' && holdsKeys === false) ? { screen: 'words' } : asked;
   useEffect(() => { window.scrollTo({ top: 0 }); }, [route.screen]);
-  const menu = admin ? [...MENU, ADMIN_MENU] : MENU;
+  const menu = [...MENU.slice(0, 1), ...(holdsKeys === true ? [HELD_MENU] : []), ...MENU.slice(1), ...(admin ? [ADMIN_MENU] : [])];
   const wide = route.screen === 'admin';
 
   return (
@@ -75,6 +85,7 @@ export function App({ meng }: { meng: MengLibrary }) {
               {route.screen === 'word' && <WordScreen key={route.lemma ?? ''} lemma={route.lemma} />}
               {route.screen === 'history' && <HistoryScreen />}
               {route.screen === 'ai' && <AiScreen />}
+              {route.screen === 'held' && (holdsKeys === null ? <Loading /> : <HeldKeyScreen />)}
               {route.screen === 'sessions' && <SessionsScreen />}
               {route.screen === 'data' && <DataScreen />}
               {route.screen === 'admin' && <AdminScreen view={route} />}
