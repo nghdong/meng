@@ -12,7 +12,8 @@ test('versions compare by number, part by part', () => {
   assert.equal(versionAbove('0.4.0', '0.4.0'), false);
   assert.equal(versionAbove('0.4.0', '0.4.1'), false);
   assert.equal(versionAbove('1.0', '0.99.99'), true);
-  assert.equal(latestRelease(), RELEASES[0]);
+  assert.ok(RELEASES.every((one, i) => i === 0 || versionAbove(RELEASES[i - 1]!.version, one.version)), 'newest first');
+  assert.ok(RELEASES.every((one) => one.features.length > 0 || one.cards.length > 0), 'every version has something to show');
 });
 
 test('a fresh install is told nothing, an update to a new release starts the hints and lights the dot, the same release again does nothing', () => {

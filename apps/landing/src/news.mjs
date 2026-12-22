@@ -162,23 +162,32 @@ export function newsParts(manifest) {
       <div class="wn-bird"><img src="img/chim-lac-happy-m.svg" width="84" height="84" alt=""><p class="wn-bubble">${say('wn.practiceSay', (tr) => tr('wn.practiceSay', { key: keyCap(FEATURES.image) }))}<br><small>${say('wn.practiceNoExt')}</small></p></div>
     </div>`;
   en['wn.practiceAlt'] = LANDING.en['wn.practiceAlt'];
-  const also = release.also.length === 0 ? '' : `<div class="wn-also"><h3>${say('news.alsoNew')}</h3><ul>${release.also.map((key) => `<li class="wn-chip">${ic('check')}${say(key)}</li>`).join('')}</ul></div>`;
-  const older = RELEASES.filter((one) => one !== release).map((one) => `<section class="wn-rel wn-rel--old" id="ban-${one.version.replace(/\./g, '-')}" aria-labelledby="ban-${one.version.replace(/\./g, '-')}-h">
+  const also = (one) => (one.also.length === 0 ? '' : `<div class="wn-also"><h3>${say('news.alsoNew')}</h3><ul>${one.also.map((key) => `<li class="wn-chip">${ic('check')}${say(key)}</li>`).join('')}</ul></div>`);
+  const CARD_ICONS = { bulb: 'bulb', pointer: 'pointer', mail: 'note', image: 'sparkles', file: 'file-text', panel: 'panel', pencil: 'pencil', undo: 'undo', captions: 'captions', window: 'search', trash: 'trash' };
+  const idOf = (one) => `ban-${one.version.replace(/\./g, '-')}`;
+  const heading = (one) => {
+    const newest = one === RELEASES[0];
+    return `<h2 class="wn-ver${newest ? '' : ' wn-ver--old'}" id="${idOf(one)}-h">${say(`news.releaseLabel:${one.version}`, (tr) => esc(tr('news.releaseLabel', { version: one.version, date: tr(one.date) })))}${newest ? `<span class="m-badge wn-new">${say('news.latest')}</span>` : ''}</h2>`;
+  };
+  /** The newest release with features shows them large, with the practice image; every other one shows its cards. */
+  const block = (one) => (one === release
+    ? `<section class="wn-rel x-feat" id="${idOf(one)}" aria-labelledby="${idOf(one)}-h">
   <div class="l-wrap">
-    <h2 class="wn-ver wn-ver--old" id="ban-${one.version.replace(/\./g, '-')}-h">${say('news.releaseLabel', (tr) => esc(tr('news.releaseLabel', { version: one.version, date: tr(one.date) })))}</h2>
-    <ul class="wn-cards">${one.cards.map((card) => `<li class="m-card wn-card"><span class="wn-card__ic">${ic({ bulb: 'bulb', pointer: 'pointer', mail: 'note', image: 'sparkles', file: 'file-text', panel: 'panel' }[card.icon])}</span><h3>${say(card.title)}</h3><p>${say(card.text)}</p></li>`).join('')}</ul>
-  </div>
-</section>`).join('\n');
-  const hero = say('news.hero', (tr) => esc(tr('news.hero', { count: release.features.length })));
-  const page = `<section class="wn-rel x-feat" id="ban-${release.version.replace(/\./g, '-')}" aria-labelledby="ban-new-h">
-  <div class="l-wrap">
-    <h2 class="wn-ver" id="ban-new-h">${say('news.releaseLabel', (tr) => esc(tr('news.releaseLabel', { version: release.version, date: tr(release.date) })))}<span class="m-badge wn-new">${say('news.latest')}</span></h2>
+    ${heading(one)}
     ${rows}
     ${practice}
-    ${also}
+    ${also(one)}
   </div>
-</section>
-${older}`;
+</section>`
+    : `<section class="wn-rel wn-rel--old" id="${idOf(one)}" aria-labelledby="${idOf(one)}-h">
+  <div class="l-wrap">
+    ${heading(one)}
+    <ul class="wn-cards">${one.cards.map((card) => `<li class="m-card wn-card"><span class="wn-card__ic">${ic(CARD_ICONS[card.icon])}</span><h3>${say(card.title)}</h3><p>${say(card.text)}</p></li>`).join('')}</ul>
+    ${also(one)}
+  </div>
+</section>`);
+  const hero = say('news.hero', (tr) => esc(tr('news.hero', { count: release.features.length })));
+  const page = RELEASES.map(block).join('\n');
   en['wn.pageTitle'] = LANDING.en['wn.pageTitle'];
   en.title = LANDING.en['wn.pageTitle'];
   return { places, nav, menu, homeEn, page, hero, pageEn: { ...LANDING.en, ...en }, keys, css: DEMO_CSS };

@@ -69,16 +69,28 @@ export const FEATURES: Record<FeatureId, Feature> = {
 };
 
 /** One version told to readers. The newest is first. `features` are its big new things, in the order the card hints them; `also` the smaller ones;
- *  `cards` what an older version shows on the landing in place of features. */
+ *  `cards` what a version shows on the landing in place of features: an older one, or one that makes better what Meng already did. The extension hints
+ *  nothing about a version with no `features`. */
 export interface Release {
   version: string;
   date: MessageKey;
   features: FeatureId[];
   also: MessageKey[];
-  cards: Array<{ icon: 'bulb' | 'pointer' | 'mail' | 'image' | 'file' | 'panel'; title: MessageKey; text: MessageKey }>;
+  cards: Array<{ icon: 'bulb' | 'pointer' | 'mail' | 'image' | 'file' | 'panel' | 'pencil' | 'undo' | 'captions' | 'window' | 'trash'; title: MessageKey; text: MessageKey }>;
 }
 
 export const RELEASES: readonly Release[] = [
+  {
+    version: '0.5.0', date: 'news.r050.date', features: [], also: ['news.r050.also.mail', 'news.r050.also.image', 'news.r050.also.marks'],
+    cards: [
+      { icon: 'file', title: 'news.r050.scan', text: 'news.r050.scanText' },
+      { icon: 'pencil', title: 'news.r050.notes', text: 'news.r050.notesText' },
+      { icon: 'undo', title: 'news.r050.undo', text: 'news.r050.undoText' },
+      { icon: 'captions', title: 'news.r050.youtube', text: 'news.r050.youtubeText' },
+      { icon: 'window', title: 'news.r050.quick', text: 'news.r050.quickText' },
+      { icon: 'trash', title: 'news.r050.erase', text: 'news.r050.eraseText' },
+    ],
+  },
   {
     version: '0.4.0', date: 'news.r040.date', features: ['image', 'youtube', 'quick'],
     also: ['news.fields.title', 'news.r040.also.pdf', 'news.r040.also.panel', 'news.r040.also.dot', 'news.r040.also.light'], cards: [],
