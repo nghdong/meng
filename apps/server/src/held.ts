@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import type { Store } from '@meng/core';
 import type { HeldLane, KeySealer } from '@meng/core/held';
 import { changeHeldKey, depositHeldKey, heldErrors, heldKeyView } from '@meng/core/held';
@@ -35,13 +36,24 @@ export function heldLane(config: HeldConfig, parts: HeldParts): HeldLane | null 
   };
 }
 
+/** Whether the sealer opens what it seals, which a wrong key name, role or scope breaks. */
+export async function checkSealer({ sealer }: HeldParts): Promise<string | null> {
+  const owner = { user: 'self-check' as UserId, provider: 'anthropic' as ProviderId };
+  try {
+    return await sealer.open(await sealer.seal('self-check', owner), owner) === 'self-check' ? null : 'a text just sealed did not open as it was';
+  } catch (thrown) {
+    return thrown instanceof Error ? thrown.message : String(thrown);
+  }
+}
+
 export interface HeldRoutes {
   status(user: UserId): HeldKeyStatus;
   deposit(user: UserId, draft: HeldKeyDeposit): Promise<HeldKeyStatus>;
   change(user: UserId, change: HeldKeyChange): HeldKeyStatus;
   delete(user: UserId): HeldKeyStatus;
 }
-export function heldRoutes(config: HeldConfig, parts: HeldParts, store: Store, clock: { now(): Timestamp }): HeldRoutes {
+export function heldRoutes(config: HeldConfig, parts: HeldParts, store: Store, clock: { now(): Timestamp }, signingKey: string): HeldRoutes {
+  const fingerprintOf = (secret: string): string => createHmac('sha256', signingKey).update(`held-key:${secret}`).digest('base64url');
   const invalid = (message: string): MengError => ({ code: 'invalid_request', message });
   function status(user: UserId): HeldKeyStatus {
     const now = clock.now();
@@ -69,7 +81,7 @@ export function heldRoutes(config: HeldConfig, parts: HeldParts, store: Store, c
       if (verdict === 'unreachable') throw { code: 'provider_unavailable', message: 'the vendor did not answer, so the key was not checked' } satisfies MengError;
       const sealed = await parts.sealer.seal(secret, { user, provider });
       if (await parts.sealer.open(sealed, { user, provider }) !== secret) throw new Error('a key just sealed did not open as it was');
-      store.write((tx) => depositHeldKey(tx, { user, provider, model, sealed, hint: secret.slice(-HELD_KEY.hintLength), capMicroUsd }, config.max, clock.now()));
+      store.write((tx) => depositHeldKey(tx, { user, provider, model, sealed, fingerprint: fingerprintOf(secret), hint: secret.slice(-HELD_KEY.hintLength), capMicroUsd }, config.max, clock.now()));
       return status(user);
     },
     change(user, change) {

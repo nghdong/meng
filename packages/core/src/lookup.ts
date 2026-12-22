@@ -1,11 +1,12 @@
 import type {
   Capture, DraftResult, ErrorCode, FundKey, LedgerEntry, LedgerPrincipal, LookupEvent, LookupKeys, LookupOutcome, MengError,
-  Open, Principal, ProviderId, Receipt, Session, Timestamp, UserId,
+  Open, Principal, ProviderId, QuotaKey, Receipt, Session, Timestamp, UserId,
 } from '@meng/domain';
 import { HELD_KEY, LIFETIME, LIMITS, decideRecall, deriveKeys } from '@meng/domain';
 import type { ExplainEvent } from '@meng/prompt';
 import { CURRENT, parseAnswer } from '@meng/prompt';
-import { STALE_AFTER_MS, STREAM_DEADLINE_MS, closeStale, dayOf, heldLimits, payerOf, poolLimits, release, reserve, settle } from './billing.ts';
+import { STALE_AFTER_MS, STREAM_DEADLINE_MS, closeStale, dayOf, groupLimits, heldLimits, payerOf, poolLimits, release, reserve, settle } from './billing.ts';
+import type { KeyGroup } from './group.ts';
 import type { HeldKey, HeldLane } from './held.ts';
 import { isResting } from './held.ts';
 import type { Store, Tx } from './store.ts';
@@ -24,7 +25,7 @@ export interface LookupDeps extends VaultRules {
 export type Gate =
   | { kind: 'settled'; outcome: Exclude<LookupOutcome, { kind: 'answered' }> }
   | { kind: 'refused'; error: MengError }
-  /** `held`: the key that pays, when the lookup is on a held key and not on Meng's. */
+  /** `held`: the key that pays, the person's own or their lead's, when the lookup is on a held key and not on Meng's. */
   | { kind: 'reserved'; hold: LedgerEntry; keys: LookupKeys; held: HeldKey | null };
 export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, opts: { force: boolean }, now: Timestamp): Gate {
   const { principal } = session;
@@ -60,24 +61,32 @@ export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Ca
   return takeLane(tx, deps, session, capture, keys, null, now);
 }
 
-/** Who pays, in order: the person's key held at Meng, then Meng's own quota. `failed` is what the held key answered when the lookup already tried it. */
-function takeLane(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, keys: LookupKeys, failed: MengError | null, now: Timestamp): Gate {
+/** Who pays, in order: the person's key held at Meng, the key of their group's lead, then Meng's own quota. `after`: the held key this lookup already tried,
+ *  and what it answered. */
+function takeLane(
+  tx: Tx, deps: LookupDeps, session: Session, capture: Capture, keys: LookupKeys, after: { payer: 'held_key' | 'group_key'; failed: MengError } | null, now: Timestamp,
+): Gate {
   const { principal } = session;
   const holdFor = (receipt: Pick<Receipt, 'payer' | 'provider' | 'model' | 'costMicroUsd'>, units: number): LedgerEntry => ({
     lookupId: capture.id, at: now, day: dayOf(now), principal: ledgerPrincipalOf(principal),
     receipt: { ...receipt, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }, contract: CURRENT[keys.mode], outcome: 'reserved', units,
   });
-  const held = failed === null && principal.kind === 'user' ? usableKey(tx, deps, principal.user, now) : null;
-  if (held !== null) {
-    const hold = holdFor({ payer: 'held_key', provider: held.provider, model: held.model, costMicroUsd: HELD_KEY.holdMicroUsd }, 0);
-    const reserved = reserve(tx.ledger, hold, heldLimits(held.capMicroUsd));
+  const lanes = principal.kind === 'guest' || after?.payer === 'group_key' ? [] : after === null ? [ownKey, groupKey] : [groupKey];
+  for (const laneOf of lanes) {
+    const lane = principal.kind === 'user' ? laneOf(tx, deps, principal.user, now) : null;
+    if (lane === null) continue;
+    const { held, share } = lane;
+    const receipt = { provider: held.provider, model: held.model, costMicroUsd: HELD_KEY.holdMicroUsd };
+    const hold: LedgerEntry = share === null ? holdFor({ ...receipt, payer: 'held_key' }, 0)
+      : { ...holdFor({ ...receipt, payer: 'group_key' }, 0), group: { id: share.group.id, lead: share.lead } };
+    const reserved = reserve(tx.ledger, hold, share === null ? heldLimits(held.capMicroUsd) : groupLimits(held.capMicroUsd, share.group));
     if (reserved === 'reserved') return { kind: 'reserved', hold, keys, held };
     if (reserved === 'exists') return refused('in_progress');
   }
   const payer = payerOf(principal, deps.quota);
   let error: MengError;
   if (payer === null || deps.quota === null) {
-    error = failed ?? errorOf('project_quota_off');
+    error = after?.failed ?? errorOf('project_quota_off');
   } else {
     const hold = holdFor({ payer, provider: deps.model.provider, model: deps.model.model, costMicroUsd: null }, deps.quota.weights[keys.mode]);
     const reserved = reserve(tx.ledger, hold, poolLimits(deps.quota));
@@ -88,6 +97,20 @@ function takeLane(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, 
   if (principal.kind === 'guest' || tx.accounts.account(principal.user) === null) return settled({ kind: 'unanswered', error, entities: null });
   const { verdict, entities } = commitDraft(tx, principal.user, { capture, result: { kind: 'none', aiError: error.code } }, deps, now, true);
   return settled({ kind: 'unanswered', error, entities: verdict.status === 'saved' ? entities : null });
+}
+interface KeyLane { held: HeldKey; share: { group: KeyGroup; lead: QuotaKey } | null }
+function ownKey(tx: Tx, deps: LookupDeps, user: UserId, now: Timestamp): KeyLane | null {
+  const held = usableKey(tx, deps, user, now);
+  return held === null ? null : { held, share: null };
+}
+function groupKey(tx: Tx, deps: LookupDeps, user: UserId, now: Timestamp): KeyLane | null {
+  const member = tx.groups.membership(user);
+  if (member === null || member.removedAt !== null || !member.uses) return null;
+  const group = tx.groups.group(member.group);
+  if (group === null || group.pausedBy !== null) return null;
+  const held = usableKey(tx, deps, group.lead, now);
+  const lead = tx.accounts.account(group.lead);
+  return held === null || lead === null ? null : { held, share: { group, lead: lead.quota } };
 }
 function usableKey(tx: Tx, { held }: LookupDeps, user: UserId, now: Timestamp): HeldKey | null {
   if (held === null || held === undefined) return null;
@@ -106,7 +129,8 @@ export function leaveHeldLane(
   const current = tx.held.key(gate.held.user);
   if (trouble !== null && current?.id === gate.held.id) tx.held.change(current.id, { ...current, trouble, restUntil: (now + HELD_KEY.restMs) as Timestamp });
   // To the extension `key_rejected` names a key on the device, which this is not.
-  return takeLane(tx, deps, session, capture, gate.keys, errorOf(failure.code === 'key_rejected' ? 'provider_refused' : failure.code), now);
+  const failed = errorOf(failure.code === 'key_rejected' ? 'provider_refused' : failure.code);
+  return takeLane(tx, deps, session, capture, gate.keys, { payer: gate.hold.group === undefined ? 'held_key' : 'group_key', failed }, now);
 }
 
 /** Each character takes at most 6 bytes in JSON (`\u` plus four digits) and at most 4 bytes of UTF-8 in the `raw` column. */
@@ -137,14 +161,14 @@ function exhaustedError(key: FundKey, now: Timestamp): MengError {
 export type StreamEnd =
   | { kind: 'end'; event: Extract<ExplainEvent, { type: 'end' }> }
   | { kind: 'failed'; error: MengError; sent: boolean };
-export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, hold: LedgerEntry, end: StreamEnd, now: Timestamp): LookupOutcome {
+export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, { hold, held }: Pick<Reserved, 'hold' | 'held'>, end: StreamEnd, now: Timestamp): LookupOutcome {
   let result: DraftResult;
   let outcome: Extract<LookupOutcome, { kind: 'answered' | 'unanswered' }>;
   if (end.kind === 'end') {
     const { raw, contract, usage } = end.event;
     const costMicroUsd = deps.price({ provider: hold.receipt.provider, model: hold.receipt.model, usage }) ?? hold.receipt.costMicroUsd;
     settle(tx.ledger, hold.lookupId, { outcome: 'completed', usage, costMicroUsd });
-    if (hold.receipt.payer === 'held_key' && session.principal.kind === 'user') clearTrouble(tx, session.principal.user);
+    if (held !== null) clearTrouble(tx, held);
     const explained: Extract<DraftResult, { kind: 'explained' }> = {
       kind: 'explained', raw, contract, answer: parseAnswer(raw, contract), receipt: { ...hold.receipt, usage, costMicroUsd },
     };
@@ -163,9 +187,10 @@ export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: C
   return { ...outcome, entities };
 }
 
-function clearTrouble(tx: Tx, user: UserId): void {
+/** The key that just answered works, so whatever made it rest is over. */
+function clearTrouble(tx: Tx, { id, user }: HeldKey): void {
   const key = tx.held.key(user);
-  if (key !== null && key.trouble !== null) tx.held.change(key.id, { ...key, trouble: null, restUntil: null });
+  if (key?.id === id && key.trouble !== null) tx.held.change(key.id, { ...key, trouble: null, restUntil: null });
 }
 
 type Reserved = Extract<Gate, { kind: 'reserved' }>;
@@ -183,15 +208,15 @@ async function* askLane(deps: LookupDeps, session: Session, capture: Capture, { 
 
 export async function* runLookup(deps: LookupDeps, session: Session, capture: Capture, opts: { force: boolean; signal: AbortSignal }): AsyncIterable<LookupEvent> {
   let gate = deps.store.write((tx) => openGate(tx, deps, session, capture, { force: opts.force }, deps.clock.now()));
-  let running: LedgerEntry | null = null;
-  const close = (hold: LedgerEntry, end: StreamEnd): LookupOutcome => {
+  let running: Reserved | null = null;
+  const close = (lane: Reserved, end: StreamEnd): LookupOutcome => {
     running = null;
-    return deps.store.write((tx) => closeGate(tx, deps, session, capture, hold, end, deps.clock.now()));
+    return deps.store.write((tx) => closeGate(tx, deps, session, capture, lane, end, deps.clock.now()));
   };
   try {
     while (gate.kind === 'reserved') {
       const lane: Reserved = gate;
-      running = lane.hold;
+      running = lane;
       const end: LaneEnd = yield* askLane(deps, session, capture, lane, opts.signal);
       if (end.type === 'failed' && !end.sent && lane.held !== null) {
         const { held } = lane;
@@ -199,7 +224,7 @@ export async function* runLookup(deps: LookupDeps, session: Session, capture: Ca
         gate = deps.store.write((tx) => leaveHeldLane(tx, deps, session, capture, { ...lane, held }, end, deps.clock.now()));
         continue;
       }
-      yield { type: 'done', outcome: close(lane.hold, end.type === 'end' ? { kind: 'end', event: end } : { kind: 'failed', error: errorOf(end.code), sent: end.sent }) };
+      yield { type: 'done', outcome: close(lane, end.type === 'end' ? { kind: 'end', event: end } : { kind: 'failed', error: errorOf(end.code), sent: end.sent }) };
       return;
     }
     if (gate.kind === 'refused') throw gate.error;

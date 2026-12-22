@@ -15,7 +15,7 @@ const held: HeldKeyView = {
   restUntil: null, capMicroUsd: 10_000_000, spentMicroUsd: 1_234_567, lookups: 2_057,
 };
 const card = (locale: Locale, change: Partial<HeldKeyView> = {}, canSend = true): string =>
-  render(locale, createElement(HeldKeyCard, { held: { ...held, ...change }, canSend, onChange: async () => true, onDelete: async () => true, onReplace: () => {} }));
+  render(locale, createElement(HeldKeyCard, { held: { ...held, ...change }, group: null, canSend, onChange: async () => true, onDelete: async () => true, onReplace: () => {} }));
 
 test('the card tells the vendor, the last characters, the lookups and the spend in the language of the reader', () => {
   const vi = card('vi');

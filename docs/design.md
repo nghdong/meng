@@ -31,12 +31,14 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `decideRecall`, `assignLemma`, `reduceChange`, `mergeImported`, `replacesEntry`, `ignoreRulesFor`, `bestPerPlace` | [`packages/domain/src/rules.ts`](../packages/domain/src/rules.ts) |
 | `ReportDraft`, `ReportReceipt`, `ReportDetail`, `ReportImage`, `REPORT_LIMITS`, `reportImageTypeOf` | [`packages/domain/src/report.ts`](../packages/domain/src/report.ts) |
 | `HELD_KEY`, `HeldKeyStatus`, `HeldKeyView`, `HeldKeyDeposit`, `HeldKeyChange`, `heldSecretProblem` | [`packages/domain/src/held.ts`](../packages/domain/src/held.ts) |
+| `GROUP`, `GroupStatus`, `LedGroup`, `JoinedGroup`, `GroupInvite`, `GroupDraft`, `GroupChange`, `GroupJoin`, `cleanName`, `maskEmail` | [`packages/domain/src/group.ts`](../packages/domain/src/group.ts) |
 | `LibraryReads`, `SyncPage`, `VaultHead`, `LookupEvent`, `DraftVerdict`, `ImportResult`, `ExportPage`, `UsageReport`, `RemoteConfig`, `AdminOverview`, `AdminUser` | [`packages/domain/src/views.ts`](../packages/domain/src/views.ts) |
 | `Store`, `Tx`, `VaultTx`, `Reads` | [`packages/core/src/store.ts`](../packages/core/src/store.ts) |
 | `Vault`, `VaultRules`, `createVault`, `commitDraft`, `pullPage` | [`packages/core/src/vault.ts`](../packages/core/src/vault.ts) |
 | `runLookup`, `openGate`, `closeGate` | [`packages/core/src/lookup.ts`](../packages/core/src/lookup.ts) |
-| `LedgerTx`, `chargesOf`, `poolLimits`, `heldLimits`, `reserve`, `settle`, `release`, `closeStale`, `recordByok`, `recordGuestUsage` | [`packages/core/src/billing.ts`](../packages/core/src/billing.ts) |
+| `LedgerTx`, `chargesOf`, `poolLimits`, `heldLimits`, `groupLimits`, `reserve`, `settle`, `release`, `closeStale`, `recordByok`, `recordGuestUsage` | [`packages/core/src/billing.ts`](../packages/core/src/billing.ts) |
 | `HeldKey`, `HeldTx`, `HeldReads`, `KeySealer`, `HeldLane`, `depositHeldKey`, `changeHeldKey` | [`packages/core/src/held.ts`](../packages/core/src/held.ts) |
+| `KeyGroup`, `Membership`, `GroupsTx`, `GroupReads`, `createGroup`, `joinGroup`, `removeMember`, `stopGroup`, `resumeGroup`, `groupStatus`, `groupInvite` | [`packages/core/src/group.ts`](../packages/core/src/group.ts) |
 | `AccountsTx`, `Grant`, `quotaKeyOf`, `userIdOf` | [`packages/core/src/accounts.ts`](../packages/core/src/accounts.ts) |
 | `ReportsTx`, `ReportReads`, `StoredReport`, `fileReport`, `withdrawReport`, `senderOf` | [`packages/core/src/reports.ts`](../packages/core/src/reports.ts) |
 | `ActivityTx`, `ActivityReads`, `ActivityCounts`, `ActivityCounter`, `ActivityFlush`, `ActivityKeys`, `periodsOf`, `daysOf` | [`packages/core/src/activity.ts`](../packages/core/src/activity.ts) |
@@ -50,7 +52,8 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `createMeng`, `DeviceStore`, `DeviceSession`, `AuthDriver`, `PrefsDriver`, `DictionaryPort` | [`packages/client/src/extension.ts`](../packages/client/src/extension.ts) |
 | `createWebMeng` | [`packages/client/src/web.ts`](../packages/client/src/web.ts) |
 | `ServerDeps`, `createApp`, `authenticate`, `run`, `COMMANDS`, `RATE_LIMITS`, `FEATURES` | [`apps/server/src/app.ts`](../apps/server/src/app.ts) |
-| `heldLane`, `heldRoutes`, `HeldParts` | [`apps/server/src/held.ts`](../apps/server/src/held.ts) |
+| `heldLane`, `heldRoutes`, `checkSealer`, `HeldParts` | [`apps/server/src/held.ts`](../apps/server/src/held.ts) |
+| `groupRoutes` | [`apps/server/src/group.ts`](../apps/server/src/group.ts) |
 | `kmsSealer`, `KMS_KEY_NAME` | [`apps/server/src/kms.ts`](../apps/server/src/kms.ts) |
 | `agentRoutes`, `AGENT_PATHS`, `AgentLogin`, `AgentHost` | [`apps/server/src/agent.ts`](../apps/server/src/agent.ts) |
 | `TOOLS`, `readToolCall`, `readRegistration`, `readAgentTokenRequest`, `readRpc`, `MCP_VERSIONS` | [`packages/wire/src/agent.ts`](../packages/wire/src/agent.ts) |
@@ -95,7 +98,7 @@ Two intentions guide the choices below:
 - Mobile, and lookups in the webapp.
 - A history screen in the extension. `Meng.history` returns a time-ordered history with search and a page filter, and only the webapp shows one, to a signed-in user.
 - A control that fixes a lemma, a control that hides a lookup, and a list of ignore rules. `Meng.change` accepts `lookup.lemma` and `lookup.hidden`. The webapp sends `lookup.hidden` only to show again a lookup an older version hid. The screens send `ignore.rule` (the side panel) and `lookup.erase` (the webapp), and the extension erases through `Meng.discard`.
-- Fourteen methods of the extension's `Meng`: `importEntities`, `budget`, `account.delete`, `account.grants`, `account.revokeGrant`, the four `heldKey` methods and the five `admin` methods (`admin.overview`, `admin.users`, `admin.reports`, `admin.report`, `admin.reportImage`) throw `not implemented`. The webapp's `Meng` has all fourteen; the `admin` methods answer only the accounts that `MENG_ADMIN_EMAILS` names ([api.md](design/api.md), "The admin page"). The extension's `account.me` asks `GET /v1/me` with the session's token, or with the guest token on a device with no session, so Options can show the lookups left.
+- Twenty-five methods of the extension's `Meng`: `importEntities`, `budget`, `account.delete`, `account.grants`, `account.revokeGrant`, the four `heldKey` methods, the eleven `group` methods and the five `admin` methods (`admin.overview`, `admin.users`, `admin.reports`, `admin.report`, `admin.reportImage`) throw `not implemented`. The webapp's `Meng` has all twenty-five; the `admin` methods answer only the accounts that `MENG_ADMIN_EMAILS` names ([api.md](design/api.md), "The admin page"). The extension's `account.me` asks `GET /v1/me` with the session's token, or with the guest token on a device with no session, so Options can show the lookups left.
 - Top-ups, and paying for someone else. The v1 client reads `Receipt.payer` as an open list (`Open`), so a new payer does not break sync.
 - A budget in USD. v1 caps spending with a monthly unit cap (`QuotaConfig.projectPerMonth`) and publishes the amount used at `GET /v1/budget`.
 - Running on Cloudflare.
@@ -113,7 +116,7 @@ bun run test             # bun test on packages/*/test, apps/*/test and tests
 
 Three rules are enough to make a correct change without reading the whole repo:
 
-1. Application code talks only to `Meng` or `MengLibrary` (client), or to `Vault` and `runLookup` (server). Server routes also read through `Store.read` and `pullPage`, because a read has no write rule to uphold. Four groups of routes write directly with one `Store.write`, because they do not touch the vault. Accounts and sessions write through `Tx.accounts`, the held key routes write through `Tx.held`, `POST /v1/usage` writes through `recordGuestUsage`, and the report routes write through `fileReport` and `withdrawReport`. Outside the routes, `serve` writes the active people counts through `App.flushActivity`. No file outside `store-sqlite` writes SQL, no file outside `store-idb` opens IndexedDB, and no file outside `@meng/wire` knows the JSON shape on the wire.
+1. Application code talks only to `Meng` or `MengLibrary` (client), or to `Vault` and `runLookup` (server). Server routes also read through `Store.read` and `pullPage`, because a read has no write rule to uphold. Five groups of routes write directly with one `Store.write`, because they do not touch the vault. Accounts and sessions write through `Tx.accounts`, the held key routes write through `Tx.held`, the group routes write through `Tx.groups`, `POST /v1/usage` writes through `recordGuestUsage`, and the report routes write through `fileReport` and `withdrawReport`. Outside the routes, `serve` writes the active people counts through `App.flushActivity`. No file outside `store-sqlite` writes SQL, no file outside `store-idb` opens IndexedDB, and no file outside `@meng/wire` knows the JSON shape on the wire.
 2. To add a fact that can change, such as word status or hidden, add a branch to `ChangeBody` in `@meng/domain`. The compiler leads you to exactly the two other places, because both are exhaustive `switch` statements: `reduceChange` and the codec of `@meng/wire`.
 3. To add a table, a column, or an index on the server, append an element to the end of `MIGRATIONS` in `store-sqlite`. To add an object store or an index on the device, add it in `store-idb`, and only add. Do not edit a released migration.
 
@@ -158,7 +161,7 @@ docker run -d --name meng -p 8787:8787 --stop-timeout 40 \
 - **Backup.** `docker exec meng meng backup /backup/meng.sqlite` copies a consistent snapshot while the server keeps running. The command writes to a temporary file, checks it with SQLite's integrity check, and then renames it, so running it every night to the same path always leaves one fresh, complete file. Keep the backup outside the data volume, like the `/backup` volume above, because the restore step deletes every file in the data volume.
 - **Restore.** Stop the container, delete every file in the data volume, put the backup file in place under the name `meng.sqlite`, then start the container again. The image runs as the user `bun` (uid 1000), so that file must belong to uid 1000. A file copied in with `docker cp` or as root does not, and the server stops at once with `attempt to write a readonly database`. Before you start again, run `chown 1000:1000` on the file in the volume from a container that runs as root, such as `docker run --rm -u 0 --entrypoint chown -v meng-data:/data <image> 1000:1000 /data/meng.sqlite`. Do not copy only the main file over a volume that still has a `-wal` file, because SQLite would merge two different states into one corrupt file. Clients need no step. Each extension notices on its own that the server rolled back (section 3.3). It sends back the lookups, words, dictionary entries, and ignore rules that the server no longer holds, and it erases again what the user had erased. A device that signed in after the backup point reports an expired session. The user signs in again, and the data on the device is intact.
 
-  A restore still loses a few things, listed in full under "Tradeoffs accepted" in [decisions.md](design/decisions.md). Edits made after the backup point on rows that the backup still holds (hiding, fixing a lemma, word status, turning an ignore rule on or off) return to the backup's values. Every quota and budget counter rolls back to the backup point. Sessions or accounts revoked or deleted after the backup point become valid again. So do keys that their owners deleted from Meng or paused, so an instance that holds keys runs `meng held-keys pause-all` on the restored file before it starts (section 3.6). A user who deleted their account and created it again after the backup point must export a file from the extension before signing out, then import that file into the restored account.
+  A restore still loses a few things, listed in full under "Tradeoffs accepted" in [decisions.md](design/decisions.md). Edits made after the backup point on rows that the backup still holds (hiding, fixing a lemma, word status, turning an ignore rule on or off) return to the backup's values. Every quota and budget counter rolls back to the backup point. Sessions or accounts revoked or deleted after the backup point become valid again. So do keys that their owners deleted from Meng or paused, so an instance that holds keys runs `meng held-keys pause-all` on the restored file before it starts (section 3.6). Groups go back too: a group deleted since is there again, and so is a member who left, and neither uses a key until its owner turns that key on. A user who deleted their account and created it again after the backup point must export a file from the extension before signing out, then import that file into the restored account.
 - **On the extension.** In Options, the user enters the backend URL. The extension calls `chrome.permissions.request` for that origin, calls `GET /v1/config`, then saves `backendUrl`. The Options page allows changing `backendUrl` only when the device has no device session. After the change, it calls `Meng.switchBackend`. That call drops the guest token, the usage reports not yet sent, and the stored `RemoteConfig`, because they belong to the old server. It then records the new origin as the guest origin. The first report queued while the device had no origin recorded the `backendUrl` of that moment as its origin. So once the queue holds reports, a quota lookup or a `sync` that runs before the call still goes to the old server. A guest token for the old server that arrives after the call is not stored, and the report of a BYOK lookup that started before the call does not enter the queue, so nothing of the old server reaches the new one. Drafts are not tied to any server, and they stay. The Options rule is not the only guard. Each device session and each secret records the origin that issued it, and talks only to that origin (section 3.3).
 
 ---
@@ -280,9 +283,12 @@ The DDL is the first element of `MIGRATIONS` in [`store-sqlite`](../packages/sto
 | `dictionary` | `(user_id, word_key)` | `rev`, `entry` (JSON) |
 | `ignore_rules` | `(user_id, scope, value)` | `rev`, `subdomains`, `ignored` |
 | `changes` (append-only) | `(user_id, id)` | `kind`, the client that sent it, the time recorded on the change, the change body |
-| `ledger` | `lookup_id` | the day, the owner, the payer, the model, the contract, `outcome`, `units`, four token counts, the cost |
+| `ledger` | `lookup_id` | the day, the owner, the payer, the model, the contract, `outcome`, `units`, four token counts, the cost, and for a `group_key` row the group and the `QuotaKey` of its lead |
 | `funds` | `(owner, period)` | `used`, the gate counter derived from `ledger` |
-| `held_keys` | `user_id` | the AI key an account keeps at Meng: its ciphertext, vendor, model, last four characters, monthly cap, who paused it, why the vendor refused it and until when it rests |
+| `held_keys` | `user_id` | the AI key an account keeps at Meng: its ciphertext, vendor, model, last four characters, monthly cap, who paused it, why the vendor refused it, until when it rests, and `fingerprint`, a keyed hash that no two rows share |
+| `key_groups` | `id` | a group that shares its lead's held key: the lead (one group each), two names, the most people, the lookups of one member a day, who paused it, the invite code and when it ends |
+| `group_blocks` | `quota_key` | the lead of a group the operator paused, and the id of that group. While the row stands, this person creates no group |
+| `group_members` | `user_id` | the group a person is in (one each): the name they typed, whether they use the group's AI, when they joined and, for one the lead took out, when |
 | `usage_daily` | `(day, provider, model)` | the count and the four token counts of the BYOK lookups that guests report |
 | `closed_accounts` | `quota_key` | the number of accounts that an identity has deleted |
 | `activity` | `period` | for one UTC day (`2026-12-15`), ISO week (`2026-W51`) or month (`2026-12`): how many different users and guest tokens made a signed call, how many made a lookup that went through, and how many server runs counted them (`runs`) |
@@ -295,7 +301,7 @@ Notes on invariants:
 - `lookups.facts` has no `UPDATE` statement except the erase. Only `lemma`, `hidden`, and `rev` are updated. `raw` is the raw text of the answer. It stays on the server and is not synced. `answer` in `facts` is its parsed form, and it can be rebuilt when the parser is wrong.
 - The fingerprint of an entity family is the sum of `entityStamp` over every row of that family. Each write function of `VaultTx` moves it in the same transaction. The last sync page carries it to the device (section 3.3).
 - No row of the four entity tables is deleted while the account exists. An erased lookup leaves a tombstone. A removed ignore rule is a row with `ignored` equal to 0.
-- Deleting an account deletes its `users` row, and every table that points at it follows. `ledger`, `funds`, and `closed_accounts` do not point at `users`, because they are owned by a `QuotaKey`. `usage_daily`, `activity` and `activity_keys` belong to no one: the fingerprint of a deleted account stays until its period ends, and nothing in the file links it to the account.
+- Deleting an account deletes its `users` row, and every table that points at it follows. `ledger`, `funds`, `closed_accounts` and `group_blocks` do not point at `users`, because they are owned by a `QuotaKey`. `usage_daily`, `activity` and `activity_keys` belong to no one: the fingerprint of a deleted account stays until its period ends, and nothing in the file links it to the account.
 - `ledger` has one row for each AI call the project pays for, and one row for each BYOK lookup of a signed-in user. A guest BYOK lookup has no row there. It only adds to `usage_daily`.
 - `ledger.day` and `ledger.at` come from the server clock. The server does not compare a lookup `id` with its clock, so a device with a wrong clock can still look things up.
 
@@ -306,11 +312,13 @@ Notes on invariants:
 | `q_<quotaKey>`, UTC day | `personalPerDay` | payer `personal_quota`, owned by that `QuotaKey`, on the same day |
 | `g_<guestId>`, `lifetime` | `guestLifetime` | payer `anonymous_pool`, owned by that guest |
 | `pool`, UTC day | `anonymousPoolPerDay` | payer `anonymous_pool`, on the same day |
-| `project`, UTC month | `projectPerMonth` | any payer other than `byok` and `held_key`, with a day in that month |
-| `h_<quotaKey>`, UTC month | the cap its owner chose, in micro USD | payer `held_key`, owned by that `QuotaKey`, in that month: the sum of the cost, not of `units` |
-| `h_<quotaKey>`, UTC day | `HELD_KEY.lookupsPerDay` | payer `held_key`, owned by that `QuotaKey`, on that day: the number of rows |
+| `project`, UTC month | `projectPerMonth` | any payer other than `byok`, `held_key` and `group_key`, with a day in that month |
+| `h_<quotaKey>`, UTC month | the cap its owner chose, in micro USD | payer `held_key` owned by that `QuotaKey`, or `group_key` with that lead, in that month: the sum of the cost, not of `units` |
+| `h_<quotaKey>`, UTC day | `HELD_KEY.lookupsPerDay` | the same rows, on that day: their number |
+| `n_<groupId>`, UTC day | the group's `size` times its `perDay` | payer `group_key`, that group, on that day: the number of rows |
+| `n_<groupId>:<quotaKey>`, UTC day | the group's `perDay` | the same rows, owned by that member's `QuotaKey` |
 
-A user's lookup passes two counters, and a guest's lookup passes three. A lookup on a held key passes the two `h_` counters and none of the project's. `chargesOf` returns exactly that list, with the amount for each, from a ledger row. The gate and the close both call it with the time recorded on the row, so a refund goes back to exactly the counters that were charged, even when the lookup spans UTC midnight.
+A user's lookup passes two counters, and a guest's lookup passes three. A lookup on a held key passes the two `h_` counters and none of the project's; one on a group's key also passes the two `n_` counters. `chargesOf` returns exactly that list, with the amount for each, from a ledger row. The gate and the close both call it with the time recorded on the row, so a refund goes back to exactly the counters that were charged, even when the lookup spans UTC midnight.
 
 **Two ids derived from the identity.** `QuotaKey` is a one-way hash of the Google identity (`quotaKeyOf`). The personal quota belongs to it, not to the account, so deleting the account and signing in again does not reset the day's quota.
 
@@ -512,7 +520,7 @@ The other message flows:
 
 Anyone signed in may send one Anthropic key to Meng and have it pay for their lookups on every device. A server offers this only when `MENG_KMS_KEY` is set; it then lists `HELD_KEY_FEATURE` in `RemoteConfig.api.features`, and the webapp shows the page `#/nhom/ai` (`HeldKeyScreen`). The key a user sets in the extension is a different one and never leaves the device.
 
-**Who pays, in order.** A key on the device comes first, and the server never hears of that lookup until it is saved. Of the lookups that reach `POST /v1/lookups`, `openGate` tries the caller's held key, then the project's quota. The user is not asked: the second payer costs them nothing. The receipt says who paid (`held_key`).
+**Who pays, in order.** A key on the device comes first, and the server never hears of that lookup until it is saved. Of the lookups that reach `POST /v1/lookups`, `openGate` tries the caller's held key, then the key of the lead of their group (section 3.7), then the project's quota. The user is not asked: the later payers cost them nothing. The receipt says who paid (`held_key`, `group_key`).
 
 **What the key is.** `sealed` is the ciphertext of Cloud KMS (`kmsSealer`), made with the account and the vendor as additional authenticated data, so a ciphertext copied to another account's row does not open. The plain key exists in the memory of the server while it is sealed and during each call to the vendor. No log, response, export or error text holds it. Whoever runs the server can still read it at that moment, and the page that takes the key says so.
 
@@ -521,17 +529,34 @@ Anyone signed in may send one Anthropic key to Meng and have it pay for their lo
 **Limits.**
 
 - The owner picks a monthly cap from `HELD_KEY.caps`. Meng cannot read the limit or the balance at Anthropic, so it counts by its own price table. The gate holds `HELD_KEY.holdMicroUsd` for a running lookup, more than any lookup costs, and `settle` moves the counter to the real cost, so lookups in parallel cannot pass the cap together. The spend belongs to the `QuotaKey`: deleting the key or the account and sending one again does not start the month again.
+- One account per key: the row carries an HMAC of the key under the signing key, and a second account that sends the same key gets `held_key_taken`. Otherwise one key sent by many accounts would fill the server's room.
 - One key per account, `MENG_HELD_KEYS_MAX` keys per server, and `HELD_KEY.lookupsPerDay` ledger rows per key and day.
 - Sending a key asks the vendor whether it works, which could serve to test stolen keys, so that route has two buckets of its own ([api.md](design/api.md), "Rate limits").
 - `heldSecretProblem` refuses an admin key and the token of a Claude subscription before any call.
 
-**When the vendor refuses.** The request did no work, so `leaveHeldLane` removes its ledger row and the same lookup goes on with the project's quota. A key the vendor calls wrong, or whose account has no money or limit left (`ProviderError.spent`), rests for `HELD_KEY.restMs`, and its owner sees why on the page of the key. The first lookup after the rest tries it again, and an answer clears the trouble. An overload or a rate limit rests nothing. A failure after the request was sent is not asked again, because the vendor may have charged for it.
+**When the vendor refuses.** The request did no work, so `leaveHeldLane` removes its ledger row and the same lookup goes on with the next payer. A key the vendor calls wrong, or whose account has no money or limit left (`ProviderError.spent`), rests for `HELD_KEY.restMs`, and its owner sees why on the page of the key. The first lookup after the rest tries it again, and an answer clears the trouble. An overload or a rate limit rests nothing. A failure after the request was sent is not asked again, because the vendor may have charged for it.
 
 **Not a synced entity.** The row is deleted for good, by its owner or with the account, and no device ever holds it. Backups keep the ciphertext until they are deleted; `HeldKeyStatus.backupDays` tells the owner how long. A restore brings back deleted and paused keys, so the operator runs `meng held-keys pause-all` on the restored file, and each owner turns theirs on again.
 
-**The operator's switches.** `MENG_HELD_KEYS` is `open`, `closed` (no new key) or `paused` (no key is used either). `meng held-keys owners` lists the owners' emails, for writing to them after an incident. The admin page shows only counts (`AdminOverview.heldKeys`). [deploy/gcp/README.md](../deploy/gcp/README.md), "Keys held at Meng", has the setup and what to do after an incident.
+**The operator's switches.** `MENG_HELD_KEYS` is `open`, `closed` (no new key) or `paused` (no key is used either). `meng held-keys owners` lists the owners' emails, for writing to them after an incident, and `meng held-keys delete <email>` removes the key of one owner. When the server starts it seals and opens a test text (`checkSealer`) and logs whether the KMS key works, since a wrong role or scope would otherwise show only to the first person who sends a key. The admin page shows only counts (`AdminOverview.heldKeys`). [deploy/gcp/README.md](../deploy/gcp/README.md), "Keys held at Meng", has the setup and what to do after an incident.
 
 **Other vendors.** Each row names its vendor, `HeldKeyStatus.offers` lists what the server takes, and `HeldParts.providers` is where a second adapter goes. v1 takes Anthropic only (decisions.md).
+
+### 3.7 Groups
+
+A person who keeps a key at Meng may share it with one group, such as a class. The lead creates the group on `#/nhom` (`GroupScreen`), sets two limits, and sends an invite link (`#/vao/<code>`, `InviteScreen`). A member's lookups then go on the lead's key, inside those limits. A server that holds keys also lists `GROUP_FEATURE`.
+
+**One group per person.** A person leads a group or is in one, never both. `createGroup` needs a held key. The lead's own lookups are not the group's: they go on their key as before.
+
+**Limits.** The lead picks from `GROUP.sizes` and `GROUP.perDay`, and the form shows what a full month could cost. `reserve` checks the member's day, the group's day (`size` times `perDay`), and the lead's own cap and rows in one step (section 3.2), so members at the same time never pass any of them together. Past a limit, or while the group or the key is paused, resting or deleted, the member's lookup goes on with Meng's quota, and nobody is blocked. A smaller size keeps everyone who is in.
+
+**The invite.** A code has ten characters from `INVITE_CODE`, works for `GROUP.inviteMs`, and lets in anyone who has it and is signed in. A new code stops the old one, and taking a member out makes a new code, or they could walk back in. Before sign-in the page asks `GET /v1/invites/{code}`, which tells the two names, the limits and whether the group is full. Google's sign-in comes back to the first page, so the code waits in the tab's session storage (`keepInvite`).
+
+**What each side learns.** Before the button that joins, the page says four things: what the member gets, what the lead sees, where the text goes, and that they can always leave. The lead sees the name the member typed, a masked email (`maskEmail`) and the number of lookups of today, and never a word, a sentence or a date of a lookup. The word, its paragraph and the title of the page go to the lead's account at Anthropic, whose logs the lead may be able to read, so the page says that too. Meng sends the vendor nothing that names the member.
+
+**Leaving.** A member turns the group's AI off (`uses`) or leaves at any time. When the lead takes someone out, the row stays with `removedAt` until that person puts the note away or joins another group. Deleting the group or the lead's account deletes its members' rows. None of these rows is a synced entity.
+
+**When something is wrong.** Anyone signed in can report a group from the invite or from their own page. The report goes with the others (`POST /v1/reports`) and carries the id of the group. `meng groups pause <id>` then stops the group and its invite. Its lead can neither start it again nor create another: `stopGroup` writes the lead's `QuotaKey` to `group_blocks`, which stands after the lead deletes the group, or the account and signs in again, until `meng groups resume <id>`. A lead who comes back with another Google account is another person to Meng, and the next report has to catch that; `meng groups list` shows every group with its lead's email. Names lose control and format characters and are at most `GROUP.nameLength` characters (`cleanName`), so a name cannot pose as other text of the page.
 
 ---
 
@@ -544,8 +569,10 @@ The statements below must hold at all times. Most are enforced by a type or by a
 - The client cannot send a prompt. `Capture` has no prompt, mode, or key field. `PromptInput` has no URL field.
 - The server saves content only for signed-in users. `Tx.vault` needs a `UserId`, and the `Principal` of a guest has no such field.
 - A BYOK key does not leave the device. `UsageReport` has no content field and no lookup id.
-- A key held at Meng got there because its owner pasted it into the webapp. It reaches the store only as a ciphertext bound to its owner and vendor, no response or log holds it, and it goes only to the vendor's official address, only from `runLookup`, only for a lookup of its owner.
+- A key held at Meng got there because its owner pasted it into the webapp. It reaches the store only as a ciphertext bound to its owner and vendor, no response or log holds it, and it goes only to the vendor's official address, only from `runLookup`, only for a lookup of its owner or of a member of the group they lead.
 - A held key never spends more than the cap its owner chose for the month, by Meng's count, and a lookup it pays for touches no counter of the project.
+- A member never makes more lookups on a group's key than the lead allows in a day, and the whole group never more than `size` times that.
+- No answer that a lead can get holds a word, a sentence, a page or the time of a member's lookup.
 - No route that a guest can call leaves a new row per request. `POST /v1/usage` only adds to a daily counter. Counting active people writes one row per period, never a key. A quota lookup that the provider did not accept leaves no row.
 - Each account has a storage cap, and each identity has a cap on ledger rows per day. No account can fill the disk of the whole instance.
 - No route returns a list without a cap.

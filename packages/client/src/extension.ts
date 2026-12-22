@@ -124,6 +124,10 @@ export function createMeng(opts: {
     },
     exportPage: async (cursor) => (await store()).reads.exportPage(cursor, BATCH.page), importEntities: notImplemented, budget: notImplemented, config: configOf(opts, guest),
     heldKey: { status: notImplemented, send: notImplemented, change: notImplemented, delete: notImplemented },
+    group: {
+      status: notImplemented, create: notImplemented, change: notImplemented, renew: notImplemented, remove: notImplemented, delete: notImplemented,
+      join: notImplemented, leave: notImplemented, use: notImplemented, invite: notImplemented, report: notImplemented,
+    },
     admin: { overview: notImplemented, users: notImplemented, reports: notImplemented, report: notImplemented, reportImage: notImplemented },
     account: {
       me: async () => me(await store(), guest, account), signIn: () => signIn(opts, store, guest, account, sync),

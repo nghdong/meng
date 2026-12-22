@@ -1,55 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { HeldKey } from '@meng/core/held';
-import { changeHeldKey, depositHeldKey, heldKeyView } from '@meng/core/held';
-import type { LookupDeps } from '@meng/core';
-import { runLookup } from '@meng/core';
-import type { Capture, LookupEvent, LookupOutcome, ProviderId, Session, Timestamp } from '@meng/domain';
+import { changeHeldKey, depositHeldKey } from '@meng/core/held';
+import type { ProviderId, Session, Timestamp } from '@meng/domain';
 import { HELD_KEY, LIMITS } from '@meng/domain';
-import type { ExplainEvent } from '@meng/prompt';
 import { CURRENT, buildPrompt } from '@meng/prompt';
 import { anthropicAdapter } from '@meng/providers';
-import type { Server } from './harness.ts';
-import { DAY_MS, QUOTA, USAGE, WORD_RAW, capture, contentOf, entry, guest, openServer, personal, priceOf, project, used, userOf } from './harness.ts';
-
-const COST = priceOf({ usage: USAGE });
-const ANSWER: ExplainEvent[] = [
-  { type: 'section', key: 'meaning', label: 'Nghĩa', append: 'chạy' }, { type: 'end', raw: WORD_RAW, contract: 'word@1', usage: USAGE, stop: 'complete' },
-];
-const DEAD: ExplainEvent[] = [{ type: 'failed', code: 'key_rejected', sent: false }];
-const POOR: ExplainEvent[] = [{ type: 'failed', code: 'provider_refused', sent: false, spent: true }];
-const BUSY: ExplainEvent[] = [{ type: 'failed', code: 'provider_unavailable', sent: false }];
-const CUT: ExplainEvent[] = [{ type: 'section', key: 'meaning', label: 'Nghĩa', append: 'ch' }, { type: 'failed', code: 'provider_unavailable', sent: true }];
-
-interface Held extends Server { asked: string[]; says: ExplainEvent[]; poolSays: ExplainEvent[]; during: () => void }
-function heldServer(options: Parameters<typeof openServer>[0] = {}): Held {
-  const plain = openServer({
-    held: {
-      takes: ({ model }) => model === 'claude-haiku-5-5',
-      async *explain({ key }) { server.asked.push(`held ${key.hint}`); server.during(); yield* server.says; },
-    },
-    ...options,
-  });
-  const deps: LookupDeps = { ...plain.deps, explain: async function* () { server.asked.push('pool'); yield* server.poolSays; } };
-  const server: Held = Object.assign(plain, { asked: [], says: ANSWER, poolSays: ANSWER, during: () => {}, deps });
-  return server;
-}
-function deposit(server: Server, session: Session, hint = 'Lm4q', capMicroUsd: number = HELD_KEY.defaultCap, model = 'claude-haiku-5-5'): void {
-  server.store.write((tx) => depositHeldKey(tx, { user: userOf(session), provider: 'anthropic', model, sealed: new Uint8Array([1, 2, 3]), hint, capMicroUsd }, 100, server.now));
-}
-const keyOf = (server: Server, session: Session): HeldKey => server.store.read.heldKey(userOf(session)) ?? assert.fail('no held key');
-async function ask(server: Server, session: Session, source: Capture = capture(`word${++words}`)): Promise<{ id: Capture['id']; events: LookupEvent[]; outcome: LookupOutcome }> {
-  const events: LookupEvent[] = [];
-  for await (const event of runLookup(server.deps, session, source, { force: false, signal: new AbortController().signal })) events.push(event);
-  const last = events.at(-1);
-  assert.ok(last?.type === 'done');
-  return { id: source.id, events, outcome: last.outcome };
-}
-let words = 0;
-const spent = (server: Server, session: Session) => {
-  assert.ok(session.principal.kind === 'user');
-  return server.store.read.heldSpend(session.principal.quota, server.now);
-};
+import { DAY_MS, QUOTA, contentOf, entry, guest, personal, project, used, userOf } from './harness.ts';
+import { ANSWER, BUSY, COST, CUT, DEAD, POOR, ask, deposit, heldServer, keyOf, spent, viewOf } from './held-kit.ts';
 
 describe('Test 45: a key held at Meng', () => {
   test('pays for its owner, costs Meng nothing, and counts its real cost', async () => {
@@ -86,12 +43,12 @@ describe('Test 45: a key held at Meng', () => {
       assert.equal(entry(server, id)?.receipt.payer, 'personal_quota');
       assert.deepEqual(spent(server, alice), { microUsd: 0, lookups: 0 });
       assert.deepEqual([keyOf(server, alice).trouble, keyOf(server, alice).restUntil], [trouble, server.now + HELD_KEY.restMs]);
-      assert.equal(heldKeyView(keyOf(server, alice), spent(server, alice), false, server.now).state, 'resting');
+      assert.equal(viewOf(server, alice).state, 'resting');
 
       await ask(server, alice);
       assert.deepEqual(server.asked.slice(2), ['pool'], 'a resting key is not asked');
       server.now = (server.now + HELD_KEY.restMs) as Timestamp;
-      assert.equal(heldKeyView(keyOf(server, alice), spent(server, alice), false, server.now).state, 'resting', 'still in trouble until a lookup goes through');
+      assert.equal(viewOf(server, alice).state, 'resting', 'still in trouble until a lookup goes through');
       server.says = ANSWER;
       await ask(server, alice);
       assert.deepEqual(server.asked.slice(3), ['held Lm4q']);
@@ -128,7 +85,7 @@ describe('Test 45: a key held at Meng', () => {
     deposit(server, alice, 'Lm4q', HELD_KEY.holdMicroUsd + COST);
     await ask(server, alice);
     await ask(server, alice);
-    assert.equal(heldKeyView(keyOf(server, alice), spent(server, alice), false, server.now).state, 'capped');
+    assert.equal(viewOf(server, alice).state, 'capped');
     await ask(server, alice);
     server.now = (server.now + 10 * DAY_MS) as Timestamp;
     await ask(server, alice);
@@ -183,6 +140,14 @@ describe('Test 45: a key held at Meng', () => {
     server.during = () => deposit(server, alice, 'New1');
     await ask(server, alice);
     assert.deepEqual([keyOf(server, alice).hint, keyOf(server, alice).trouble], ['New1', null]);
+
+    server.says = ANSWER;
+    server.during = () => {
+      deposit(server, alice, 'New2');
+      server.store.write((tx) => tx.held.change(keyOf(server, alice).id, { ...keyOf(server, alice), trouble: 'no_credit', restUntil: (server.now + 1) as Timestamp }));
+    };
+    await ask(server, alice);
+    assert.deepEqual([keyOf(server, alice).hint, keyOf(server, alice).trouble], ['New2', 'no_credit']);
   });
 
   test('when every payer is out, the lookup gives the error of the pool and is saved without an answer', async () => {
@@ -223,11 +188,24 @@ describe('Test 45: a key held at Meng', () => {
     const server = heldServer();
     const [alice, bob] = [server.signUp('alice'), server.signUp('bob')];
     const send = (session: Session) => server.store.write((tx) => depositHeldKey(tx, {
-      user: userOf(session), provider: 'anthropic' as ProviderId, model: 'm', sealed: new Uint8Array([1]), hint: 'aaaa', capMicroUsd: 1,
+      user: userOf(session), provider: 'anthropic' as ProviderId, model: 'm', sealed: new Uint8Array([1]), fingerprint: userOf(session), hint: 'aaaa', capMicroUsd: 1,
     }, 1, server.now));
     send(alice);
     assert.throws(() => send(bob), { code: 'held_keys_full' });
     send(alice);
+  });
+
+  test('one key is held for one account, until that account lets it go', () => {
+    const server = heldServer();
+    const [alice, bob] = [server.signUp('alice'), server.signUp('bob')];
+    const send = (session: Session) => deposit(server, session, 'Lm4q', HELD_KEY.defaultCap, 'claude-haiku-5-5', 'same');
+    send(alice);
+    assert.throws(() => send(bob), { code: 'held_key_taken' });
+    assert.equal(server.store.read.heldKey(userOf(bob)), null);
+    send(alice);
+    server.store.write((tx) => tx.held.delete(userOf(alice)));
+    send(bob);
+    assert.equal(keyOf(server, bob).hint, 'Lm4q');
   });
 
   test('a day takes no more than its row limit from one key', async () => {
@@ -239,6 +217,7 @@ describe('Test 45: a key held at Meng', () => {
     server.store.write((tx) => tx.ledger.add(day, HELD_KEY.lookupsPerDay));
     await ask(server, alice);
     assert.deepEqual(server.asked, ['pool']);
+    assert.equal(viewOf(server, alice).state, 'day_full');
     server.store.write((tx) => tx.ledger.add(day, -HELD_KEY.lookupsPerDay));
   });
 

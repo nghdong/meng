@@ -12,8 +12,9 @@ import type { ActivityReads } from '@meng/core/activity';
 import { ActivityCounter, dayPeriod, daysOf, monthPeriod, periodsOf, weekPeriod } from '@meng/core/activity';
 import { adminOverview, adminWindow } from '@meng/core/admin';
 import type { Grant } from '@meng/core/accounts';
-import type { GrantId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
-import { HELD_KEY_FEATURE } from '@meng/domain';
+import { resumeGroup, stopGroup } from '@meng/core/group';
+import type { GrantId, GroupId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
+import { GROUP_FEATURE, HELD_KEY_FEATURE } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
 import type { ProviderAdapter } from '@meng/providers';
 import { ANTHROPIC_API_URL, anthropicAdapter, anthropicAt, explain, googleAdapter } from '@meng/providers';
@@ -24,8 +25,10 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { ServerConfig } from './config.ts';
 import { ENV, parseConfig } from './config.ts';
+import type { GroupRoutes } from './group.ts';
+import { groupRoutes } from './group.ts';
 import type { HeldParts, HeldRoutes } from './held.ts';
-import { heldLane, heldRoutes } from './held.ts';
+import { checkSealer, heldLane, heldRoutes } from './held.ts';
 import { kmsSealer } from './kms.ts';
 import { listen } from './node.ts';
 import type { AgentLogin } from './agent.ts';
@@ -43,6 +46,7 @@ export { listen } from './node.ts';
 export type { WebFiles } from './web.ts';
 export { loadWebFiles } from './web.ts';
 export type { HeldParts } from './held.ts';
+export { checkSealer } from './held.ts';
 export { kmsSealer, sealedForBytes } from './kms.ts';
 
 export interface ServerDeps {
@@ -53,7 +57,8 @@ export interface ServerDeps {
 }
 
 export const RATE_LIMITS = {
-  anonymous: { per: 'minute', max: 60 },
+  /** By address, which a whole class shares when its students open an invite in the same minute, each with about ten requests until they are signed in. */
+  anonymous: { per: 'minute', max: 600 },
   guest_grant: { per: 'hour', max: 60 },
   /** By address, for the calls an AI's own servers make before they hold a token: many users share a few of those addresses. */
   agent: { per: 'minute', max: 600 },
@@ -114,10 +119,15 @@ const readOrSearch = (query: URLSearchParams): RateBucket => (query.has('search'
 export function createApp(deps: ServerDeps): App {
   const { config, store, clock } = deps;
   const lookups = lookupDepsOf(deps);
-  const held = config.held === null || deps.held === undefined ? null : heldRoutes(config.held, deps.held, store, clock);
+  const held = config.held === null || deps.held === undefined ? null : heldRoutes(config.held, deps.held, store, clock, config.signingKey);
   const heldKeys = (): HeldRoutes => {
     if (held === null) throw error('not_found', 'this server holds no keys');
     return held;
+  };
+  const grouping = config.held === null || held === null ? null : groupRoutes(config.held, store, clock);
+  const groups = (): GroupRoutes => {
+    if (grouping === null) throw error('not_found', 'this server has no groups');
+    return grouping;
   };
   const web: WebFiles = deps.web ?? new Map();
   const running = new Set<Promise<void>>();
@@ -316,6 +326,46 @@ export function createApp(deps: ServerDeps): App {
       method: 'DELETE', path: '/v1/held-key', access: 'session', takes: 'user', bucket: () => 'write',
       serve: async ({ session }) => json('DELETE /v1/held-key', heldKeys().delete(userOf(session))),
     },
+    'GET /v1/group': {
+      method: 'GET', path: '/v1/group', access: 'session', takes: 'user', bucket: read,
+      serve: async ({ session }) => json('GET /v1/group', groups().status(userOf(session))),
+    },
+    'POST /v1/group': {
+      method: 'POST', path: '/v1/group', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group', groups().create(userOf(session), body as Routes['POST /v1/group']['request'])),
+    },
+    'DELETE /v1/group': {
+      method: 'DELETE', path: '/v1/group', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session }) => json('DELETE /v1/group', groups().delete(userOf(session))),
+    },
+    'POST /v1/group/change': {
+      method: 'POST', path: '/v1/group/change', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group/change', groups().change(userOf(session), body as Routes['POST /v1/group/change']['request'])),
+    },
+    'POST /v1/group/invite': {
+      method: 'POST', path: '/v1/group/invite', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session }) => json('POST /v1/group/invite', groups().renew(userOf(session))),
+    },
+    'POST /v1/group/remove': {
+      method: 'POST', path: '/v1/group/remove', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group/remove', groups().remove(userOf(session), (body as Routes['POST /v1/group/remove']['request']).member)),
+    },
+    'POST /v1/group/join': {
+      method: 'POST', path: '/v1/group/join', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group/join', groups().join(userOf(session), body as Routes['POST /v1/group/join']['request'])),
+    },
+    'POST /v1/group/leave': {
+      method: 'POST', path: '/v1/group/leave', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session }) => json('POST /v1/group/leave', groups().leave(userOf(session))),
+    },
+    'POST /v1/group/use': {
+      method: 'POST', path: '/v1/group/use', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group/use', groups().use(userOf(session), (body as Routes['POST /v1/group/use']['request']).uses)),
+    },
+    'GET /v1/invites/{code}': {
+      method: 'GET', path: '/v1/invites/:code', access: 'public', bucket: () => 'anonymous',
+      serve: async ({ body }) => json('GET /v1/invites/{code}', groups().invite((body as Routes['GET /v1/invites/{code}']['request']).code)),
+    },
     'GET /v1/budget': {
       method: 'GET', path: '/v1/budget', access: 'public', bucket: () => 'anonymous',
       async serve() {
@@ -343,7 +393,7 @@ export function createApp(deps: ServerDeps): App {
       method: 'GET', path: '/v1/config', access: 'public', bucket: () => 'anonymous',
       async serve() {
         const remote: RemoteConfig = {
-          api: { version: 1, features: held === null ? FEATURES : [...FEATURES, HELD_KEY_FEATURE] }, server: { version: config.version }, minClient: { extension: config.minExtension },
+          api: { version: 1, features: held === null ? FEATURES : [...FEATURES, HELD_KEY_FEATURE, GROUP_FEATURE] }, server: { version: config.version }, minClient: { extension: config.minExtension },
           payers: { project: config.project !== null }, dictionary: config.dictionary, contracts: CURRENT, quota: config.project?.quota ?? null,
           lookupsKept: config.lookupsKept,
         };
@@ -485,7 +535,7 @@ export function createApp(deps: ServerDeps): App {
       const query = new URL(request.url).searchParams;
       tooOld(request, config.minExtension);
       if (spec.access === 'public') {
-        const parsed = parseRequest(name, { params: {}, query, body: spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes) });
+        const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body: spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes) });
         limit(spec.bucket(query, parsed), address(c));
         return spec.serve({ request, query, body: parsed });
       }
@@ -599,10 +649,13 @@ export function createApp(deps: ServerDeps): App {
     return c.text('ok', 200);
   }));
   hono.notFound(metered(async (c, limit) => {
-    const file = c.req.method === 'GET' ? web.get(new URL(c.req.url).pathname) : undefined;
+    const { pathname } = new URL(c.req.url);
+    const file = c.req.method === 'GET' ? web.get(pathname) : undefined;
     if (file === undefined) throw error('not_found', 'no such route');
     limit('anonymous', address(c));
-    return new Response(file.body, { status: 200, headers: { 'content-type': file.type, 'content-security-policy': WEB_CSP } });
+    // A name under `/assets/` carries a hash of its content. The other files keep theirs from one release to the next.
+    const cache = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+    return new Response(file.body, { status: 200, headers: { 'content-type': file.type, 'content-security-policy': WEB_CSP, 'cache-control': cache } });
   }));
 
   return {
@@ -824,7 +877,7 @@ function groupOf(raw: string): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
-export const COMMANDS = ['serve', 'backup', 'usage', 'reports', 'stats', 'held-keys'] as const;
+export const COMMANDS = ['serve', 'backup', 'usage', 'reports', 'stats', 'held-keys', 'groups'] as const;
 export async function run(argv: string[], env: Record<string, string | undefined>): Promise<number> {
   const [command = 'serve', ...args] = argv;
   const dbFile = env.MENG_DB || ENV.MENG_DB.default;
@@ -894,16 +947,50 @@ export async function run(argv: string[], env: Record<string, string | undefined
         return 0;
       }
       case 'held-keys': {
-        const [action] = args;
-        if (args.length !== 1 || (action !== 'owners' && action !== 'pause-all')) {
-          console.error('usage: meng held-keys owners | pause-all');
+        const [action, email] = args;
+        if (!((action === 'owners' || action === 'pause-all') && args.length === 1) && !(action === 'delete' && args.length === 2)) {
+          console.error('usage: meng held-keys owners | pause-all | delete <email>');
           return 2;
         }
         if (!existsSync(dbFile)) throw new Error(`no data file at ${dbFile}`);
         const store = openSqliteStore(dbFile);
         try {
-          if (action === 'pause-all') console.log(`paused ${store.write((tx) => tx.held.pauseAll())} held keys: each owner can turn theirs on again in the webapp`);
+          if (email !== undefined) {
+            const owner = heldKeyOwnerOf(store.read, email);
+            if (owner === null) {
+              console.error(`no held key of ${email}`);
+              return 1;
+            }
+            store.write((tx) => tx.held.delete(owner));
+            console.log(`deleted the held key of ${email}`);
+          } else if (action === 'pause-all') console.log(`paused ${store.write((tx) => tx.held.pauseAll())} held keys: each owner can turn theirs on again in the webapp`);
           else printHeldKeyOwners(store.read);
+        } finally {
+          store.close();
+        }
+        return 0;
+      }
+      case 'groups': {
+        const [action, id] = args;
+        const listing = action === 'list' && args.length === 1;
+        if (!listing && !((action === 'pause' || action === 'resume') && args.length === 2)) {
+          console.error('usage: meng groups list | pause <id> | resume <id>');
+          return 2;
+        }
+        if (!existsSync(dbFile)) throw new Error(`no data file at ${dbFile}`);
+        const store = openSqliteStore(dbFile);
+        try {
+          if (listing) {
+            printGroups(store.read);
+            printBlockedGone(store.read);
+            return 0;
+          }
+          const pause = action === 'pause';
+          if (!store.write((tx) => (pause ? stopGroup : resumeGroup)(tx, id as GroupId))) {
+            console.error(pause ? `no group ${id}` : `you paused no group ${id}`);
+            return 1;
+          }
+          console.log(pause ? `paused ${id}: its invite does not work, and its lead can neither start it again nor create another` : `resumed ${id}: its lead may lead a group again`);
         } finally {
           store.close();
         }
@@ -944,15 +1031,48 @@ function printUsage(day: string, rows: ReturnType<Store['read']['usage']>): void
   if (rows.length === 0) console.log('no lookups on this day');
 }
 
-function printHeldKeyOwners(reads: Store['read']): void {
-  console.log(['email', 'key', 'paused_by', 'sent_at_utc'].join('\t'));
+function* heldKeyOwners(reads: Store['read']): Generator<ReturnType<Store['read']['heldKeyOwners']>[number]> {
   let after: UserId | null = null;
   for (;;) {
     const owners = reads.heldKeyOwners(after, BATCH.page);
-    for (const { email, hint, pausedBy, createdAt } of owners) console.log([email ?? '-', `…${hint}`, pausedBy ?? '-', new Date(createdAt).toISOString().slice(0, 16)].join('\t'));
+    yield* owners;
     const last = owners.at(-1);
     if (last === undefined || owners.length < BATCH.page) return;
     after = last.user;
+  }
+}
+function heldKeyOwnerOf(reads: Store['read'], email: string): UserId | null {
+  for (const owner of heldKeyOwners(reads)) if (owner.email?.toLowerCase() === email.toLowerCase()) return owner.user;
+  return null;
+}
+function printHeldKeyOwners(reads: Store['read']): void {
+  console.log(['email', 'key', 'paused_by', 'sent_at_utc'].join('\t'));
+  for (const { email, hint, pausedBy, createdAt } of heldKeyOwners(reads)) {
+    console.log([email ?? '-', `…${hint}`, pausedBy ?? '-', new Date(createdAt).toISOString().slice(0, 16)].join('\t'));
+  }
+}
+
+function printGroups(reads: Store['read']): void {
+  console.log(['id', 'name', 'lead', 'email', 'members', 'size', 'per_day', 'paused_by', 'created_at_utc'].join('\t'));
+  let after: GroupId | null = null;
+  for (;;) {
+    const groups = reads.groups(after, BATCH.page);
+    for (const { id, name, leadName, email, members, size, perDay, pausedBy, createdAt } of groups) {
+      console.log([id, name, leadName, email ?? '-', members, size, perDay, pausedBy ?? '-', new Date(createdAt).toISOString().slice(0, 16)].join('\t'));
+    }
+    const last = groups.at(-1);
+    if (last === undefined || groups.length < BATCH.page) return;
+    after = last.id;
+  }
+}
+function printBlockedGone(reads: Store['read']): void {
+  let after: GroupId | null = null;
+  for (;;) {
+    const gone = reads.blockedGone(after, BATCH.page);
+    for (const id of gone) console.log([id, '(deleted)', '-', '-', 0, '-', '-', 'operator', '-'].join('\t'));
+    const last = gone.at(-1);
+    if (last === undefined || gone.length < BATCH.page) return;
+    after = last;
   }
 }
 
@@ -1033,6 +1153,12 @@ export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'provi
   const { server, port } = await listen(app, config.port, host);
   console.log(`meng listening on ${host}:${port}`);
   console.log(`meng webapp at ${config.publicUrl}`);
+  if (config.held !== null && parts.held !== undefined) {
+    void checkSealer(parts.held).then((problem) => {
+      if (problem === null) console.log('held keys: the KMS key seals and opens');
+      else console.error(`held keys: the KMS key does not work, so no key can be sent or used: ${problem}`);
+    });
+  }
   await stopping;
   console.log('meng stopping: waiting for running lookups');
   await app.drain(30_000);

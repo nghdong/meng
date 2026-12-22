@@ -17,7 +17,7 @@
 
   | Bucket | Cap | Counted by | Applies to |
   |---|---|---|---|
-  | `anonymous` | 60 per minute | client address | public endpoints, webapp files, the OAuth steps, exchanging a code or a secret for an access token, and every request refused before its own bucket |
+  | `anonymous` | 600 per minute | client address | public endpoints, webapp files, the OAuth steps, exchanging a code or a secret for an access token, and every request refused before its own bucket |
   | `guest_grant` | 60 per hour | client address | issuing a guest token |
   | `lookup` | 20 per minute | principal | `POST /v1/lookups` |
   | `write` | 60 per minute | principal | drafts, changes, file import, account deletion, session revocation |
@@ -84,10 +84,20 @@
 | `GET /v1/grants` | user | → every live `GrantView` of the account, meaning neither revoked nor unused for more than 180 days. `current` marks the session of the request itself. The list is not paged. The server filters the newest `BATCH.page` sessions that `Reads.grants` returns | read-only |
 | `DELETE /v1/grants/{id}` | user | → `204`. Revokes one of the caller's own sessions, the current one included. The id of another account, or an id that does not exist → `404 not_found`. The owner check runs in the same `Store.write` as the revocation | calling again → `204` |
 | `GET /v1/budget` | public | → `Budget`, the project units spent this month and the cap | read-only |
-| `GET /v1/held-key` | user | → `HeldKeyStatus`: whether the server takes a key now, the caller's key as `HeldKeyView`, and what may be sent. On a server that holds no keys, all four held key routes are `404 not_found` | read-only |
+| `GET /v1/held-key` | user | → `HeldKeyStatus`: whether the server takes a key now, the caller's key as `HeldKeyView`, and what may be sent. On a server that holds no keys, the held key and group routes are all `404 not_found` | read-only |
 | `POST /v1/held-key` | user | `HeldKeyDeposit` → `HeldKeyStatus`. See "Held keys" | replaces the key |
 | `POST /v1/held-key/change` | user | `HeldKeyChange` → `HeldKeyStatus`. `paused: false` also ends a rest. No key → `404 not_found` | sets the same values |
 | `DELETE /v1/held-key` | user | → `HeldKeyStatus` with no key | changes nothing |
+| `GET /v1/group` | user | → `GroupStatus`: the group the caller leads, or the one they are in, or the one they were taken out of. See "Groups" | read-only |
+| `POST /v1/group` | user | `GroupDraft` → `GroupStatus` | calling again → `409 leads_group` |
+| `POST /v1/group/change` | user | `GroupChange` → `GroupStatus`: the pause and the two limits | sets the same values |
+| `POST /v1/group/invite` | user | → `GroupStatus` with a new invite code; the old one stops | makes another code |
+| `POST /v1/group/remove` | user | `{ member }` → `GroupStatus` without that member, with a new code | calling again → `404 not_found` |
+| `DELETE /v1/group` | user | → `GroupStatus` with no group | calling again → `404 not_found` |
+| `POST /v1/group/join` | user | `GroupJoin` → `GroupStatus` | a member of that group changes nothing |
+| `POST /v1/group/leave` | user | → `GroupStatus`. Also puts away the note of a person who was taken out | changes nothing |
+| `POST /v1/group/use` | user | `{ uses }` → `GroupStatus` | sets the same value |
+| `GET /v1/invites/{code}` | public | → `GroupInvite`: two names, the limits, whether the group is full. No such code, an old one, or a group the operator paused → `410 invite_expired` | read-only |
 | `POST /v1/reports` | guest, user | `ReportDraft` → `ReportReceipt`. The body cap is `BATCH.reportBytes`, not 1 MiB. See "Reports" | each call keeps one more report |
 | `DELETE /v1/reports/{id}` | guest, user | → `204`. Deletes a report the caller sent. Another sender's code, or a code that does not exist → `404 not_found` | calling again → `404` |
 | `GET /v1/config` | public | → `RemoteConfig`; `lookupsKept` (since PR 13) is how many lookups an account keeps, 0 for all, and an older server leaves it out | read-only |
@@ -115,6 +125,7 @@ Every read route of the webapp (`words`, `lookups`, `ignore-rules`) calls the `L
 | The ledger already has a row for this id, closed | `409 already_processed` | no | unchanged |
 | User, vault full | `done` with `unanswered` and the error `vault_full`. Nothing is saved, because the server does not call the AI for an answer it has no room to save. The gate treats the vault as full when `bytes + LARGEST_LOOKUP_BYTES > vaultBytes`, that is, when there is no room left for the largest possible lookup (about 260 KB). So quota lookups stop that much short of the cap, while drafts from `POST /v1/drafts` can still be written up to the exact cap | no | unchanged |
 | User with a held key that is neither paused nor resting, and whose counters have room | inserts a `reserved` row with the payer `held_key`, adds to the two `h_` counters, then streams with that key. If the vendor refuses before it does any work, the row goes away and the lookup goes on with the rows below | yes | one row |
+| User in a group whose AI they use, when neither the group nor its lead's key is paused or resting, and whose counters have room | the same with the payer `group_key`, the lead's key and the two `n_` counters besides the lead's `h_` counters | yes | one row |
 | The instance has no project key | `done` with `unanswered` and the error `project_quota_off` | no | unchanged |
 | A counter is full | `done` with `unanswered` and the error for that counter (table below) | no | unchanged |
 | Anything else | inserts a `reserved` row, adds to every counter, then streams | yes | one row |
@@ -211,9 +222,22 @@ The design is in [design.md](../design.md) section 3.6. The route checks in this
 | The server holds fewer than `MENG_HELD_KEYS_MAX` keys, or the caller already has one | `409 held_keys_full` |
 | The vendor takes the key. The question costs nothing: it lists one model | `422 held_key_rejected`, or `502 provider_unavailable` when the vendor did not answer |
 
-Then the server seals the key, opens the ciphertext once to be sure it can, and writes the row. The count is checked again inside that write. The body carries `mine: true`: the sender says the key is theirs and has a spend limit at the vendor.
+Then the server seals the key, opens the ciphertext once to be sure it can, and writes the row. The count is checked again inside that write, and so is `fingerprint`: a key that another account keeps here is `409 held_key_taken`. The vendor has already said by then that the key works, so the answer tells nothing to someone who only guesses. The body carries `mine: true`: the sender says the key is theirs and has a spend limit at the vendor.
 
-`HeldKeyView.state` is `ready`, `paused` (`pausedBy` says by whom), `resting` (with `trouble` and `restUntil`), `capped` until the UTC month ends or the cap grows, or `stopped` while the operator pauses every key. It is an open list.
+`HeldKeyView.state` is `ready`, `paused` (`pausedBy` says by whom), `resting` (with `trouble` and `restUntil`), `capped` until the UTC month ends or the cap grows, `day_full` until the UTC day ends, or `stopped` while the operator pauses every key. It is an open list.
+
+## Groups
+
+The design is in [design.md](../design.md) section 3.7. Every route that writes answers with the `GroupStatus` after it.
+
+| Route | Refusals |
+|---|---|
+| `POST /v1/group` | `409 no_held_key`; `409 leads_group`; `409 in_other_group`; `403 group_blocked` while the operator's pause of a group of this person stands; `422 invalid_request` for a name that `cleanName` refuses or a limit that is no choice of `GROUP` |
+| the other routes of the lead | `404 not_found` when the caller leads no group, or has no such member |
+| `POST /v1/group/join` | `410 invite_expired`; `409 leads_group`; `409 in_other_group` unless `leave` is true, which leaves that group in the same write; `409 group_full` |
+| `POST /v1/group/use` | `404 not_found` when the caller is in no group |
+
+`LedGroup.state` and `JoinedGroup.state` are `ready`, `paused`, or `resting` while the lead's key cannot pay. It is an open list.
 
 ## Sync (`GET /v1/sync`)
 

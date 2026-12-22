@@ -1,4 +1,4 @@
-import type { FundKey, LedgerEntry, LedgerPrincipal, LookupId, PayerSource, Principal, ProviderId, QuotaConfig, QuotaKey, Timestamp, TokenUsage, UsageReport } from '@meng/domain';
+import type { FundKey, GroupId, LedgerEntry, LedgerPrincipal, LookupId, PayerSource, Principal, ProviderId, QuotaConfig, QuotaKey, Timestamp, TokenUsage, UsageReport } from '@meng/domain';
 import { HELD_KEY, LIFETIME } from '@meng/domain';
 
 export interface LedgerTx {
@@ -24,13 +24,20 @@ export const monthOf = (at: Timestamp): string => new Date(at).toISOString().sli
 
 /** What one ledger row adds to one counter. It follows from the row alone, so a row can be taken back whatever the limits are by then. */
 export interface Charge { key: FundKey; amount: number }
-export function chargesOf({ principal, receipt, at, units }: Pick<LedgerEntry, 'principal' | 'receipt' | 'at' | 'units'>): Charge[] {
+export function chargesOf({ principal, receipt, at, units, group }: Pick<LedgerEntry, 'principal' | 'receipt' | 'at' | 'units' | 'group'>): Charge[] {
   const { payer } = receipt;
   if (payer === 'byok') return [];
   if (payer === 'held_key') {
     if (principal.kind !== 'user') return [];
-    const owner = heldFund(principal.quota);
-    return [{ key: { owner, period: dayOf(at) }, amount: 1 }, { key: { owner, period: monthOf(at) }, amount: receipt.costMicroUsd ?? 0 }];
+    return keyCharges(principal.quota, receipt.costMicroUsd, at);
+  }
+  if (payer === 'group_key') {
+    if (principal.kind !== 'user' || group === undefined) return [];
+    const period = dayOf(at);
+    return [
+      ...keyCharges(group.lead, receipt.costMicroUsd, at), { key: { owner: groupFund(group.id), period }, amount: 1 },
+      { key: { owner: memberFund(group.id, principal.quota), period }, amount: 1 },
+    ];
   }
   const charges: Charge[] = [];
   if (payer === 'personal_quota' && principal.kind === 'user') charges.push({ key: { owner: `q_${principal.quota}`, period: dayOf(at) }, amount: units });
@@ -41,12 +48,19 @@ export function chargesOf({ principal, receipt, at, units }: Pick<LedgerEntry, '
   charges.push({ key: { owner: 'project', period: monthOf(at) }, amount: units });
   return charges;
 }
+const keyCharges = (owner: QuotaKey, costMicroUsd: number | null, at: Timestamp): Charge[] => [
+  { key: { owner: heldFund(owner), period: dayOf(at) }, amount: 1 }, { key: { owner: heldFund(owner), period: monthOf(at) }, amount: costMicroUsd ?? 0 },
+];
+export const groupFund = (group: GroupId): `n_${string}` => `n_${group}`;
+export const memberFund = (group: GroupId, member: QuotaKey): `n_${string}` => `n_${group}:${member}`;
 export const heldFund = (owner: QuotaKey): `h_${string}` => `h_${owner}`;
 
 export type LimitOf = (key: FundKey) => number;
 export const poolLimits = (quota: QuotaConfig): LimitOf => ({ owner }) =>
   (owner === 'project' ? quota.projectPerMonth : owner === 'pool' ? quota.anonymousPoolPerDay : owner.startsWith('g_') ? quota.guestLifetime : quota.personalPerDay);
 export const heldLimits = (capMicroUsd: number): LimitOf => ({ period }) => (period.length === MONTH_LENGTH ? capMicroUsd : HELD_KEY.lookupsPerDay);
+export const groupLimits = (capMicroUsd: number, { size, perDay }: { size: number; perDay: number }): LimitOf => (key) =>
+  (key.owner.startsWith('h_') ? heldLimits(capMicroUsd)(key) : key.owner.includes(':') ? perDay : size * perDay);
 const MONTH_LENGTH = 'YYYY-MM'.length;
 
 export function payerOf(principal: Principal, quota: QuotaConfig | null): Extract<PayerSource, 'anonymous_pool' | 'personal_quota'> | null {

@@ -4,11 +4,12 @@ import type { Open, ProviderId, Timestamp } from './model.ts';
 export const HELD_KEY_FEATURE = 'held_key';
 
 /** `caps`: the most Meng may spend with one held key in a UTC month, in micro USD, chosen by its owner. The amounts are Meng's own count, by the price table.
- *  `restMs`: how long a key the vendor refused stays unused. `lookupsPerDay`: rows one key may add to the ledger in a UTC day.
+ *  `restMs`: how long a key the vendor refused stays unused. `lookupsPerDay`: rows one key may add to the ledger in a UTC day,
+ *  more than the largest group makes.
  *  `lookupMicroUsd`: what a word lookup costs, for the estimates the webapp shows. `holdMicroUsd`: what a lookup counts for until its real cost is known, more
  *  than any lookup costs. */
 export const HELD_KEY = {
-  caps: [5_000_000, 10_000_000, 20_000_000], defaultCap: 10_000_000, restMs: 15 * 60_000, lookupsPerDay: 2_000, lookupMicroUsd: 600, holdMicroUsd: 4_000,
+  caps: [5_000_000, 10_000_000, 20_000_000], defaultCap: 10_000_000, restMs: 15 * 60_000, lookupsPerDay: 12_000, lookupMicroUsd: 600, holdMicroUsd: 4_000,
   secretLength: 256, hintLength: 4,
 } as const;
 
@@ -17,8 +18,8 @@ export const HELD_TROUBLES = ['key_rejected', 'no_credit'] as const;
 export type HeldTrouble = (typeof HELD_TROUBLES)[number];
 /** 'ready': lookups use it. 'paused': see `pausedBy`. 'resting': the vendor refused it, and the first lookup after `restUntil` (null: the next one)
  *  tries it again. 'capped': the month's cap is reached.
- *  'stopped': the operator stopped every held key. */
-export type HeldKeyState = 'ready' | 'paused' | 'resting' | 'capped' | 'stopped';
+ *  'day_full': it took `HELD_KEY.lookupsPerDay` lookups this UTC day. 'stopped': the operator stopped every held key. */
+export type HeldKeyState = 'ready' | 'paused' | 'resting' | 'capped' | 'day_full' | 'stopped';
 /** A key held at Meng as its owner sees it: never the key, only its last `HELD_KEY.hintLength` characters. The counts are of this UTC month. */
 export interface HeldKeyView {
   provider: Open<ProviderId>; model: string; hint: string; createdAt: Timestamp; state: Open<HeldKeyState>; pausedBy: Open<'owner' | 'operator'> | null;
@@ -32,7 +33,8 @@ export interface HeldKeyStatus {
 /** `mine`: the sender says the key is theirs and has a spend limit at the vendor. */
 export interface HeldKeyDeposit { provider: ProviderId; model: string; secret: string; capMicroUsd: number; mine: true }
 export interface HeldKeyChange { paused?: boolean; capMicroUsd?: number }
-export interface HeldKeyCounts { total: number; paused: number; resting: number }
+/** `groups`: how many groups share a held key. */
+export interface HeldKeyCounts { total: number; paused: number; resting: number; groups: number }
 
 /** Why a text cannot be a key Meng may hold, from its shape alone, or null. Only an API key passes: an admin key opens the whole organization, and the tokens
  *  of a Claude subscription may not be used outside Anthropic's own apps. */

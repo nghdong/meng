@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CircleAlert, CircleCheck, EyeOff, Info, LockKeyhole, Pause, Play, Send, Server, ShieldCheck, Trash2, Wallet } from 'lucide-react';
+import { CircleAlert, CircleCheck, EyeOff, Info, LockKeyhole, Pause, Play, Send, Server, ShieldCheck, Trash2, Users, Wallet } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { HeldKeyChange, HeldKeyStatus, HeldKeyView, Open, ProviderId, Timestamp } from '@meng/domain';
+import type { GroupStatus, HeldKeyChange, HeldKeyStatus, HeldKeyView, Open, ProviderId, Timestamp } from '@meng/domain';
 import { HELD_KEY, heldSecretProblem } from '@meng/domain';
 import { Badge } from '@meng/ui/components/badge';
 import { Button } from '@meng/ui/components/button';
@@ -13,21 +13,22 @@ import { Mascot } from '@meng/ui/components/mascot';
 import { ToggleGroup, ToggleGroupItem } from '@meng/ui/components/toggle-group';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { dayText, numberText, providerText } from '@meng/ui/i18n';
-import { ErrorNote, Lead, Loading, Said, Sheet, Trouble, timeText, withParts } from '../show.tsx';
+import { ErrorNote, Lead, Loading, Notice, Said, Sheet, Trouble, timeText, withParts } from '../show.tsx';
 import { useT } from '../locale.tsx';
+import { hrefOf } from '../route.ts';
 import { useFail, useWeb } from '../use.ts';
 
 const CONSOLE_URL = 'https://platform.claude.com/settings/workspaces';
 const PROVIDER: ProviderId = 'anthropic';
 
 type Step = 'intro' | 'key' | 'model';
-interface Draft { secret: string; capMicroUsd: number; mine: boolean; model: string | null }
-const EMPTY: Draft = { secret: '', capMicroUsd: HELD_KEY.defaultCap, mine: false, model: null };
+interface Draft { secret: string; capMicroUsd: number; mine: boolean; model: string | null; share: boolean }
+const EMPTY: Draft = { secret: '', capMicroUsd: HELD_KEY.defaultCap, mine: false, model: null, share: false };
 
 const modelText = (t: Translate, model: string): string => t.maybe(`model.${model}`) ?? model;
-const usdNumber = (t: Translate, micro: number, digits: number): string => (micro / 1_000_000).toLocaleString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: digits });
+export const usdNumber = (t: Translate, micro: number, digits: number): string => (micro / 1_000_000).toLocaleString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: digits });
 const CENT = 10_000;
-const usdText = (t: Translate, micro: number): string => t('web.held.cap.usd', { amount: usdNumber(t, micro, 2) });
+export const usdText = (t: Translate, micro: number): string => t('web.held.cap.usd', { amount: usdNumber(t, micro, 2) });
 /** Rounded down to a thousand, as an estimate reads. */
 const lookupsFor = (micro: number): number => Math.floor(micro / HELD_KEY.lookupMicroUsd / 1000) * 1000;
 
@@ -37,6 +38,7 @@ export function HeldKeyScreen() {
   const t = useT();
   const fail = useFail();
   const [status, setStatus] = useState<HeldKeyStatus | null>(null);
+  const [group, setGroup] = useState<GroupStatus | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<MessageKey | null>(null);
@@ -46,7 +48,10 @@ export function HeldKeyScreen() {
 
   const load = useCallback(() => {
     setFailed(null);
-    meng.heldKey.status().then(setStatus, (thrown: unknown) => setFailed(fail(thrown)));
+    Promise.all([meng.heldKey.status(), meng.group.status()]).then(([held, mine]) => {
+      setGroup(mine);
+      setStatus(held);
+    }, (thrown: unknown) => setFailed(fail(thrown)));
   }, [meng, fail]);
   useEffect(load, [load]);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [step]);
@@ -66,12 +71,15 @@ export function HeldKeyScreen() {
   const go = (next: Step) => { setError(null); setDone(null); setStep(next); };
   const leaveForm = () => { setDraft(EMPTY); setReplacing(false); go('intro'); };
 
+  /** A new group can start only from an account that is in none. */
+  const shares = !replacing && group !== null && group.led === null && group.joined === null;
   const models = status?.offers.find((offer) => offer.provider === PROVIDER)?.models ?? [];
   const model = draft.model ?? models[0] ?? null;
   const send = async () => {
     if (model === null) return;
     const sent = await act(() => meng.heldKey.send({ provider: PROVIDER, model, secret: draft.secret, capMicroUsd: draft.capMicroUsd, mine: true }), 'web.held.sent');
     if (!sent) return;
+    if (draft.share && shares) window.location.hash = hrefOf({ screen: 'group' });
     setDraft(EMPTY);
     setReplacing(false);
     setStep('intro');
@@ -87,7 +95,7 @@ export function HeldKeyScreen() {
         <Lead title={t('web.held.own.title')}>{t('web.held.own.lead')}</Lead>
         {note}
         {error !== null && <ErrorNote code={error} />}
-        <HeldKeyCard key={key.createdAt} held={key} canSend={status.accepting === 'open'}
+        <HeldKeyCard key={key.createdAt} held={key} group={group} canSend={status.accepting === 'open'}
           onChange={(change) => act(() => meng.heldKey.change(change), null)}
           onDelete={() => act(() => meng.heldKey.delete(), 'web.held.deleted')}
           onReplace={() => { setReplacing(true); go('key'); }} />
@@ -108,19 +116,8 @@ export function HeldKeyScreen() {
       {note}
       {step === 'intro' && <Intro backupDays={status.backupDays} onStart={() => go('key')} />}
       {step === 'key' && <KeyStep draft={draft} model={model} onDraft={setDraft} onBack={leaveForm} onNext={() => go('model')} />}
-      {step === 'model' && <ModelStep models={models} model={model} error={error} onModel={(picked) => setDraft({ ...draft, model: picked })} onBack={() => go('key')} onSend={send} />}
+      {step === 'model' && <ModelStep models={models} model={model} share={shares ? draft.share : null} error={error} onModel={(picked) => setDraft({ ...draft, model: picked })} onShare={(share) => setDraft({ ...draft, share })} onBack={() => go('key')} onSend={send} />}
     </section>
-  );
-}
-
-function Notice({ tone, icon: Icon, children, data }: { tone: 'good' | 'note'; icon: LucideIcon; children: ReactNode; data: string }) {
-  const good = tone === 'good';
-  return (
-    <div role={good ? 'status' : undefined} data-meng-notice={data}
-      className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm leading-5 ${good ? 'border-jade/30 bg-jade-soft text-jade' : 'border-note-line bg-note text-ink'}`}>
-      <Icon size={16} className="mt-0.5 shrink-0" aria-hidden />
-      <div className="grid min-w-0 gap-2">{children}</div>
-    </div>
   );
 }
 
@@ -251,8 +248,9 @@ function KeyStep({ draft, model, onDraft, onBack, onNext }: { draft: Draft; mode
   );
 }
 
-function ModelStep({ models, model, error, onModel, onBack, onSend }: {
-  models: string[]; model: string; error: string | null; onModel: (model: string) => void; onBack: () => void; onSend: () => Promise<void>;
+/** `share`: whether a group comes next, or null when this account cannot start one. */
+function ModelStep({ models, model, share, error, onModel, onShare, onBack, onSend }: {
+  models: string[]; model: string; share: boolean | null; error: string | null; onModel: (model: string) => void; onShare: (share: boolean) => void; onBack: () => void; onSend: () => Promise<void>;
 }) {
   const t = useT();
   const id = useId();
@@ -281,6 +279,22 @@ function ModelStep({ models, model, error, onModel, onBack, onSend }: {
         </Sheet>
         <p className="text-[13px] leading-[18px] text-ink-muted">{t('web.held.model.why')}</p>
       </fieldset>
+      {share !== null && (
+        <fieldset className="grid gap-1.5" disabled={busy}>
+          <legend className="mb-1.5 text-sm font-medium">{t('web.held.who')}</legend>
+          <Sheet data="held-who">
+            {([[false, 'web.held.who.me', 'web.held.who.meNote'], [true, 'web.held.who.group', 'web.held.who.groupNote']] as const).map(([value, title, body]) => (
+              <label key={title} className="flex cursor-pointer items-start gap-3 border-t border-hair-soft px-3.5 py-3 first:border-t-0">
+                <input type="radio" name={`${id}-who`} checked={share === value} onChange={() => onShare(value)} className="mt-px size-[18px] shrink-0 cursor-pointer accent-red-deep" data-meng-held-share={value} />
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className="text-sm leading-5 font-medium">{t(title)}</span>
+                  <span className="text-[13px] leading-[19px] text-ink-soft">{t(body)}</span>
+                </span>
+              </label>
+            ))}
+          </Sheet>
+        </fieldset>
+      )}
       {error !== null && <ErrorNote code={error} />}
       <div className="flex justify-between gap-3">
         <Button type="button" variant="ghost" size="lg" disabled={busy} onClick={onBack} data-meng-held-back>{t('web.held.back')}</Button>
@@ -295,6 +309,7 @@ const STATES: Record<string, { label: MessageKey; variant: 'live' | 'default' | 
   paused: { label: 'web.held.state.paused', variant: 'default' },
   resting: { label: 'web.held.state.resting', variant: 'note' },
   capped: { label: 'web.held.state.capped', variant: 'note' },
+  day_full: { label: 'web.held.state.day_full', variant: 'note' },
   stopped: { label: 'web.held.state.stopped', variant: 'note' },
 };
 const nextMonth = (now: number): Timestamp => { const date = new Date(now); return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) as Timestamp; };
@@ -308,20 +323,22 @@ function stateNote(t: Translate, held: HeldKeyView): { title: string; body: stri
       return { title: t('web.held.rest.title'), body: `${why} ${next}` };
     }
     case 'capped': return { title: t('web.held.capped.title'), body: t('web.held.capped.body', { date: dayText(t, nextMonth(Date.now())) }) };
+    case 'day_full': return { title: t('web.held.dayFull.title'), body: t('web.held.dayFull.body', { n: numberText(t, HELD_KEY.lookupsPerDay) }) };
     case 'paused': return held.pausedBy === 'owner' ? null : { title: t('web.held.operator.title'), body: t('web.held.operator.body') };
     case 'stopped': return { title: t('web.held.stopped.title'), body: t('web.held.stopped.body') };
     default: return null;
   }
 }
 
-export function HeldKeyCard({ held, canSend, onChange, onDelete, onReplace }: {
-  held: HeldKeyView; canSend: boolean; onChange: (change: HeldKeyChange) => Promise<boolean>; onDelete: () => Promise<boolean>; onReplace: () => void;
+export function HeldKeyCard({ held, group, canSend, onChange, onDelete, onReplace }: {
+  held: HeldKeyView; group: GroupStatus | null; canSend: boolean; onChange: (change: HeldKeyChange) => Promise<boolean>; onDelete: () => Promise<boolean>; onReplace: () => void;
 }) {
   const t = useT();
   const id = useId();
   const [busy, setBusy] = useState<'turn' | 'cap' | 'delete' | null>(null);
   const state = Object.hasOwn(STATES, held.state) ? STATES[held.state]! : null;
   const why = stateNote(t, held);
+  const led = group?.led ?? null;
   const paused = held.state === 'paused';
   const resting = held.state === 'resting';
   const run = async (what: Exclude<typeof busy, null>, work: () => Promise<boolean>) => {
@@ -387,6 +404,7 @@ export function HeldKeyCard({ held, canSend, onChange, onDelete, onReplace }: {
           <ConfirmPopover confirm={t('web.held.delete')} cancel={t('action.cancel')} side="top" align="start" onConfirm={() => run('delete', onDelete)} data-meng-held-delete-ask=""
             trigger={<Button variant="destructive" className="mr-auto" disabled={busy !== null} data-meng-held-delete><Trash2 data-icon="inline-start" />{t('web.held.delete')}</Button>}>
             <p>{t('web.held.deleteAsk')}</p>
+            {led !== null && <p className="wrap-anywhere">{t('web.held.deleteAskGroup', { name: led.name })}</p>}
           </ConfirmPopover>
           {held.state !== 'stopped' && (
             <Button variant="secondary" busy={busy === 'turn'} disabled={busy !== null && busy !== 'turn'} onClick={() => void run('turn', () => onChange({ paused: !paused }))} data-meng-held-turn={paused ? 'on' : 'off'}>
@@ -395,6 +413,18 @@ export function HeldKeyCard({ held, canSend, onChange, onDelete, onReplace }: {
           )}
         </CardFooter>
       </Sheet>
+      {group !== null && group.joined === null && (
+        <Sheet data="held-group">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 p-3.5">
+            <Users size={16} className="shrink-0 text-ink-soft" aria-hidden />
+            <div className="grid min-w-48 flex-1 gap-0.5">
+              <h2 className="text-sm leading-5 font-medium">{t('web.held.group.title')}</h2>
+              <p className="text-[13px] leading-[19px] text-ink-soft text-pretty wrap-anywhere">{led === null ? t('web.held.group.none') : t('web.held.group.shared', { name: led.name })}</p>
+            </div>
+            <Button variant={led === null ? 'default' : 'secondary'} nativeButton={false} render={<a href={hrefOf({ screen: 'group' })} />} data-meng-held-group>{t(led === null ? 'web.held.group.make' : 'web.held.group.open')}</Button>
+          </div>
+        </Sheet>
+      )}
     </>
   );
 }

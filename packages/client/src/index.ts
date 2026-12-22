@@ -1,6 +1,6 @@
 import type {
-  AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportsQuery, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView, HeldKeyChange, HeldKeyDeposit, HeldKeyStatus,
-  IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig,
+  AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportsQuery, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView, GroupChange, GroupDraft, GroupInvite, GroupJoin, GroupStatus, HeldKeyChange, HeldKeyDeposit, HeldKeyStatus,
+  IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MemberId, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig,
   ReportDraft, ReportId, ReportReceipt, TextQuoteAnchor, Timestamp, WordKey, WordStatus,
 } from '@meng/domain';
 import type { KeyCheck } from '@meng/providers';
@@ -31,6 +31,24 @@ export interface MengLibrary extends LibraryReads {
     send(deposit: HeldKeyDeposit): Promise<HeldKeyStatus>;
     change(change: HeldKeyChange): Promise<HeldKeyStatus>;
     delete(): Promise<HeldKeyStatus>;
+  };
+  /** Webapp only: the group this account leads or is in. Every method but `invite` returns how things stand after it. */
+  group: {
+    status(): Promise<GroupStatus>;
+    create(draft: GroupDraft): Promise<GroupStatus>;
+    change(change: GroupChange): Promise<GroupStatus>;
+    /** A new invite code. The old one stops at once. */
+    renew(): Promise<GroupStatus>;
+    remove(member: MemberId): Promise<GroupStatus>;
+    delete(): Promise<GroupStatus>;
+    join(join: GroupJoin): Promise<GroupStatus>;
+    /** Also puts away the note that the lead took this person out. */
+    leave(): Promise<GroupStatus>;
+    use(uses: boolean): Promise<GroupStatus>;
+    /** What an invite code opens. It needs no sign-in. */
+    invite(code: string): Promise<GroupInvite>;
+    /** Tells the operator about a group. It goes where the reports of the extension go. */
+    report(draft: ReportDraft): Promise<ReportReceipt>;
   };
   /** Webapp only, and only for an account that the server lists in `MENG_ADMIN_EMAILS`: anyone else gets 'not_found'. */
   admin: {
