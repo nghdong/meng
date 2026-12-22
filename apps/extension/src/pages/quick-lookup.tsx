@@ -410,9 +410,8 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
   t: Translate; run: Run; slot: Slot; pinned: PopupTab | null; onAct(action: PopupAction): void; onSelect(tab: PopupTab): void;
 }) {
   /** "Bỏ" asks in place, beside the bin, until answered: no timer. */
-  const [confirming, setConfirming] = useState(false);
   const { model, signing } = run;
-  const view = quickView(model, { selected: run.selected, openPin: pinned, confirming }, run.bare, t);
+  const view = quickView(model, { selected: run.selected, openPin: pinned, confirming: false }, run.bare, t);
   const offered = signing === null || typeof signing === 'string' || view.notice === null ? view.notice : signInNotice(signing, view.notice);
   const openText = view.open === null || view.open === 'dictionary' ? '' : model.sections.find((section) => section.key === view.open)?.text.trim() ?? '';
   const openBusy = view.tabs.find((one) => one.tab === view.open)?.busy === true;
@@ -440,7 +439,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
         {view.icons && (
           <div className="-mr-1.5 flex flex-none items-center">
             <IconButton type="button" size="icon-sm" label={t('popup.again')} onClick={() => onAct('again')} data-meng-action="again"><RotateCw /></IconButton>
-            <ConfirmPopover key={run.capture.id} side="bottom" align="end" confirm={t('popup.discardYes')} cancel={t('erase.cancel')} onOpenChange={setConfirming}
+            <ConfirmPopover key={run.capture.id} side="bottom" align="end" confirm={t('popup.discardYes')} cancel={t('erase.cancel')}
               onConfirm={() => onAct('discard')} data-meng-confirm=""
               trigger={<IconButton type="button" size="icon-sm" variant="destructive-quiet" label={t('popup.discard')} data-meng-action="discard"><Trash /></IconButton>}>
               <p className="text-pretty text-ink-soft"><span className="font-semibold text-ink">{t('erase.title', { word: model.text.length > 40 ? `${model.text.slice(0, 40)}…` : model.text })}</span> {t('erase.body')}</p>

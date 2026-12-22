@@ -30,7 +30,8 @@ function ConfirmPopover({
   children: ReactNode
   confirm: string
   cancel: string
-  /** A promise keeps the question open, its confirm `busy` and Huỷ off, until the work is done. */
+  /** A promise keeps the question open, its confirm `busy` and Huỷ off, until the work is done. Meanwhile the question is modal: the rest of the
+   *  page takes no click, so nothing can fold the row that holds it or start a second question. */
   onConfirm: () => void | Promise<unknown>
   /** Told when the question opens and closes: an asker may count what would go when it opens. */
   onOpenChange?: (open: boolean) => void
@@ -60,7 +61,7 @@ function ConfirmPopover({
     })
   }
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={turn}>
+    <PopoverPrimitive.Root open={open} onOpenChange={turn} modal={busy}>
       <PopoverPrimitive.Trigger render={trigger} />
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Positioner side={side} align={align} sideOffset={6} collisionPadding={8} className="isolate z-50">

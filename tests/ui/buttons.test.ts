@@ -89,4 +89,5 @@ test('the kit: a pointer on every button, a delete is never solid red, one toolt
   assert.match(tooltip, /pointer-events-none/);
   assert.match(kit('icon-button.tsx'), /aria-label=\{label\}/);
   assert.match(kit('confirm-popover.tsx'), /initialFocus=\{keep\}/);
+  assert.match(kit('confirm-popover.tsx'), /modal=\{busy\}/);
 });

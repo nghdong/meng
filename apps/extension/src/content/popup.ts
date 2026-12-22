@@ -833,7 +833,8 @@ export function createPopup(handlers: PopupHandlers) {
     return true;
   };
   /** The quiet bin, and while it is open its question beside it: what goes, Huỷ with the focus, and the soft red "Bỏ lượt tra". The bin stays where it
-   *  is; it, Huỷ, Esc or a click elsewhere in the card closes the question (tier 2 of Meng's deletes). */
+   *  is; it, Huỷ, Esc or a click elsewhere in the card closes the question (tier 2 of Meng's deletes). Tab stays between Huỷ and the confirm, since the
+   *  question covers the tabs under it. */
   const discardButton = (): HTMLElement => {
     const bin = iconButton('discard', t('popup.discard'), () => {
       ui = { ...ui, confirming: !ui.confirming };
@@ -868,6 +869,11 @@ export function createPopup(handlers: PopupHandlers) {
     }));
     row.append(cancel, yes);
     ask.append(say, row);
+    ask.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      event.preventDefault();
+      (event.target === cancel ? yes : cancel).focus();
+    });
     const wrap = make('span', 'askw');
     wrap.append(bin, ask);
     return wrap;

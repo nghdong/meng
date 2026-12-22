@@ -222,6 +222,8 @@ function Panel() {
     if (tabId !== null) void askSurface({ type: 'focus', tabId, lookupId }).then((next) => { if (next !== null) setState(next); });
   };
   const toggle = (row: Row, onPage: boolean): void => {
+    // A running erase keeps its row open, so its question and progress stay in sight until it ends.
+    if (erasing?.progress != null) return;
     if (open === row.key) {
       setOpen(null);
       return;
@@ -278,21 +280,23 @@ function Panel() {
     if (page === undefined) return;
     const mark = row.marks[0]!;
     const asked: Erasing = { key: row.key, page, mark, count: null, progress: null };
-    setErasing(asked);
+    setErasing((now) => (now?.progress != null ? now : asked));
     void wordLookups({ type: 'word_lookups', page, mode: mark.mode, text: mark.text, erase: false })
       .then(({ count }) => setErasing((now) => (now?.key === asked.key && now.progress === null ? { ...now, count } : now)))
-      .catch((thrown: unknown) => { setErasing(null); fail(thrown); });
+      .catch((thrown: unknown) => { setErasing((now) => (now?.key === asked.key && now.progress === null ? null : now)); fail(thrown); });
   };
-  // The erase runs in the background: the question follows it, and the panel closing halfway does not stop it.
+  // The erase runs in the background: the question follows it, and the panel closing halfway does not stop it. When it ends it clears only its own
+  // row and its own question, whatever the reader opened meanwhile.
   const erase = (asked: Erasing): Promise<unknown> => {
+    const mine = (now: Erasing | null): Erasing | null => (now?.key === asked.key ? null : now);
     setErasing({ ...asked, progress: { done: 0, total: asked.count ?? 0 } });
     return wordLookups({ type: 'word_lookups', page: asked.page, mode: asked.mark.mode, text: asked.mark.text, erase: true })
       .then(() => {
-        if (open === asked.key) setOpen(null);
-        setErasing(null);
+        setOpen((now) => (now === asked.key ? null : now));
+        setErasing(mine);
         return load(tabId);
       })
-      .catch((thrown: unknown) => { setErasing(null); fail(thrown); });
+      .catch((thrown: unknown) => { setErasing(mine); fail(thrown); });
   };
   useEffect(() => {
     if (erasing?.progress == null) return;
@@ -902,8 +906,12 @@ function EraseQuestion({ t, row, erasing, onErase, onEraseRun }: {
   t: Translate; row: Row; erasing: Erasing | null; onErase: (asking: boolean) => void; onEraseRun: () => Promise<unknown>;
 }) {
   const word = row.marks[0]?.text ?? '';
-  const count = erasing?.count ?? null;
-  const progress = erasing?.progress ?? null;
+  // The question keeps its last words while it fades out, after Huỷ or the end of the erase has cleared `erasing`.
+  const [last, setLast] = useState(erasing);
+  if (erasing !== null && erasing !== last) setLast(erasing);
+  const shown = erasing ?? last;
+  const count = shown?.count ?? null;
+  const progress = shown?.progress ?? null;
   return (
     <ConfirmPopover side="bottom" align="end" ready={count !== null} onOpenChange={onErase} onConfirm={onEraseRun}
       confirm={count !== null && count > 1 ? t('panel.eraseMany', { count }) : t('erase.action')} cancel={t('erase.cancel')}
