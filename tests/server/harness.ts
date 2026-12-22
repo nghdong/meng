@@ -205,7 +205,7 @@ function wrapTx(tx: Tx, recorded: Recorded, pending: Pending): Tx {
     deleteUser(user) { tx.accounts.deleteUser(user); pending.deleted.push(user); },
   };
   return {
-    ledger, accounts, reports: tx.reports, activity: tx.activity, held: tx.held,
+    ledger, accounts, reports: tx.reports, activity: tx.activity, held: tx.held, groups: tx.groups,
     vault(owner) {
       recorded.owners.add(owner);
       const vault = tx.vault(owner);
@@ -218,13 +218,21 @@ function wrapTx(tx: Tx, recorded: Recorded, pending: Pending): Tx {
   };
 }
 
-function countersByDesignTable({ receipt: { payer, costMicroUsd }, principal, day, units }: LedgerEntry): Array<{ key: FundKey; amount: number }> {
+function countersByDesignTable({ receipt: { payer, costMicroUsd }, principal, day, units, group }: LedgerEntry): Array<{ key: FundKey; amount: number }> {
   const month = day.slice(0, 7);
   if (payer === 'byok') return [];
   if (payer === 'held_key') {
     assert.ok(principal.kind === 'user', 'only a signed-in user has a held key');
     assert.equal(units, 0, 'a held key spends nothing of Meng');
     return [{ key: { owner: `h_${principal.quota}`, period: day }, amount: 1 }, { key: { owner: `h_${principal.quota}`, period: month }, amount: costMicroUsd ?? 0 }];
+  }
+  if (payer === 'group_key') {
+    assert.ok(principal.kind === 'user' && group !== undefined, 'only a signed-in user is in a group, and the row names it');
+    assert.equal(units, 0, 'a group key spends nothing of Meng');
+    return [
+      { key: { owner: `h_${group.lead}`, period: day }, amount: 1 }, { key: { owner: `h_${group.lead}`, period: month }, amount: costMicroUsd ?? 0 },
+      { key: { owner: `n_${group.id}`, period: day }, amount: 1 }, { key: { owner: `n_${group.id}:${principal.quota}`, period: day }, amount: 1 },
+    ];
   }
   const keys: FundKey[] = [];
   if (payer === 'personal_quota' && principal.kind === 'user') keys.push({ owner: `q_${principal.quota}`, period: day });

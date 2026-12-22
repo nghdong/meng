@@ -9,16 +9,17 @@ import { heldFund, monthOf } from '@meng/core/billing';
 import type { LedgerTx } from '@meng/core/billing';
 import type { ActivityReads, ActivityRow, ActivityTx, LedgerPeople } from '@meng/core/activity';
 import type { AdminReads, AdminWindow, LedgerTotals } from '@meng/core/admin';
+import type { GroupReads, GroupsTx, KeyGroup, Membership } from '@meng/core/group';
 import type { HeldKey, HeldReads, HeldTx } from '@meng/core/held';
 import type { ReportReads, ReportSummary, ReportsTx, StoredReport } from '@meng/core/reports';
 import { SENDER_DETAIL } from '@meng/core/reports';
 import type {
-  ChangeBody, ChangeId, ClientId, ContractId, Digest, DictionaryEntry, Entity, EntityFamily, ErasedLookup, GrantId, GuestId, IgnoreRule, ImportEntity,
-  LedgerEntry, LedgerPrincipal, LemmaKey, LibraryReads, LoggedChange, Lookup, LookupFacts, LookupId, LookupKeys, LookupQuery, MengError, PageKey, PayerSource, PlaceKey, QuotaKey,
+  ChangeBody, ChangeId, ClientId, ContractId, Digest, DictionaryEntry, Entity, EntityFamily, ErasedLookup, GrantId, GroupId, GuestId, IgnoreRule, ImportEntity,
+  LedgerEntry, LedgerPrincipal, LemmaKey, LibraryReads, LoggedChange, Lookup, LookupFacts, LookupId, LookupKeys, LookupQuery, MemberId, MengError, PageKey, PayerSource, PlaceKey, QuotaKey,
   RecallCandidate, ReportId, ReportImageType, ReportKind, Rev, SpotKey, Timestamp, TokenUsage, UserId, VaultHead, Word, WordKey, WordStats, WordSummary,
 } from '@meng/domain';
 import {
-  ADMIN_EXCERPT, KEYS_VERSION, LIFETIME, LIMITS, captureOf, deriveKeys, entityBytes, entityStamp, foldSearch, ignoreRulePage, includesFolded, keepsStatus, lookupCursor, moveDigest,
+  ADMIN_EXCERPT, GROUP, KEYS_VERSION, LIFETIME, LIMITS, captureOf, deriveKeys, entityBytes, entityStamp, foldSearch, ignoreRulePage, includesFolded, keepsStatus, lookupCursor, moveDigest,
   pageLimit, refOf, revOf, takePage, toImportEntity, wordOrDefault, wordPage,
 } from '@meng/domain';
 import { INCLUDES, LIBRARY_SQL } from './library-sql.ts';
@@ -184,6 +185,17 @@ CREATE INDEX ix_lookups_kept ON lookups (user_id, kept_at, id) WHERE erased_at I
   user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE, id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, model TEXT NOT NULL,
   sealed BLOB NOT NULL, hint TEXT NOT NULL, cap_micro_usd INTEGER NOT NULL, paused_by TEXT, trouble TEXT, rest_until INTEGER, created_at INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;`,
+`CREATE TABLE key_groups (
+  id TEXT PRIMARY KEY, lead_id TEXT NOT NULL UNIQUE REFERENCES users (id) ON DELETE CASCADE, name TEXT NOT NULL, lead_name TEXT NOT NULL,
+  size INTEGER NOT NULL, per_day INTEGER NOT NULL, paused_by TEXT, code TEXT NOT NULL UNIQUE, code_until INTEGER NOT NULL, created_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+CREATE TABLE group_members (
+  user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE, id TEXT NOT NULL UNIQUE, group_id TEXT NOT NULL REFERENCES key_groups (id) ON DELETE CASCADE,
+  name TEXT NOT NULL, uses INTEGER NOT NULL, joined_at INTEGER NOT NULL, removed_at INTEGER
+) STRICT, WITHOUT ROWID;
+CREATE INDEX ix_group_members ON group_members (group_id, joined_at, id);
+ALTER TABLE ledger ADD COLUMN group_id TEXT;
+ALTER TABLE ledger ADD COLUMN group_lead TEXT;`,
 ];
 
 /** On macOS, Bun uses the system SQLite, which keeps the `-wal` and `-shm` files after the last close unless this is off. */
@@ -313,13 +325,13 @@ function storeOn(db: Database): Store {
 }
 
 function txOn(sql: Sql): Tx {
-  return { vault: (owner) => vaultOn(sql, owner), ledger: ledgerOn(sql), accounts: accountsOn(sql), reports: reportsOn(sql), activity: activityOn(sql), held: heldOn(sql) };
+  return { vault: (owner) => vaultOn(sql, owner), ledger: ledgerOn(sql), accounts: accountsOn(sql), reports: reportsOn(sql), activity: activityOn(sql), held: heldOn(sql), groups: groupsOn(sql) };
 }
 
 interface LedgerRow {
   lookup_id: string; day: string; at: number; principal_kind: string; principal_id: string; payer: string; provider: string; model: string;
   contract: string; outcome: string; units: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number;
-  cost_micro_usd: number | null;
+  cost_micro_usd: number | null; group_id: string | null; group_lead: string | null;
 }
 const ledgerOf = (row: LedgerRow): LedgerEntry => ({
   lookupId: row.lookup_id as LookupId, at: row.at as Timestamp, day: row.day,
@@ -329,6 +341,7 @@ const ledgerOf = (row: LedgerRow): LedgerEntry => ({
     usage: { input: row.input_tokens, output: row.output_tokens, cacheRead: row.cache_read_tokens, cacheWrite: row.cache_write_tokens },
   },
   contract: row.contract as ContractId, outcome: row.outcome as LedgerEntry['outcome'], units: row.units,
+  ...(row.group_id === null || row.group_lead === null ? {} : { group: { id: row.group_id as GroupId, lead: row.group_lead as QuotaKey } }),
 });
 const principalColumns = (principal: LedgerPrincipal): [string, string] =>
   (principal.kind === 'guest' ? ['guest', principal.guest] : ['user', principal.quota]);
@@ -345,9 +358,10 @@ function ledgerOn(sql: Sql): LedgerTx {
     insert(entry) {
       const { receipt } = entry;
       sql.run(`INSERT INTO ledger (lookup_id, day, at, principal_kind, principal_id, payer, provider, model, contract, outcome, units,
-        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_micro_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_micro_usd, group_id, group_lead)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       entry.lookupId, entry.day, entry.at, ...principalColumns(entry.principal), receipt.payer, receipt.provider, receipt.model, entry.contract,
-      entry.outcome, entry.units, ...usageColumns(receipt.usage), receipt.costMicroUsd);
+      entry.outcome, entry.units, ...usageColumns(receipt.usage), receipt.costMicroUsd, entry.group?.id ?? null, entry.group?.lead ?? null);
     },
     close(lookupId, { outcome, receipt, units }) {
       sql.run(`UPDATE ledger SET outcome = ?, units = ?, payer = ?, provider = ?, model = ?,
@@ -521,9 +535,10 @@ function heldReadsOn(sql: Sql, snapshot: <T>(read: () => T) => T): HeldReads {
       return { microUsd: usedOf(sql, heldFund(owner), month), lookups: days?.lookups ?? 0 };
     }),
     heldKeyCounts(now) {
-      const row = sql.get<{ total: number; paused: number | null; resting: number | null }>(
-        'SELECT COUNT(*) AS total, SUM(paused_by IS NOT NULL) AS paused, SUM(paused_by IS NULL AND rest_until > ?) AS resting FROM held_keys', now);
-      return { total: row?.total ?? 0, paused: row?.paused ?? 0, resting: row?.resting ?? 0 };
+      const row = sql.get<{ total: number; paused: number | null; resting: number | null; groups: number }>(
+        `SELECT COUNT(*) AS total, SUM(paused_by IS NOT NULL) AS paused, SUM(paused_by IS NULL AND rest_until > ?) AS resting,
+           (SELECT COUNT(*) FROM key_groups) AS groups FROM held_keys`, now);
+      return { total: row?.total ?? 0, paused: row?.paused ?? 0, resting: row?.resting ?? 0, groups: row?.groups ?? 0 };
     },
     heldKeyOwners: (after, limit) => sql.all<{ user_id: string; email: string | null; hint: string; paused_by: string | null; created_at: number }>(
       `SELECT user_id, email, hint, paused_by, held_keys.created_at FROM held_keys JOIN users ON users.id = held_keys.user_id
@@ -533,11 +548,70 @@ function heldReadsOn(sql: Sql, snapshot: <T>(read: () => T) => T): HeldReads {
   };
 }
 
+interface GroupRow {
+  id: string; lead_id: string; name: string; lead_name: string; size: number; per_day: number; paused_by: string | null; code: string; code_until: number; created_at: number;
+}
+interface MemberRow { user_id: string; id: string; group_id: string; name: string; uses: number; joined_at: number; removed_at: number | null }
+const groupOf = (row: GroupRow): KeyGroup => ({
+  id: row.id as GroupId, lead: row.lead_id as UserId, name: row.name, leadName: row.lead_name, size: row.size, perDay: row.per_day,
+  pausedBy: row.paused_by as KeyGroup['pausedBy'], code: row.code, codeUntil: row.code_until as Timestamp, createdAt: row.created_at as Timestamp,
+});
+const memberOf = (row: MemberRow): Membership => ({
+  id: row.id as MemberId, user: row.user_id as UserId, group: row.group_id as GroupId, name: row.name, uses: row.uses === 1,
+  joinedAt: row.joined_at as Timestamp, removedAt: row.removed_at as Timestamp | null,
+});
+function groupLookupsOn(sql: Sql): Pick<GroupsTx, 'group' | 'ledGroup' | 'invitedGroup' | 'membership' | 'memberCount'> {
+  const one = (column: 'id' | 'lead_id' | 'code', value: string): KeyGroup | null => {
+    const row = sql.get<GroupRow>(`SELECT * FROM key_groups WHERE ${column} = ?`, value);
+    return row === undefined ? null : groupOf(row);
+  };
+  return {
+    group: (id) => one('id', id), ledGroup: (lead) => one('lead_id', lead), invitedGroup: (code) => one('code', code),
+    membership(user) {
+      const row = sql.get<MemberRow>('SELECT * FROM group_members WHERE user_id = ?', user);
+      return row === undefined ? null : memberOf(row);
+    },
+    memberCount: (group) => (sql.get<{ n: number }>('SELECT COUNT(*) AS n FROM group_members WHERE group_id = ? AND removed_at IS NULL', group) as { n: number }).n,
+  };
+}
+function groupsOn(sql: Sql): GroupsTx {
+  return {
+    ...groupLookupsOn(sql),
+    add: (group) => sql.run(`INSERT INTO key_groups (id, lead_id, name, lead_name, size, per_day, paused_by, code, code_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      group.id, group.lead, group.name, group.leadName, group.size, group.perDay, group.pausedBy, group.code, group.codeUntil, group.createdAt),
+    change: (id, to) => sql.run('UPDATE key_groups SET size = ?, per_day = ?, paused_by = ?, code = ?, code_until = ? WHERE id = ?',
+      to.size, to.perDay, to.pausedBy, to.code, to.codeUntil, id),
+    delete: (id) => sql.run('DELETE FROM key_groups WHERE id = ?', id),
+    putMember: (member) => sql.run('INSERT OR REPLACE INTO group_members (user_id, id, group_id, name, uses, joined_at, removed_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      member.user, member.id, member.group, member.name, member.uses ? 1 : 0, member.joinedAt, member.removedAt),
+    dropMember: (user) => sql.run('DELETE FROM group_members WHERE user_id = ?', user),
+    memberById(group, id) {
+      const row = sql.get<MemberRow>('SELECT * FROM group_members WHERE id = ? AND group_id = ?', id, group);
+      return row === undefined ? null : memberOf(row);
+    },
+  };
+}
+const LARGEST_GROUP = Math.max(...GROUP.sizes);
+function groupReadsOn(sql: Sql): GroupReads {
+  return {
+    ...groupLookupsOn(sql),
+    groupMembers: (group) => sql.all<MemberRow & { email: string | null; quota_key: string }>(
+      `SELECT group_members.*, email, quota_key FROM group_members JOIN users ON users.id = group_members.user_id
+       WHERE group_id = ? AND removed_at IS NULL ORDER BY joined_at, group_members.id LIMIT ?`, group, LARGEST_GROUP)
+      .map((row) => ({ ...memberOf(row), email: row.email, quota: row.quota_key as QuotaKey })),
+    used: (key) => usedOf(sql, key.owner, key.period),
+    groups: (after, limit) => sql.all<GroupRow & { email: string | null; members: number }>(
+      `SELECT key_groups.*, email, (SELECT COUNT(*) FROM group_members WHERE group_id = key_groups.id AND removed_at IS NULL) AS members
+       FROM key_groups JOIN users ON users.id = lead_id WHERE key_groups.id > ? ORDER BY key_groups.id LIMIT ?`, after ?? '', pageLimit(limit, BATCH_PAGE))
+      .map((row) => ({ ...groupOf(row), email: row.email, members: row.members })),
+  };
+}
+
 /** The ledger rows of a window: the day range keeps the read on `ix_ledger_day`, the times cut it exactly. */
 const IN_WINDOW = 'day BETWEEN ? AND ? AND at >= ? AND at < ?';
 const windowParams = (window: AdminWindow): SQLQueryBindings[] => [window.firstDay, window.lastDay, window.from, window.to];
-/** The lookups that cost Meng nothing: a key on the device, or the person's key held at Meng. */
-const ON_OWN_KEY = "payer IN ('byok', 'held_key')";
+/** The lookups that cost Meng nothing: a key on the device, the person's key held at Meng, or the key of their group's lead. */
+const ON_OWN_KEY = "payer IN ('byok', 'held_key', 'group_key')";
 const LEDGER_SUMS = `SUM(principal_kind = 'user') AS lookup_users, SUM(principal_kind = 'guest') AS lookup_guests,
   COUNT(DISTINCT CASE WHEN principal_kind = 'user' THEN principal_id END) AS people_users,
   COUNT(DISTINCT CASE WHEN principal_kind = 'guest' THEN principal_id END) AS people_guests,
@@ -720,6 +794,7 @@ function readsOn(sql: Sql, snapshot: <T>(read: () => T) => T): Reads {
     ...activityReadsOn(sql),
     ...adminReadsOn(sql, snapshot),
     ...heldReadsOn(sql, snapshot),
+    ...groupReadsOn(sql),
     account: (user) => accountOf(sql, user),
     grant(id) {
       const row = sql.get<GrantRow>(`SELECT ${GRANT_COLUMNS} FROM grants WHERE id = ?`, id);

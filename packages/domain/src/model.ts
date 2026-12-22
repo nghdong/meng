@@ -8,6 +8,7 @@ export type UserId = Brand<string, 'UserId'>;
 export type GuestId = Brand<string, 'GuestId'>;
 export type GrantId = Brand<string, 'GrantId'>;
 export type QuotaKey = Brand<string, 'QuotaKey'>;
+export type GroupId = Brand<string, 'GroupId'>;
 export type ClientId = 'extension' | 'web' | 'mcp';
 /** What an AI connected over MCP may do: read the vault, nothing more. */
 export const AGENT_SCOPES = ['vault.read'] as const;
@@ -123,8 +124,9 @@ export type Answer =
   | { kind: 'passage'; contract: ContractId; translation: string; sections: AnswerSection[] }
   | { kind: 'unparsed'; contract: ContractId; raw: string };
 
-/** 'byok': a key on the person's device, which the server never sees. 'held_key': the person's own key, held at Meng (`HeldKeyView`). */
-export const PAYER_SOURCES = ['anonymous_pool', 'personal_quota', 'byok', 'held_key'] as const;
+/** 'byok': a key on the person's device, which the server never sees. 'held_key': the person's own key, held at Meng (`HeldKeyView`).
+ *  'group_key': the key that the lead of the person's group holds at Meng (`JoinedGroup`). */
+export const PAYER_SOURCES = ['anonymous_pool', 'personal_quota', 'byok', 'held_key', 'group_key'] as const;
 export type PayerSource = (typeof PAYER_SOURCES)[number];
 export interface TokenUsage { input: number; output: number; cacheRead: number; cacheWrite: number }
 export interface Receipt { payer: Open<PayerSource>; provider: Open<ProviderId>; model: string; usage: TokenUsage; costMicroUsd: number | null }
@@ -276,6 +278,8 @@ export const ERRORS = {
   vault_full: { http: 507, actions: [] },                   shutting_down: { http: 503, actions: ['retry'] },
   offline: { http: 0, actions: ['retry'] },                 interrupted: { http: 0, actions: ['retry'] },           key_rejected: { http: 0, actions: ['fix_key'] },
   held_keys_full: { http: 409, actions: [] },               held_keys_closed: { http: 403, actions: [] },           held_key_rejected: { http: 422, actions: [] },
+  no_held_key: { http: 409, actions: [] },                  invite_expired: { http: 410, actions: [] },              group_full: { http: 409, actions: [] },
+  leads_group: { http: 409, actions: [] },                  in_other_group: { http: 409, actions: [] },
   server_too_old: { http: 0, actions: ['update_server'] },
   // The server refused a guest token because too many came from the client's address this hour (`guest_grant`). The device says so instead of "too fast".
   guest_grant_limited: { http: 0, actions: ['wait'] },
@@ -297,13 +301,16 @@ export type Principal = { kind: 'guest'; guest: GuestId } | { kind: 'user'; user
 export interface Session { principal: Principal; client: ClientId; actor: Actor; grant: GrantId | null }
 export type LedgerPrincipal = { kind: 'guest'; guest: GuestId } | { kind: 'user'; quota: QuotaKey };
 export const LIFETIME = 'lifetime';
-/** `h_` plus the quota key of the owner of a held key: its month counts micro USD, its days count lookups. Every other counter counts units. */
-export interface FundKey { owner: `q_${string}` | `g_${string}` | `h_${string}` | 'pool' | 'project'; period: string }
+/** `h_` plus the quota key of the owner of a held key: its month counts micro USD, its days count lookups. `n_` plus a group counts the
+ *  lookups of the group, and with `:` and a member's quota key those of that member. Every other counter counts units. */
+export interface FundKey { owner: `q_${string}` | `g_${string}` | `h_${string}` | `n_${string}` | 'pool' | 'project'; period: string }
 /** A 'byok' row is inserted closed, with `units` 0, at most `BYOK_ROWS_PER_DAY` per identity per day.
- *  A 'held_key' row has `units` 0 too, since it spends nothing of Meng's, and `receipt.costMicroUsd` is `HELD_KEY.holdMicroUsd` until the real cost is known. */
+ *  A 'held_key' or 'group_key' row has `units` 0 too, since it spends nothing of Meng's, and `receipt.costMicroUsd` is `HELD_KEY.holdMicroUsd` until the real cost is known. */
 export interface LedgerEntry {
   lookupId: LookupId; at: Timestamp; day: string; principal: LedgerPrincipal; receipt: Receipt;
   contract: ContractId; outcome: 'reserved' | 'completed' | 'aborted'; units: number;
+  /** On a 'group_key' row only: the group, and the quota key of its lead, whose held key pays. */
+  group?: { id: GroupId; lead: QuotaKey };
 }
 export interface QuotaConfig {
   guestLifetime: number; anonymousPoolPerDay: number; personalPerDay: number;

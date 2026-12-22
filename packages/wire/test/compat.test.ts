@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type {
-  Capture, Change, ChangeId, ContractId, GrantId, ImportEntity, LemmaKey, LookupDraft, LookupEvent, LookupId, Me, MengError, ReportId, Rev, SyncCursor, Timestamp, UsageReport, WordKey, WordQuery,
+  Capture, Change, ChangeId, ContractId, GrantId, ImportEntity, LemmaKey, LookupDraft, LookupEvent, LookupId, Me, MemberId, MengError, ReportId, Rev, SyncCursor, Timestamp, UsageReport, WordKey, WordQuery,
 } from '@meng/domain';
 import { LIMITS } from '@meng/domain';
 import type { RouteName, Routes } from '../src/index.ts';
@@ -95,6 +95,16 @@ const requests = {
   'POST /v1/held-key': { provider: 'anthropic', model: 'claude-haiku-5-5', secret: 'sk-ant-api03-khong-phai-key-that', capMicroUsd: 10_000_000, mine: true },
   'POST /v1/held-key/change': { paused: true, capMicroUsd: 5_000_000 },
   'DELETE /v1/held-key': null,
+  'GET /v1/group': null,
+  'POST /v1/group': { name: 'Lớp 11A2', lead: 'Chị Hà', size: 30, perDay: 100 },
+  'DELETE /v1/group': null,
+  'POST /v1/group/change': { paused: true, size: 10, perDay: 50 },
+  'POST /v1/group/invite': null,
+  'POST /v1/group/remove': { member: 'm1' as MemberId },
+  'POST /v1/group/join': { code: '7KQ2M-9R4TX', name: 'Minh Anh', leave: false },
+  'POST /v1/group/leave': null,
+  'POST /v1/group/use': { uses: false },
+  'GET /v1/invites/{code}': { code: '7KQ2M-9R4TX' },
   'GET /v1/admin/overview': { range: 'week' },
   'GET /v1/admin/users': { range: 'month', cursor: '500', limit: 50 },
   'GET /v1/admin/reports': { cursor: '1766066400000:M-7K2Q9X', limit: 50 },

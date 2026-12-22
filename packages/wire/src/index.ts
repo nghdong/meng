@@ -1,11 +1,11 @@
 import type {
   AdminAllTime, AdminBucket, AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportImage, AdminReportsQuery, AdminSplit, AdminUser, AdminUsersQuery, Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
-  Digest, DraftResult, DraftVerdict, Entity, ErasedLookup, ErrorCode, ExportHeader, ExportPage, FundView, GrantId, GrantView, HeldKeyChange, HeldKeyCounts, HeldKeyDeposit, HeldKeyStatus, HeldKeyView, IgnoreRule, ImportEntity,
-  ImportResult, Json, LemmaKey, Lookup, LookupDraft, LookupEvent, LookupId, LookupOutcome, LookupQuery, Me, MengError, Page, PageRef, ProviderId, PushDraftsResult,
+  Digest, DraftResult, DraftVerdict, Entity, ErasedLookup, ErrorCode, ExportHeader, ExportPage, FundView, GrantId, GrantView, GroupChange, GroupDraft, GroupId, GroupInvite, GroupJoin, GroupMember, GroupStatus, HeldKeyChange, HeldKeyCounts, HeldKeyDeposit, HeldKeyStatus, HeldKeyView, IgnoreRule, ImportEntity,
+  ImportResult, Json, LemmaKey, Lookup, LookupDraft, LookupEvent, LookupId, LookupOutcome, LookupQuery, Me, MemberId, MengError, Page, PageRef, ProviderId, PushDraftsResult,
   QuotaConfig, Receipt, RemoteConfig, ReportDetail, ReportDraft, ReportId, ReportImage, ReportReceipt, Rev, SyncCursor, SyncPage, TextQuoteAnchor, Timestamp, TokenUsage, UsageReport, UserId, VaultHead, Word, WordDetail,
   WordKey, WordQuery, WordSummary,
 } from '@meng/domain';
-import { ERRORS, HELD_KEY, LIMITS, REPORT_IMAGE_TYPES, REPORT_KINDS, REPORT_LIMITS, WORD_STATUSES, isLemmaKey, lemmaKey } from '@meng/domain';
+import { ERRORS, GROUP, HELD_KEY, INVITE_CODE, LIMITS, REPORT_IMAGE_TYPES, REPORT_KINDS, REPORT_LIMITS, WORD_STATUSES, isLemmaKey, lemmaKey } from '@meng/domain';
 
 export interface Routes {
   'POST /v1/lookups': { request: { capture: Capture; force: boolean }; response: AsyncIterable<LookupEvent> };
@@ -27,6 +27,16 @@ export interface Routes {
   'POST /v1/held-key': { request: HeldKeyDeposit; response: HeldKeyStatus };
   'POST /v1/held-key/change': { request: HeldKeyChange; response: HeldKeyStatus };
   'DELETE /v1/held-key': { request: null; response: HeldKeyStatus };
+  'GET /v1/group': { request: null; response: GroupStatus };
+  'POST /v1/group': { request: GroupDraft; response: GroupStatus };
+  'DELETE /v1/group': { request: null; response: GroupStatus };
+  'POST /v1/group/change': { request: GroupChange; response: GroupStatus };
+  'POST /v1/group/invite': { request: null; response: GroupStatus };
+  'POST /v1/group/remove': { request: { member: MemberId }; response: GroupStatus };
+  'POST /v1/group/join': { request: GroupJoin; response: GroupStatus };
+  'POST /v1/group/leave': { request: null; response: GroupStatus };
+  'POST /v1/group/use': { request: { uses: boolean }; response: GroupStatus };
+  'GET /v1/invites/{code}': { request: { code: string }; response: GroupInvite };
   'GET /v1/budget': { request: null; response: Budget };
   'POST /v1/reports': { request: ReportDraft; response: ReportReceipt };
   'DELETE /v1/reports/{id}': { request: { id: ReportId }; response: null };
@@ -519,6 +529,19 @@ const heldKeyStatus = object<HeldKeyStatus>({
 const heldKeyDeposit = object<HeldKeyDeposit>({
   provider: providerId, model: str(LIMITS.model), secret: str(HELD_KEY.secretLength), capMicroUsd: whole(), mine: literal(true),
 });
+const groupMember = object<GroupMember>({ id: str<MemberId>(), name: openString, email: nullable(openString), joinedAt: timestamp, usedToday: num });
+const groupStatus = object<GroupStatus>({
+  led: nullable(object<NonNullable<GroupStatus['led']>>({
+    id: str<GroupId>(), name: openString, lead: openString, size: num, perDay: num, state: openString, pausedBy: nullable(openString),
+    invite: object({ code: openString, until: timestamp }), members: array(groupMember), usedToday: num, createdAt: timestamp,
+  })),
+  joined: nullable(object<NonNullable<GroupStatus['joined']>>({
+    id: str<GroupId>(), name: openString, lead: openString, state: openString, uses: bool, members: num, perDay: num, usedToday: num, spentToday: bool, joinedAt: timestamp,
+  })),
+  removed: nullable(object<NonNullable<GroupStatus['removed']>>({ name: openString, lead: openString })),
+});
+const groupName = str(GROUP.nameLength);
+const inviteCode = refine(str(), (code) => INVITE_CODE.test(code), 'expected an invite code');
 const adminRange = oneOf<AdminRange>({ day: true, week: true, month: true });
 const adminSplit = object<AdminSplit>({ users: num, guests: num });
 const budget = object<Budget>({ period: openString, used: num, limit: num });
@@ -532,7 +555,7 @@ const adminOverview = object<AdminOverview>({
   seenToday: object<AdminOverview['seenToday']>({ users: num, guests: num, runs: num }),
   seen: object<AdminOverview['seen']>({ users: num, guests: num, runs: num }),
   allTime: object<AdminAllTime>({ accounts: num, joinedThisMonth: num, extensions: num, guestsThisMonth: num, guestsLookedUp: num, guestLookups: num }),
-  budget: nullable(budget), personalPerDay: nullable(num), heldKeys: optional(nullable(object<HeldKeyCounts>({ total: num, paused: num, resting: num }))),
+  budget: nullable(budget), personalPerDay: nullable(num), heldKeys: optional(nullable(object<HeldKeyCounts>({ total: num, paused: num, resting: num, groups: num }))),
 });
 const adminReport = object<AdminReport>({
   id: str<ReportId>(), at: timestamp, kind: openString, from: nullable(openString), excerpt: openString, replyTo: nullable(openString), images: num,
@@ -664,6 +687,24 @@ const ROUTES: { [R in RouteName]: RouteCodec<R> } = {
   'POST /v1/held-key': { request: { in: 'body', decode: heldKeyDeposit }, response: { in: 'body', decode: heldKeyStatus } },
   'POST /v1/held-key/change': { request: { in: 'body', decode: object<HeldKeyChange>({ paused: optional(bool), capMicroUsd: optional(whole()) }) }, response: { in: 'body', decode: heldKeyStatus } },
   'DELETE /v1/held-key': { request: { in: 'none' }, response: { in: 'body', decode: heldKeyStatus } },
+  'GET /v1/group': { request: { in: 'none' }, response: { in: 'body', decode: groupStatus } },
+  'POST /v1/group': {
+    request: { in: 'body', decode: object<GroupDraft>({ name: groupName, lead: groupName, size: whole(), perDay: whole() }) }, response: { in: 'body', decode: groupStatus },
+  },
+  'DELETE /v1/group': { request: { in: 'none' }, response: { in: 'body', decode: groupStatus } },
+  'POST /v1/group/change': {
+    request: { in: 'body', decode: object<GroupChange>({ paused: optional(bool), size: optional(whole()), perDay: optional(whole()) }) },
+    response: { in: 'body', decode: groupStatus },
+  },
+  'POST /v1/group/invite': { request: { in: 'none' }, response: { in: 'body', decode: groupStatus } },
+  'POST /v1/group/remove': { request: { in: 'body', decode: object({ member: str<MemberId>(64) }) }, response: { in: 'body', decode: groupStatus } },
+  'POST /v1/group/join': { request: { in: 'body', decode: object<GroupJoin>({ code: inviteCode, name: groupName, leave: bool }) }, response: { in: 'body', decode: groupStatus } },
+  'POST /v1/group/leave': { request: { in: 'none' }, response: { in: 'body', decode: groupStatus } },
+  'POST /v1/group/use': { request: { in: 'body', decode: object({ uses: bool }) }, response: { in: 'body', decode: groupStatus } },
+  'GET /v1/invites/{code}': {
+    request: { in: 'path', shape: { code: inviteCode } },
+    response: { in: 'body', decode: object<GroupInvite>({ id: str<GroupId>(), name: openString, lead: openString, size: num, full: bool }) },
+  },
   'GET /v1/budget': { request: { in: 'none' }, response: { in: 'body', decode: budget } },
   'POST /v1/reports': { request: { in: 'body', decode: reportDraft }, response: { in: 'body', decode: object<ReportReceipt>({ id: str<ReportId>(), keptUntil: timestamp }) } },
   'DELETE /v1/reports/{id}': { request: { in: 'path', shape: { id: reportCode } }, response: { in: 'none' } },

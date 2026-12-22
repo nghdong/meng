@@ -85,6 +85,18 @@ export function createWebMeng(opts: { baseUrl: string; build?: string; fetch?: t
       change: (change) => call('POST /v1/held-key/change', change),
       delete: () => call('DELETE /v1/held-key', null),
     },
+    group: {
+      status: () => call('GET /v1/group', null),
+      create: (draft) => call('POST /v1/group', draft),
+      change: (change) => call('POST /v1/group/change', change),
+      renew: () => call('POST /v1/group/invite', null),
+      remove: (member) => call('POST /v1/group/remove', { member }),
+      delete: () => call('DELETE /v1/group', null),
+      join: (join) => call('POST /v1/group/join', join),
+      leave: () => call('POST /v1/group/leave', null),
+      use: (uses) => call('POST /v1/group/use', { uses }),
+      invite: (code) => call('GET /v1/invites/{code}', { code }),
+    },
     admin: {
       overview: (range) => call('GET /v1/admin/overview', { range }),
       users: (query) => call('GET /v1/admin/users', query),

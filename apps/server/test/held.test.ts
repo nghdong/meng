@@ -33,7 +33,7 @@ describe('Test 45: keys held at Meng, over HTTP', () => {
 
   test('a key goes in, pays for lookups, and never comes out', async () => {
     const lane = openLane(ON);
-    assert.deepEqual(await features(lane), ['reports', 'held_key']);
+    assert.deepEqual(await features(lane), ['reports', 'held_key', 'groups']);
     const { access } = await signIn(lane, 'alice');
     const empty = await get(lane, access);
     assert.deepEqual(empty, { accepting: 'open', key: null, offers: [{ provider: 'anthropic', models: ['claude-haiku-5-5'] }], backupDays: 14 });
@@ -180,7 +180,7 @@ describe('Test 45: keys held at Meng, over HTTP', () => {
     await statusOf(send(lane, (await signIn(lane, 'alice')).access));
     const answered = await lane.send('GET', '/v1/admin/overview?range=day', { cookie: await webSignIn(lane, 'boss') });
     const text = await answered.text();
-    assert.deepEqual((JSON.parse(text) as { heldKeys: unknown }).heldKeys, { total: 1, paused: 0, resting: 0 });
+    assert.deepEqual((JSON.parse(text) as { heldKeys: unknown }).heldKeys, { total: 1, paused: 0, resting: 0, groups: 0 });
     assert.ok(!text.includes('Lm4q'));
     const plain = openLane({ MENG_ADMIN_EMAILS: 'boss@example.com' });
     const { body } = await json(await plain.send('GET', '/v1/admin/overview?range=day', { cookie: await webSignIn(plain, 'boss') }));

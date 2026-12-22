@@ -12,8 +12,9 @@ import type { ActivityReads } from '@meng/core/activity';
 import { ActivityCounter, dayPeriod, daysOf, monthPeriod, periodsOf, weekPeriod } from '@meng/core/activity';
 import { adminOverview, adminWindow } from '@meng/core/admin';
 import type { Grant } from '@meng/core/accounts';
-import type { GrantId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
-import { HELD_KEY_FEATURE } from '@meng/domain';
+import { pauseGroup } from '@meng/core/group';
+import type { GrantId, GroupId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
+import { GROUP_FEATURE, HELD_KEY_FEATURE } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
 import type { ProviderAdapter } from '@meng/providers';
 import { ANTHROPIC_API_URL, anthropicAdapter, anthropicAt, explain, googleAdapter } from '@meng/providers';
@@ -24,6 +25,8 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { ServerConfig } from './config.ts';
 import { ENV, parseConfig } from './config.ts';
+import type { GroupRoutes } from './group.ts';
+import { groupRoutes } from './group.ts';
 import type { HeldParts, HeldRoutes } from './held.ts';
 import { heldLane, heldRoutes } from './held.ts';
 import { kmsSealer } from './kms.ts';
@@ -118,6 +121,11 @@ export function createApp(deps: ServerDeps): App {
   const heldKeys = (): HeldRoutes => {
     if (held === null) throw error('not_found', 'this server holds no keys');
     return held;
+  };
+  const grouping = config.held === null || held === null ? null : groupRoutes(config.held, store, clock);
+  const groups = (): GroupRoutes => {
+    if (grouping === null) throw error('not_found', 'this server has no groups');
+    return grouping;
   };
   const web: WebFiles = deps.web ?? new Map();
   const running = new Set<Promise<void>>();
@@ -316,6 +324,46 @@ export function createApp(deps: ServerDeps): App {
       method: 'DELETE', path: '/v1/held-key', access: 'session', takes: 'user', bucket: () => 'write',
       serve: async ({ session }) => json('DELETE /v1/held-key', heldKeys().delete(userOf(session))),
     },
+    'GET /v1/group': {
+      method: 'GET', path: '/v1/group', access: 'session', takes: 'user', bucket: read,
+      serve: async ({ session }) => json('GET /v1/group', groups().status(userOf(session))),
+    },
+    'POST /v1/group': {
+      method: 'POST', path: '/v1/group', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group', groups().create(userOf(session), body as Routes['POST /v1/group']['request'])),
+    },
+    'DELETE /v1/group': {
+      method: 'DELETE', path: '/v1/group', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session }) => json('DELETE /v1/group', groups().delete(userOf(session))),
+    },
+    'POST /v1/group/change': {
+      method: 'POST', path: '/v1/group/change', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group/change', groups().change(userOf(session), body as Routes['POST /v1/group/change']['request'])),
+    },
+    'POST /v1/group/invite': {
+      method: 'POST', path: '/v1/group/invite', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session }) => json('POST /v1/group/invite', groups().renew(userOf(session))),
+    },
+    'POST /v1/group/remove': {
+      method: 'POST', path: '/v1/group/remove', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group/remove', groups().remove(userOf(session), (body as Routes['POST /v1/group/remove']['request']).member)),
+    },
+    'POST /v1/group/join': {
+      method: 'POST', path: '/v1/group/join', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group/join', groups().join(userOf(session), body as Routes['POST /v1/group/join']['request'])),
+    },
+    'POST /v1/group/leave': {
+      method: 'POST', path: '/v1/group/leave', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session }) => json('POST /v1/group/leave', groups().leave(userOf(session))),
+    },
+    'POST /v1/group/use': {
+      method: 'POST', path: '/v1/group/use', access: 'session', takes: 'user', bucket: () => 'write',
+      serve: async ({ session, body }) => json('POST /v1/group/use', groups().use(userOf(session), (body as Routes['POST /v1/group/use']['request']).uses)),
+    },
+    'GET /v1/invites/{code}': {
+      method: 'GET', path: '/v1/invites/:code', access: 'public', bucket: () => 'anonymous',
+      serve: async ({ body }) => json('GET /v1/invites/{code}', groups().invite((body as Routes['GET /v1/invites/{code}']['request']).code)),
+    },
     'GET /v1/budget': {
       method: 'GET', path: '/v1/budget', access: 'public', bucket: () => 'anonymous',
       async serve() {
@@ -343,7 +391,7 @@ export function createApp(deps: ServerDeps): App {
       method: 'GET', path: '/v1/config', access: 'public', bucket: () => 'anonymous',
       async serve() {
         const remote: RemoteConfig = {
-          api: { version: 1, features: held === null ? FEATURES : [...FEATURES, HELD_KEY_FEATURE] }, server: { version: config.version }, minClient: { extension: config.minExtension },
+          api: { version: 1, features: held === null ? FEATURES : [...FEATURES, HELD_KEY_FEATURE, GROUP_FEATURE] }, server: { version: config.version }, minClient: { extension: config.minExtension },
           payers: { project: config.project !== null }, dictionary: config.dictionary, contracts: CURRENT, quota: config.project?.quota ?? null,
           lookupsKept: config.lookupsKept,
         };
@@ -485,7 +533,7 @@ export function createApp(deps: ServerDeps): App {
       const query = new URL(request.url).searchParams;
       tooOld(request, config.minExtension);
       if (spec.access === 'public') {
-        const parsed = parseRequest(name, { params: {}, query, body: spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes) });
+        const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body: spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes) });
         limit(spec.bucket(query, parsed), address(c));
         return spec.serve({ request, query, body: parsed });
       }
@@ -824,7 +872,7 @@ function groupOf(raw: string): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
-export const COMMANDS = ['serve', 'backup', 'usage', 'reports', 'stats', 'held-keys'] as const;
+export const COMMANDS = ['serve', 'backup', 'usage', 'reports', 'stats', 'held-keys', 'groups'] as const;
 export async function run(argv: string[], env: Record<string, string | undefined>): Promise<number> {
   const [command = 'serve', ...args] = argv;
   const dbFile = env.MENG_DB || ENV.MENG_DB.default;
@@ -909,6 +957,31 @@ export async function run(argv: string[], env: Record<string, string | undefined
         }
         return 0;
       }
+      case 'groups': {
+        const [action, id] = args;
+        const listing = action === 'list' && args.length === 1;
+        if (!listing && !((action === 'pause' || action === 'resume') && args.length === 2)) {
+          console.error('usage: meng groups list | pause <id> | resume <id>');
+          return 2;
+        }
+        if (!existsSync(dbFile)) throw new Error(`no data file at ${dbFile}`);
+        const store = openSqliteStore(dbFile);
+        try {
+          if (listing) {
+            printGroups(store.read);
+            return 0;
+          }
+          const paused = store.write((tx) => pauseGroup(tx, id as GroupId, action === 'pause'));
+          if (paused === null) {
+            console.error(`no group ${id}`);
+            return 1;
+          }
+          console.log(action === 'pause' ? `paused ${id}: its lead cannot start it again, and its invite does not work` : `${id} runs again`);
+        } finally {
+          store.close();
+        }
+        return 0;
+      }
       case 'serve': {
         let config: ServerConfig;
         try {
@@ -953,6 +1026,20 @@ function printHeldKeyOwners(reads: Store['read']): void {
     const last = owners.at(-1);
     if (last === undefined || owners.length < BATCH.page) return;
     after = last.user;
+  }
+}
+
+function printGroups(reads: Store['read']): void {
+  console.log(['id', 'name', 'lead', 'email', 'members', 'size', 'per_day', 'paused_by', 'created_at_utc'].join('\t'));
+  let after: GroupId | null = null;
+  for (;;) {
+    const groups = reads.groups(after, BATCH.page);
+    for (const { id, name, leadName, email, members, size, perDay, pausedBy, createdAt } of groups) {
+      console.log([id, name, leadName, email ?? '-', members, size, perDay, pausedBy ?? '-', new Date(createdAt).toISOString().slice(0, 16)].join('\t'));
+    }
+    const last = groups.at(-1);
+    if (last === undefined || groups.length < BATCH.page) return;
+    after = last.id;
   }
 }
 

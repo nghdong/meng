@@ -9,7 +9,8 @@
     "./reports": "./src/reports.ts",
     "./activity": "./src/activity.ts",
     "./admin": "./src/admin.ts",
-    "./held": "./src/held.ts"
+    "./held": "./src/held.ts",
+    "./group": "./src/group.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
