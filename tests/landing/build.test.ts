@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { RELEASES } from '@meng/ui/whats-new';
 
 // The landing deploys apps/landing as it is, with no build step, so the pages built from apps/landing/src are committed.
 const root = new URL('../../', import.meta.url);
@@ -47,6 +48,15 @@ test('the "Có gì mới" page links home, the landing links to it, and every te
   assert.deepEqual(keysOf(news).filter((key) => !(key in newsEn)), [], 'every text of the page has an English version');
   const homeEn = english(landing);
   assert.deepEqual(keysOf(landing).filter((key) => (key.startsWith('news.') || key.startsWith('wn.')) && !(key in homeEn)), [], 'every news text of the landing has an English version');
+});
+
+test('the "Có gì mới" page heads each version with its own number, in both languages, and marks only the first as the newest', () => {
+  const news = readFileSync(new URL('apps/landing/co-gi-moi.html', root), 'utf8');
+  const english: Record<string, string> = JSON.parse(news.match(/window\.MENG_NEWS_EN = (\{.*\});/)?.[1] ?? '{}');
+  const heads = [...news.matchAll(/<h2 class="wn-ver[^>]*><span data-i18n="([^"]+)">([^<]+)<\/span>(.*?)<\/h2>/g)];
+  assert.deepEqual(heads.map(([, , text]) => text!.match(/\d+\.\d+\.\d+/)?.[0]), RELEASES.map((one) => one.version));
+  assert.deepEqual(heads.map(([, key]) => english[key!]?.match(/\d+\.\d+\.\d+/)?.[0]), RELEASES.map((one) => one.version));
+  assert.deepEqual(heads.map(([, , , rest]) => rest!.includes('news.latest')), RELEASES.map((_, i) => i === 0));
 });
 
 test('the practice image of the "Có gì mới" page is served', () => {

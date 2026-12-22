@@ -102,7 +102,9 @@
 .wn-chip .i { color: var(--jade); }
 .wn-rel--old { padding: 64px 0 24px; }
 .wn-rel--old + .wn-rel--old { padding-top: 24px; }
-.wn-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-top: 24px; }
+.wn-rel--old .wn-also { margin-top: 36px; }
+.wn-rel--old .wn-also h3 { color: var(--ink-soft); }
+.wn-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 20px; margin-top: 24px; }
 .wn-card { display: grid; align-content: start; gap: 10px; padding: 22px; }
 .wn-card__ic { display: grid; place-items: center; width: 40px; height: 40px; border: var(--stroke-sm) solid var(--ink); border-radius: 12px; background: var(--yellow); }
 .wn-card h3 { font: 800 19px/1.25 var(--font-sans); }
