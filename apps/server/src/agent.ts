@@ -8,7 +8,7 @@ import {
   writeRegistration, writeResourceMetadata, writeRpcError, writeRpcResult, writeServerMetadata,
 } from '@meng/wire/agent';
 import type { Ctx, RateBucket, ServerDeps } from './app.ts';
-import { GRANT_IDLE_MS, OneTimeCodes, hashSecret, isSecret, newSecret, randomCode, s256, signToken, verifyToken } from './oauth.ts';
+import { AUTHORIZE_QUERY_MAX, GRANT_IDLE_MS, OneTimeCodes, hashSecret, isSecret, newSecret, randomCode, s256, signToken, verifyToken } from './oauth.ts';
 import type { PageLocale } from './oauth-pages.ts';
 import { CONSENT_PAGE_CSP, OAUTH_PAGE_CSP, agentDonePage, bridgePage, consentPage } from './oauth-pages.ts';
 
@@ -79,8 +79,9 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
   });
 
   route('GET', AGENT_PATHS.authorize, async (c, limit) => {
-    limit('anonymous', address(c));
-    const query = new URL(c.req.url).searchParams;
+    limit('sign_in', address(c));
+    const { search, searchParams: query } = new URL(c.req.url);
+    if (search.length > AUTHORIZE_QUERY_MAX) throw error('invalid_request', `the query is over ${AUTHORIZE_QUERY_MAX} characters`);
     const client = clientOf(query.get('client_id') ?? '', config.signingKey);
     const redirectUri = query.get('redirect_uri') ?? '';
     if (client === null) throw error('invalid_request', 'client_id is not a client registered with this server');

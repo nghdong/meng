@@ -17,7 +17,8 @@
 
   | Bucket | Cap | Counted by | Applies to |
   |---|---|---|---|
-  | `anonymous` | 600 per minute | client address | public endpoints, webapp files, the OAuth steps, exchanging a code or a secret for an access token, and every request refused before its own bucket |
+  | `anonymous` | 600 per minute | client address | public endpoints, webapp files, the OAuth steps except the two of `sign_in`, exchanging a code or a secret for an access token, and every request refused before its own bucket |
+  | `sign_in` | 120 per minute | client address | `GET /oauth/authorize` and `GET /oauth/agent/authorize`, whose query is at most `AUTHORIZE_QUERY_MAX` characters |
   | `guest_grant` | 60 per hour | client address | issuing a guest token |
   | `lookup` | 20 per minute | principal | `POST /v1/lookups` |
   | `write` | 60 per minute | principal | drafts, changes, file import, account deletion, session revocation |

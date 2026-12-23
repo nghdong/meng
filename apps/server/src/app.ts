@@ -34,7 +34,7 @@ import { listen } from './node.ts';
 import type { AgentLogin } from './agent.ts';
 import { agentRoutes } from './agent.ts';
 import type { IdentityProvider } from './oauth.ts';
-import { ACCESS_TOKEN_MS, GRANT_IDLE_MS, OneTimeCodes, googleIdp, hashSecret, isSecret, newSecret, randomCode, s256, signToken, verifyToken } from './oauth.ts';
+import { ACCESS_TOKEN_MS, AUTHORIZE_QUERY_MAX, GRANT_IDLE_MS, OneTimeCodes, googleIdp, hashSecret, isSecret, newSecret, randomCode, s256, signToken, verifyToken } from './oauth.ts';
 import { OAUTH_PAGE_CSP, bridgePage, farewellPage, pageLocaleOf } from './oauth-pages.ts';
 import type { PageLocale } from './oauth-pages.ts';
 import type { WebFiles } from './web.ts';
@@ -59,6 +59,8 @@ export interface ServerDeps {
 export const RATE_LIMITS = {
   /** By address, which a whole class shares when its students open an invite in the same minute, each with about ten requests until they are signed in. */
   anonymous: { per: 'minute', max: 600 },
+  /** By address, for the two authorize steps, which keep each sign-in in memory until it ends. A class signs in within the same minute. */
+  sign_in: { per: 'minute', max: 120 },
   guest_grant: { per: 'hour', max: 60 },
   /** By address, for the calls an AI's own servers make before they hold a token: many users share a few of those addresses. */
   agent: { per: 'minute', max: 600 },
@@ -572,8 +574,9 @@ export function createApp(deps: ServerDeps): App {
   /** A cookie belongs only to the host that set it, and Google always returns to `publicUrl`, so a webapp opened at another host
    *  moves to `publicUrl` before the login cookie is set. It moves once (`moved`), because a proxy may rewrite `Host`. */
   hono.get('/oauth/authorize', metered(async (c, limit) => {
-    limit('anonymous', address(c));
-    const query = new URL(c.req.url).searchParams;
+    limit('sign_in', address(c));
+    const { search, searchParams: query } = new URL(c.req.url);
+    if (search.length > AUTHORIZE_QUERY_MAX) throw error('invalid_request', `the query is over ${AUTHORIZE_QUERY_MAX} characters`);
     const nonce = randomCode();
     const google = () => deps.idp.authorizeUrl({ state: nonce, redirectUri: callbackUrl, loginHint: query.get('login_hint') });
     if (query.get('client') === 'web') {

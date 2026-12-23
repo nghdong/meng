@@ -166,10 +166,19 @@ describe('rate limits', () => {
     const result = await pastCap('anonymous', (n) => lane.send('GET', routes[n % routes.length]));
     assert.deepEqual(result, { refusedBefore: 0, last: 'rate_limited', retryAt: lane.now + 60_000 });
     assert.equal(await codeOf(lane.send('POST', '/oauth/token', { body: { grant_type: 'refresh_token', refresh_token: 'mgs_x' } })), 'rate_limited');
-    assert.equal(await codeOf(lane.send('GET', '/oauth/authorize?client=extension')), 'rate_limited');
+    assert.equal(await codeOf(lane.send('GET', '/oauth/idp/google/callback?state=x')), 'rate_limited');
     assert.equal(await codeOf(lane.send('GET', '/v1/config', { peer: '198.51.100.8' })), 'ok');
     lane.now += 60_000;
     assert.equal(await codeOf(lane.send('GET', '/v1/config')), 'ok');
+  });
+
+  test('sign_in: the two authorize steps share one bucket per address, apart from anonymous', async () => {
+    const lane = openLane();
+    const steps = ['/oauth/authorize?client=web', '/oauth/agent/authorize'];
+    const result = await pastCap('sign_in', (n) => lane.send('GET', steps[n % steps.length]));
+    assert.deepEqual(result, { refusedBefore: 0, last: 'rate_limited', retryAt: lane.now + 60_000 });
+    assert.equal(await codeOf(lane.send('GET', '/v1/config')), 'ok');
+    assert.equal((await lane.send('GET', '/oauth/authorize?client=web', { peer: '198.51.100.8' })).status, 302);
   });
 
   test('anonymous: a request refused before its own bucket counts here by address, whatever refused it', async () => {

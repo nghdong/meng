@@ -82,10 +82,14 @@ test('backup.sh drops nightly and pre-deploy backups of more than 14 days, and n
       utimesSync(file, days(age), days(age));
     }
     assert.notEqual(run(volume, bin, 'nightly', 'all').status, 0);
-    assert.equal(readdirSync(volume).length, 5, 'with no new backup, the old ones stay');
+    assert.deepEqual(readdirSync(volume).sort(), ['cap-c.sqlite', 'nightly-b.sqlite', 'pre-0.2.0-b.sqlite'], 'a failed backup still drops the old ones');
+    utimesSync(join(volume, 'nightly-b.sqlite'), days(20), days(20));
+    utimesSync(join(volume, 'pre-0.2.0-b.sqlite'), days(19), days(19));
+    assert.notEqual(run(volume, bin, 'nightly', 'all').status, 0);
+    assert.deepEqual(readdirSync(volume).sort(), ['cap-c.sqlite', 'pre-0.2.0-b.sqlite'], 'and never the newest, which may be the only copy');
     const { status, stdout } = run(volume, bin, 'nightly');
     assert.equal(status, 0);
-    assert.deepEqual(readdirSync(volume).sort(), ['cap-c.sqlite', 'nightly-b.sqlite', 'pre-0.2.0-b.sqlite', stdout.slice('/backup/'.length)].sort());
+    assert.deepEqual(readdirSync(volume).sort(), ['cap-c.sqlite', stdout.slice('/backup/'.length)].sort());
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -121,7 +121,7 @@ gcloud compute ssh meng-server --zone us-west1-a --command 'cd /tmp && sudo sh s
 
 ## Backup and restore
 
-The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones, and drops both kinds once they are 14 days old, which is what the webapp and the privacy page tell people who delete something. Backups made by hand (`cap`, `before-restore`) stay until someone deletes them, so delete them within 14 days too. A change to `backup.sh` reaches the VM only when `setup.sh` runs again. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
+The cron job runs `backup.sh nightly` at 03:17 UTC, and each deploy runs `backup.sh pre-<version>` first. Both write into the `meng-backup` volume. `backup.sh` keeps the 7 newest of each kind, nightly and pre-deploy, so a day of many deploys does not push out the nightly ones, and drops both kinds once they are 14 days old, which is what the webapp and the privacy page tell people who delete something. When a backup fails it still drops the old ones, except the newest: fix the cause within days (`/var/log/meng-backup.log`), or that one outlives the 14 days. Backups made by hand (`cap`, `before-restore`) stay until someone deletes them, so delete them within 14 days too. A change to `backup.sh` reaches the VM only when `setup.sh` runs again. That volume sits on the same disk as the data, so losing the VM loses the backups too; a copy off the VM (Cloud Storage) waits until Meng has many users. Restore follows design.md, section 1, with the container names `meng` and the volume `meng-data`. Stop the stack with `sudo systemctl stop meng` first.
 
 ## Keys held at Meng
 
@@ -139,7 +139,7 @@ gcloud kms keys add-iam-policy-binding held-keys --keyring meng --location us-we
 gcloud compute instances describe meng-server --zone us-west1-a --project $P --format 'value(serviceAccounts[].scopes)'   # must list cloud-platform
 ```
 
-Then uncomment `MENG_KMS_KEY`, copy `compose.yaml` to `/opt/meng/compose.yaml`, run `setup.sh` again if `backup.sh` changed, and restart `meng`. The log must say `held keys: the KMS key seals and opens`; any other line says what is wrong. The privacy page that covers held keys must already be live. Never destroy a version of the KMS key while keys sealed with it are held: they would open no more. Set no rotation period: a new version is billed and re-encrypts nothing.
+Then set `MENG_KMS_KEY`, copy `compose.yaml` to `/opt/meng/compose.yaml`, run `setup.sh` again if `backup.sh` changed, and restart `meng`. The log must say `held keys: the KMS key seals and opens`; any other line says what is wrong. The privacy page that covers held keys must already be live. Never destroy a version of the KMS key while keys sealed with it are held: they would open no more. Set no rotation period: a new version is billed and re-encrypts nothing.
 
 The switches, all in `compose.yaml`:
 

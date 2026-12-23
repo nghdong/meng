@@ -24,20 +24,29 @@ case $label in
   *[!A-Za-z0-9._-]*) echo "backup.sh: the label may hold only letters, digits, dot, dash and underscore: $label" >&2; exit 2 ;;
 esac
 file=$label-$(date -u +%Y%m%dT%H%M%SZ).sqlite
-if ! docker exec meng meng backup "/backup/$file" >&2; then
-  [ -n "$image" ] || { echo 'backup.sh: meng does not answer and no image is known for a one-off backup' >&2; exit 1; }
+write_backup() {
+  docker exec meng meng backup "/backup/$file" >&2 && return
+  [ -n "$image" ] || { echo 'backup.sh: meng does not answer and no image is known for a one-off backup' >&2; return 1; }
   echo "backup.sh: meng does not answer; backing up with a one-off container of $image" >&2
   docker run --rm --entrypoint meng -v meng-data:/data -v meng-backup:/backup "$image" backup "/backup/$file" >&2
-fi
+}
+failed=0
+write_backup || failed=$?
+# Also after a failed backup, or what people deleted would outlive the days they were told. The newest one stays whatever
+# its age: while no new one can be written, it may be the only copy left.
+# shellcheck disable=SC2012
+newest=$(ls -1t "$VOLUME"/nightly-*.sqlite "$VOLUME"/pre-*.sqlite 2>/dev/null | head -n 1 || true)
+find "$VOLUME" -maxdepth 1 -type f \( -name 'nightly-*.sqlite' -o -name 'pre-*.sqlite' \) -mmin +"$((DAYS * 1440))" | while read -r old; do
+  [ "$old" != "$newest" ] || continue
+  rm -f -- "$old"
+  echo "backup.sh: pruned $(basename "$old"), older than $DAYS days" >&2
+done
+[ "$failed" -eq 0 ] || { echo "backup.sh: no backup was written" >&2; exit "$failed"; }
 kind=${label%%-*}
 # Newest first by modification time; a .tmp left by a cut run is not a backup and is not counted.
 # shellcheck disable=SC2012
 ls -1t "$VOLUME/$kind"-*.sqlite 2>/dev/null | tail -n +"$((KEEP + 1))" | while read -r old; do
   rm -f -- "$old"
   echo "backup.sh: pruned $(basename "$old")" >&2
-done
-find "$VOLUME" -maxdepth 1 -type f \( -name 'nightly-*.sqlite' -o -name 'pre-*.sqlite' \) -mmin +"$((DAYS * 1440))" | while read -r old; do
-  rm -f -- "$old"
-  echo "backup.sh: pruned $(basename "$old"), older than $DAYS days" >&2
 done
 echo "/backup/$file"

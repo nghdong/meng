@@ -524,7 +524,7 @@ Anyone signed in may send one Anthropic key to Meng and have it pay for their lo
 
 **What the key is.** `sealed` is the ciphertext of Cloud KMS (`kmsSealer`), made with the account and the vendor as additional authenticated data, so a ciphertext copied to another account's row does not open. The plain key exists in the memory of the server while it is sealed and during each call to the vendor. No log, response, export or error text holds it. Whoever runs the server can still read it at that moment, and the page that takes the key says so.
 
-**What the key can do.** `heldLane` calls only the adapters in `HeldParts`, each at the vendor's fixed official address, never at `ANTHROPIC_BASE_URL`, and only the models the adapter lists. The prompt and the length of the answer are those of every quota lookup. No route takes text to send to the vendor, so a held key cannot be used to chat.
+**What the key can do.** `heldLane` calls only the adapters in `HeldParts`, each at the vendor's fixed official address, never at `ANTHROPIC_BASE_URL`, and only the models the adapter lists. The prompt and the length of the answer are those of every quota lookup. No route takes a prompt. The text of a lookup is still the caller's, at most `LIMITS` long, and its raw answer comes back to them, so someone who tries may talk the model into another task. What bounds that is the length, the lookups a day and the monthly cap, and the page promises no more than those.
 
 **Limits.**
 
