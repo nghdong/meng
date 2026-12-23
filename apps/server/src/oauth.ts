@@ -53,12 +53,20 @@ export const hashSecret = (secret: string): string => createHash('sha256').updat
 export const randomCode = (): string => base64url(randomBytes(32));
 export const s256 = (verifier: string): string => base64url(createHash('sha256').update(verifier).digest());
 
+/** Anyone can start a sign-in, and each one waits in memory: this bounds how many, and `AUTHORIZE_QUERY_MAX` how large. */
+const ONE_TIME_CODES_MAX = 10_000;
+export const AUTHORIZE_QUERY_MAX = 4096;
+
 export class OneTimeCodes<T> {
   readonly #entries = new Map<string, { value: T; expires: number }>();
   readonly #ttlMs: number;
   constructor(ttlMs: number) { this.#ttlMs = ttlMs; }
   issue(code: string, value: T, now: number): void {
-    for (const [key, entry] of this.#entries) if (entry.expires <= now) this.#entries.delete(key);
+    // Oldest first, since each lives equally long. At the cap the oldest goes, not the new one: refusing would let a flood close the sign-in for everyone.
+    for (const [key, entry] of this.#entries) {
+      if (entry.expires > now && this.#entries.size < ONE_TIME_CODES_MAX) break;
+      this.#entries.delete(key);
+    }
     this.#entries.set(code, { value, expires: now + this.#ttlMs });
   }
   take(code: string, now: number): T | null {

@@ -93,6 +93,24 @@ describe('authorization code', () => {
     assert.equal(await codeOf(lane.send('GET', `/oauth/idp/google/callback?${new URLSearchParams({ state, code: 'carol' })}`)), 'invalid_request');
   });
 
+  test('a sign-in keeps no long state, and past 10,000 waiting the oldest gives way to the new', { timeout: 30_000 }, async () => {
+    const lane = openLane();
+    const query = (state: string) => new URLSearchParams({ client: 'extension', redirect_uri: REDIRECT, code_challenge: 'c'.repeat(43), code_challenge_method: 'S256', state });
+    assert.equal((await lane.send('GET', `/oauth/authorize?${query('s'.repeat(2000))}`)).status, 302);
+    assert.equal(await codeOf(lane.send('GET', `/oauth/authorize?${query('s'.repeat(4096))}`)), 'invalid_request');
+    assert.equal(await codeOf(lane.send('GET', `/oauth/agent/authorize?${query('s'.repeat(4096))}`)), 'invalid_request');
+
+    const start = async (n: number) => {
+      const response = await lane.send('GET', '/oauth/authorize?client=web', { peer: `10.0.${n >> 8}.${n & 255}` });
+      return new URL(response.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    };
+    const finish = async (state: string) => (await lane.send('GET', `/oauth/idp/google/callback?${new URLSearchParams({ state, code: 'carol' })}`, { headers: { cookie: `__Host-meng-login=${state}` } })).status;
+    const oldest = await start(0);
+    const second = await start(1);
+    for (let n = 2; n <= 10_000; n++) await start(n);
+    assert.deepEqual([await finish(oldest), await finish(second), await finish(await start(10_001))], [422, 302, 302]);
+  });
+
   test('an extension whose id the server does not allow goes back to itself with extension_not_allowed, and nothing else', async () => {
     const lane = openLane();
     const stranger = 'https://ponmlkjihgfedcbaponmlkjihgfedcba.chromiumapp.org/';
