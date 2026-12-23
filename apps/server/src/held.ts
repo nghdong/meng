@@ -48,7 +48,8 @@ export async function checkSealer({ sealer }: HeldParts): Promise<string | null>
 
 export interface HeldRoutes {
   status(user: UserId): HeldKeyStatus;
-  deposit(user: UserId, draft: HeldKeyDeposit): Promise<HeldKeyStatus>;
+  /** `stillLive` throws once the session is revoked. It runs right before the write, since the vendor and the key service may take seconds. */
+  deposit(user: UserId, draft: HeldKeyDeposit, stillLive: () => void): Promise<HeldKeyStatus>;
   change(user: UserId, change: HeldKeyChange): HeldKeyStatus;
   delete(user: UserId): HeldKeyStatus;
 }
@@ -69,7 +70,7 @@ export function heldRoutes(config: HeldConfig, parts: HeldParts, store: Store, c
   }
   return {
     status,
-    async deposit(user, { provider, model, secret, capMicroUsd }) {
+    async deposit(user, { provider, model, secret, capMicroUsd }, stillLive) {
       if (config.mode !== 'open') throw heldErrors.closed;
       const adapter = adapterOf(parts, provider);
       if (adapter?.models.includes(model) !== true) throw invalid('this server holds no key for that vendor and model');
@@ -81,6 +82,7 @@ export function heldRoutes(config: HeldConfig, parts: HeldParts, store: Store, c
       if (verdict === 'unreachable') throw { code: 'provider_unavailable', message: 'the vendor did not answer, so the key was not checked' } satisfies MengError;
       const sealed = await parts.sealer.seal(secret, { user, provider });
       if (await parts.sealer.open(sealed, { user, provider }) !== secret) throw new Error('a key just sealed did not open as it was');
+      stillLive();
       store.write((tx) => depositHeldKey(tx, { user, provider, model, sealed, fingerprint: fingerprintOf(secret), hint: secret.slice(-HELD_KEY.hintLength), capMicroUsd }, config.max, clock.now()));
       return status(user);
     },

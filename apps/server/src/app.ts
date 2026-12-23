@@ -324,7 +324,7 @@ export function createApp(deps: ServerDeps): App {
     },
     'POST /v1/held-key': {
       method: 'POST', path: '/v1/held-key', access: 'session', takes: 'user', live: true, bucket: () => 'held_key', alsoByAddress: 'held_key_address',
-      serve: async ({ session, body }) => json('POST /v1/held-key', await heldKeys().deposit(userOf(session), body as Routes['POST /v1/held-key']['request'])),
+      serve: async ({ session, body }) => json('POST /v1/held-key', await heldKeys().deposit(userOf(session), body as Routes['POST /v1/held-key']['request'], () => stillLive(session))),
     },
     'POST /v1/held-key/change': {
       method: 'POST', path: '/v1/held-key/change', access: 'session', takes: 'user', live: true, bucket: () => 'write',
@@ -558,6 +558,8 @@ export function createApp(deps: ServerDeps): App {
       limit(spec.bucket(query, null), spec.access === 'session_by_address' ? address(c) : principalKey(session));
       if (spec.alsoByAddress !== undefined) limit(spec.alsoByAddress, address(c));
       const body = spec.method === 'GET' ? null : await readBody(request, BATCH.bodyBytes);
+      // Again, because a caller may take minutes to send the body. The first check keeps a revoked session out of the buckets of the account.
+      if (spec.live === true) stillLive(session);
       const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body });
       if (spec.serve === null) throw error('not_found', `${name} is not served yet`);
       const response = await spec.serve({ session, request, query, body: parsed });

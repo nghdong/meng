@@ -94,6 +94,7 @@ export function googleIdp(idp: ServerConfig['idp'], now: () => number = Date.now
     async identify({ code, redirectUri }) {
       const response = await fetch(GOOGLE_TOKEN, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ code, client_id: idp.clientId, client_secret: idp.clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' }),
       });

@@ -153,6 +153,13 @@ describe('authorization code', () => {
     assert.equal(url.searchParams.get('prompt'), 'select_account');
   });
 
+  test('the client secret goes to Google and follows no redirect', async (t) => {
+    const asked = t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 400 }));
+    await assert.rejects(googleIdp({ kind: 'google', clientId: 'id', clientSecret: 'secret' }).identify({ code: 'c', redirectUri: 'https://meng.test/cb' }));
+    const [url, init] = asked.mock.calls[0]?.arguments as unknown as [string, RequestInit];
+    assert.deepEqual([new URL(url).host, init.redirect], ['oauth2.googleapis.com', 'error']);
+  });
+
   test('a code exchanged with its own verifier is refused the second time', async () => {
     const lane = openLane();
     const { code, verifier } = await authorizationCode(lane, 'dave');

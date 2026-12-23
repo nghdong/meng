@@ -223,7 +223,7 @@ The design is in [design.md](../design.md) section 3.6. The route checks in this
 | The server holds fewer than `MENG_HELD_KEYS_MAX` keys, or the caller already has one | `409 held_keys_full` |
 | The vendor takes the key. The question costs nothing: it lists one model | `422 held_key_rejected`, or `502 provider_unavailable` when the vendor did not answer |
 
-Then the server seals the key, opens the ciphertext once to be sure it can, and writes the row. The count is checked again inside that write, and so is `fingerprint`: a key that another account keeps here is `409 held_key_taken`. The vendor has already said by then that the key works, so the answer tells nothing to someone who only guesses. The body carries `mine: true`: the sender says the key is theirs and has a spend limit at the vendor.
+Then the server seals the key, opens the ciphertext once to be sure it can, checks once more that the session still lives, and writes the row. The count is checked again inside that write, and so is `fingerprint`: a key that another account keeps here is `409 held_key_taken`. The vendor has already said by then that the key works, so the answer tells nothing to someone who only guesses. The body carries `mine: true`: the sender says the key is theirs and has a spend limit at the vendor.
 
 `HeldKeyView.state` is `ready`, `paused` (`pausedBy` says by whom), `resting` (with `trouble` and `restUntil`), `capped` until the UTC month ends or the cap grows, `day_full` until the UTC day ends, or `stopped` while the operator pauses every key. It is an open list.
 

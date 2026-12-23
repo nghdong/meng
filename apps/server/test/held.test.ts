@@ -77,6 +77,44 @@ describe('Test 45: keys held at Meng, over HTTP', () => {
     assert.deepEqual([key?.hint, key?.state], ['Lm4q', 'ready']);
   });
 
+  test('a session revoked while its request is still going sends no key either', async () => {
+    const lane = openLane(ON);
+    const owner = await signIn(lane, 'alice');
+    const revoke = (grant: string) => lane.send('DELETE', `/v1/grants/${grant}`, { token: owner.access });
+
+    for (const [path, whole] of [['/v1/held-key', deposit()], ['/v1/held-key/change', { paused: true }]] as const) {
+      const slow = await signIn(lane, 'alice');
+      const [head, tail] = [JSON.stringify(whole).slice(0, 8), JSON.stringify(whole).slice(8)].map((part) => new TextEncoder().encode(part));
+      let finish = () => {};
+      let reading = () => {};
+      const started = new Promise<void>((resolve) => { reading = resolve; });
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(head);
+          finish = () => { controller.enqueue(tail); controller.close(); };
+        },
+        pull() { reading(); },
+      }, { highWaterMark: 0 });
+      const headers = { authorization: `Bearer ${slow.access}`, 'content-type': 'application/json' };
+      const answered = lane.app.fetch(new Request(`https://meng.test${path}`, { method: 'POST', body, duplex: 'half', headers } as RequestInit), '203.0.113.1');
+      await started;
+      assert.equal((await revoke(slow.grant)).status, 204);
+      finish();
+      assert.equal(await codeOf(answered), 'session_expired', `${path}, revoked while the body was on its way`);
+    }
+
+    const late = await signIn(lane, 'alice');
+    const seal = fakeSealer.seal;
+    const sealing = mock.method(fakeSealer, 'seal', async (...args: Parameters<KeySealer['seal']>) => {
+      assert.equal((await revoke(late.grant)).status, 204);
+      return seal(...args);
+    });
+    const code = await codeOf(send(lane, late.access));
+    sealing.mock.restore();
+    assert.equal(code, 'session_expired', 'revoked while the key service worked');
+    assert.equal((await get(lane, owner.access)).key, null);
+  });
+
   test('refuses what is not an API key of a person, before any call to the vendor', async () => {
     const lane = openLane(ON);
     const bad: Array<[string, unknown, string]> = [
