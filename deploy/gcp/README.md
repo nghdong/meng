@@ -139,7 +139,7 @@ gcloud kms keys add-iam-policy-binding held-keys --keyring meng --location us-we
 gcloud compute instances describe meng-server --zone us-west1-a --project $P --format 'value(serviceAccounts[].scopes)'   # must list cloud-platform
 ```
 
-Then uncomment `MENG_KMS_KEY`, copy `compose.yaml` to `/opt/meng/compose.yaml`, run `setup.sh` again if `backup.sh` changed, and restart `meng`. The log must say `held keys: the KMS key seals and opens`; any other line says what is wrong. The privacy page that covers held keys must already be live. Never destroy a version of the KMS key while keys sealed with it are held: they would open no more. Set no rotation period: a new version is billed and re-encrypts nothing.
+Then set `MENG_KMS_KEY`, copy `compose.yaml` to `/opt/meng/compose.yaml`, run `setup.sh` again if `backup.sh` changed, and restart `meng`. The log must say `held keys: the KMS key seals and opens`; any other line says what is wrong. The privacy page that covers held keys must already be live. Never destroy a version of the KMS key while keys sealed with it are held: they would open no more. Set no rotation period: a new version is billed and re-encrypts nothing.
 
 The switches, all in `compose.yaml`:
 
