@@ -56,9 +56,8 @@ export function anthropicAt(baseUrl: string): ProviderAdapter {
     models: Object.keys(ANTHROPIC_PRICES),
     stream: (request, credentials, signal) => anthropicStream(endpoint, request, credentials, signal),
     check: ({ apiKey }, signal) => checkWith(
-      () => fetch(`${root}/v1/models?limit=1`, { signal, headers: { 'x-api-key': apiKey, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' } }),
-      // Only Anthropic's 401 says the key is wrong. A 403 may come from a proxy on the way, and then the key may still be good.
-      (status) => status === 401,
+      () => fetch(`${root}/v1/models?limit=1`, { signal, redirect: 'error', headers: { 'x-api-key': apiKey, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' } }),
+      refusesKey,
     ),
     costMicroUsd(model, usage) {
       const price = ANTHROPIC_PRICES[model];
@@ -77,6 +76,7 @@ async function* anthropicStream(
     response = await fetch(endpoint, {
       method: 'POST',
       signal,
+      redirect: 'error',
       headers: {
         'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': ANTHROPIC_VERSION,
         // Chrome adds `Origin` to a BYOK request from the extension. Without this header Anthropic answers 401, the same as a wrong key.
@@ -93,8 +93,9 @@ async function* anthropicStream(
     throw new ProviderError('provider_unavailable', signal.aborted, `anthropic: ${String(error)}`);
   }
   if (!response.ok) {
-    const spent = isSpent(response.status, await response.text().catch(() => ''));
-    const code = response.status === 401 || response.status === 403 ? 'key_rejected' : response.status === 400 || response.status === 404 || response.status === 413 ? 'provider_refused' : 'provider_unavailable';
+    const text = await response.text().catch(() => '');
+    const spent = isSpent(response.status, text);
+    const code = refusesKey(response.status, text) ? 'key_rejected' : response.status === 400 || response.status === 404 || response.status === 413 ? 'provider_refused' : 'provider_unavailable';
     throw new ProviderError(code, false, `anthropic: HTTP ${response.status}`, spent);
   }
   if (response.body === null) throw new ProviderError('provider_unavailable', true, 'anthropic: empty body');
@@ -124,16 +125,22 @@ async function* anthropicStream(
   throw new ProviderError('provider_unavailable', true, 'anthropic: the stream ended before message_stop');
 }
 
+/** Whether Anthropic says the key is no good. A 403 may also come from a proxy on the way, or from Anthropic for where the request came from, and then
+ *  the key may still be good. */
+const refusesKey = (status: number, body: string): boolean => status === 401 || (status === 403 && errorIn(body)?.type === 'permission_error');
+interface AnthropicError { type?: unknown; message?: unknown; details?: { error_code?: unknown } | null }
+function errorIn(body: string): AnthropicError | null {
+  try {
+    return (JSON.parse(body) as { error?: AnthropicError } | null)?.error ?? null;
+  } catch {
+    return null;
+  }
+}
 /** Anthropic refuses a key whose account is out of money in four ways: 402, a 400 that says the credit balance is too low, a 400 that says the organization or
  *  the workspace reached its own spend limit, and a 429 whose details name the monthly limit of the tier. Any other 429 passes by itself. */
 function isSpent(status: number, body: string): boolean {
   if (status === 402) return true;
-  let error: { message?: unknown; details?: { error_code?: unknown } | null } | undefined;
-  try {
-    error = (JSON.parse(body) as { error?: typeof error }).error;
-  } catch {
-    return false;
-  }
+  const error = errorIn(body);
   if (status === 429) return error?.details?.error_code === 'enforced_spend_limit_reached';
   return status === 400 && typeof error?.message === 'string' && /credit balance is too low|reached your specified (workspace )?API usage limits/i.test(error.message);
 }
@@ -187,7 +194,7 @@ export function googleAt(baseUrl: string): ProviderAdapter {
     models: Object.keys(GOOGLE_PRICES),
     stream: (request, credentials, signal) => googleStream(root, request, credentials, signal),
     check: ({ apiKey }, signal) => checkWith(
-      () => fetch(`${root}/v1beta/models?pageSize=1`, { signal, headers: { 'x-goog-api-key': apiKey } }),
+      () => fetch(`${root}/v1beta/models?pageSize=1`, { signal, redirect: 'error', headers: { 'x-goog-api-key': apiKey } }),
       (status, text) => status === 401 || text.includes('API_KEY_INVALID') || (status === 403 && text.includes('PERMISSION_DENIED')),
     ),
     costMicroUsd(model, usage) {
@@ -214,6 +221,7 @@ async function* googleStream(
     response = await fetch(`${root}/v1beta/models/${encodeURIComponent(request.model)}:streamGenerateContent?alt=sse`, {
       method: 'POST',
       signal,
+      redirect: 'error',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: request.system }] },

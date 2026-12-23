@@ -7,6 +7,9 @@ services:
     container_name: meng
     restart: unless-stopped
     stop_grace_period: 40s
+    # Both programs run without root and need no privilege of the kernel.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     env_file: /run/meng/server.env
     environment:
       MENG_PUBLIC_URL: https://meng-app.nguyenhuydong.com
@@ -40,6 +43,8 @@ services:
     image: cloudflare/cloudflared:2026.11.2
     container_name: cloudflared
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     env_file: /run/meng/tunnel.env
     command: tunnel --no-autoupdate --url http://meng:8787 run
     depends_on: [meng]

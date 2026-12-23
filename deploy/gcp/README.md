@@ -141,6 +141,8 @@ gcloud compute instances describe meng-server --zone us-west1-a --project $P --f
 
 Then set `MENG_KMS_KEY`, copy `compose.yaml` to `/opt/meng/compose.yaml`, run `setup.sh` again if `backup.sh` changed, and restart `meng`. The log must say `held keys: the KMS key seals and opens`; any other line says what is wrong. The privacy page that covers held keys must already be live. Never destroy a version of the KMS key while keys sealed with it are held: they would open no more. Set no rotation period: a new version is billed and re-encrypts nothing.
 
+Google logs no use of a KMS key unless asked. Turn it on once in the Cloud console: IAM & Admin, Audit Logs, "Cloud Key Management Service (KMS) API", tick "Data Read". Each seal and open then shows in Logs Explorer with the account that asked, and one that is not `meng-server` means someone else reads keys.
+
 The switches, all in `compose.yaml`:
 
 - `MENG_HELD_KEYS`: `open`; `closed` takes no new key and keeps using those it holds; `paused` also uses none of them, and every lookup falls to Meng's quota.

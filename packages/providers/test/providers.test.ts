@@ -15,6 +15,7 @@ const capture: Capture = {
   page: { kind: 'web', url: 'https://example.com/a', title: 'A' }, anchor: null, capturedAt: 0 as Timestamp,
 };
 const keys = deriveKeys(capture);
+const NO_PERMISSION = JSON.stringify({ type: 'error', error: { type: 'permission_error', message: 'Your API key does not have permission to use the specified resource.' } });
 const USAGE: TokenUsage = { input: 40, output: 12, cacheRead: 0, cacheWrite: 0 };
 
 async function collect(events: AsyncIterable<ExplainEvent>): Promise<ExplainEvent[]> {
@@ -103,9 +104,10 @@ describe('anthropicAt', () => {
   test('check asks for one model with the key, and reads 200 as ok, only 401 as a refused key, and anything else as unreachable', async () => {
     let seen: { path?: string; headers?: IncomingMessage['headers'] } = {};
     let status = 200;
+    let answered = '{}';
     handler = (request, _body, response) => {
       seen = { path: request.url, headers: request.headers };
-      response.writeHead(status, { 'content-type': 'application/json' }).end('{}');
+      response.writeHead(status, { 'content-type': 'application/json' }).end(answered);
     };
     assert.equal(await adapter.check({ apiKey: 'sk-test' }, new AbortController().signal), 'ok');
     assert.equal(seen.path, '/v1/models?limit=1');
@@ -115,6 +117,9 @@ describe('anthropicAt', () => {
     assert.equal(await adapter.check({ apiKey: 'sk-bad' }, new AbortController().signal), 'key_rejected');
     status = 403;
     assert.equal(await adapter.check({ apiKey: 'sk-test' }, new AbortController().signal), 'unreachable', 'a 403 may come from a proxy on the way');
+    answered = NO_PERMISSION;
+    assert.equal(await adapter.check({ apiKey: 'sk-test' }, new AbortController().signal), 'key_rejected');
+    answered = '{}';
     status = 529;
     assert.equal(await adapter.check({ apiKey: 'sk-test' }, new AbortController().signal), 'unreachable');
     assert.equal(await anthropicAt('http://127.0.0.1:9').check({ apiKey: 'sk-test' }, new AbortController().signal), 'unreachable');
@@ -160,11 +165,25 @@ describe('anthropicAt', () => {
   };
 
   test('an HTTP error was not billed: sent is false, and the status picks the code', async () => {
-    for (const [status, code] of [[401, 'key_rejected'], [403, 'key_rejected'], [400, 'provider_refused'], [429, 'provider_unavailable'], [529, 'provider_unavailable']] as const) {
-      handler = (_request, _body, response) => { response.writeHead(status).end('{}'); };
+    const cases = [
+      [401, '{}', 'key_rejected'], [403, NO_PERMISSION, 'key_rejected'], [403, '{}', 'provider_unavailable'], [403, '<html>blocked</html>', 'provider_unavailable'], [403, 'null', 'provider_unavailable'],
+      [400, '{}', 'provider_refused'], [429, '{}', 'provider_unavailable'], [529, '{}', 'provider_unavailable'],
+    ] as const;
+    for (const [status, body, code] of cases) {
+      handler = (_request, _body, response) => { response.writeHead(status).end(body); };
       const error = await failureOf();
-      assert.deepEqual([error.code, error.sent], [code, false], `HTTP ${status}`);
+      assert.deepEqual([error.code, error.sent], [code, false], `HTTP ${status} ${body}`);
     }
+  });
+
+  test('a redirect is not followed, so the key goes nowhere else', async () => {
+    const paths: Array<string | undefined> = [];
+    handler = (request, _body, response) => {
+      paths.push(request.url);
+      response.writeHead(307, { location: '/elsewhere' }).end();
+    };
+    assert.equal((await failureOf()).code, 'provider_unavailable');
+    assert.deepEqual(paths, ['/v1/messages']);
   });
 
   test('an account with no money or limit left is told from a passing refusal', async () => {

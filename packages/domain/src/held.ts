@@ -42,7 +42,7 @@ export function heldSecretProblem(provider: ProviderId, secret: string): 'not_a_
   switch (provider) {
     case 'anthropic':
       if (/^sk-ant-(admin|oat|ort|sid)/.test(secret)) return 'wrong_kind';
-      return /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(secret) && secret.length <= HELD_KEY.secretLength ? null : 'not_a_key';
+      return /^sk-ant-api[A-Za-z0-9_-]{20,}$/.test(secret) && secret.length <= HELD_KEY.secretLength ? null : 'not_a_key';
     case 'google':
     case 'openai':
       return 'not_a_key';
