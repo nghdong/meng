@@ -62,11 +62,27 @@ describe('Test 45: keys held at Meng, over HTTP', () => {
     assert.equal(await codeOf(lane.send('POST', '/v1/held-key', { cookie, body: deposit(), headers: { origin: ORIGIN } })), 'ok');
   });
 
+  test('a session revoked in the webapp sends, changes and reads no key with what is left of its access token', async () => {
+    const lane = openLane(ON);
+    const thief = await signIn(lane, 'alice');
+    const owner = await signIn(lane, 'alice');
+    await statusOf(send(lane, owner.access));
+    assert.equal((await lane.send('DELETE', `/v1/grants/${thief.grant}`, { token: owner.access })).status, 204);
+    const tries = [
+      send(lane, thief.access, deposit(secretEnding('Evil'))), lane.send('POST', '/v1/held-key/change', { token: thief.access, body: { paused: true } }),
+      lane.send('DELETE', '/v1/held-key', { token: thief.access }), lane.send('GET', '/v1/held-key', { token: thief.access }),
+    ];
+    assert.deepEqual(await Promise.all(tries.map((one) => codeOf(one))), ['session_expired', 'session_expired', 'session_expired', 'session_expired']);
+    const { key } = await get(lane, owner.access);
+    assert.deepEqual([key?.hint, key?.state], ['Lm4q', 'ready']);
+  });
+
   test('refuses what is not an API key of a person, before any call to the vendor', async () => {
     const lane = openLane(ON);
     const bad: Array<[string, unknown, string]> = [
       ['an admin key', deposit(`sk-ant-admin01-${'x'.repeat(80)}`), 'invalid_request'],
       ['a token of a Claude subscription', deposit(`sk-ant-oat01-${'x'.repeat(80)}`), 'invalid_request'],
+      ['a kind of key Meng does not know', deposit(`sk-ant-xyz01-${'x'.repeat(80)}`), 'invalid_request'],
       ['a key of another vendor', deposit(`sk-proj-${'x'.repeat(80)}`), 'invalid_request'],
       ['a key with a line break', deposit(`${SECRET}\nx`), 'invalid_request'],
       ['another provider', { ...deposit(), provider: 'google' }, 'invalid_request'],
@@ -247,11 +263,11 @@ describe('Test 45: the configuration of held keys', () => {
 
 describe('Test 45: sealing with Cloud KMS', () => {
   const OWNER = { user: 'u1' as UserId, provider: 'anthropic' as ProviderId };
-  interface Asked { url: string; headers: Record<string, string>; body: Record<string, string> }
+  interface Asked { url: string; redirect: RequestRedirect | undefined; headers: Record<string, string>; body: Record<string, string> }
   function cloud(answers: { token?: () => Response; kms?: (asked: Asked) => Response } = {}): { sealer: KeySealer; asked: Asked[] } {
     const asked: Asked[] = [];
     const transport = (async (input: string | URL | Request, init?: RequestInit) => {
-      const one: Asked = { url: String(input), headers: init?.headers as Record<string, string>, body: init?.body === undefined ? {} : JSON.parse(String(init.body)) as Record<string, string> };
+      const one: Asked = { url: String(input), redirect: init?.redirect, headers: init?.headers as Record<string, string>, body: init?.body === undefined ? {} : JSON.parse(String(init.body)) as Record<string, string> };
       asked.push(one);
       if (one.url.startsWith('http://metadata.google.internal/')) return answers.token?.() ?? Response.json({ access_token: 'vm-token', expires_in: 3600 });
       if (answers.kms !== undefined) return answers.kms(one);
@@ -280,6 +296,16 @@ describe('Test 45: sealing with Cloud KMS', () => {
   test('an error of KMS holds its status and nothing of its answer', async () => {
     const { sealer } = cloud({ kms: () => new Response(`no: ${SECRET}`, { status: 403 }) });
     await assert.rejects(sealer.seal(SECRET, OWNER), { message: 'Cloud KMS encrypt answered 403' });
+  });
+  test('an answer that is not JSON is not quoted either', async () => {
+    const broken = () => new Response(`${SECRET} {`, { status: 200 });
+    await assert.rejects(cloud({ kms: broken }).sealer.seal(SECRET, OWNER), { message: 'Cloud KMS encrypt answered something other than JSON' });
+    await assert.rejects(cloud({ token: broken }).sealer.seal(SECRET, OWNER), { message: 'the metadata server answered something other than JSON' });
+  });
+  test('neither the VM\'s token nor a key follows a redirect', async () => {
+    const { sealer, asked } = cloud();
+    await sealer.open(await sealer.seal(SECRET, OWNER), OWNER);
+    assert.deepEqual(asked.map((one) => one.redirect), ['error', 'error', 'error']);
   });
   test('a token KMS refuses is asked for again', async () => {
     let refuse = true;

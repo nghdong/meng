@@ -14,21 +14,28 @@ export function kmsSealer(keyName: string, transport: typeof fetch = fetch): Key
   let token: { value: string; until: number } | null = null;
   async function accessToken(signal: AbortSignal): Promise<string> {
     if (token !== null && Date.now() < token.until) return token.value;
-    const answer = await transport(TOKEN_URL, { signal, headers: { 'metadata-flavor': 'Google' } });
+    const answer = await transport(TOKEN_URL, { signal, redirect: 'error', headers: { 'metadata-flavor': 'Google' } });
     if (!answer.ok) throw new Error(`the metadata server answered ${answer.status}`);
-    const { access_token: value, expires_in: seconds } = await answer.json() as { access_token: string; expires_in: number };
+    const { access_token: value, expires_in: seconds } = await jsonOf(answer, 'the metadata server') as { access_token: string; expires_in: number };
     token = { value, until: Date.now() + seconds * 1000 - TOKEN_SPARE_MS };
     return value;
   }
   async function call(verb: 'encrypt' | 'decrypt', body: Record<string, string>): Promise<Record<string, unknown>> {
     const signal = AbortSignal.timeout(KMS_MS);
     const answer = await transport(`${KMS_URL}/${keyName}:${verb}`, {
-      method: 'POST', signal, headers: { authorization: `Bearer ${await accessToken(signal)}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', signal, redirect: 'error', headers: { authorization: `Bearer ${await accessToken(signal)}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
     if (answer.status === 401) token = null;
-    // The answer's text stays out of the error, which goes to the log.
     if (!answer.ok) throw new Error(`Cloud KMS ${verb} answered ${answer.status}`);
-    return await answer.json() as Record<string, unknown>;
+    return await jsonOf(answer, `Cloud KMS ${verb}`);
+  }
+  /** The answer's text stays out of every error, which goes to the log: a parser may quote what it could not read. */
+  async function jsonOf(answer: Response, from: string): Promise<Record<string, unknown>> {
+    try {
+      return await answer.json() as Record<string, unknown>;
+    } catch {
+      throw new Error(`${from} answered something other than JSON`);
+    }
   }
   const textOf = (answer: Record<string, unknown>, field: string): string => {
     const value = answer[field];

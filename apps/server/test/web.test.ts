@@ -4,10 +4,9 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { RATE_LIMITS, listen, loadWebFiles } from '@meng/server';
+import { RATE_LIMITS, WEB_CSP, listen, loadWebFiles } from '@meng/server';
 import { codeOf, openLane } from './kit.ts';
 
-const CSP = "script-src 'self'; frame-ancestors 'none'";
 function build(withIndex = true): string {
   const root = mkdtempSync(join(tmpdir(), 'meng-web-'));
   const dist = join(root, 'dist');
@@ -27,10 +26,19 @@ describe('webapp files', () => {
       ['/', 'text/html; charset=utf-8', '<!doctype html>'], ['/assets/index-a1.js', 'text/javascript; charset=utf-8', 'console.log(1)'], ['/assets/index-a1.css', 'text/css; charset=utf-8', 'body{}'],
     ]) {
       const response = await lane.send('GET', path);
-      assert.deepEqual([response.status, response.headers.get('content-type'), response.headers.get('content-security-policy')], [200, type, CSP], path);
+      assert.deepEqual([response.status, response.headers.get('content-type'), response.headers.get('content-security-policy')], [200, type, WEB_CSP], path);
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff', path);
       assert.equal(response.headers.get('cache-control'), path === '/' ? 'no-cache' : 'public, max-age=31536000, immutable', path);
       assert.ok((await response.text()).startsWith(body), path);
     }
+  });
+
+  test('the CSP runs only the webapp\'s own scripts and names nowhere else to send or load anything', () => {
+    const rules = new Map(WEB_CSP.split('; ').map((rule) => { const [name, ...from] = rule.split(' '); return [name, from.join(' ')]; }));
+    for (const [name, from] of [["default-src", "'none'"], ["script-src", "'self'"], ["connect-src", "'self'"], ["base-uri", "'none'"], ["form-action", "'none'"], ["frame-ancestors", "'none'"]]) {
+      assert.equal(rules.get(name), from, name);
+    }
+    assert.ok(!/https?:|\*/.test(WEB_CSP));
   });
 
   test('an unknown path, a POST to a file, a symlink, and path traversal keep the JSON 404', async () => {

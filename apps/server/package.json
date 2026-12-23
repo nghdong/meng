@@ -15,6 +15,6 @@
     "@meng/providers": "workspace:*",
     "@meng/store-sqlite": "workspace:*",
     "@meng/wire": "workspace:*",
-    "hono": "^4.13.20"
+    "hono": "^4.13.28"
   }
 }

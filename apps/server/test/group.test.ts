@@ -48,6 +48,19 @@ describe('Test 46: groups over HTTP', () => {
     assert.ok(!JSON.stringify(seen).includes('@') && !JSON.stringify(seen).includes('Lm4q'), 'a member sees the lead\'s email or key');
   });
 
+  test('a session revoked in the webapp opens no group route with what is left of its access token', async () => {
+    const lane = openLane(ON);
+    const { access } = await lead(lane);
+    const thief = await signIn(lane, 'ha');
+    assert.equal((await lane.send('DELETE', `/v1/grants/${thief.grant}`, { token: access })).status, 204);
+    const routes: Array<[string, string, unknown?]> = [
+      ['GET', '/v1/group'], ['POST', '/v1/group', DRAFT], ['DELETE', '/v1/group'], ['POST', '/v1/group/change', { paused: true }], ['POST', '/v1/group/invite'],
+      ['POST', '/v1/group/remove', { member: 'm' }], ['POST', '/v1/group/join', { code: '22222-22222', name: 'Ha', leave: false }], ['POST', '/v1/group/leave'], ['POST', '/v1/group/use', { uses: false }],
+    ];
+    for (const [method, path, body] of routes) assert.equal(await codeOf(lane.send(method, path, { token: thief.access, body })), 'session_expired', `${method} ${path}`);
+    assert.equal((await statusOf(lane.send('GET', '/v1/group', { token: access }))).led?.state, 'ready');
+  });
+
   test('a guest has no group, the webapp needs its own origin, and an invite code is checked before it is looked up', async () => {
     const lane = openLane(ON);
     const { code } = await lead(lane);

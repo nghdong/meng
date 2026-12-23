@@ -109,9 +109,10 @@ export interface App {
   flushActivity(): void;
 }
 
+/** `live`: the route also reads the grant, so a session revoked in the webapp cannot use it for what is left of its access token. */
 type RouteSpec = { method: 'GET' | 'POST' | 'DELETE'; path: string; bucket: (query: URLSearchParams, body: unknown) => RateBucket } & (
   | { access: 'public'; serve: (call: PublicCall) => Promise<Response> }
-  | { access: 'session' | 'session_by_address'; takes: 'user' | 'guest' | 'both'; admin?: true; alsoByAddress?: RateBucket; serve: ((call: Call) => Promise<Response>) | null }
+  | { access: 'session' | 'session_by_address'; takes: 'user' | 'guest' | 'both'; admin?: true; live?: true; alsoByAddress?: RateBucket; serve: ((call: Call) => Promise<Response>) | null }
 );
 interface PublicCall { request: Request; query: URLSearchParams; body: unknown }
 interface Call extends PublicCall { session: Session }
@@ -204,6 +205,11 @@ export function createApp(deps: ServerDeps): App {
   };
   const asAdmin = (session: Session): void => {
     if (!isAdmin(session)) throw error('not_found', 'no such route');
+  };
+
+  const stillLive = ({ grant: id }: Session): void => {
+    const grant = id === null ? null : store.read.grant(id);
+    if (grant === null || !isLive(grant, clock.now())) throw error('session_expired', 'this sign-in is no longer valid: sign in again');
   };
 
   const ROUTES: Record<RouteName, RouteSpec> = {
@@ -313,55 +319,55 @@ export function createApp(deps: ServerDeps): App {
       },
     },
     'GET /v1/held-key': {
-      method: 'GET', path: '/v1/held-key', access: 'session', takes: 'user', bucket: read,
+      method: 'GET', path: '/v1/held-key', access: 'session', takes: 'user', live: true, bucket: read,
       serve: async ({ session }) => json('GET /v1/held-key', heldKeys().status(userOf(session))),
     },
     'POST /v1/held-key': {
-      method: 'POST', path: '/v1/held-key', access: 'session', takes: 'user', bucket: () => 'held_key', alsoByAddress: 'held_key_address',
+      method: 'POST', path: '/v1/held-key', access: 'session', takes: 'user', live: true, bucket: () => 'held_key', alsoByAddress: 'held_key_address',
       serve: async ({ session, body }) => json('POST /v1/held-key', await heldKeys().deposit(userOf(session), body as Routes['POST /v1/held-key']['request'])),
     },
     'POST /v1/held-key/change': {
-      method: 'POST', path: '/v1/held-key/change', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'POST', path: '/v1/held-key/change', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session, body }) => json('POST /v1/held-key/change', heldKeys().change(userOf(session), body as Routes['POST /v1/held-key/change']['request'])),
     },
     'DELETE /v1/held-key': {
-      method: 'DELETE', path: '/v1/held-key', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'DELETE', path: '/v1/held-key', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session }) => json('DELETE /v1/held-key', heldKeys().delete(userOf(session))),
     },
     'GET /v1/group': {
-      method: 'GET', path: '/v1/group', access: 'session', takes: 'user', bucket: read,
+      method: 'GET', path: '/v1/group', access: 'session', takes: 'user', live: true, bucket: read,
       serve: async ({ session }) => json('GET /v1/group', groups().status(userOf(session))),
     },
     'POST /v1/group': {
-      method: 'POST', path: '/v1/group', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'POST', path: '/v1/group', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session, body }) => json('POST /v1/group', groups().create(userOf(session), body as Routes['POST /v1/group']['request'])),
     },
     'DELETE /v1/group': {
-      method: 'DELETE', path: '/v1/group', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'DELETE', path: '/v1/group', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session }) => json('DELETE /v1/group', groups().delete(userOf(session))),
     },
     'POST /v1/group/change': {
-      method: 'POST', path: '/v1/group/change', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'POST', path: '/v1/group/change', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session, body }) => json('POST /v1/group/change', groups().change(userOf(session), body as Routes['POST /v1/group/change']['request'])),
     },
     'POST /v1/group/invite': {
-      method: 'POST', path: '/v1/group/invite', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'POST', path: '/v1/group/invite', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session }) => json('POST /v1/group/invite', groups().renew(userOf(session))),
     },
     'POST /v1/group/remove': {
-      method: 'POST', path: '/v1/group/remove', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'POST', path: '/v1/group/remove', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session, body }) => json('POST /v1/group/remove', groups().remove(userOf(session), (body as Routes['POST /v1/group/remove']['request']).member)),
     },
     'POST /v1/group/join': {
-      method: 'POST', path: '/v1/group/join', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'POST', path: '/v1/group/join', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session, body }) => json('POST /v1/group/join', groups().join(userOf(session), body as Routes['POST /v1/group/join']['request'])),
     },
     'POST /v1/group/leave': {
-      method: 'POST', path: '/v1/group/leave', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'POST', path: '/v1/group/leave', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session }) => json('POST /v1/group/leave', groups().leave(userOf(session))),
     },
     'POST /v1/group/use': {
-      method: 'POST', path: '/v1/group/use', access: 'session', takes: 'user', bucket: () => 'write',
+      method: 'POST', path: '/v1/group/use', access: 'session', takes: 'user', live: true, bucket: () => 'write',
       serve: async ({ session, body }) => json('POST /v1/group/use', groups().use(userOf(session), (body as Routes['POST /v1/group/use']['request']).uses)),
     },
     'GET /v1/invites/{code}': {
@@ -546,6 +552,7 @@ export function createApp(deps: ServerDeps): App {
       if (spec.takes !== 'both' && spec.takes !== session.principal.kind) {
         throw session.principal.kind === 'guest' ? error('unauthenticated', 'sign in first') : error('forbidden', 'this route takes a guest token only');
       }
+      if (spec.live === true) stillLive(session);
       activity().see(principalKey(session), 'seen', clock.now());
       if (name === 'POST /v1/reports') return takeReport(request, session, address(c), limit, spec);
       limit(spec.bucket(query, null), spec.access === 'session_by_address' ? address(c) : principalKey(session));
@@ -658,7 +665,7 @@ export function createApp(deps: ServerDeps): App {
     limit('anonymous', address(c));
     // A name under `/assets/` carries a hash of its content. The other files keep theirs from one release to the next.
     const cache = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
-    return new Response(file.body, { status: 200, headers: { 'content-type': file.type, 'content-security-policy': WEB_CSP, 'cache-control': cache } });
+    return new Response(file.body, { status: 200, headers: { 'content-type': file.type, 'content-security-policy': WEB_CSP, 'x-content-type-options': 'nosniff', 'cache-control': cache } });
   }));
 
   return {
@@ -769,7 +776,11 @@ function cookieOf(request: Request, name: string): string | null {
   }
   return null;
 }
-export const WEB_CSP = "script-src 'self'; frame-ancestors 'none'";
+/** `style-src` lets in inline styles, which the privacy page and the components of the webapp use. `blob:` is for the pictures of a report. */
+export const WEB_CSP = [
+  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'",
+  "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+].join('; ');
 const isLive = (grant: Grant, now: number): boolean => grant.revokedAt === null && now - grant.lastUsedAt <= GRANT_IDLE_MS;
 const utcDay = (at: number): number => Math.floor(at / 86_400_000);
 const principalKey = ({ principal }: Session): string => (principal.kind === 'guest' ? `g:${principal.guest}` : `u:${principal.user}`);

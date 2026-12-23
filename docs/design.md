@@ -532,9 +532,9 @@ Anyone signed in may send one Anthropic key to Meng and have it pay for their lo
 - One account per key: the row carries an HMAC of the key under the signing key, and a second account that sends the same key gets `held_key_taken`. Otherwise one key sent by many accounts would fill the server's room.
 - One key per account, `MENG_HELD_KEYS_MAX` keys per server, and `HELD_KEY.lookupsPerDay` ledger rows per key and day.
 - Sending a key asks the vendor whether it works, which could serve to test stolen keys, so that route has two buckets of its own ([api.md](design/api.md), "Rate limits").
-- `heldSecretProblem` refuses an admin key and the token of a Claude subscription before any call.
+- `heldSecretProblem` takes only the prefix of an ordinary API key, so an admin key, the token of a Claude subscription and any kind Anthropic adds later are refused before any call.
 
-**When the vendor refuses.** The request did no work, so `leaveHeldLane` removes its ledger row and the same lookup goes on with the next payer. A key the vendor calls wrong, or whose account has no money or limit left (`ProviderError.spent`), rests for `HELD_KEY.restMs`, and its owner sees why on the page of the key. The first lookup after the rest tries it again, and an answer clears the trouble. An overload or a rate limit rests nothing. A failure after the request was sent is not asked again, because the vendor may have charged for it.
+**When the vendor refuses.** The request did no work, so `leaveHeldLane` removes its ledger row and the same lookup goes on with the next payer. A key the vendor calls wrong (a 401, or a 403 that Anthropic itself wrote as `permission_error`), or whose account has no money or limit left (`ProviderError.spent`), rests for `HELD_KEY.restMs`, and its owner sees why on the page of the key. The first lookup after the rest tries it again, and an answer clears the trouble. An overload, a rate limit or any other 403 rests nothing. A failure after the request was sent is not asked again, because the vendor may have charged for it.
 
 **Not a synced entity.** The row is deleted for good, by its owner or with the account, and no device ever holds it. Backups keep the ciphertext until they are deleted; `HeldKeyStatus.backupDays` tells the owner how long. A restore brings back deleted and paused keys, so the operator runs `meng held-keys pause-all` on the restored file, and each owner turns theirs on again.
 
@@ -552,7 +552,7 @@ A person who keeps a key at Meng may share it with one group, such as a class. T
 
 **The invite.** A code has ten characters from `INVITE_CODE`, works for `GROUP.inviteMs`, and lets in anyone who has it and is signed in. A new code stops the old one, and taking a member out makes a new code, or they could walk back in. Before sign-in the page asks `GET /v1/invites/{code}`, which tells the two names, the limits and whether the group is full. Google's sign-in comes back to the first page, so the code waits in the tab's session storage (`keepInvite`).
 
-**What each side learns.** Before the button that joins, the page says four things: what the member gets, what the lead sees, where the text goes, and that they can always leave. The lead sees the name the member typed, a masked email (`maskEmail`) and the number of lookups of today, and never a word, a sentence or a date of a lookup. The word, its paragraph and the title of the page go to the lead's account at Anthropic, whose logs the lead may be able to read, so the page says that too. Meng sends the vendor nothing that names the member.
+**What each side learns.** Before the button that joins, the page says four things: what the member gets, what the lead sees, where the text goes, and that they can always leave. The lead sees the name the member typed, a masked email (`maskEmail`) and the number of lookups of today, and never a word, a sentence or a date of a lookup. The number is live, so a lead who keeps asking for it can tell about when a member looks words up. The word, its paragraph and the title of the page go to the lead's account at Anthropic, whose logs the lead may be able to read, so the page says that too. Meng sends the vendor nothing that names the member.
 
 **Leaving.** A member turns the group's AI off (`uses`) or leaves at any time. When the lead takes someone out, the row stays with `removedAt` until that person puts the note away or joins another group. Deleting the group or the lead's account deletes its members' rows. None of these rows is a synced entity.
 
@@ -572,7 +572,7 @@ The statements below must hold at all times. Most are enforced by a type or by a
 - A key held at Meng got there because its owner pasted it into the webapp. It reaches the store only as a ciphertext bound to its owner and vendor, no response or log holds it, and it goes only to the vendor's official address, only from `runLookup`, only for a lookup of its owner or of a member of the group they lead.
 - A held key never spends more than the cap its owner chose for the month, by Meng's count, and a lookup it pays for touches no counter of the project.
 - A member never makes more lookups on a group's key than the lead allows in a day, and the whole group never more than `size` times that.
-- No answer that a lead can get holds a word, a sentence, a page or the time of a member's lookup.
+- No answer that a lead can get holds a word, a sentence, a page or the time of a member's lookup. The count of today is live, so it tells when it moves.
 - No route that a guest can call leaves a new row per request. `POST /v1/usage` only adds to a daily counter. Counting active people writes one row per period, never a key. A quota lookup that the provider did not accept leaves no row.
 - Each account has a storage cap, and each identity has a cap on ledger rows per day. No account can fill the disk of the whole instance.
 - No route returns a list without a cap.
