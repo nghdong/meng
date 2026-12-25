@@ -2,7 +2,7 @@ import type { ClientLookupEvent, LemmaForms, Meng, PageMarks } from '@meng/clien
 import type { LemmaKey, LookupId, MengError, PageKey, PageRef, ReportId, WordKey } from '@meng/domain';
 import { REPORT_LIMITS, pageKeyOf } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
-import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrText, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, WordLookups, WordLookupsRequest } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrRead, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, WordLookups, WordLookupsRequest } from '../protocol.ts';
 import { OCR_TARGETS, wordEraseKey } from '../protocol.ts';
 import { pageAddress } from '../content/address.ts';
 import type { OcrPort } from './ocr.ts';
@@ -41,7 +41,7 @@ export interface HubChrome {
   openQuick(): void;
   /** Alt+M on images, and the text read in them (`ocr.ts`). */
   ocr: OcrPort;
-  keepOcr(page: PageKey, layer: string, lookupId: LookupId, text: OcrText): Promise<void>;
+  keepOcr(page: PageKey, layer: string, lookupId: LookupId, read: OcrRead): Promise<void>;
   ocrLayers(page: PageKey): Promise<OcrLayers>;
   /** Drops the kept text of images whose lookups are gone, on the pages given or on all (`pruneOcrPages`). */
   pruneOcr(pages: PageKey[] | 'all', alive: (page: PageKey) => Promise<LookupId[]>): Promise<void>;
@@ -308,7 +308,7 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         if (Object.hasOwn(FEATURES, request.feature)) markUsed(request.feature);
         respond({ ok: true, value: null });
         return false;
-      case 'ocr_keep': return answer(() => chrome.keepOcr(request.page, String(request.layer), request.lookupId, request.text), respond);
+      case 'ocr_keep': return answer(() => chrome.keepOcr(request.page, String(request.layer), request.lookupId, request.read), respond);
       case 'ocr_layers':
         return answer(async () => {
           await chrome.pruneOcr([request.page], alive);

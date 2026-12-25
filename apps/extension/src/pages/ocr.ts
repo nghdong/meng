@@ -1,8 +1,8 @@
 import type { Worker } from 'tesseract.js';
 import { PSM, createWorker } from 'tesseract.js';
-import type { OcrTarget, OcrText } from '../protocol.ts';
-import type { ReadBlock } from './ocr-read.ts';
-import { cropOf, ocrTextOf } from './ocr-read.ts';
+import type { OcrRead, OcrTarget, OcrTones } from '../protocol.ts';
+import type { Crop, ReadBlock } from './ocr-read.ts';
+import { cropOf, ocrTextOf, toneGridOf, tonesOf } from './ocr-read.ts';
 
 /** The offscreen document that reads text in images. Tesseract, its worker, its WebAssembly core and the English model all ship inside the extension
  *  (`ocr/`), so nothing is fetched and no picture leaves the device. */
@@ -42,15 +42,23 @@ const reader = (): Promise<Worker> => (worker ??= createWorker('eng', 1, {
 }));
 
 const pictureOf = async (image: string): Promise<ImageBitmap> => createImageBitmap(await (await fetch(image)).blob());
-async function readAll(image: string, width: number, targets: OcrTarget[]): Promise<OcrText[]> {
+/** The picture drawn so small that each pixel is the mean of one cell of the grid. */
+function tonesIn(picture: ImageBitmap, crop: Crop, scale: number): OcrTones {
+  const grid = toneGridOf(crop, scale);
+  const context = new OffscreenCanvas(grid.columns, grid.rows).getContext('2d')!;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(picture, crop.x, crop.y, crop.width, crop.height, grid.x, grid.y, grid.width, grid.height);
+  return tonesOf(context.getImageData(0, 0, grid.columns, grid.rows).data, grid.columns);
+}
+async function readAll(image: string, width: number, targets: OcrTarget[]): Promise<OcrRead[]> {
   const picture = await pictureOf(image);
   const scale = picture.width / width;
   const tesseract = await reader();
-  const texts: OcrText[] = [];
+  const reads: OcrRead[] = [];
   for (const target of targets) {
     const crop = cropOf(target, scale, picture);
     if (crop === null) {
-      texts.push([]);
+      reads.push({ text: [], tones: [] });
       continue;
     }
     const canvas = document.createElement('canvas');
@@ -60,10 +68,10 @@ async function readAll(image: string, width: number, targets: OcrTarget[]): Prom
     context.imageSmoothingQuality = 'high';
     context.drawImage(picture, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
     const { data } = await tesseract.recognize(canvas, {}, { text: false, blocks: true });
-    texts.push(ocrTextOf((data.blocks ?? []) as unknown as ReadBlock[], crop));
+    reads.push({ text: ocrTextOf((data.blocks ?? []) as unknown as ReadBlock[], crop), tones: tonesIn(picture, crop, scale) });
   }
   picture.close();
-  return texts;
+  return reads;
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -71,7 +79,7 @@ function onRead(message: { id: number; image: string; width: number; targets: Oc
   if (idle !== null) clearTimeout(idle);
   resting = false;
   queue = queue.then(() => readAll(message.image, message.width, message.targets)).then(
-    (text) => post({ id: message.id, text }),
+    (read) => post({ id: message.id, read }),
     (error: unknown) => post({ id: message.id, error: error instanceof Error ? error.message : String(error) }),
   ).finally(() => {
     if (idle !== null) clearTimeout(idle);

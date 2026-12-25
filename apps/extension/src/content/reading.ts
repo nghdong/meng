@@ -2,7 +2,7 @@ import type { PageStyle } from '@meng/ui/themes';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import { floatOf, mount } from './float.ts';
 import { inPlayer, ours } from './images.ts';
-import type { ToneBox } from './tone.ts';
+import type { PicturesAt, ToneBox } from './tone.ts';
 import { toneBehind } from './tone.ts';
 
 /** What Meng shows on one image: reading it, its text ready to pick (`fresh`: just read, so its bar opens by itself for a moment), or a red dot on an image it
@@ -34,6 +34,8 @@ export interface ReadingHost {
   picking(image: Element): boolean;
   /** The page drew something over a framed image, such as its lightbox, or took it away: what else Meng shows on that image hides with the frame. */
   covered(image: Element, covered: boolean): void;
+  /** The images read, at a point, and whether each is light or dark there. */
+  pictures: PicturesAt;
 }
 export interface ReadingUi {
   set(image: Element, mark: Mark | null): void;
@@ -176,9 +178,9 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(SHEET);
   root.adoptedStyleSheets = [sheet];
-  /** A frame and a note are guests on the page, so they dress for it when they come: dark on a dark page. They sit on a picture, which Meng does not read,
-   *  so mostly the colour of the page's text decides. */
-  const dark = (box: ToneBox, near: Element | null): boolean => toneBehind(box, near).tone === 'dark';
+  /** A frame and a note are guests on the page, so they dress for it when they come: dark on a dark page. On a picture not read yet
+   *  mostly the colour of the page's text decides; once it is read, the picture does. */
+  const dark = (box: ToneBox, near: Element | null, pictures?: PicturesAt): boolean => toneBehind(box, near, pictures).tone === 'dark';
   const actions = new WeakMap<Element, () => void>();
   // Meng's own presses stop at the window, before any listener of the page, even one that listens while the press goes down: a click runs its button here.
   for (const type of STOPPED) {
@@ -437,8 +439,9 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
       }
       show(image);
       const next: Item = item ?? {
-        image, mark, ring: null, tab: null, label: null, openUntil: 0, over: false, leaving: null, covered: false, night: dark(image.getBoundingClientRect(), image),
+        image, mark, ring: null, tab: null, label: null, openUntil: 0, over: false, leaving: null, covered: false, night: dark(image.getBoundingClientRect(), image, host.pictures),
       };
+      if (mark.kind === 'ready' && next.mark.kind !== 'ready') next.night = dark(image.getBoundingClientRect(), image, host.pictures);
       next.mark = mark;
       if (mark.kind === 'ready' && mark.fresh) next.openUntil = Date.now() + FRESH_MS;
       if (mark.kind === 'reading') next.openUntil = 0;

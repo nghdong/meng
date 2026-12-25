@@ -67,7 +67,7 @@ A PR that changes the extension's permissions, host permissions, content scripts
 - Website content: the selected text, its sentence and paragraph, and the page title.
 - Web history: the URL of the page where a lookup happened, saved with the lookup.
 
-Reading text in images captures the visible tab only when the user asks (Alt+M or the image menu), reads it on the device and drops it: it is not collected. The text read in images where the user looked something up stays in `chrome.storage.local`, never sent, erased with the last lookup made in that image, after 90 days unused, past 200 pages, and at sign-out. A lookup in that text sends what any lookup sends, never the picture.
+Reading text in images captures the visible tab only when the user asks (Alt+M or the image menu), reads it on the device and drops it: it is not collected. The text read in images where the user looked something up, with which parts of the image are light or dark, stays in `chrome.storage.local`, never sent, erased with the last lookup made in that image, after 90 days unused, past 200 pages, and at sign-out. A lookup in that text sends what any lookup sends, never the picture.
 
 The PDF viewer's highlights, notes, reading position and list of recent files (file names, the URLs of web files, the handles of local files) stay on the device and are never sent, so they are not collected data. Opening a recent web file again opens its URL in a background tab, which needs no extra permission.
 

@@ -1,4 +1,5 @@
-import type { OcrText } from '../protocol.ts';
+import type { OcrText, OcrTones } from '../protocol.ts';
+import type { Tone } from './tone.ts';
 
 /** The part of an image Meng has read, from top to bottom, as fractions of its height. Meng reads only what shows in the window. */
 export type Seen = [number, number];
@@ -33,6 +34,19 @@ export function mergeRead(before: OcrText, after: OcrText, now: Seen): OcrText {
     .filter((lines) => lines.length > 0);
   return [...kept, ...after].sort((a, b) => a[0]!.box[1] - b[0]!.box[1]);
 }
+
+/** Whether an image is light or dark at a point, given as fractions of its box, or null where Meng has not read it. */
+export function toneAt(tones: OcrTones, x: number, y: number): Tone | null {
+  const row = tones[Math.min(tones.length - 1, Math.floor(y * tones.length))] ?? '';
+  const cell = row[Math.min(row.length - 1, Math.floor(x * row.length))];
+  return cell === 'd' ? 'dark' : cell === 'l' ? 'light' : null;
+}
+/** The tones of a new read of an image laid over those before: a cell off screen now keeps what it was, even when the image has changed size since. */
+export const mergeTones = (before: OcrTones, after: OcrTones): OcrTones => after.map((row, y) => [...row].map((cell, x) => {
+  if (cell !== ' ') return cell;
+  const was = toneAt(before, (x + 0.5) / row.length, (y + 0.5) / after.length);
+  return was === null ? ' ' : was === 'dark' ? 'd' : 'l';
+}).join(''));
 
 /** The part read after two reads: one span from the higher top to the lower bottom. */
 export const joined = (one: Seen, two: Seen): Seen => [Math.min(one[0], two[0]), Math.max(one[1], two[1])];

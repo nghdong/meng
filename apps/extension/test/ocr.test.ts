@@ -4,11 +4,11 @@ import type { LookupId, PageKey } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
 import { createHub, senderOf } from '../src/background/hub.ts';
 import { CONNECT_MS, GRANT_MS, createOcr, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
-import { FRAGMENTS, fragmentsOnly, joined, mergeRead, partial, seenOf, unseen } from '../src/content/partial.ts';
+import { FRAGMENTS, fragmentsOnly, joined, mergeRead, mergeTones, partial, seenOf, toneAt, unseen } from '../src/content/partial.ts';
 import { laidOver, lettersOf } from '../src/content/images.ts';
 import { INTENT_MS, OCR_TARGETS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
-import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, cropOf, ocrTextOf } from '../src/pages/ocr-read.ts';
+import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, TONE_CELLS, cropOf, ocrTextOf, toneGridOf, tonesOf } from '../src/pages/ocr-read.ts';
 import type { OcrBox, OcrTarget, OcrText, Reply } from '../src/protocol.ts';
 import { OCR_DAYS, OCR_GRACE_MS, OCR_LAYERS, OCR_PAGES, OCR_WORDS, cappedText, keepOcrLayer, ocrPagesAfter, pruneOcrLayers } from '../src/storage.ts';
 import { NO_NEWS } from '../src/news.ts';
@@ -41,6 +41,24 @@ test('Test 39: Tesseract\'s words become fractions of the image box, and noise i
   assert.ok(LINE_CONFIDENCE > WORD_CONFIDENCE);
 });
 
+test('Test 39: a read tells where the image is light and where it is dark, only in the part on screen', () => {
+  const crop = cropOf({ x: 100, y: -128, width: 256, height: 384 }, 2, { width: 2400, height: 1600 })!;
+  assert.deepEqual(toneGridOf(crop, 2), { columns: 4, rows: 6, x: 0, y: 2, width: 4, height: 4 }, 'a third of it is above the window');
+  const tall = toneGridOf(cropOf({ x: 0, y: 0, width: 20, height: 20_000 }, 4, { width: 4800, height: 3200 }) ?? { x: 0, y: 0, width: 80, height: 3200, zoom: 1, target: { x: 0, y: 0, width: 80, height: 80_000 } }, 4);
+  assert.deepEqual([tall.columns, tall.rows], [1, TONE_CELLS]);
+  const cells = [[0, 0, 0, 0], [255, 255, 255, 255], [24, 25, 28, 255], [200, 190, 180, 255], [90, 90, 90, 255], [255, 255, 255, 20]];
+  assert.deepEqual(tonesOf(cells.flat(), 3), [' ld', 'ld '], 'a cell mostly off screen says nothing');
+});
+
+test('Test 39: the tone at a point of an image, and of an image read in two parts', () => {
+  assert.equal(toneAt(['ld', ' d'], 0.2, 0.2), 'light');
+  assert.equal(toneAt(['ld', ' d'], 0.9, 1), 'dark');
+  assert.equal(toneAt(['ld', ' d'], 0.2, 0.7), null, 'off screen when it was read');
+  assert.equal(toneAt([], 0.5, 0.5), null, 'text kept before tones were');
+  assert.deepEqual(mergeTones(['ll', '  '], ['  ', 'dd']), ['ll', 'dd']);
+  assert.deepEqual(mergeTones(['d', ' '], ['  ', '  ', 'll', 'll']), ['dd', 'dd', 'll', 'll'], 'the image was enlarged between the two reads');
+});
+
 test('Test 39: a word read surely stays in a line that icons beside it pull under the line confidence', () => {
   const crop = cropOf({ x: 0, y: 0, width: 400, height: 200 }, 1, { width: 1200, height: 800 })!;
   const line = { bbox: { x0: 0, y0: 0, x1: 400, y1: 30 }, words: [word('@', 10, 0), word('Oo', 5, 40), word('queue.', SURE_WORD + 6, 80), word('xq', 70, 160)] };
@@ -58,11 +76,12 @@ test('Test 39: an Alt+M shortcut uses only the fresh intent of its own tab', () 
 
 test('Test 39: the text kept for a page adds each lookup once, and the oldest pages go first', () => {
   const text = [[{ box: [0, 0, 1, 0.1] as [number, number, number, number], words: [{ text: 'gadgets', box: [0, 0, 0.2, 0.1] as [number, number, number, number] }] }]];
-  const once = keepOcrLayer({}, 'https://x/a.png', 'l1' as LookupId, text, 1);
-  const twice = keepOcrLayer(once, 'https://x/a.png', 'l1' as LookupId, text, 2);
-  assert.deepEqual(keepOcrLayer(twice, 'https://x/a.png', 'l2' as LookupId, text, 3)['https://x/a.png']!.lookups, ['l1', 'l2']);
+  const once = keepOcrLayer({}, 'https://x/a.png', 'l1' as LookupId, { text, tones: ['l'] }, 1);
+  const twice = keepOcrLayer(once, 'https://x/a.png', 'l1' as LookupId, { text, tones: ['l'] }, 2);
+  const both = keepOcrLayer(twice, 'https://x/a.png', 'l2' as LookupId, { text, tones: ['d'] }, 3)['https://x/a.png']!;
+  assert.deepEqual([both.lookups, both.tones], [['l1', 'l2'], ['d']]);
   let full = {};
-  for (let at = 0; at <= OCR_LAYERS; at++) full = keepOcrLayer(full, `https://x/${at}.png`, 'l1' as LookupId, text, at);
+  for (let at = 0; at <= OCR_LAYERS; at++) full = keepOcrLayer(full, `https://x/${at}.png`, 'l1' as LookupId, { text, tones: ['l'] }, at);
   assert.equal(Object.keys(full).length, OCR_LAYERS);
   assert.equal('https://x/0.png' in full, false, 'the image used longest ago goes');
   const long = [[{ box: text[0]![0]!.box, words: Array.from({ length: OCR_WORDS + 50 }, () => text[0]![0]!.words[0]!) }]];
@@ -216,7 +235,7 @@ test('Test 39: a reader document left from before the service worker stopped is 
       onDisconnect: { addListener: () => {} },
       postMessage(message: { id: number }) {
         this.posted.push(message);
-        queueMicrotask(() => { for (const listener of listeners) listener({ id: message.id, text: [] }); });
+        queueMicrotask(() => { for (const listener of listeners) listener({ id: message.id, read: [] }); });
       },
     };
   };

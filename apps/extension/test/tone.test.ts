@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Layer, Rgb, Rgba, ToneSignals } from '../src/content/tone.ts';
-import { backs, canvasUnder, DARK_BELOW, darkCanvas, flatten, groundOf, layerOf, luminance, parseColor, RETONE_AGAIN_MS, spread, verdict, watchTone } from '../src/content/tone.ts';
+import { backs, canvasUnder, DARK_BELOW, darkCanvas, flatten, groundOf, layerOf, luminance, parseColor, pictureOn, RETONE_AGAIN_MS, spread, verdict, watchTone } from '../src/content/tone.ts';
 
 const WHITE: Rgb = [255, 255, 255];
 const CHROME_DARK: Rgb = [18, 18, 18];
@@ -74,6 +74,18 @@ test('the colour at a point is its layers laid over each other on the canvas', (
   assert.deepEqual(flatten([[0, 0, 0, 0.7], 'blind'], WHITE), [0, 0, 0], 'a sheet that covers most of a picture speaks for it');
   assert.equal(flatten([], null), null, 'a frame that paints nothing shows the page around it, which it cannot read');
   assert.deepEqual(flatten([[255, 255, 255, 1]], null), [255, 255, 255]);
+});
+
+test('a picture Meng read speaks for the points on it, through what the page lays over it', () => {
+  const holds = (...held: string[]) => ({ contains: (source: string) => held.includes(source) });
+  const read = [{ source: 'figure', tone: 'light' }, { source: 'photo', tone: 'dark' }] as const;
+  assert.deepEqual(pictureOn(holds('figure'), read), [255, 255, 255, 1]);
+  assert.deepEqual(pictureOn(holds('photo', 'caption'), read), [18, 18, 18, 1], 'the link around a picture that takes no pointer');
+  assert.equal(pictureOn(holds('button'), read), null, 'what lies over the picture is not the picture');
+  assert.equal(pictureOn(holds('figure'), []), null, 'a picture not read stays blind');
+  const light = pictureOn(holds('figure'), read);
+  assert.deepEqual(verdict([flatten([null, light], CHROME_DARK)], [255, 255, 255, 1], CHROME_DARK, NAVY), { tone: 'light', by: 'behind' }, 'a white picture on a dark page with light text');
+  assert.deepEqual(verdict([flatten([[0, 0, 0, 0.8], light], WHITE)], null, WHITE), { tone: 'dark', by: 'behind' }, 'the dark backdrop of a lightbox over it');
 });
 
 test('the points vote, then the text beside the box, then the scheme the page declares', () => {

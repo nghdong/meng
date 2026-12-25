@@ -1,4 +1,4 @@
-import type { OcrTarget, OcrText, ShortcutNotice } from '../protocol.ts';
+import type { OcrRead, OcrTarget, ShortcutNotice } from '../protocol.ts';
 import { INTENT_MS } from '../protocol.ts';
 import type { Sender } from './hub.ts';
 
@@ -27,11 +27,11 @@ export interface OcrPort {
    *  the tab moves to another page; Meng takes one picture for each of them, or for a double click on an image of the top frame (`click`), and only while the
    *  sender's tab is the one shown. */
   capture(sender: Sender, click?: boolean): Promise<void>;
-  /** Reads the text of each target in the last picture of the sender's tab, on this device, in the offscreen document. */
-  read(sender: Sender, width: number, targets: OcrTarget[]): Promise<OcrText[]>;
+  /** Reads the text of each target, and where it is light or dark, in the last picture of the sender's tab, on this device, in the offscreen document. */
+  read(sender: Sender, width: number, targets: OcrTarget[]): Promise<OcrRead[]>;
 }
 
-interface OffscreenReply { id: number; text?: OcrText[]; error?: string }
+interface OffscreenReply { id: number; read?: OcrRead[]; error?: string }
 
 export function createOcr(): OcrPort & { command(tabId: number): void; menu(tabId: number): void; connect(port: chrome.runtime.Port): void } {
   let intent: Intent | null = null;
@@ -46,7 +46,7 @@ export function createOcr(): OcrPort & { command(tabId: number): void; menu(tabI
   const shots = new Map<number, string>();
   let port: chrome.runtime.Port | null = null;
   let connected: Array<(port: chrome.runtime.Port) => void> = [];
-  const waiting = new Map<number, { done: (text: OcrText[]) => void; fail: (error: unknown) => void }>();
+  const waiting = new Map<number, { done: (read: OcrRead[]) => void; fail: (error: unknown) => void }>();
   let next = 0;
   let opening: Promise<chrome.runtime.Port> | null = null;
 
@@ -112,7 +112,7 @@ export function createOcr(): OcrPort & { command(tabId: number): void; menu(tabI
         }
         const one = waiting.get(message.id);
         waiting.delete(message.id);
-        if (message.text !== undefined) one?.done(message.text);
+        if (message.read !== undefined) one?.done(message.read);
         else one?.fail({ code: 'ocr_failed', message: message.error ?? 'the text could not be read' });
       });
       given.onDisconnect.addListener(() => {
@@ -140,7 +140,7 @@ export function createOcr(): OcrPort & { command(tabId: number): void; menu(tabI
       if (image === undefined) throw { code: 'ocr_blocked', message: 'no picture of the tab' };
       const reader = await offscreen();
       const id = ++next;
-      return new Promise<OcrText[]>((done, fail) => {
+      return new Promise<OcrRead[]>((done, fail) => {
         waiting.set(id, { done, fail });
         reader.postMessage({ id, image, width, targets });
       });

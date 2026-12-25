@@ -10,8 +10,8 @@ import type { NewsLine, PopupTab } from '../protocol.ts';
 import { EXTENSION_RELOADED } from '../protocol.ts';
 import { mount, overlayOf } from './float.ts';
 import { ROOT, ours } from './images.ts';
-import type { ToneBox } from './tone.ts';
-import { styleBehind, toneBehind, watchTone } from './tone.ts';
+import type { PicturesAt, ToneBox, ToneReading } from './tone.ts';
+import { toneBehind, watchTone } from './tone.ts';
 
 export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_keys' | 'use_quota' | 'update' | 'reload' | 'report';
 export interface PopupModel {
@@ -586,6 +586,8 @@ export interface PopupHandlers {
   news?(choice: 'open' | 'quiet'): void;
   /** Meng's mark beside the what's-new line (`markOf`), passed in so this module carries no picture. */
   mark?(): SVGElement;
+  /** The pictures whose text Meng read, at a point (`toneBehind`). */
+  pictures?: PicturesAt;
   /** Looks `text` up in the place of a word Meng was not sure it read right in a picture (`PopupModel.scan`): Meng's guess, the word as read, or the word typed. */
   scan?(text: string): void;
 }
@@ -652,14 +654,22 @@ export function createPopup(handlers: PopupHandlers) {
     const start = anchor.commonAncestorContainer;
     return start instanceof Element ? start : start.parentElement;
   };
+  /** Whether the anchor is a word read from a picture: it lies in Meng's own layer over it. */
+  const inPicture = (anchor: Anchor): boolean => {
+    const root = anchor.commonAncestorContainer.getRootNode();
+    return root instanceof ShadowRoot && root.host.localName === ROOT;
+  };
+  /** A word read from a picture dresses for that picture, light or dark around the word, wherever the box falls: a white picture gets a light card, also when
+   *  most of the card hangs over the dark page around it. A word of the page dresses for what lies behind the box. */
+  const toneOf = (box: ToneBox, anchor: Anchor): ToneReading =>
+    inPicture(anchor) ? toneBehind(anchor.getBoundingClientRect(), besideOf(anchor), handlers.pictures) : toneBehind(box, besideOf(anchor));
   /** Whether the card wears the dark look of a video player (`VIDEO_STYLE`): its word is in text a player holds (`data-meng-home`), or is a word read from the
    *  picture of a video, whose layer (`ROOT`) sits at the end of the page, over that player or that `<video>`, as the reading frame and the chim Lạc on it do
    *  (`inPlayer`). A word of the page's header that a scroll laid over the player is the page's own, and keeps the page's look. */
   const inPlayer = (anchor: Anchor): boolean => {
     if (nearOf(anchor)?.closest('[data-meng-home]') != null) return true;
     const homes = document.querySelectorAll('[data-meng-home], video');
-    const root = anchor.commonAncestorContainer.getRootNode();
-    if (homes.length === 0 || !(root instanceof ShadowRoot) || root.host.localName !== ROOT) return false;
+    if (homes.length === 0 || !inPicture(anchor)) return false;
     const word = anchor.getBoundingClientRect();
     const x = word.left + word.width / 2;
     const y = word.top + word.height / 2;
@@ -696,7 +706,7 @@ export function createPopup(handlers: PopupHandlers) {
     if (inPlayer(anchor)) popup.element.dataset.mengTone = 'video';
     else {
       // A card with no spot yet reads the page around its word, so it never keeps the look of the card before, the player's included.
-      const read = toneBehind(cardBox() ?? anchor.getBoundingClientRect(), besideOf(anchor));
+      const read = toneOf(cardBox() ?? anchor.getBoundingClientRect(), anchor);
       next = read.tone === 'dark' ? NIGHT_STYLE : PAGE_STYLE;
       popup.element.dataset.mengTone = `${read.tone} ${read.by}`;
     }
@@ -710,7 +720,8 @@ export function createPopup(handlers: PopupHandlers) {
   const dressBubble = (button: HTMLElement): void => {
     if (bubbleAt === null) return;
     const box = button.getBoundingClientRect();
-    const next = styleBehind({ left: box.left, right: box.left + TIP_WIDTH, top: box.top, bottom: box.bottom + TIP_ROOM }, besideOf(bubbleAt.anchor));
+    const read = toneOf({ left: box.left, right: box.left + TIP_WIDTH, top: box.top, bottom: box.bottom + TIP_ROOM }, bubbleAt.anchor);
+    const next = read.tone === 'dark' ? NIGHT_STYLE : PAGE_STYLE;
     if (next === bubbleWorn) return;
     bubbleWorn = next;
     bubble.sheet.replaceSync(popupCss(bubbleWorn));

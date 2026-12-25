@@ -20,6 +20,7 @@ import { stageOf } from './stage.ts';
 import type { Surface, TextIndex } from './surface.ts';
 import { editableAt, editingQuiet, movesSelection, onSelection, quietAt, selectedRange } from './surface.ts';
 import { markOf } from './mark.ts';
+import type { PicturesAt } from './tone.ts';
 
 /** Text as the card compares it with the words read from a picture: lowered, with no spaces (a range's text drops the line breaks of a scan, which a
  *  capture keeps) and no marks around it. */
@@ -78,6 +79,8 @@ export interface SurfaceDeps {
     /** Esc with no card open: whether it closed something of Meng's on images. */
     off(): boolean;
     lookups(): Array<Capture['id']>;
+    /** The images read, at a point, and whether each is light or dark there. */
+    pictures: PicturesAt;
   };
 }
 /** What a frame below the top that started on the user's first selection replays: the M dot for that selection, or the lookup Alt+M asked for.
@@ -391,6 +394,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       lookUp(retyped(shown.capture, shown.capture.text, text, newLookupId(Date.now() as never), Date.now() as never), shown.anchor, false, false, true);
     },
     discards: discardCount,
+    ...(deps.images === undefined ? {} : { pictures: deps.images.pictures }),
     keep: (around) => stage.kept('card', around),
   });
   card = popup;
