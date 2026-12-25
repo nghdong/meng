@@ -10,7 +10,7 @@ import type { PageScan, ScanIndex } from './pages/pdf/scan-text.ts';
 import { SCAN_PREFIX, scanIndexKey, scanIndexOf, scanKey, scanOfStored, storedOf } from './pages/pdf/scan-text.ts';
 import { viewKey, viewOf } from './pages/pdf/view.ts';
 import type { LookupId, PageKey } from '@meng/domain';
-import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrText, PopupTab, ReportOpening, VideoPrefs } from './protocol.ts';
+import type { ErrorLogEntry, ExtensionPrefs, OcrLayers, OcrRead, OcrText, PopupTab, ReportOpening, VideoPrefs } from './protocol.ts';
 import { DEFAULT_VIDEO_PREFS, videoPrefsOf } from './protocol.ts';
 import type { Bounds } from './background/quick.ts';
 import type { NewsState } from './news.ts';
@@ -211,8 +211,8 @@ export const cappedText = (text: OcrText): OcrText => {
     return { ...line, words };
   }).filter((line) => line.words.length > 0)).filter((lines) => lines.length > 0);
 };
-export const keepOcrLayer = (layers: OcrLayers, layer: string, lookupId: LookupId, text: OcrText, at: number): OcrLayers => {
-  const next = { ...layers, [layer]: { lookups: [...new Set([...(layers[layer]?.lookups ?? []), lookupId])], text: cappedText(text), at } };
+export const keepOcrLayer = (layers: OcrLayers, layer: string, lookupId: LookupId, { text, tones }: OcrRead, at: number): OcrLayers => {
+  const next = { ...layers, [layer]: { lookups: [...new Set([...(layers[layer]?.lookups ?? []), lookupId])], text: cappedText(text), tones, at } };
   const kept = Object.entries(next).sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0)).slice(0, OCR_LAYERS);
   return Object.fromEntries(kept);
 };
@@ -231,10 +231,10 @@ export const ocrPagesAfter = (index: Record<string, number>, page: PageKey | nul
 export const readOcrLayers = async (page: PageKey): Promise<OcrLayers> => ocrLayersOf(await read<unknown>(ocrKey(page)));
 let ocrWriting: Promise<void> = Promise.resolve();
 const ocrQueue = (work: () => Promise<void>): Promise<void> => (ocrWriting = ocrWriting.then(work).catch(() => {}));
-export const writeOcrLayer = (page: PageKey, layer: string, lookupId: LookupId, text: OcrText): Promise<void> => ocrQueue(async () => {
+export const writeOcrLayer = (page: PageKey, layer: string, lookupId: LookupId, given: OcrRead): Promise<void> => ocrQueue(async () => {
   const now = Date.now();
   const { index, dropped } = ocrPagesAfter((await read<Record<string, number>>(KEYS.ocrPages)) ?? {}, page, now);
-  await chrome.storage.local.set({ [ocrKey(page)]: keepOcrLayer(await readOcrLayers(page), layer, lookupId, text, now), [KEYS.ocrPages]: index });
+  await chrome.storage.local.set({ [ocrKey(page)]: keepOcrLayer(await readOcrLayers(page), layer, lookupId, given, now), [KEYS.ocrPages]: index });
   if (dropped.length > 0) await chrome.storage.local.remove(dropped.map(ocrKey as (page: string) => string));
 });
 /** Drops, on the pages given or on every page kept, the lookups that no longer exist, and the pages unused for `OCR_DAYS`. `alive` throws when it cannot

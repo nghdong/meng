@@ -1,6 +1,6 @@
 /**
  * Whether the page behind a box is dark, read from the page's own styles. Meng takes no screenshot for this and reads no pixel of the page: where a picture, a video or
- * a frame covers a point, that point says nothing.
+ * a frame covers a point, that point says nothing, unless the reader had Meng read the text of that picture, which told where it is light and dark too.
  */
 import type { PageStyle } from '@meng/ui/themes';
 import { NIGHT_STYLE, PAGE_STYLE } from '@meng/ui/themes';
@@ -204,10 +204,26 @@ const paintOf = (element: Element): Layer => {
   const style = getComputedStyle(element);
   return layerOf(style.backgroundColor, style.backgroundImage);
 };
-const layersAt = (x: number, y: number): Layer[] => {
+/** A picture whose text Meng read, and what it shows at a point. */
+export interface PictureTone { source: Element; tone: Tone }
+/** The pictures read that hold a point. */
+export type PicturesAt = (x: number, y: number) => readonly PictureTone[];
+/** What a picture read paints at a point, when `element` is the topmost at that point to show it: the picture, or, for one that takes no pointer and so is not
+ *  among the elements there, what holds it, right under it. */
+export const pictureOn = <T extends { source: unknown; tone: Tone }>(element: { contains(source: T['source']): boolean }, read: readonly T[]): Rgba | null => {
+  const picture = read.find(({ source }) => element.contains(source));
+  return picture === undefined ? null : [...(picture.tone === 'dark' ? CANVAS_DARK : CANVAS_LIGHT), 1];
+};
+const layersAt = (x: number, y: number, pictures?: PicturesAt): Layer[] => {
   const layers: Layer[] = [];
+  const read = pictures?.(x, y) ?? [];
   for (const element of document.elementsFromPoint(x, y)) {
     if (element.localName === 'meng-root') continue;
+    const picture = pictureOn(element, read);
+    if (picture !== null) {
+      layers.push(picture);
+      break;
+    }
     if (MEDIA.test(element.tagName)) {
       layers.push('blind');
       break;
@@ -233,7 +249,7 @@ const backedAt = (element: Element | null): boolean => {
 export interface ToneBox { left: number; top: number; right: number; bottom: number }
 /** The tone of the page behind `box`, in viewport coordinates. `near` is the element whose text colour breaks a tie: the one that holds the word looked up,
  *  or the image a label sits on. */
-export const toneBehind = (box: ToneBox, near: Element | null): ToneReading => {
+export const toneBehind = (box: ToneBox, near: Element | null, pictures?: PicturesAt): ToneReading => {
   const canvas = canvasOf();
   const within = (value: number, most: number): number => Math.min(Math.max(value, 1), most - 2);
   const width = document.documentElement.clientWidth;
@@ -241,7 +257,7 @@ export const toneBehind = (box: ToneBox, near: Element | null): ToneReading => {
   // A holder of Meng's own carries no colour of the page.
   const text = near === null || near.localName === 'meng-root' ? null : parseColor(getComputedStyle(near).color);
   const under = canvasUnder(canvas, text, window === window.top, () => backedAt(near));
-  const points = SPOTS.map(([x, y]) => flatten(layersAt(within(box.left + (box.right - box.left) * x, width), within(box.top + (box.bottom - box.top) * y, height)), under));
+  const points = SPOTS.map(([x, y]) => flatten(layersAt(within(box.left + (box.right - box.left) * x, width), within(box.top + (box.bottom - box.top) * y, height), pictures), under));
   const ground = document.body === null ? null : groundOf(spread(paintOf(document.documentElement), paintOf(document.body)), canvas);
   return verdict(points, text, canvas, ground);
 };

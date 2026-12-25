@@ -98,7 +98,7 @@ export type ContentRequest =
   /** `click`: the user double-clicked a word of an image on the top frame, which Chrome allows to picture only once Alt+M or the image menu opened the tab. */
   | { type: 'ocr_capture'; by?: 'click' }
   | { type: 'ocr_read'; width: number; targets: OcrTarget[] }
-  | { type: 'ocr_keep'; page: PageKey; layer: string; lookupId: LookupId; text: OcrText }
+  | { type: 'ocr_keep'; page: PageKey; layer: string; lookupId: LookupId; read: OcrRead }
   | { type: 'ocr_layers'; page: PageKey }
   /** What's new (`news.ts`). `news_line`: a lookup ended well; the answer is the line its card may show, or null. `news_quiet`: × on that line. `open_news`: its
    *  "Xem", which opens the side panel on "Có gì mới" and so must come within the click. The rest come from the extension's pages. */
@@ -117,13 +117,19 @@ export type OcrBox = [number, number, number, number];
 /** What Tesseract read in one image, in reading order: paragraphs of lines of words. Every box is a fraction of the image's box on the page, so the text
  *  still fits the image after the page reflows or reloads. */
 export type OcrText = Array<Array<{ box: OcrBox; words: Array<{ text: string; box: OcrBox }> }>>;
+/** Where an image is light and where it is dark, so that what Meng draws on it dresses for it: one string for each row of a coarse grid over the image's box, one
+ *  character for each cell, `l` for light, `d` for dark, a space where the image was off screen. */
+export type OcrTones = string[];
+/** What Meng read in one image. */
+export interface OcrRead { text: OcrText; tones: OcrTones }
 /** An element to read, in CSS pixels of the viewport at the moment of the capture. */
 export interface OcrTarget { x: number; y: number; width: number; height: number }
 /** The most images read from one picture of the tab: the one under the pointer, or the ones "read all" names, which shows at most this many red dots. */
 export const OCR_TARGETS = 12;
-/** The text read in images of a page, by image address, and the lookups made in each, with when the last of them was made. Kept on this device only, in
+/** The text read in images of a page, by image address, where each image is light or dark (left out by 0.5.0 and before), and the lookups made in each, with
+ *  when the last of them was made. Kept on this device only, in
  *  `chrome.storage.local`. */
-export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText; at?: number }>;
+export type OcrLayers = Record<string, { lookups: LookupId[]; text: OcrText; tones?: OcrTones; at?: number }>;
 /** Sent to the frame that the user was in when Chrome's Alt+M shortcut fired. Chrome takes the key, so the page never sees it. `ocr_image` comes from the
  *  "Read the text in this image" menu, with the image's address and the frame that holds it. */
 /** An Alt+M intent older than this is not the one of the shortcut that just fired. A page refreshes its intent while Alt is held. */

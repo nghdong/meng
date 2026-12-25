@@ -6,6 +6,7 @@ import { mount } from './float.ts';
 import { mascotOf } from './mascot.ts';
 import { inPlayer } from './images.ts';
 import { wear } from './reading.ts';
+import type { PicturesAt } from './tone.ts';
 import { toneBehind } from './tone.ts';
 
 /** What the bird says about one image: reading it, done, nothing found, a failure, or how to start. */
@@ -74,7 +75,7 @@ const SHEET = `
 /** The chim Lạc on an image while Meng reads it and right after, in its own closed shadow root: its words are not the page's, nor the text read in images. It
  *  takes no click and goes by itself; it never stands in the picture Meng reads, since it comes only once that picture is taken. In a video player it stands at
  *  the top edge, off the player's controls, and wears the player's dark (`inPlayer`). */
-export function createBird(): Bird {
+export function createBird(pictures: PicturesAt): Bird {
   let holder: HTMLElement | null = null;
   let root: ShadowRoot | null = null;
   const poses = new Map<string, { svg: SVGElement; css: string }>();
@@ -162,7 +163,7 @@ export function createBird(): Bird {
       if (veil !== null) veil.className = 'veil';
       const bird = document.createElement('div');
       // Its words are dark on a dark page, as the card is.
-      const look = inPlayer(image) ? ' video' : toneBehind(image.getBoundingClientRect(), image).tone === 'dark' ? ' night' : '';
+      const look = inPlayer(image) ? ' video' : toneBehind(image.getBoundingClientRect(), image, pictures).tone === 'dark' ? ' night' : '';
       bird.className = `bird ${mood}${look}`;
       const say = document.createElement('div');
       say.className = 'say';

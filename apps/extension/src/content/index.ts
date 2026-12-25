@@ -93,6 +93,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
       off: () => layers?.off() ?? false,
       lookups: () => layers?.lookups() ?? [],
+      pictures: (x, y) => layers?.pictures(x, y) ?? [],
     } : undefined,
     regions: {
       all: () => {

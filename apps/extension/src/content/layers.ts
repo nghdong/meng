@@ -4,7 +4,7 @@ import type { Locale, MessageKey } from '@meng/ui/i18n';
 import { altShortcut, translator } from '@meng/ui/i18n';
 import type { PageStyle } from '@meng/ui/themes';
 import { PAGE_STYLE } from '@meng/ui/themes';
-import type { ContentRequest, OcrBox, OcrLayers, OcrTarget, OcrText } from '../protocol.ts';
+import type { ContentRequest, OcrBox, OcrLayers, OcrRead, OcrTarget, OcrText, OcrTones } from '../protocol.ts';
 import { OCR_TARGETS } from '../protocol.ts';
 import type { TextIndex } from './surface.ts';
 import { indexText, offsetOf } from './surface.ts';
@@ -15,9 +15,10 @@ import type { BirdMood } from './bird.ts';
 import { createBird } from './bird.ts';
 import { floatOf, mount } from './float.ts';
 import type { Seen } from './partial.ts';
-import { fragmentsOnly, joined, mergeRead, partial, seenOf, unseen } from './partial.ts';
+import { fragmentsOnly, joined, mergeRead, mergeTones, partial, seenOf, tonesUnder, unseen } from './partial.ts';
 import { createReadingUi } from './reading.ts';
 import { stageOf } from './stage.ts';
+import type { PicturesAt } from './tone.ts';
 import { styleBehind } from './tone.ts';
 
 /** The text Meng read in images, laid over each image as invisible text the reader selects like any other: a double click or a drag, the M dot, the card.
@@ -63,6 +64,8 @@ export interface Layers {
   /** A lookup was made in a layer: kept on this device with the text of that image. */
   kept(lookupId: LookupId, range: Range): void;
   lookups(): LookupId[];
+  /** The images read that hold a point, and whether each is light or dark there, for what Meng draws over them (`toneBehind`). */
+  pictures: PicturesAt;
   /** Esc with no card open closes one layer of Meng's, from the inside out: a read in progress or the open frames the page does not cover, whose images let
    *  the pointer through again, then the note and the red dots. The answer is whether there was one besides dots, so the page does not get that Esc too. */
   off(): boolean;
@@ -112,7 +115,7 @@ const still = async (): Promise<void> => {
 };
 
 interface Layer {
-  source: Element; key: string | null; text: OcrText; element: HTMLDivElement; words: Array<{ span: HTMLSpanElement; box: OcrBox; text: string }>; size: string;
+  source: Element; key: string | null; text: OcrText; tones: OcrTones; element: HTMLDivElement; words: Array<{ span: HTMLSpanElement; box: OcrBox; text: string }>; size: string;
   /** Whether its frame is open: the reader picks its words, and the image is Meng's. */
   live: boolean;
   /** The part of the image read, null for text kept from an earlier visit. */
@@ -245,6 +248,8 @@ export function createLayers(host: LayerHost): Layers {
   document.addEventListener('scroll', later, { capture: true, passive: true });
   addEventListener('load', later, { capture: true, passive: true });
 
+  const pictures: PicturesAt = (x, y) => tonesUnder(layers, x, y);
+
   /** The framed images the page draws something over. */
   const hidden = new WeakSet<Element>();
   const ui = createReadingUi({
@@ -258,6 +263,7 @@ export function createLayers(host: LayerHost): Layers {
       const layer = liveFor(image);
       void readImages([image], 'click', undefined, layer?.seen ?? null);
     },
+    pictures,
     picking: (image) => chosen !== null && chosen.layer.source === image,
     covered: (image, covered) => {
       if (covered) hidden.add(image);
@@ -274,7 +280,7 @@ export function createLayers(host: LayerHost): Layers {
     layers.splice(layers.indexOf(layer), 1);
     host.changed();
   };
-  const lay = (source: Element, key: string | null, text: OcrText, live: boolean, seen: Seen | null): Layer | undefined => {
+  const lay = (source: Element, key: string | null, { text, tones }: OcrRead, live: boolean, seen: Seen | null): Layer | undefined => {
     const old = layers.find((one) => one.source === source);
     if (old !== undefined) drop(old);
     if (text.length === 0) return undefined;
@@ -295,7 +301,7 @@ export function createLayers(host: LayerHost): Layers {
       element.append(paragraph);
     }
     rootOf().append(element);
-    const layer: Layer = { source, key, text, element, words, size: '', live, seen, covered: hidden.has(source) };
+    const layer: Layer = { source, key, text, tones, element, words, size: '', live, seen, covered: hidden.has(source) };
     layers.push(layer);
     host.changed();
     return layer;
@@ -363,7 +369,7 @@ export function createLayers(host: LayerHost): Layers {
     for (const { span } of layer.words) span.classList.add(FLASH);
     setTimeout(() => { for (const { span } of layer.words) span.classList.remove(FLASH); }, FLASH_MS);
   };
-  const bird = createBird();
+  const bird = createBird(pictures);
   stage.join('frame', {
     open: () => busyFrames().length > 0 || openFrames().length > 0,
     held: () => [...busyFrames(), ...openFrames().map((layer) => layer.source)].map((image) => image.getBoundingClientRect()),
@@ -643,9 +649,9 @@ export function createLayers(host: LayerHost): Layers {
       }
       const teach = host.tipsLeft() > 0;
       tell(first, 'reading', teach ? [t('ocr.reading'), t('ocr.private')] : []);
-      let texts: OcrText[];
+      let reads: OcrRead[];
       try {
-        texts = await within(host.ask<OcrText[]>({ type: 'ocr_read', width: shot.width, targets: shot.targets }), READ_MS);
+        reads = await within(host.ask<OcrRead[]>({ type: 'ocr_read', width: shot.width, targets: shot.targets }), READ_MS);
       } catch {
         for (const source of sources) stop(source);
         tell(first, 'failed', [t('ocr.failed')], BIRD_MS);
@@ -659,14 +665,14 @@ export function createLayers(host: LayerHost): Layers {
         if (reading.get(source) === ask) reading.delete(source);
         if (ask.stopped || !source.isConnected) return;
         const now = seenOf(shot.targets[index]!, innerHeight);
-        const given = texts[index];
+        const given = reads[index];
         // No answer for this image is not an answer that it has no text.
         if (given === undefined) {
           ui.set(source, null);
           return;
         }
         const before = seen === null ? undefined : heldFor(source);
-        const kept = uncovered(source, given);
+        const kept = uncovered(source, given.text);
         // Only on a video: an image whose one word is "OK" means it.
         const text = source instanceof HTMLVideoElement && fragmentsOnly(kept) ? [] : kept;
         const merged = before === undefined ? text : mergeRead(before.text, text, now);
@@ -677,7 +683,7 @@ export function createLayers(host: LayerHost): Layers {
           none.push(source);
           return;
         }
-        const layer = lay(source, keyOf(source), merged, true, before?.seen === null || before === undefined ? now : joined(before.seen, now))!;
+        const layer = lay(source, keyOf(source), { text: merged, tones: before === undefined ? given.tones : mergeTones(before.tones, given.tones) }, true, before?.seen === null || before === undefined ? now : joined(before.seen, now))!;
         words += count;
         done.push(layer);
       });
@@ -828,10 +834,10 @@ export function createLayers(host: LayerHost): Layers {
     restore(kept) {
       const images = [...document.querySelectorAll('img')];
       const styled = [...document.querySelectorAll('[style*="url("]')];
-      for (const [key, { lookups, text }] of Object.entries(kept)) {
+      for (const [key, { lookups, text, tones = [] }] of Object.entries(kept)) {
         for (const id of lookups) known.set(id, key);
         const source = images.find((image) => (image.currentSrc || image.src) === key) ?? styled.find((element) => keyOf(element) === key);
-        if (source !== undefined && !layers.some((layer) => layer.source === source)) lay(source, key, text, false, null);
+        if (source !== undefined && !layers.some((layer) => layer.source === source)) lay(source, key, { text, tones }, false, null);
       }
       place();
     },
@@ -881,9 +887,10 @@ export function createLayers(host: LayerHost): Layers {
       const layer = layerOf(range);
       if (layer === undefined) return;
       known.set(lookupId, layer.key ?? '');
-      if (layer.key !== null) host.ask({ type: 'ocr_keep', page: host.page(), layer: layer.key, lookupId, text: layer.text }).catch(() => {});
+      if (layer.key !== null) host.ask({ type: 'ocr_keep', page: host.page(), layer: layer.key, lookupId, read: { text: layer.text, tones: layer.tones } }).catch(() => {});
     },
     lookups: () => [...known.keys()],
+    pictures,
     off() {
       toast?.hide();
       if (closeFrames()) return true;
