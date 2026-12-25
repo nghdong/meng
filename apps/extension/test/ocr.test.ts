@@ -4,7 +4,7 @@ import type { LookupId, PageKey } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
 import { createHub, senderOf } from '../src/background/hub.ts';
 import { CONNECT_MS, GRANT_MS, createOcr, freshIntent, granted, mayCapture } from '../src/background/ocr.ts';
-import { FRAGMENTS, fragmentsOnly, joined, mergeRead, mergeTones, partial, seenOf, toneAt, unseen } from '../src/content/partial.ts';
+import { FRAGMENTS, fragmentsOnly, joined, mergeRead, mergeTones, partial, seenOf, toneAt, tonesUnder, unseen } from '../src/content/partial.ts';
 import { laidOver, lettersOf } from '../src/content/images.ts';
 import { INTENT_MS, OCR_TARGETS } from '../src/protocol.ts';
 import type { ReadBlock } from '../src/pages/ocr-read.ts';
@@ -57,6 +57,17 @@ test('Test 39: the tone at a point of an image, and of an image read in two part
   assert.equal(toneAt([], 0.5, 0.5), null, 'text kept before tones were');
   assert.deepEqual(mergeTones(['ll', '  '], ['  ', 'dd']), ['ll', 'dd']);
   assert.deepEqual(mergeTones(['d', ' '], ['  ', '  ', 'll', 'll']), ['dd', 'dd', 'll', 'll'], 'the image was enlarged between the two reads');
+});
+
+test('Test 39: an image read keeps its tones when its address changes, and speaks only for the points on it', () => {
+  const source = { src: 'white.png', getBoundingClientRect: () => ({ left: 100, top: 50, right: 300, bottom: 150, width: 200, height: 100 }) as DOMRect };
+  const layers = [{ source, key: 'white.png', tones: ['ld'] }];
+  assert.deepEqual(tonesUnder(layers, 120, 60), [{ source, tone: 'light' }]);
+  source.src = 'white.png?hd=1';
+  assert.deepEqual(tonesUnder(layers, 120, 60), [{ source, tone: 'light' }], 'a sharper file of the same picture');
+  assert.deepEqual(tonesUnder(layers, 250, 60), [{ source, tone: 'dark' }]);
+  assert.deepEqual(tonesUnder(layers, 99, 60), []);
+  assert.deepEqual(tonesUnder([{ source, tones: [] }], 120, 60), [], 'text kept before tones were');
 });
 
 test('Test 39: a word read surely stays in a line that icons beside it pull under the line confidence', () => {

@@ -15,7 +15,7 @@ import type { BirdMood } from './bird.ts';
 import { createBird } from './bird.ts';
 import { floatOf, mount } from './float.ts';
 import type { Seen } from './partial.ts';
-import { fragmentsOnly, joined, mergeRead, mergeTones, partial, seenOf, toneAt, unseen } from './partial.ts';
+import { fragmentsOnly, joined, mergeRead, mergeTones, partial, seenOf, tonesUnder, unseen } from './partial.ts';
 import { createReadingUi } from './reading.ts';
 import { stageOf } from './stage.ts';
 import type { PicturesAt } from './tone.ts';
@@ -248,13 +248,7 @@ export function createLayers(host: LayerHost): Layers {
   document.addEventListener('scroll', later, { capture: true, passive: true });
   addEventListener('load', later, { capture: true, passive: true });
 
-  /** An image that shows another picture since, or a video Meng is done with, is no longer the one read. */
-  const pictures: PicturesAt = (x, y) => layers.flatMap(({ source, key, live, tones }) => {
-    const box = source.getBoundingClientRect();
-    if (x < box.left || x >= box.right || y < box.top || y >= box.bottom || (key === null ? !live : key !== keyOf(source))) return [];
-    const tone = toneAt(tones, (x - box.left) / box.width, (y - box.top) / box.height);
-    return tone === null ? [] : [{ source, tone }];
-  });
+  const pictures: PicturesAt = (x, y) => tonesUnder(layers, x, y);
 
   /** The framed images the page draws something over. */
   const hidden = new WeakSet<Element>();

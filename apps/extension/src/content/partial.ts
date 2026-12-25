@@ -41,6 +41,15 @@ export function toneAt(tones: OcrTones, x: number, y: number): Tone | null {
   const cell = row[Math.min(row.length - 1, Math.floor(x * row.length))];
   return cell === 'd' ? 'dark' : cell === 'l' ? 'light' : null;
 }
+/** The images read that hold a point, and whether each is light or dark there. An image counts for as long as Meng keeps its words over it, whatever address it has
+ *  by then: a viewer that loads a sharper file of the same picture changes the address and nothing else. */
+export const tonesUnder = <S extends Pick<Element, 'getBoundingClientRect'>>(layers: ReadonlyArray<{ source: S; tones: OcrTones }>, x: number, y: number): Array<{ source: S; tone: Tone }> =>
+  layers.flatMap(({ source, tones }) => {
+    const box = source.getBoundingClientRect();
+    if (x < box.left || x >= box.right || y < box.top || y >= box.bottom) return [];
+    const tone = toneAt(tones, (x - box.left) / box.width, (y - box.top) / box.height);
+    return tone === null ? [] : [{ source, tone }];
+  });
 /** The tones of a new read of an image laid over those before: a cell off screen now keeps what it was, even when the image has changed size since. */
 export const mergeTones = (before: OcrTones, after: OcrTones): OcrTones => after.map((row, y) => [...row].map((cell, x) => {
   if (cell !== ' ') return cell;
