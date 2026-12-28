@@ -468,6 +468,45 @@ export function bubbleSpot(rect: DOMRect, view: Viewport): { left: number; top: 
 export const pointerIn = (spot: { left: number; top: number }, pointer: { x: number; y: number }): boolean =>
   pointer.x >= spot.left && pointer.x <= spot.left + BUBBLE_BOX && pointer.y >= spot.top && pointer.y <= spot.top + BUBBLE_BOX;
 
+/** With `hoverLookup` on, the pointer rests on the M this long before it looks up, as on an underlined place before its card: the M has bloomed by then, and a
+ *  pointer that only passes over spends no lookup. */
+export const HOVER_LOOKUP_MS = 200;
+/** A click that lands on the M's place this soon after the hover looked up was meant for the M: it must not reach the page, where it would close the card. */
+export const LATE_CLICK_MS = 600;
+
+/** A drag ends right beside the dot, often on it, and the hand still slips a little: the pointer must first go this far from where the mouse was released. */
+export const HOVER_TRAVEL = 5;
+
+/** Calls `run` once the pointer has come onto the M by itself and stayed for `ms`. `released` is where the mouse let the selection go, null for one made with
+ *  the keyboard. A scroll or a new selection can also bring the M under a pointer that does not move; Chrome then sends a mousemove that covers no distance.
+ *  That, and a pointer with a button down, look nothing up until the pointer has left and come back. */
+export function hoverPress(run: () => void, released: { x: number; y: number } | null, ms = HOVER_LOOKUP_MS) {
+  let from = released;
+  let decided = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    /** A move anywhere in the window; the answer is whether the pointer has gone `HOVER_TRAVEL` from where the mouse was released. */
+    travelled(at: { x: number; y: number }): boolean {
+      if (from !== null && Math.hypot(at.x - from.x, at.y - from.y) >= HOVER_TRAVEL) from = null;
+      return from === null;
+    },
+    /** A move on the M. */
+    moved(event: Pick<MouseEvent, 'movementX' | 'movementY' | 'buttons'>): void {
+      if (decided || from !== null) return;
+      decided = true;
+      if (event.buttons === 0 && (event.movementX !== 0 || event.movementY !== 0)) timer = setTimeout(run, ms);
+    },
+    pressed(): void {
+      decided = true;
+      clearTimeout(timer);
+    },
+    left(): void {
+      decided = false;
+      clearTimeout(timer);
+    },
+  };
+}
+
 /** Room a card keeps from a box it stays out of. */
 const KEEP_GAP = 8;
 /** The least room, in px, for a card on the other side of its text, the side it opens on only to keep out of a box. */
@@ -612,10 +651,31 @@ export function createPopup(handlers: PopupHandlers) {
     handled.add(event);
     event.stopImmediatePropagation();
     if (type === 'mousedown') event.preventDefault();
+    if (type === 'pointerdown') hovering?.pressed();
     if (type === 'click' && event.isTrusted) handlers.bubble();
   };
+  /** The hover on the M on the page, with `hoverLookup` on. A press on the M ends it: the click then looks up. */
+  let hovering: ReturnType<typeof hoverPress> | null = null;
+  /** Where the M stood when a hover on it looked up, for `LATE_CLICK_MS`. */
+  let spent: { left: number; top: number; until: number } | null = null;
+  /** The press under way is a late click on the M: its release and its click stay from the page too. */
+  let late = false;
+  const lateClick = (type: string, event: Event): boolean => {
+    if (!(event instanceof MouseEvent) || !event.isTrusted) return false;
+    if (type === 'pointerdown') late = spent !== null && performance.now() < spent.until && pointerIn(spent, { x: event.clientX, y: event.clientY }) && !ownsPath(event);
+    // A click with no count comes from the keyboard.
+    const held = late && !(type === 'click' && event.detail === 0);
+    if (type === 'click') late = false;
+    return held;
+  };
   for (const type of STOPPED) {
-    addEventListener(type, (event) => { if (event.composedPath().includes(bubble.element)) press(type, event); }, true);
+    addEventListener(type, (event) => {
+      if (event.composedPath().includes(bubble.element)) press(type, event);
+      else if (lateClick(type, event)) {
+        event.stopImmediatePropagation();
+        event.preventDefault();
+      }
+    }, true);
     bubble.element.addEventListener(type, (event) => press(type, event));
   }
   // The card's buttons run on their own listeners, so the card stops these on their way up, at its shadow root: a page that listens in the capture phase
@@ -634,6 +694,7 @@ export function createPopup(handlers: PopupHandlers) {
   let pinned: PopupTab | null = 'explanation';
   /** Until the prefs arrive the M blooms without its tooltip. */
   let mTipsLeft = 0;
+  let hoverLookup = false;
   let card: HTMLDivElement | null = null;
   let still = false;
   /** Where the meaning line of the last render came from. */
@@ -762,7 +823,31 @@ export function createPopup(handlers: PopupHandlers) {
     popup.root.replaceChildren();
     if (popup.element.hasAttribute('popover')) attach(popup.element, null);
   };
+  /** Ends `watchHover` of the M on the page. */
+  let unwatchHover = (): void => {};
+  /** With `hoverLookup` on, the pointer resting on the M is a click on it (`hoverPress`). A dot under the released mouse then blooms as soon as the pointer
+   *  has moved off that point, since staying looks up. */
+  const watchHover = (button: HTMLElement, released: { x: number; y: number } | null): void => {
+    const hover = hoverPress(() => {
+      if (!button.isConnected || !button.matches(':hover')) return;
+      const { left, top } = button.getBoundingClientRect();
+      spent = { left, top, until: performance.now() + LATE_CLICK_MS };
+      handlers.bubble();
+    }, released);
+    hovering = hover;
+    const travel = (event: MouseEvent): void => {
+      if (!event.isTrusted || !hover.travelled({ x: event.clientX, y: event.clientY })) return;
+      button.classList.remove('rest');
+      unwatchHover();
+    };
+    unwatchHover = () => { window.removeEventListener('mousemove', travel, true); };
+    window.addEventListener('mousemove', travel, { capture: true, passive: true });
+    button.addEventListener('mousemove', (event) => { if (event.isTrusted) hover.moved(event); });
+    button.addEventListener('mouseleave', hover.left);
+  };
   const unbubble = (): void => {
+    unwatchHover();
+    hovering = null;
     bubbleAt = null;
     bubble.root.replaceChildren();
     bubble.element.remove();
@@ -1230,11 +1315,12 @@ export function createPopup(handlers: PopupHandlers) {
   };
 
   return {
-    setPrefs(locale: Locale, pin: PopupTab | null, tipsLeft: number): void {
+    setPrefs(locale: Locale, pin: PopupTab | null, tipsLeft: number, hover = false): void {
       const changed = locale !== t.locale || pin !== pinned;
       if (locale !== t.locale) t = translator(locale);
       pinned = pin;
       mTipsLeft = tipsLeft;
+      hoverLookup = hover;
       if (changed) render();
     },
     /** The cards opened while this is on come with no entrance: a card asked for from the keyboard is simply there. */
@@ -1314,6 +1400,8 @@ export function createPopup(handlers: PopupHandlers) {
     contains: (target: EventTarget | Event | null): boolean => (target instanceof Event ? ownsPath(target) : target === popup.element || target === bubble.element),
     /** `pointer` is where the mouse was released; a selection made with the keyboard has none. */
     showBubble(anchor: Anchor, pointer?: { x: number; y: number }): void {
+      unwatchHover();
+      hovering = null;
       const button = make('button', 'm');
       button.setAttribute('aria-label', t('popup.bubble'));
       button.append(make('span', 'mv', 'M'));
@@ -1343,6 +1431,7 @@ export function createPopup(handlers: PopupHandlers) {
       bubble.root.replaceChildren(button);
       bubbleAt = { anchor, clippers: clippersOf(anchor) };
       const spot = bubbleSpot(endRect(anchor), viewport(bubbleAt.clippers));
+      if (hoverLookup) watchHover(button, pointer ?? null);
       if (pointer !== undefined && spot !== null && pointerIn(spot, pointer)) {
         button.classList.add('rest');
         button.addEventListener('mouseleave', () => button.classList.remove('rest'), { once: true });

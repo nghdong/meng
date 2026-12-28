@@ -6,10 +6,11 @@ import type { FeatureId } from '@meng/ui/whats-new';
 /** The parts of a word lookup the popup opens one at a time. */
 export type PopupTab = 'explanation' | 'translation' | 'dictionary';
 /** `pinned`: the tab that stands first and opens by itself on every lookup and hover card; null shows only the word and its meaning.
+ *  `hoverLookup`: resting the pointer on the M dot looks the selection up, with no click; off until the reader turns it on.
  *  `mTipsLeft`: how many more times the tooltip beside the bloomed M shows; at 0 the M blooms without it.
  *  `pdfHintsLeft`: how many more times the side panel opens with the hint under its "Meng PDF" button; any answer to the hint, or opening the reader from the panel, sets it to 0.
  *  `ocrTipsLeft`: how many more reads of an image the chim Lạc tells how to pick its words and that the image stays on this device; at 0 it only says how many it read. */
-export interface ExtensionPrefs { snapToWord: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; ocrTipsLeft: number; video: VideoPrefs }
+export interface ExtensionPrefs { snapToWord: boolean; hoverLookup: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; ocrTipsLeft: number; video: VideoPrefs }
 /** When the Vietnamese of a sentence shows under Meng's subtitles on a video: only while the video is paused, always, or never. */
 export type VietnameseMode = 'paused' | 'always' | 'off';
 /** How Meng's subtitles show a sentence: whole, with the part being said bright, for a learner; or a part of at most two lines at a time, as film subtitles do. */

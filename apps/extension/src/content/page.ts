@@ -479,7 +479,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     page: () => surface.pageRef(),
     draw: (marks: Parameters<typeof marker.draw>[0], next: ExtensionPrefs) => {
       if (prefs === null) marker.setStyle(PAGE_STYLE);
-      popup.setPrefs(next.locale, next.pinned, next.mTipsLeft);
+      popup.setPrefs(next.locale, next.pinned, next.mTipsLeft, next.hoverLookup);
       host?.setPrefs(next.locale, next.pinned);
       prefs = next;
       if (marks !== drawn) dictionaries.clear();

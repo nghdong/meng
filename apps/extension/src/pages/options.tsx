@@ -268,6 +268,7 @@ function Options() {
               <span className="underline decoration-[rgba(224,53,35,0.35)] decoration-1 underline-offset-4 hover:decoration-red hover:decoration-wavy hover:decoration-2">relentless</span>
             </span>
           </Setting>
+          <Setting id="meng-hover-lookup" hook="hover-lookup" title={t('options.lookup.hover')} body={t('options.lookup.hoverBody')} checked={prefs.hoverLookup} onChange={(on) => void writeExtensionPrefs({ hoverLookup: on })} />
           <Setting id="meng-ai-words" hook="ai-words" title={t('options.lookup.ai')} body={t('options.lookup.aiBody')} checked={device.aiForWords} onChange={(on) => onDevice({ aiForWords: on })} />
           <Setting id="meng-video-on" hook="video-on" title={t('options.video.home')} body={t('options.video.homeBody')} checked={prefs.video.meng} onChange={(meng) => void writeVideoPrefs({ meng })} />
         </Group>
