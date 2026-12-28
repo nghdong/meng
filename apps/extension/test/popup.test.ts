@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { MarkView } from '@meng/client';
@@ -375,4 +377,13 @@ test('a word read unsure from a picture asks first and shows nothing else; a wor
   assert.equal(fixed.icons, true);
   assert.equal(viewOf({ ...markModel(BILLS), scan: { read: 'bills', guess: null, ask: false, fixed: false } }, ui, t).scan, 'read');
   assert.equal(viewOf(markModel(BILLS), ui, t).scan, null);
+});
+
+test('no content script asks for a bare `:hover` or `:active`, which matches only links on a page in quirks mode (no doctype), Meng\'s shadow roots included', () => {
+  const dir = join(import.meta.dirname, '../src/content');
+  const bare = /(?:matches|closest|querySelector(?:All)?)\(\s*(['"`])(?:[^'"`]*[\s,>+~])?:(?:hover|active)(?=[\s,>+~]|\1)/;
+  assert.match("button.matches(':hover')", bare);
+  assert.match("button.matches(':focus-visible, :hover')", bare);
+  assert.doesNotMatch("button.matches('.m:hover')", bare);
+  assert.deepEqual(readdirSync(dir).filter((name) => bare.test(readFileSync(join(dir, name), 'utf8'))), []);
 });

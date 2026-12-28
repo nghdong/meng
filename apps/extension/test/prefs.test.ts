@@ -7,14 +7,14 @@ import { BYOK_MAX, DEFAULT_EXTENSION_PREFS, DEFAULT_VIDEO_PREFS, M_TIPS, OCR_TIP
 import { videoPrefsOf as videoPrefsOfMessage } from '../src/protocol.ts';
 
 test('Meng has one look: a UI style stored by an older version is dropped when read, and Options names no style', () => {
-  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
+  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, hoverLookup: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
   assert.deepEqual(extensionPrefsOf({ uiStyle: 'neon' } as Partial<typeof DEFAULT_EXTENSION_PREFS>), DEFAULT_EXTENSION_PREFS, 'written by a newer version');
   for (const messages of Object.values(MESSAGES)) assert.deepEqual(Object.keys(messages).filter((key) => key.startsWith('style.') || key.startsWith('options.style')), []);
 });
 
 test('the "underline every place" switch is gone: a value stored by an older version is dropped when read', () => {
   const stored = { underlineAll: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>;
-  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
+  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, hoverLookup: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
 });
 
 test('the interface language is Vietnamese on a new device, the stored choice is kept, and an unknown one falls back', () => {
@@ -23,6 +23,13 @@ test('the interface language is Vietnamese on a new device, the stored choice is
   assert.equal(extensionPrefsOf({ snapToWord: false }).locale, 'vi', 'prefs stored before the switch existed');
   assert.equal(extensionPrefsOf({ locale: 'en' }).locale, 'en');
   assert.equal(extensionPrefsOf({ locale: 'fr' as never }).locale, 'vi', 'written by a newer version');
+});
+
+test('looking up by resting on the M dot is off until the reader turns it on', () => {
+  assert.equal(DEFAULT_EXTENSION_PREFS.hoverLookup, false);
+  assert.equal(extensionPrefsOf({ snapToWord: true }).hoverLookup, false, 'prefs stored before the switch existed');
+  assert.equal(extensionPrefsOf({ hoverLookup: true }).hoverLookup, true);
+  assert.equal(extensionPrefsOf({ hoverLookup: 'yes' as never }).hoverLookup, false);
 });
 
 test('the tooltip beside the M shows the first few times: a new device starts with all of them, and a stored count stays in range', () => {
