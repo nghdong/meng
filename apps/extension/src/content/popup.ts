@@ -829,7 +829,7 @@ export function createPopup(handlers: PopupHandlers) {
    *  has moved off that point, since staying looks up. */
   const watchHover = (button: HTMLElement, released: { x: number; y: number } | null): void => {
     const hover = hoverPress(() => {
-      if (!button.isConnected || !button.matches(':hover')) return;
+      if (!button.isConnected || !button.matches('.m:hover')) return;
       const { left, top } = button.getBoundingClientRect();
       spent = { left, top, until: performance.now() + LATE_CLICK_MS };
       handlers.bubble();
@@ -1218,7 +1218,7 @@ export function createPopup(handlers: PopupHandlers) {
       mine.addEventListener('pointerdown', (event) => { if (ui.confirming && !(event.target instanceof Element && event.target.closest('.askw') !== null)) dropAsk(); });
     }
     // While the pointer is inside, the card never shrinks under it (a shorter tab of a card above its word would pull the tab row down): it keeps its height until the pointer leaves.
-    if (card.matches(':hover')) card.style.minHeight = `${Math.max(card.offsetHeight, Number.parseFloat(card.style.minHeight) || 0)}px`;
+    if (card.matches('.card:hover')) card.style.minHeight = `${Math.max(card.offsetHeight, Number.parseFloat(card.style.minHeight) || 0)}px`;
     const parts: Node[] = [head(view)];
     if (view.scan === 'ask' && model.scan !== undefined) parts.push(askPart(model.scan));
     if (view.lemma !== null) parts.push(lemmaLine(view.lemma));
