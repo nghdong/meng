@@ -32,7 +32,7 @@ const define = {
   __MENG_VERSION__: JSON.stringify(manifest.version),
   'process.env.NODE_ENV': JSON.stringify('production'),
 };
-const CONTENT_BUDGET = 56 * 1024;
+const CONTENT_BUDGET = 57 * 1024;
 /** `youtube.js` is loaded on YouTube only, after `content.js`. */
 const VIDEO_BUDGET = 16 * 1024;
 

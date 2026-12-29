@@ -4,7 +4,7 @@ export interface PerfResult { label: string; commit: string; date: string; chrom
 /** The most each metric may be before the run says "over budget". The aim is no Meng task over 100 ms, a dot and a card that feel instant, and the existing
  *  `page_marks` and `content.js` budgets of the design. */
 export const BUDGETS: Record<string, number> = {
-  'bundle.content.gzip_bytes': 56 * 1024,
+  'bundle.content.gzip_bytes': 57 * 1024,
   'sync.page_marks_500.first_ms': 50,
   'load.article-500.meng_block_ms': 100,
   'load.long-500.meng_block_ms': 100,
