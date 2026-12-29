@@ -1,22 +1,16 @@
 import type { Capture, PageRef } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
 import type { Anchor } from './popup.ts';
+import type { Field } from './secret-field.ts';
+import { holdsSecret } from './secret-field.ts';
 import { clip, pick, sentenceAround, squash } from './surface.ts';
 
-/** A text field whose selection Meng can look up. Its text lives in `value`, outside the DOM, so the page's selection never holds it. */
-export type Field = HTMLInputElement | HTMLTextAreaElement;
 /** Input types that hold prose. A password, an e-mail address, a URL or a number is never read. */
 const PROSE = new Set(['text', 'search']);
-/** What a field's `autocomplete` names it for when it holds a secret: a password, a one-time code, or a card's number, code or expiry date. */
-const SECRET_FILLS = new Set(['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc', 'cc-exp', 'cc-exp-month', 'cc-exp-year']);
-/** Whether a field holds a secret whatever its type says: a page may draw a password or a card number in a plain text field, naming it by `autocomplete`
- *  or hiding its letters with `-webkit-text-security`. Such a field is never read. */
-export const secretField = (autocomplete: string, textSecurity: string): boolean =>
-  (textSecurity !== '' && textSecurity !== 'none') || autocomplete.toLowerCase().split(/\s+/).some((token) => SECRET_FILLS.has(token));
+/** The element, when it is a field Meng reads: never one that holds a secret, or did (`holdsSecret`). */
 export const fieldOf = (element: Element | null): Field | null => {
   const field = element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && PROSE.has(element.type)) ? element : null;
-  if (field === null) return null;
-  return secretField(field.getAttribute('autocomplete') ?? '', getComputedStyle(field).getPropertyValue('-webkit-text-security')) ? null : field;
+  return field === null || holdsSecret(field) ? null : field;
 };
 export function fieldSpan(field: Field): { start: number; end: number } | null {
   const { selectionStart: start, selectionEnd: end } = field;

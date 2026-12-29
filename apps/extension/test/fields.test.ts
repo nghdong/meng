@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PageRef } from '@meng/domain';
-import type { Field } from '../src/content/fields.ts';
-import { fieldCapture, fieldSpan, secretField } from '../src/content/fields.ts';
+import { fieldCapture, fieldSpan } from '../src/content/fields.ts';
+import type { Field } from '../src/content/secret-field.ts';
+import { secretField, secretNamed } from '../src/content/secret-field.ts';
 
 const PAGE: PageRef = { kind: 'web', url: 'https://mail.example.com/compose', title: 'Draft' };
 const field = (value: string, start: number, end: number): Field => ({ value, selectionStart: start, selectionEnd: end }) as unknown as Field;
@@ -41,4 +42,14 @@ test('a field that holds a secret is never read, whatever its type: by its autoc
   assert.equal(secretField('', 'none'), false);
   assert.equal(secretField('', ''), false);
   for (const autocomplete of ['', 'off', 'on', 'name', 'street-address', 'username']) assert.equal(secretField(autocomplete, 'none'), false, autocomplete);
+});
+
+test('a field named like a secret is never read, whole words only, however the page writes the name', () => {
+  for (const name of ['password', 'userPassword', 'new_password', 'login-password-2', 'pwd', 'pass', 'user_pass', 'userpass', 'apiKey', 'api_key', 'APIKey', 'accessToken', 'secret', 'client-secret', 'otp', 'otpCode', 'card_cvc', 'pin1', 'loginpassword', 'matkhau', 'mat_khau_moi'])
+    assert.equal(secretNamed([name], []), true, name);
+  for (const label of ['Password', 'Your passphrase:', 'Mật khẩu', 'Nhập mật khẩu mới', 'Mật khẩu'.normalize('NFD'), 'API key', 'Enter your PIN', 'Personal access token', 'Security code (CVV)', 'Recovery phrase'])
+    assert.equal(secretNamed([], [label]), true, label);
+  for (const name of ['shipping', 'opinion', 'passage', 'passenger', 'compass', 'spinner', 'q', 'search', 'comment', 'tokenizer', 'secretary', 'pincode'])
+    assert.equal(secretNamed([name], [name]), false, name);
+  assert.equal(secretNamed([], ['What did you pass on the way?', 'Boarding pass']), false, 'in a label, "pass" is a word people read');
 });

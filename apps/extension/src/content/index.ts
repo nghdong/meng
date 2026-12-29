@@ -12,6 +12,7 @@ import type { Layers } from './layers.ts';
 import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
 import { createPacer } from './redraw.ts';
+import { watchSecrets } from './secret-field.ts';
 import { bringsText, movesSelection, pageShadowOf, selectedRange, textSurface } from './surface.ts';
 
 /** Chrome cuts an old content script off when the extension is updated or reloaded: `chrome.runtime.id` goes away and every call throws "Extension context
@@ -210,7 +211,8 @@ function startTop(): void {
 const FRAME_DRAW_WAIT_MS = 2000;
 /**
  * A frame below the top asks the background once for the page of its tab, that page's marks and the prefs (`frame_start`). With no mark to draw it does
- * nothing more: no text index, no watching the page, no other message, until the user selects text or presses Alt+M in it, or a lookup marks its page.
+ * nothing more: no text index, no watching the page beyond `watchSecrets`, no other message, until the user selects text or presses Alt+M in it, or a lookup
+ * marks its page.
  * With marks, it draws them once the page is idle (`FRAME_DRAW_WAIT_MS`).
  * Pages carry many frames (ads, players, widgets) and most are never read.
  */
@@ -281,6 +283,7 @@ async function startFrame(): Promise<void> {
 }
 
 if (document.body !== null && document.contentType.startsWith('text/html')) {
+  watchSecrets();
   if (window.top === window) startTop();
   else void startFrame();
 }
