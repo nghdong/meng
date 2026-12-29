@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { footEnd, headStart, joinPages, spanFits } from '../src/pages/pdf/across.ts';
+import { spanFits } from '../src/pages/pdf/across.ts';
 import { besideNote, peekPlace } from '../src/pages/pdf/place.ts';
 import type { ReadNote } from '../src/pages/pdf/notes.ts';
 import { notesOf, piecesOf, rejoin } from '../src/pages/pdf/notes.ts';
 import { signatureOf } from '../src/pages/pdf/file-notes.ts';
-
-test('a word a hyphen cut at the page break is whole again, a sentence meets with a space', () => {
-  assert.equal(joinPages('proved remarkably re-', 'silient when a method failed them.'), 'proved remarkably resilient when a method failed them.');
-  assert.equal(joinPages('the end of a line.  \n', '\n The next'), 'the end of a line. The next');
-  assert.equal(joinPages('a well-', 'Known name'), 'a well- Known name');
-  assert.equal(joinPages('', 'only the head'), 'only the head');
-});
 
 test('a selection fits on one page or on two pages in a row', () => {
   assert.equal(spanFits({ pane: 0, from: 3, to: 3 }), true);
@@ -75,17 +68,4 @@ test('the preview stands over the highlight and its bubble, or under the last li
   const place = peekPlace(box(300, 300, 321, 315), first, last, size, view) as { left: number; bottom: number };
   assert.equal(view.height - place.bottom, first.top - 6);
   assert.ok(view.height - place.bottom <= first.top);
-});
-
-test('a sentence over a page break skips the page number and the running head between the pages', () => {
-  assert.equal(joinPages('learners who failed\nproved remarkably re-\n1', 'Chapter 2\nsilient when a method failed them.'), 'learners who failed\nproved remarkably resilient when a method failed them.');
-  assert.equal(joinPages('the end of the line\n- 12 -', 'THE ART OF READING\n13\nand so it went'), 'the end of the line and so it went');
-  assert.equal(joinPages('a short paragraph\nmild', 'Yes.'), 'a short paragraph\nmild Yes.');
-  assert.equal(footEnd('one line only 12'), 'one line only 12'.length);
-  assert.equal(footEnd('text\nxiv'), 4);
-  assert.equal(footEnd('text\ncivil'), 10);
-  // A head line that goes on in lower case is the sentence itself; one long line is text, not a title.
-  assert.equal(headStart('silient when\nmore'), 0);
-  assert.equal(headStart('This first line of the page is long enough to be text\nmore'), 0);
-  assert.equal(headStart('Chapter 2\nThe text'), 10);
 });

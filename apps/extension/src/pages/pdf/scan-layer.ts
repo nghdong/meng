@@ -52,10 +52,12 @@ export function layScan(layer: HTMLElement, scan: PageScan, page: { width: numbe
 }
 /** Whether a text layer holds the words of a scan already. */
 export const hasScan = (layer: Element): boolean => layer.querySelector(`:scope > [${SCAN}]`) !== null;
+/** Whether a span of a text layer is a word of a scan. */
+export const inScan = (span: Element): boolean => span.parentElement?.hasAttribute(SCAN) === true;
 /** The word of a scan under a point, as a range over its letters (without the space after it), or null off every word of a scan. */
 export function scanWordAt(x: number, y: number): Range | null {
   for (const element of document.elementsFromPoint(x, y)) {
-    if (!(element instanceof HTMLSpanElement) || element.parentElement?.hasAttribute(SCAN) !== true) continue;
+    if (!(element instanceof HTMLSpanElement) || !inScan(element)) continue;
     const text = element.firstChild;
     if (!(text instanceof Text)) continue;
     const range = document.createRange();

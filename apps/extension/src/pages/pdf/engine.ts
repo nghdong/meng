@@ -5,13 +5,14 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import type { Region, Regions } from '../../content/marks.ts';
 import type { Surface, TextIndex } from '../../content/surface.ts';
-import { bringsText, clip, findQuote, offsetOf, rangeOf, squash, textSurface } from '../../content/surface.ts';
-import { contextOf } from '../../content/sentence.ts';
-import { pick, stray } from '../../content/words.ts';
+import type { Reading } from '../../content/drawn.ts';
+import { bringsText, findQuote, offsetOf, rangeOf, textSurface } from '../../content/surface.ts';
+import { stray } from '../../content/words.ts';
 import type { PageSpan } from './across.ts';
-import { footEnd, headStart, joinPages, spanFits } from './across.ts';
+import { spanFits } from './across.ts';
 import type { Box, ImageOps, Pictures } from './images.ts';
 import { imageBoxes, isFigure, textless } from './images.ts';
+import { readPrinted } from './printed.ts';
 import type { PageScan, ShareBox } from './scan-text.ts';
 import { withScan } from './scan-text.ts';
 import { vocabularyOf } from './guess.ts';
@@ -156,7 +157,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     const key = `${pane}:${pageIndex}`;
     let one = surfaces.get(key);
     if (one === undefined) {
-      one = textSurface(() => layerOf(pane, pageIndex) ?? empty, () => ({ ...ref!, pageIndex }), { snapToWord, version: () => version, laidOut: true });
+      one = textSurface(() => layerOf(pane, pageIndex) ?? empty, () => ({ ...ref!, pageIndex }), { snapToWord, version: () => version, read: (range) => read(range)?.reading ?? null });
       surfaces.set(key, one);
     }
     return one;
@@ -323,58 +324,29 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       anchor: { exact: index.text.slice(from, to), prefix: index.text.slice(Math.max(0, from - LIMITS.anchorContext), from), suffix: index.text.slice(to, to + LIMITS.anchorContext) },
     };
   };
-  /** A lookup of a selection over the break between two pages. It is saved on the first page, its place there the part on that page, and the lookup reads
-   *  both parts as one text (`joinPages`): a word cut by a hyphen at the break, a sentence over it. */
-  /** The piece on the first page of a selection over a page break, without the page numbers below it (`footEnd`): what is underlined, and what the card
-   *  opens by. */
-  const footPiece = (range: Range): { span: PageSpan; foot: TextIndex; head: TextIndex; upper: Range; from: number } | null => {
+  /** A selection on one page, or over the break between two, read as they are printed: with the pages around it that are drawn, so a sentence that runs over
+   *  a break is whole. A lookup over a break is saved on the first page, its place there the part on that page. */
+  const read = (range: Range): { home: number; pane: PaneId; reading: Reading } | null => {
     const span = spanOf(range);
-    if (span === null || span.to !== span.from + 1) return null;
-    const foot = domOf(span.pane as PaneId, span.from);
-    const head = domOf(span.pane as PaneId, span.to);
-    const last = foot?.nodes[foot.nodes.length - 1];
-    if (foot === null || head === null || last === undefined || head.nodes.length === 0) return null;
-    const from = offsetOf(foot, range.startContainer, range.startOffset) ?? 0;
-    const footAt = footEnd(foot.text);
-    let upper = footAt > from ? rangeOf(foot, from, footAt) : null;
-    if (upper === null) {
-      upper = range.cloneRange();
-      upper.setEnd(last, last.data.length);
-    }
-    return { span, foot, head, upper, from };
-  };
-  const captureAcross = (range: Range): Capture | null => {
-    const piece = footPiece(range);
-    if (piece === null) return null;
-    const { span, foot, head, upper, from } = piece;
+    if (span === null || span.to > span.from + 1) return null;
     const pane = span.pane as PaneId;
-    const firstNode = head.nodes[0]!;
-    const lower = range.cloneRange();
-    lower.setStart(firstNode, 0);
-    const above = surfaceOf(pane, span.from).captureSelection(upper);
-    const end = offsetOf(head, range.endContainer, range.endOffset) ?? 0;
-    const [, to] = pick(head.text, 0, end, snapToWord(), () => true) ?? [0, end];
-    const headAt = headStart(head.text);
-    const below = head.text.slice(headAt < to ? headAt : 0, to).trim();
-    if (above === null || below === '' || !/[\p{L}\p{N}]/u.test(below)) {
-      current = above === null ? span.to : span.from;
-      return above ?? surfaceOf(pane, span.to).captureSelection(lower);
-    }
-    const text = joinPages(above.text, below);
-    if (text.length > LIMITS.text) return null;
-    current = span.from;
-    const joined = joinPages(foot.text, head.text);
-    const start = joined.indexOf(text, Math.max(0, from - 2));
-    const at = start === -1 ? from : start;
-    return {
-      ...above, text,
-      context: {
-        ...above.context,
-        ...contextOf(joined, at, at + text.length),
-        before: above.context.before,
-        after: clip(squash(head.text.slice(to, to + LIMITS.neighbor)), LIMITS.neighbor),
-      },
+    const pageAt = (pageIndex: number): { index: TextIndex; layer: HTMLElement } | null => {
+      const [index, layer] = [domOf(pane, pageIndex), layerOf(pane, pageIndex)];
+      return index === null || layer === null ? null : { index, layer };
     };
+    const [first, last] = [pageAt(span.from), pageAt(span.to)];
+    if (first === null || last === null) return null;
+    const start = offsetOf(first.index, range.startContainer, range.startOffset);
+    const end = offsetOf(last.index, range.endContainer, range.endOffset);
+    if (start === null || end === null || (first === last && end <= start)) return null;
+    const before = pageAt(span.from - 1);
+    const pages = [before, first, span.to === span.from ? null : last, pageAt(span.to + 1)].filter((page) => page !== null);
+    const at = before === null ? 0 : 1;
+    // A selection from the blank foot of a page is one on the next.
+    const crosses = span.to > span.from;
+    const blank = crosses && first.index.text.slice(start).trim() === '';
+    const from: [number, number] = blank ? [at + 1, 0] : [at, start];
+    return { home: blank ? span.to : span.from, pane, reading: readPrinted(pages, from, [crosses ? at + 1 : at, end]) };
   };
 
   /** Reads the text of every page in order, so a lookup on a page that has not rendered is found and counted. A damaged page counts as one
@@ -512,12 +484,22 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       pageRef: () => (ref === null ? { kind: 'web', url: location.href, title: document.title } : { ...ref, pageIndex: current }),
       captureSelection(range) {
         if (ref === null) return null;
-        const at = placeOf(range.commonAncestorContainer);
-        if (at === null) return captureAcross(range);
-        current = at.pageIndex;
-        return surfaceOf(at.pane, at.pageIndex).captureSelection(range);
+        const span = spanOf(range);
+        const home = span !== null && span.from === span.to ? { pane: span.pane as PaneId, home: span.from } : read(range);
+        if (home === null) return null;
+        current = home.home;
+        return surfaceOf(home.pane, home.home).captureSelection(range);
       },
-      anchorOf: (range) => (placeOf(range.commonAncestorContainer) === null ? footPiece(range)?.upper ?? null : null),
+      anchorOf(range) {
+        if (placeOf(range.commonAncestorContainer) !== null) return null;
+        const found = read(range);
+        if (found === null) return null;
+        const { start, end } = found.reading.place(found.reading.start, found.reading.end);
+        const upper = document.createRange();
+        upper.setStart(...start);
+        upper.setEnd(...end);
+        return upper;
+      },
       locate(spot, pageIndex) {
         const region = regionAt(pageIndex ?? 0);
         const at = findQuote(region.text, spot);
