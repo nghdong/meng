@@ -7,7 +7,7 @@ import type { MarkView } from '@meng/client';
 import { translator } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi } from '../src/content/popup.ts';
 import { EXTENSION_RELOADED } from '../src/protocol.ts';
-import { bubbleSpot, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf, wordLookupCount } from '../src/content/popup.ts';
+import { bubbleSpot, cardSize, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf, wordLookupCount } from '../src/content/popup.ts';
 
 const GENERIC = new Set(['system-ui', 'sans-serif', 'ui-serif', 'serif']);
 
@@ -144,6 +144,16 @@ test('the open popup follows its text on scroll and flips above it near the bott
   assert.deepEqual(low, { left: 284, top: null, bottom: 158, maxHeight: 420 }, 'below the text there is no room left');
   assert.equal(cardSpot(rectAt(10, 200), 320, VIEW)?.left, 8, 'never closer than 8px to the window');
   assert.equal(cardSpot(scrolled(word, 300), 320, VIEW), null, 'off the screen, it hides until the text comes back');
+});
+
+test('the card of a long passage is wider and lower than the card of a word, and never wider than its window', () => {
+  assert.deepEqual(cardSize({ mode: 'word', text: 'resilient' }, 1200), { width: 320, tallest: 420 });
+  assert.deepEqual(cardSize({ mode: 'passage', text: 'They only shrugged and went back to work.' }, 1200), { width: 320, tallest: 420 }, 'a sentence fits the card of a word');
+  const passage = { mode: 'passage' as const, text: 'word '.repeat(600) };
+  assert.deepEqual(cardSize(passage, 1200), { width: 400, tallest: 320 });
+  assert.equal(cardSize(passage, 360).width, 344, 'a frame narrower than the card');
+  const { width, tallest } = cardSize(passage, VIEW.width);
+  assert.equal(cardSpot(rectAt(300, 200), width, VIEW, null, [], tallest)?.maxHeight, 320);
 });
 
 test('the popup of a word in a box to keep clear opens over the box, and under it only when there is no room over', () => {

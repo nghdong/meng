@@ -4,6 +4,7 @@ import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { DEFAULT_LOCALE, altShortcut, providerText, translator } from '@meng/ui/i18n';
 import { AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
 import { emphasisOf } from '@meng/ui/lib/emphasis';
+import { quoteOf } from '@meng/ui/lib/quote';
 import type { PageStyle } from '@meng/ui/themes';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { NewsLine, PopupTab } from '../protocol.ts';
@@ -434,6 +435,18 @@ const viewport = (clippers: Element[]): Viewport =>
 
 
 const CARD_WIDTH = 320;
+/** The tallest a card grows; a longer answer scrolls inside it. */
+const CARD_TALLEST = 420;
+/** The card of a passage is wider and lower: its lines read like a paragraph's, and it covers less of the page under the passage, where the reader goes on. */
+const PASSAGE_WIDTH = 400;
+/** A passage longer than this takes that card: about three lines of the card of a word. */
+const WIDE_FROM = 120;
+const PASSAGE_TALLEST = 320;
+/** How large a card may grow in a window `room` px wide. The text looked up decides it, not the answer, so a card keeps its width while the answer arrives. */
+export function cardSize(model: Pick<PopupModel, 'mode' | 'text'>, room: number): { width: number; tallest: number } {
+  if (model.mode !== 'passage' || model.text.length <= WIDE_FROM) return { width: CARD_WIDTH, tallest: CARD_TALLEST };
+  return { width: Math.max(CARD_WIDTH, Math.min(PASSAGE_WIDTH, room - 16)), tallest: PASSAGE_TALLEST };
+}
 /** Most cards are about this high: enough of the box to read the page behind it before the card is drawn. */
 const CARD_HEIGHT = 260;
 /** The card's text column starts this far in from its edge (the line and the padding), so the card sits this far left of the word. */
@@ -517,14 +530,14 @@ const KEEP_ROOM = 180;
  *  word beside it (Đông's hand test of 0.4.0, 20/12/2026, Wikipedia: the card and the frame overlapped and blended). The card slides sideways, still under its
  *  text, then tries the other side of the text, counting its full height; where every place would cover a box, it opens where it would have and covers it
  *  whole, the frame staying under it. */
-export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Box | null = null, keep: readonly Box[] = []): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
+export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Box | null = null, keep: readonly Box[] = [], tallest = CARD_TALLEST): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
   if (offScreen(rect, view)) return null;
   const left = Math.min(Math.max(8, rect.left - CARD_INSET), view.width - width - 8);
   const edge = clear ?? rect;
   const below = view.height - edge.bottom - 16;
   const above = edge.top - 16;
-  const under = { left, top: edge.bottom + 8, bottom: null, maxHeight: Math.min(420, below) };
-  const over = { left, top: null, bottom: view.height - edge.top + 8, maxHeight: Math.min(420, above) };
+  const under = { left, top: edge.bottom + 8, bottom: null, maxHeight: Math.min(tallest, below) };
+  const over = { left, top: null, bottom: view.height - edge.top + 8, maxHeight: Math.min(tallest, above) };
   const first = (clear === null ? below >= 240 || below >= above : above < 200 && below >= above) ? under : over;
   if (keep.length === 0) return first;
   type Spot = typeof under | typeof over;
@@ -748,14 +761,16 @@ export function createPopup(handlers: PopupHandlers) {
     const word = anchor.getBoundingClientRect();
     return document.elementsFromPoint(word.left + word.width / 2, word.top + word.height / 2).find((element) => !ours(element)) ?? null;
   };
+  const sizeNow = (): ReturnType<typeof cardSize> => cardSize(model ?? { mode: 'word', text: '' }, window.innerWidth);
   /** The box the card is about to take, where `toneBehind` reads the page. Null while the card has no spot. */
   const cardBox = (): ToneBox | null => {
     if (at === null) return null;
-    const spot = cardSpot(at.anchor.getBoundingClientRect(), CARD_WIDTH, viewport(at.clippers), at.clear === null ? null : clearBox(at.clear));
+    const { width, tallest } = sizeNow();
+    const spot = cardSpot(at.anchor.getBoundingClientRect(), width, viewport(at.clippers), at.clear === null ? null : clearBox(at.clear), [], tallest);
     if (spot === null) return null;
     const height = Math.min(CARD_HEIGHT, spot.maxHeight);
     const top = spot.top ?? window.innerHeight - (spot.bottom ?? 0) - height;
-    return { left: spot.left, right: spot.left + CARD_WIDTH, top, bottom: top + height };
+    return { left: spot.left, right: spot.left + width, top, bottom: top + height };
   };
   /** The card is a guest on the page it opens on, so it dresses for that place each time it opens: as the player inside a video player, and anywhere else
    *  light on a light page and dark on a dark one (`NIGHT_STYLE`), whatever scheme Chrome itself is in. */
@@ -866,7 +881,9 @@ export function createPopup(handlers: PopupHandlers) {
   const placeCard = (): void => {
     if (card === null || at === null) return;
     const rect = at.anchor.getBoundingClientRect();
-    const spot = cardSpot(rect, CARD_WIDTH, viewport(at.clippers), (at.clear === null ? null : clearBox(at.clear)), handlers.keep?.(rect) ?? []);
+    const { width, tallest } = sizeNow();
+    card.style.width = `${width}px`;
+    const spot = cardSpot(rect, width, viewport(at.clippers), (at.clear === null ? null : clearBox(at.clear)), handlers.keep?.(rect) ?? [], tallest);
     if (spot === null) {
       card.style.visibility = 'hidden';
       return;
@@ -942,7 +959,7 @@ export function createPopup(handlers: PopupHandlers) {
     if (!ui.confirming) return bin;
     bin.querySelector('.tip')?.remove();
     const count = handlers.discards?.() ?? 1;
-    const word = model === null ? '' : model.text.length > 40 ? `${model.text.slice(0, 40)}…` : model.text;
+    const word = model === null ? '' : quoteOf(model.text);
     const ask = make('div', 'ask');
     ask.setAttribute('role', 'dialog');
     ask.dataset.mengAsk = 'discard';
