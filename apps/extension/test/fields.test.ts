@@ -48,7 +48,8 @@ test('a field named like a secret is never read, whole words only, however the p
   for (const name of ['password', 'userPassword', 'new_password', 'login-password-2', 'pwd', 'txtpwd', 'loginpwd', 'pass', 'user_pass', 'userpass', 'newpass', 'apiKey', 'api_key', 'APIKey', 'APIkey', 'secretkey', 'privatekey', 'accessToken',
     'secret', 'client-secret', 'otp', 'otpCode', 'card_cvc', 'pin1', 'loginpassword', 'matkhau', 'mat_khau_moi'])
     assert.equal(secretNamed([name], []), true, name);
-  for (const label of ['Password', 'Your passphrase:', 'Mật khẩu', 'Nhập mật khẩu mới', 'Mật khẩu'.normalize('NFD'), 'API key', 'Enter your PIN', 'Personal access token', 'Security code (CVV)', 'Recovery phrase', 'Client secret'])
+  for (const label of ['Password', 'Your passphrase:', 'Mật khẩu', 'Nhập mật khẩu mới', 'Mật khẩu'.normalize('NFD'), 'API key', 'Enter your PIN', 'Personal access token', 'Security code (CVV)', 'Recovery phrase', 'Client secret', 'Password (at least 8 characters)',
+    'Nhập mật khẩu mới (ít nhất 8 ký tự)', 'Create a strong password for your account', 'Step 2. Password', 'Secrets', 'Access tokens', 'Pin', 'Mã xác thực'])
     assert.equal(secretNamed([], [label]), true, label);
   for (const name of ['shipping', 'opinion', 'passage', 'passenger', 'compass', 'spinner', 'q', 'search', 'comment', 'tokenizer', 'token-input-tags', 'secretary', 'pincode'])
     assert.equal(secretNamed([name], [name]), false, name);
@@ -59,4 +60,6 @@ test('a label that only speaks of a secret does not close a field people write i
     assert.equal(secretNamed([], [label]), false, label);
   assert.equal(secretNamed([], ['Never send us your password'], true), false, 'nobody types a password in a box of several lines');
   assert.equal(secretNamed([], ['Recovery phrase'], true), true);
+  assert.equal(secretNamed([], ['Secret value'], true), true);
+  assert.equal(secretNamed([], ['What is the secret of a good life?'], true), false);
 });

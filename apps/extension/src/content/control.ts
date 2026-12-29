@@ -50,20 +50,67 @@ function layerOf(item: Element): Element | null {
   }
   return null;
 }
+/** What a click on `item` presses: the outermost element that shows the pointer of a click, or its row when the whole list shows it. */
+function pressedAt(item: Element): Element | null {
+  let pressed: Element | null = null;
+  for (let element: Element | null = item; element !== null && getComputedStyle(element).cursor === 'pointer'; element = element.parentElement) {
+    pressed = element;
+    if (element.tagName === 'LI') break;
+  }
+  return pressed;
+}
+/** Whether what a click presses is one label and nothing else, as a button or a row of a menu is. A post one can click holds its author and its date too. */
+const oneLabel = (pressed: Element): boolean => {
+  if ((pressed.textContent ?? '').length > LAYER_TEXT * 2) return false;
+  const { text } = indexText(pressed);
+  return !text.trim().includes('\n') && labelLike(text);
+};
+/** Whether `layer` holds choices to click, `pressed` among them: two or more labels set in the same type. */
+function choices(layer: Element, item: Element, pressed: Element): boolean {
+  if (pressed.contains(layer)) return false;
+  const type = (element: Element): string => { const { fontSize, fontWeight } = getComputedStyle(element); return `${fontSize} ${fontWeight}`; };
+  const seen = new Set<Element>([pressed]);
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode() !== null) {
+    const holder = walker.currentNode.parentElement!;
+    if (!/\p{L}/u.test((walker.currentNode as Text).data)) continue;
+    const other = pressedAt(holder);
+    if (other === null || seen.has(other)) continue;
+    seen.add(other);
+    if (oneLabel(other) && type(holder) === type(item)) return true;
+  }
+  return false;
+}
+/** In a layer fixed to the window, a line is a notice when the box painted behind it is no larger than this and the layer holds no more letters. A caption over a
+ *  picture has no box, the page of an app that is fixed whole has a large one, and a chat, whose bubbles are small boxes, holds more text. */
+const NOTICE = { width: 480, height: 120, text: 160 };
+function notice(layer: Element, item: Element): boolean {
+  if (getComputedStyle(layer).position !== 'fixed' || squash(indexText(layer).text).length > NOTICE.text) return false;
+  let box = item;
+  while (/^transparent$|^rgba.*, 0\)$|\/ 0\)$/.test(getComputedStyle(box).backgroundColor)) {
+    if (box === layer) return false;
+    box = box.parentElement!;
+  }
+  const { width, height } = box.getBoundingClientRect();
+  return width <= NOTICE.width && height <= NOTICE.height;
+}
 /** Whether a layer is a player's: subtitles float over the video. */
 function nearVideo(layer: Element): boolean {
   for (let near: Element | null = layer, up = 0; near !== null && up <= 3; near = near.parentElement, up++) if (near.querySelector('video') !== null) return true;
   return false;
 }
 /** Whether `text` is a command or a notice of the page, which no lookup takes. Its line, `line`, must read as a label, and either its role says so (`MENU`) or
- *  it sits in a floating layer of labels that covers other text. Floating alone is no reason: feeds, chats and headlines float. A dialog is read, its comments
- *  and posts among the rest, and so is text the user writes. */
+ *  it sits in a floating layer of labels that is a menu or a toast. Floating alone is no reason: feeds, chats and headlines float. A dialog is read, its
+ *  comments and posts among the rest but not its buttons, and so is text the user writes. */
 export function controlAt(text: Text, line: string): boolean {
   const item = text.parentElement;
   if (item === null || item.isContentEditable || !labelLike(line)) return false;
   if (item.closest(MENU) !== null) return true;
-  if (item.closest(DIALOG) !== null) return false;
+  const pressed = pressedAt(item);
+  // A link inside a comment is pressed on its own, but the line around it is read.
+  const command = pressed !== null && oneLabel(pressed) && squash(line).length <= squash(indexText(pressed).text).length;
+  if (item.closest(DIALOG) !== null) return command;
   const layer = layerOf(item);
   return layer !== null && (layer.textContent ?? '').length <= LAYER_TEXT * 2 && !nearVideo(layer) && layer.querySelector('input, textarea, [contenteditable]') === null
-    && layerOfLabels(indexText(layer).text) && covers(layer);
+    && layerOfLabels(indexText(layer).text) && (notice(layer, item) || (pressed !== null && covers(layer)) || (command && choices(layer, item, pressed)));
 }

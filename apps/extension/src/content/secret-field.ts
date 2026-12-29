@@ -10,13 +10,17 @@ export const secretField = (autocomplete: string, textSecurity: string): boolean
 
 /** The names of a secret, whole words in lower case: "shipping" and "opinion" hold no "pin". `KEYS` are the ones a page shows in a box of several lines too. */
 const KEYS = /(?<![\p{L}\p{N}])(?:(?:api|private|access|secret|recovery|licen[cs]e) ?keys?|(?:seed|recovery|secret) phrases?|(?:client|app|shared) secret)(?!\p{L})/u;
-const LABELS = /password|passwd|passcode|passphrase|m[aậ]t ?kh[aẩ]u|(?<![\p{L}\p{N}])(?:pwd|secret|token(?! input)|security codes?|t?otp|cvv2?|cvc2?|csc)(?!\p{L})/u;
+const LABELS = /passwor[dt]|passwd|passcode|passphrase|mot de passe|contrase[nñ]a|m[aậ]t ?kh[aẩ]u|m[aã] ?x[aá]c ?(?:th[uự]c|nh[aậ]n|minh)|(?:verification|mfa|2fa) ?codes?|card ?number|s[oố] ?th[eẻ](?!\p{L})|(?<![\p{L}\p{N}])(?:pwd|secret|token(?! input)|security codes?|t?otp|cvv2?|cvc2?|csc)(?!\p{L})/u;
 /** In a name the page gives a field, "pass" and "pin" are secrets too; in a label people read, they may be verbs. */
-const NAMES = /(?<![\p{L}\p{N}])(?:(?:user|new|old|login|confirm)?pass|pin|secrets|tokens)(?!\p{L})/u;
+const NAMES = /(?<![\p{L}\p{N}])(?:(?:user|new|old|login|confirm|my)?pass|pin|pw|psk|(?:wifi|network) key|secrets|tokens)(?!\p{L})/u;
 /** Names written with no break between their words, such as "txtpwd". No other name holds these. */
 const GLUED = /pwd|(?:api|secret|private|access)key/;
 /** A label longer than this is a hint or a question about something else ("Never send us your password by mail"). */
 const LABEL_TEXT = 30;
+/** Labels that ask for the secret, however long they are, and labels that are its name and nothing more. */
+const ASKS = /^(?:please )?(?:re ?)?(?:enter|type|paste|create|choose|set|confirm|repeat|nhập|dán|tạo|đặt|xác nhận)(?!\p{L})/u;
+const WHOLE = /^(?:(?:your|access|api|personal|client|app|shared|auth|bearer) )*(?:secrets?|tokens?|pin)(?: (?:value|code))?$/u;
+const ASK_TEXT = 60;
 const spaced = (text: string): string =>
   text.normalize('NFC').replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2').replace(/[\s_-]+/g, ' ').trim().toLowerCase();
 /** Whether a field is named like a secret: `names` are the page's own (`name`, `id`), `labels` what the reader sees (the label, the placeholder). In a box of
@@ -24,8 +28,13 @@ const spaced = (text: string): string =>
 export const secretNamed = (names: readonly string[], labels: readonly string[], area = false): boolean =>
   names.some((name) => LABELS.test(spaced(name)) || NAMES.test(spaced(name)) || KEYS.test(spaced(name)) || GLUED.test(name.toLowerCase().replace(/[\s_-]/g, '')))
   || labels.some((label) => {
-    const text = spaced(label);
-    return text.length <= LABEL_TEXT && (KEYS.test(text) || (!area && (LABELS.test(text) || /(?<!\p{L})PIN(?!\p{L})/u.test(label))));
+    // What follows the first stop or bracket says how, not what: "Password (at least 8 characters)".
+    const said = label.split(/[(.!?:\n]/).find((part) => /\p{L}/u.test(part)) ?? '';
+    return [label, said].some((one) => {
+      const text = spaced(one);
+      return WHOLE.test(text) || (text.length <= (one === said && ASKS.test(text) ? ASK_TEXT : LABEL_TEXT)
+        && (KEYS.test(text) || (!area && (LABELS.test(text) || /(?<!\p{L})PIN(?!\p{L})/u.test(one)))));
+    });
   });
 const namedSecret = (field: Field): boolean => {
   const root = field.getRootNode() as Document | ShadowRoot;
