@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { labelLike, layerOfLabels, lineAround } from '../src/content/control.ts';
 import type { Spot } from '../src/content/surface.ts';
-import { EDIT_QUIET_MS, caretAt, commandLike, dialogLabel, editableAt, labelLike, selectedRange, lineAround, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
+import { EDIT_QUIET_MS, caretAt, editableAt, selectedRange, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
 
 interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -296,33 +297,19 @@ test('the first letter taken belongs to the node that holds it, not to the line 
   assert.equal((nodeAt(index, 10, true)![0] as unknown as Fake).data, 'oke anh êi', 'as the end of a range, the boundary belongs to the first node');
 });
 
-test('a short clickable line in a short floating layer reads as a command, text to read does not', () => {
-  assert.equal(commandLike('Copy message link', true, 'Copy message link Pin message Delete permanently'), true);
-  assert.equal(commandLike('Copy message link', false, 'Copy message link Pin message'), false, 'a line nobody clicks, such as a caption');
-  assert.equal(commandLike('Copy message link', true, null), false, 'a link in the page, not in a floating layer');
-  assert.equal(commandLike('The quarterly forecast looks pessimistic to me, and the board agreed after a long and heated debate.', true, 'x'), false);
-  assert.equal(commandLike('Read more', true, 'word '.repeat(100)), false, 'a link in a card full of text');
-  assert.equal(commandLike('Read the full story', true, 'Read the full story\nThe merger was approved by regulators after a lengthy review that lasted two years.'), false,
-    'a link over a paragraph in a short card');
-  assert.equal(commandLike('Pin message', true, 'Copy message link\nPin message\nDelete permanently'), true);
-});
-
-test('a toast reads as a notice, a chat window and a caption do not; in a dialog a title is a label and a sentence is not', () => {
-  assert.equal(commandLike('Undo last action', false, 'Conversation archived\nUndo last action', true), true, 'a snackbar fixed to the window');
-  assert.equal(commandLike('Undo last action', false, 'Conversation archived\nUndo last action', false), false, 'a caption floating in the page');
-  assert.equal(commandLike('oke anh êi', false, `Hieu Bui\n${'oke anh êi\nanh Đông check giúp em nhé\n'.repeat(5)}`, true), false, 'a chat window holds more than a toast');
-  assert.equal(labelLike('Confirm permanent deletion'), true);
-  assert.equal(labelLike('You will lose every word you saved.'), false);
-  assert.equal(labelLike('By continuing you agree to the terms of service and the privacy policy of this site'), false);
+test('a label is short and has no stop at its end; a comment without one reads the same, so its place decides', () => {
+  for (const line of ['Copy message link', 'Confirm permanent deletion', 'Save as…', 'Open file...', 'That sunset is breathtaking']) assert.equal(labelLike(line), true, line);
+  for (const line of ['You will lose every word you saved.', 'Delete it?', '“Wait!”', 'By continuing you agree to the terms of service and the privacy policy of this site'])
+    assert.equal(labelLike(line), false, line);
   assert.equal(lineAround('Title\nFirst line\nLast', 8), 'First line');
   assert.equal(lineAround('One line', 0), 'One line');
 });
 
-test('in a dialog a short line the user writes is no label: the body of a mail composed in Gmail', () => {
-  assert.equal(dialogLabel(true, false, 'Confirm permanent deletion'), true, 'a dialog title');
-  assert.equal(dialogLabel(true, true, 'Hi Lan, see you tomorrow'), false, 'a short line of a mail being written');
-  assert.equal(dialogLabel(false, false, 'Confirm permanent deletion'), false, 'outside a dialog');
-  assert.equal(dialogLabel(true, false, 'You will lose every word you saved.'), false, 'a sentence of a dialog');
+test('a layer of short labels may be a menu or a toast, one that holds a sentence or much text is not', () => {
+  assert.equal(layerOfLabels('Copy message link\nPin message\nDelete permanently'), true);
+  assert.equal(layerOfLabels('Conversation archived\nUndo'), true);
+  assert.equal(layerOfLabels('Read the full story\nThe merger was approved by regulators after a lengthy review that lasted two years.'), false);
+  assert.equal(layerOfLabels('Pin message\n'.repeat(40)), false);
 });
 
 test('selectedRange follows a selection into the open shadow roots of the page, one root at a time', () => {

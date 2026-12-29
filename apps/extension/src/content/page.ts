@@ -18,7 +18,7 @@ import { retyped } from './retype.ts';
 import { snapshotOf } from './snapshot.ts';
 import { stageOf } from './stage.ts';
 import type { Surface, TextIndex } from './surface.ts';
-import { editableAt, editingQuiet, movesSelection, onSelection, quietAt, selectedRange } from './surface.ts';
+import { editableAt, editingQuiet, movesSelection, onSelection, quietAt, selectedRange, takenAt } from './surface.ts';
 import { markOf } from './mark.ts';
 import type { PicturesAt } from './tone.ts';
 
@@ -274,6 +274,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     const page = capture.page;
     last = snapshotOf(capture, anchor instanceof Range ? anchor : null, page.kind === 'web' ? page.url : page.url ?? `pdf:${page.fingerprint}`);
     if (anchor instanceof Range) deps.images?.kept(capture.id, anchor);
+    const place = takenAt(capture.anchor);
+    marker.made(capture.id, place);
     shown = { capture, lookupId: capture.id, anchor };
     openCard(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null }, capture.anchor?.exact);
     lightUp();
@@ -295,6 +297,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
         }
         port.close();
         streaming.delete(capture.id);
+        // A lookup answered from the vault keeps the id of the saved one, whose place may be another copy of the sentence.
+        marker.made(event.item.id, place);
         if (shown !== null) shown.lookupId = heldAfterSettled(shown.lookupId, capture.id, event.item.id);
         tellDiscards();
         lightUp();

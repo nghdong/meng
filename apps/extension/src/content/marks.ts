@@ -3,7 +3,7 @@ import type { LemmaKey, LookupId } from '@meng/domain';
 import type { PageStyle } from '@meng/ui/themes';
 import type { PageState } from '../protocol.ts';
 import type { TextIndex } from './surface.ts';
-import { caretAt, formsMayPlace, placeQuote, rangeOf, wordSet } from './surface.ts';
+import { caretAt, formsMayPlace, offsetOf, placeQuote, rangeOf, wordSet } from './surface.ts';
 
 /** A part of the surface searched on its own: the whole web page, or one page of a PDF. `index` is null while the part has no DOM (a PDF page
  *  outside the rendered ones), so its places are found and counted but have no range until it renders. */
@@ -43,6 +43,8 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
   let revealing: PageState['focused'] = null;
   /** The lookup whose place draws hot: the one under the pointer, or the one whose card is open. */
   let lit: LookupId | null = null;
+  /** Where the lookups made on this page since it opened were made. */
+  const fresh = new Map<LookupId, Range>();
   const find = (lookupId: LookupId): Placed | null => placed.find((one) => one.mark.lookupId === lookupId) ?? null;
   const show = (target: Placed): void => { target.range?.startContainer.parentElement?.scrollIntoView({ block: 'center' }); };
 
@@ -73,7 +75,7 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
     },
     draw(marks: PageMarks): void {
       const wanting = new Set<LemmaKey>();
-      placed = marks.ignoredBy.length > 0 ? [] : placeAll(marks.marks, regions, (mark) => { if (mark.lemma !== null) wanting.add(mark.lemma); });
+      placed = marks.ignoredBy.length > 0 ? [] : placeAll(marks.marks, regions, fresh, (mark) => { if (mark.lemma !== null) wanting.add(mark.lemma); });
       unsure = [...wanting];
       paint();
       const target = revealing === null ? null : find(revealing.lookupId);
@@ -81,6 +83,10 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
         revealing = null;
         show(target);
       }
+    },
+    /** A lookup made at `range`: its underline goes there while the page still holds it, even when another place on the page reads the same. */
+    made(lookupId: LookupId, range: Range | null): void {
+      if (range !== null) fresh.set(lookupId, range);
     },
     /** Draws the place of `lookupId` hot, and every other place at rest. */
     light(lookupId: LookupId | null): void {
@@ -128,9 +134,20 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
 }
 export type Marker = ReturnType<typeof createMarker>;
 
-function placeAll(marks: readonly MarkView[], regions: Regions, unsure: (mark: MarkView) => void): Placed[] {
+/** Where `range` stands in `index`, when it still reads as `exact` there. */
+function standsAt(index: TextIndex | null, range: Range, exact: string): [number, number] | null {
+  if (index === null || !range.startContainer.isConnected || !range.endContainer.isConnected) return null;
+  const start = offsetOf(index, range.startContainer, range.startOffset);
+  const end = offsetOf(index, range.endContainer, range.endOffset);
+  return start !== null && end !== null && index.text.slice(start, end) === exact ? [start, end] : null;
+}
+function placeAll(marks: readonly MarkView[], regions: Regions, fresh: ReadonlyMap<LookupId, Range>, unsure: (mark: MarkView) => void): Placed[] {
   const all = regions.all();
-  const found = findPlaces(marks, all.map((region) => region.text), regions.regionOf, unsure);
+  const known = (mark: MarkView, region: number): [number, number] | null => {
+    const range = fresh.get(mark.lookupId);
+    return range === undefined || mark.anchor === null ? null : standsAt(all[region]?.index ?? null, range, mark.anchor.exact);
+  };
+  const found = findPlaces(marks, all.map((region) => region.text), regions.regionOf, unsure, known);
   return found.map((one) => {
     const region = all[one.region];
     const index = region?.index ?? null;
@@ -141,8 +158,12 @@ function placeAll(marks: readonly MarkView[], regions: Regions, unsure: (mark: M
 
 export interface FoundPlace { region: number; start: number; end: number; mark: MarkView }
 /** The looked-up place of each lookup, in the region its `pageIndex` names. `unsure` hears of each word read with no surface forms (`details: false`) whose
- *  saved quote is not on the page as it was saved and whose sentence is near enough for the forms of its lemma to find it still (`formsMayPlace`). */
-export function findPlaces(marks: readonly MarkView[], texts: readonly string[], regionOf: (pageIndex: number | null) => number, unsure?: (mark: MarkView) => void): FoundPlace[] {
+ *  saved quote is not on the page as it was saved and whose sentence is near enough for the forms of its lemma to find it still (`formsMayPlace`). `known`
+ *  gives the place of a lookup that needs no search. */
+export function findPlaces(
+  marks: readonly MarkView[], texts: readonly string[], regionOf: (pageIndex: number | null) => number, unsure?: (mark: MarkView) => void,
+  known?: (mark: MarkView, region: number) => [number, number] | null,
+): FoundPlace[] {
   const found: FoundPlace[] = [];
   /** The words of each region, read the first time a mark there may want forms. */
   const words = new Map<number, Set<string>>();
@@ -151,6 +172,11 @@ export function findPlaces(marks: readonly MarkView[], texts: readonly string[],
     const region = regionOf(mark.pageIndex);
     const text = texts[region];
     if (text === undefined) continue;
+    const stands = known?.(mark, region) ?? null;
+    if (stands !== null) {
+      found.push({ region, start: stands[0], end: stands[1], mark });
+      continue;
+    }
     const { at, exact } = placeQuote(text, { anchor: mark.anchor, sentence: mark.sentence, forms: mark.mode === 'word' ? mark.forms : [] });
     if (!exact && unsure !== undefined && mark.mode === 'word' && mark.lemma !== null && mark.forms.length === 0) {
       let here = words.get(region);
