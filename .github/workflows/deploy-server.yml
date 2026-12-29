@@ -69,6 +69,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ steps.image.outputs.ref }}
           MENG_ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade && 'true' || 'false' }}
+          MENG_PROJECT_KEY: ${{ vars.MENG_PROJECT_KEY }}
         run: deploy/gcp/deploy.sh "$IMAGE"
       # A release whose own deploy failed stays a pre-release; deploying it here later makes it a full release.
       - if: inputs.version != ''

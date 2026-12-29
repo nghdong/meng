@@ -1,0 +1,28 @@
+# Every 30 minutes, ask the live server whether it holds Meng's Anthropic key, and fail when it does not or gives no
+# answer. A failed run is the alert: GitHub emails it. It repeats until the key is back (deploy/gcp/README.md, "When
+# Meng's Anthropic key is missing").
+name: server watch
+
+on:
+  schedule:
+    - cron: '22,52 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: server-watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          # The repository variable: `none` when Meng runs without the key on purpose.
+          MENG_PROJECT_KEY: ${{ vars.MENG_PROJECT_KEY }}
+        run: deploy/gcp/project-key.sh
