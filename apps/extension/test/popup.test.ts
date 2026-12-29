@@ -97,12 +97,19 @@ const rectAt = (left: number, top: number, width = 60, height = 18): DOMRect =>
 /** The page scrolls by `dy`: the selection's rect, measured again, moves up by as much. */
 const scrolled = (rect: DOMRect, dy: number): DOMRect => rectAt(rect.left, rect.top - dy, rect.width, rect.height);
 
-test('the M button is a dot at the bottom corner of the end of the selection, and moves with it when the page or a box inside it scrolls', () => {
+test('the M button is a dot under the end of the selection, a little to the right, and moves with it when the page or a box inside it scrolls', () => {
   const selection = rectAt(300, 400);
-  assert.deepEqual(bubbleSpot(selection, VIEW), { left: 363, top: 401 }, 'its 28px hit box starts 3px after the last character, the dot centred 3px above the bottom of its line');
-  assert.deepEqual(bubbleSpot(scrolled(selection, 250), VIEW), { left: 363, top: 151 }, 'it stays next to the text, not at the same place on the screen');
-  assert.deepEqual(bubbleSpot(scrolled(selection, 395), VIEW), { left: 363, top: 6 }, 'near the top it stays on its line');
-  assert.deepEqual(bubbleSpot(rectAt(1150, 400), VIEW), { left: 1168, top: 401 }, 'at the right edge it steps in, so the window never cuts it');
+  assert.deepEqual(bubbleSpot(selection, VIEW), { left: 384, top: 420 }, 'the middle of the 8px dot stands 28px right of the last character, its box 2px under the line');
+  assert.deepEqual(bubbleSpot(scrolled(selection, 250), VIEW), { left: 384, top: 170 }, 'it stays next to the text, not at the same place on the screen');
+  assert.deepEqual(bubbleSpot(scrolled(selection, 395), VIEW), { left: 384, top: 25 }, 'near the top it stays under its line');
+  assert.deepEqual(bubbleSpot(rectAt(1150, 400), VIEW), { left: 1168, top: 420 }, 'at the right edge it steps in, so the window never cuts it');
+  assert.deepEqual(bubbleSpot(selection, VIEW, { aside: 0, size: 12 }), { left: 354, top: 420 }, 'the reader sets how far aside it stands and how large it is');
+});
+
+test('with no room under the selection the M stands beside its last line, whole inside the window and clear of the last letter', () => {
+  const last = rectAt(300, VIEW.height - 22);
+  assert.deepEqual(bubbleSpot(last, VIEW), { left: 384, top: VIEW.height - 24 });
+  assert.deepEqual(bubbleSpot(last, VIEW, { aside: 0, size: 8 }), { left: 363, top: VIEW.height - 24 }, 'right at the corner it would cover the selection');
 });
 
 test('the dot sits at the end of the last selected line, not at the corner of the whole selection', () => {

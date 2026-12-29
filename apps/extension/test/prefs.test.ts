@@ -4,17 +4,17 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { DEFAULT_LOCALE, MESSAGES } from '@meng/ui/i18n';
 import { BYOK_MAX, DEFAULT_EXTENSION_PREFS, DEFAULT_VIDEO_PREFS, M_TIPS, OCR_TIPS, PDF_HINTS, byokOf, extensionPrefsOf, videoPrefsOf } from '../src/storage.ts';
-import { videoPrefsOf as videoPrefsOfMessage } from '../src/protocol.ts';
+import { DEFAULT_DOT_PREFS, DOT_RANGES, dotOf, videoPrefsOf as videoPrefsOfMessage } from '../src/protocol.ts';
 
 test('Meng has one look: a UI style stored by an older version is dropped when read, and Options names no style', () => {
-  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, hoverLookup: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
+  assert.deepEqual(extensionPrefsOf({ uiStyle: 'office', snapToWord: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>), { snapToWord: false, hoverLookup: false, dot: {}, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
   assert.deepEqual(extensionPrefsOf({ uiStyle: 'neon' } as Partial<typeof DEFAULT_EXTENSION_PREFS>), DEFAULT_EXTENSION_PREFS, 'written by a newer version');
   for (const messages of Object.values(MESSAGES)) assert.deepEqual(Object.keys(messages).filter((key) => key.startsWith('style.') || key.startsWith('options.style')), []);
 });
 
 test('the "underline every place" switch is gone: a value stored by an older version is dropped when read', () => {
   const stored = { underlineAll: false } as Partial<typeof DEFAULT_EXTENSION_PREFS>;
-  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, hoverLookup: false, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
+  assert.deepEqual(extensionPrefsOf(stored), { snapToWord: true, hoverLookup: false, dot: {}, locale: DEFAULT_LOCALE, pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } });
 });
 
 test('the interface language is Vietnamese on a new device, the stored choice is kept, and an unknown one falls back', () => {
@@ -30,6 +30,22 @@ test('looking up by resting on the M dot is off until the reader turns it on', (
   assert.equal(extensionPrefsOf({ snapToWord: true }).hoverLookup, false, 'prefs stored before the switch existed');
   assert.equal(extensionPrefsOf({ hoverLookup: true }).hoverLookup, true);
   assert.equal(extensionPrefsOf({ hoverLookup: 'yes' as never }).hoverLookup, false);
+});
+
+test('only the values of the M dot that the reader changed are kept, so a later default reaches everyone who left it alone', () => {
+  assert.deepEqual(extensionPrefsOf({ hoverLookup: true }).dot, {}, 'prefs stored before the values existed');
+  assert.deepEqual(extensionPrefsOf({ dot: { aside: 20, size: DEFAULT_DOT_PREFS.size } }).dot, { aside: 20 }, 'back at the default is no change');
+  assert.deepEqual(extensionPrefsOf({ dot: { aside: 400, rest: 0, size: 'x', fade: null, colour: 'grey' } as never }).dot, { aside: DOT_RANGES.aside.max, rest: DOT_RANGES.rest.min }, 'each inside its range, and nothing else');
+  assert.deepEqual(extensionPrefsOf({ dot: null as never }).dot, {});
+});
+
+test('the values of the M dot count only while hovering looks up, since Options shows them only then', () => {
+  assert.deepEqual(dotOf({ hoverLookup: true, dot: { aside: 12 } }), { ...DEFAULT_DOT_PREFS, aside: 12 });
+  assert.deepEqual(dotOf({ hoverLookup: false, dot: { aside: 12 } }), DEFAULT_DOT_PREFS);
+  for (const [key, { min, max, step }] of Object.entries(DOT_RANGES)) {
+    const value = DEFAULT_DOT_PREFS[key as keyof typeof DEFAULT_DOT_PREFS];
+    assert.ok(value >= min && value <= max && (value - min) % step === 0, `${key}: the slider can stand on its default`);
+  }
 });
 
 test('the tooltip beside the M shows the first few times: a new device starts with all of them, and a stored count stays in range', () => {

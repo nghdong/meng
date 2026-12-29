@@ -3,7 +3,7 @@ import type { Capture, LookupId } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot, NewsLine, Relayed } from '../protocol.ts';
-import { EXTENSION_RELOADED, INTENT_MS } from '../protocol.ts';
+import { EXTENSION_RELOADED, INTENT_MS, dotOf } from '../protocol.ts';
 import type { Channel, Link } from './channel.ts';
 import { openChannel } from './channel.ts';
 import { fieldAnchor, fieldCapture, fieldOf, fieldSpan } from './fields.ts';
@@ -479,7 +479,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     page: () => surface.pageRef(),
     draw: (marks: Parameters<typeof marker.draw>[0], next: ExtensionPrefs) => {
       if (prefs === null) marker.setStyle(PAGE_STYLE);
-      popup.setPrefs(next.locale, next.pinned, next.mTipsLeft, next.hoverLookup);
+      popup.setPrefs(next.locale, next.pinned, next.mTipsLeft, next.hoverLookup, dotOf(next));
       host?.setPrefs(next.locale, next.pinned);
       prefs = next;
       if (marks !== drawn) dictionaries.clear();
