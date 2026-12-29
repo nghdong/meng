@@ -1,5 +1,6 @@
 import type { Capture, PageRef, TextQuoteAnchor } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
+import { controlAt, lineAround } from './control.ts';
 
 /** `captureSelection` clips every field to `LIMITS`. It returns null for a selection that is longer than `LIMITS.text`, in a password field, or that `pick` drops. */
 export interface Surface {
@@ -148,13 +149,6 @@ export function pick(text: string, start: number, end: number, snapToWord: boole
   return looksLikeCode(text.slice(from, to)) ? null : [from, to];
 }
 const CONTROL = 'button, select, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"]';
-/** The page's own controls and notices: menus, lists of choices, tooltips, toolbars, combo boxes, and alerts and status lines such as "Conversation archived"
- *  (`floatingControlAt` catches the ones with no role). Their words are gone a moment later, so no lookup is made there, not even with Alt+M. The quick lookup
- *  box takes such a word. */
-export const MENU = '[role="menu"], [role="menubar"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="listbox"], [role="option"], '
-  + '[role="tooltip"], [role="toolbar"], [role="combobox"], [role="alert"], [role="status"]';
-/** A dialog: its paragraphs are read (terms, a long warning) and look up, but its title and labels do not (`labelLike`). */
-export const DIALOG = 'dialog, [role="dialog"], [role="alertdialog"]';
 /** Longer than this, a "button" is a card that holds text to read, as some feeds wrap whole posts in one. */
 const CONTROL_LABEL = 80;
 /** The page's own open shadow root that holds `node` (a web component, the code editor of MDN's "Try it"), or null. Meng's own roots are closed. */
@@ -193,9 +187,6 @@ export function selectedRange(selection: Selection | null, make: () => Range = (
   }
   return null;
 }
-/** Whether a selection that starts on `line`, inside a dialog when `inDialog`, is taken for the dialog's title, a label or a button, and not looked up. Text the
- *  user writes is never a label: the body of a mail composed in Gmail sits in a dialog, and its lines are short. */
-export const dialogLabel = (inDialog: boolean, editable: boolean, line: string): boolean => inDialog && !editable && labelLike(line);
 const elementOf = (range: Pick<Range, 'commonAncestorContainer'>): Element | null => {
   const node = range.commonAncestorContainer;
   return node.nodeType === 1 ? node as Element : node.parentElement;
@@ -233,12 +224,13 @@ export const sentenceAround = (text: string, start: number, end: number): string
   return squash(text.slice(opened === -1 ? 0 : opened + 1, closes === -1 ? text.length : end + closes + 1));
 };
 
-/** Whether `text` is out of sight: not rendered, or inside a box shrunk to a pixel with its overflow cut, the way pages keep words for screen readers
+/** Whether `text` is out of sight: not rendered, drawn as dots in the place of its letters, or inside a box shrunk to a pixel with its overflow cut, the way pages keep words for screen readers
  *  ("Message from …", "Edited"). Chrome lets a double click or a drag take such words, and the reader never saw them. */
 export function hiddenAt(text: Text): boolean {
   const parent = text.parentElement;
   if (parent === null) return false;
   if (typeof parent.checkVisibility === 'function' && !parent.checkVisibility({ visibilityProperty: true })) return true;
+  if (!/^(none)?$/.test(getComputedStyle(parent).getPropertyValue('-webkit-text-security'))) return true;
   for (let element: Element | null = parent; element !== null && element !== document.body; element = element.parentElement) {
     const box = element.getBoundingClientRect();
     if ((box.width <= 1 || box.height <= 1) && getComputedStyle(element).overflow !== 'visible') return true;
@@ -246,44 +238,9 @@ export function hiddenAt(text: Text): boolean {
   return false;
 }
 
-/** Longer than this, a line is text to read, not a command, a label or a notice. */
-const COMMAND_TEXT = 60;
-/** Longer than this, a floating layer holds content (a card, a dialog with a story), not a menu. */
-const LAYER_TEXT = 400;
-const lineFits = (line: string): boolean => squash(line).length <= COMMAND_TEXT;
-/** Longer than this, a fixed layer nobody clicks is a small window (a chat box), not a toast. */
-const NOTICE_TEXT = 160;
-/** Whether a line whose text is `item`, inside a floating layer whose text, line by line as `indexText` breaks it, is `layer`, reads as one command of a menu or
- *  a toast: short, in a short layer where every line is short too. A card with a link over a paragraph is not a menu. `layer` is null when no layer floats.
- *  A line nobody clicks counts only in a `notice` layer (fixed to the window, with no field to type in) of a toast's length, since short captions, labels and
- *  the first lines of a chat window float too. */
-export const commandLike = (item: string, clickable: boolean, layer: string | null, notice = false): boolean =>
-  (clickable || notice) && layer !== null && lineFits(item) && squash(layer).length <= (clickable ? LAYER_TEXT : NOTICE_TEXT) && layer.split('\n').every(lineFits);
-/** Whether `line`, the line of a dialog that holds the word, is a title, a label or a button rather than a sentence: short, with no full stop at its end. */
-export const labelLike = (line: string): boolean => lineFits(line) && !/[.!?…]["'”’)]*$/u.test(squash(line));
-/** The line of `text` that holds the character at `at`. */
-export const lineAround = (text: string, at: number): string => {
-  const end = text.indexOf('\n', at);
-  return text.slice(text.lastIndexOf('\n', at - 1) + 1, end === -1 ? text.length : end);
-};
-/** A menu built of plain `div`s, with no `role` (`MENU` catches the others), or a toast: a short line inside a short layer that floats over the page, clicked
- *  (position absolute or fixed) or not (position fixed, as toasts and popovers are). Video captions float too, and a layer near a `video` is a player's, never a
- *  menu here. */
-export function floatingControlAt(text: Text): boolean {
-  const item = text.parentElement;
-  if (item === null) return false;
-  const clickable = getComputedStyle(item).cursor === 'pointer';
-  for (let element: Element | null = item; element !== null && element !== document.body; element = element.parentElement) {
-    const position = getComputedStyle(element).position;
-    if (position !== 'absolute' && position !== 'fixed') continue;
-    if (!clickable && position !== 'fixed') return false;
-    for (let near = element.parentElement, up = 0; near !== null && up < 3; near = near.parentElement, up++) if (near.querySelector('video') !== null) return false;
-    if ((element.textContent ?? '').length > LAYER_TEXT * 2) return false;
-    const notice = position === 'fixed' && element.querySelector('input, textarea, [contenteditable]') === null;
-    return commandLike(item.textContent ?? '', clickable, indexText(element).text, notice);
-  }
-  return false;
-}
+/** Where each anchor cut on this page was cut. Of two copies of a sentence, the anchor alone does not tell which one the reader looked up. */
+const taken = new WeakMap<TextQuoteAnchor, Range>();
+export const takenAt = (anchor: TextQuoteAnchor | null): Range | null => (anchor === null ? null : taken.get(anchor) ?? null);
 
 /** With `version`, the caller says when the text under `root` changed, and the surface watches nothing itself. */
 /** `dirty` says that text the observer cannot see changed: the text of a closed shadow root that `shadow` names. */
@@ -327,9 +284,7 @@ export function textSurface(
       // The sentence is read around the first letter taken, not around the start of the range: a selection dragged from the end of one line starts in that
       // line's block, and its word then got the sentence of the line above.
       const first = nodeAt(all, from, false);
-      if (first === null || hiddenAt(first[0]) || first[0].parentElement?.closest(MENU) != null || floatingControlAt(first[0])) return null;
-      const parent = first[0].parentElement;
-      if (dialogLabel(parent?.closest(DIALOG) != null, parent?.isContentEditable === true, lineAround(all.text, from))) return null;
+      if (first === null || hiddenAt(first[0]) || controlAt(first[0], lineAround(all.text, from))) return null;
       let block: Element | null = first[0].parentElement;
       while (block !== null && !BLOCK.test(block.tagName.toUpperCase())) block = block.parentElement;
       const blockIndex = block === null ? null : indexText(block);
@@ -338,6 +293,9 @@ export function textSurface(
       const local = inBlock ?? from;
       const at = Date.now();
       const ref = page();
+      const anchor = { exact: all.text.slice(from, to), prefix: all.text.slice(Math.max(0, from - LIMITS.anchorContext), from), suffix: all.text.slice(to, to + LIMITS.anchorContext) };
+      const place = rangeOf(all, from, to);
+      if (place !== null) taken.set(anchor, place);
       return {
         id: newLookupId(at as never), text,
         context: {
@@ -347,7 +305,7 @@ export function textSurface(
           after: clip(squash(all.text.slice(to, to + LIMITS.neighbor)), LIMITS.neighbor),
         },
         page: ref.kind === 'web' ? { ...ref, url: clip(ref.url, LIMITS.url), title: clip(ref.title, LIMITS.title) } : { ...ref, title: clip(ref.title, LIMITS.title) },
-        anchor: { exact: all.text.slice(from, to), prefix: all.text.slice(Math.max(0, from - LIMITS.anchorContext), from), suffix: all.text.slice(to, to + LIMITS.anchorContext) },
+        anchor,
         capturedAt: at as never,
       };
     },

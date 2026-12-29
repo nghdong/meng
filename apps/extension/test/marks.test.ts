@@ -26,6 +26,14 @@ test('findPlaces finds a lookup in the region of its page, even with no DOM, and
   assert.deepEqual(findPlaces([looked], [pages[0]!], (pageIndex) => pageIndex ?? 0), []);
 });
 
+test('findPlaces: a lookup whose place is known goes there, not to the first of two copies that read the same', () => {
+  const text = 'Terms apply here. Terms apply here.';
+  const looked: MarkView = { ...mark('l1', 'apply', 'Terms apply here.'), anchor: { exact: 'apply', prefix: 'Terms ', suffix: ' here.' } };
+  assert.deepEqual(findPlaces([looked], [text], () => 0).map((one) => one.start), [6]);
+  assert.deepEqual(findPlaces([looked], [text], () => 0, undefined, () => [24, 29]).map((one) => one.start), [24]);
+  assert.deepEqual(findPlaces([looked], [text], () => 0, undefined, () => null).map((one) => one.start), [6], 'gone from there, it is searched for');
+});
+
 test('findPlaces: a word with no forms whose quote is not on the page as saved is unsure, and its forms find it the same as when they came with the mark', () => {
   const text = 'Yesterday they ran fast. We walk home.';
   const moved: MarkView = { ...mark('l1', 'run', 'Yesterday they run fast.'), anchor: { exact: 'run', prefix: 'Yesterday they ', suffix: ' fast.' } };
