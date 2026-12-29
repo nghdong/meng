@@ -73,7 +73,7 @@ test('any other secret that cannot be read still stops the start', () => {
   assert.equal(file('started'), null);
 });
 
-const answer = (body: string | null): Record<string, string> => ({ curl: body === null ? 'echo asked >> "$FAKE/asked"; exit 22' : `printf '%s' '${body}'` });
+const answer = (body: string | null): Record<string, string> => ({ curl: body === null ? 'echo asked >> "$FAKE/asked"; printf "\\n403"' : `printf '%s\\n200' '${body}'` });
 
 test('project-key.sh tells a key from no key, and from no answer', () => {
   assert.equal(run('project-key.sh', [], answer(WITH_KEY)).code, 0);
@@ -82,6 +82,7 @@ test('project-key.sh tells a key from no key, and from no answer', () => {
   assert.match(missing.out, /no free lookups/);
   const silent = run('project-key.sh', [], answer(null));
   assert.equal(silent.code, 2);
+  assert.match(silent.out, /HTTP 403/);
   assert.equal(silent.file('asked'), 'asked\n'.repeat(3));
   for (const odd of ['<html>Bad gateway</html>', '{}']) assert.equal(run('project-key.sh', [], answer(odd)).code, 2);
 });

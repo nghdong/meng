@@ -16,7 +16,10 @@ say() { if [ "${GITHUB_ACTIONS:-}" = true ]; then echo "::$1::$2"; else echo "$1
 if [ "${MENG_PROJECT_KEY:-}" = none ]; then echo 'MENG_PROJECT_KEY=none: running without the Anthropic key on purpose'; exit 0; fi
 i=1
 while :; do
-  case $(curl -fsS --max-time 10 "$URL" 2>/dev/null | jq -r '.payers.project' 2>/dev/null) in
+  # The status goes on a last line of its own: 403 is Cloudflare refusing the caller, 5xx or 000 a server that is down.
+  answer=$(curl -sS --max-time 10 -w '\n%{http_code}' "$URL" 2>/dev/null)
+  status=$(printf '%s\n' "$answer" | tail -n 1)
+  case $(printf '%s\n' "$answer" | sed '$d' | jq -r '.payers.project' 2>/dev/null) in
     true) echo 'the server has the Anthropic key'; exit 0 ;;
     false)
       say error "the server runs without Meng's Anthropic key, so there are no free lookups. See deploy/gcp/README.md, \"When Meng's Anthropic key is missing\""
@@ -26,5 +29,5 @@ while :; do
   i=$((i + 1))
   sleep "$INTERVAL"
 done
-say warning "no answer from $URL, so nobody knows whether the server has the Anthropic key"
+say warning "no usable answer from $URL (HTTP ${status:-000}), so nobody knows whether the server has the Anthropic key"
 exit 2
