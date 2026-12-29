@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Download, Eye, EyeOff, LifeBuoy, MessageSquare, Plus, SlidersHorizontal, SquareArrowOutUpRight, User, Video, X, Zap } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Download, Eye, EyeOff, LifeBuoy, MessageSquare, Plus, Settings2, SlidersHorizontal, SquareArrowOutUpRight, User, Video, X, Zap } from 'lucide-react';
 import type { KeyCheck, PendingSummary } from '@meng/client';
 import { exportFile } from '@meng/client';
 import type { DevicePrefs } from '@meng/client/extension';
@@ -13,13 +13,14 @@ import { Button } from '@meng/ui/components/button';
 import { IconProvider } from '@meng/ui/components/icon-provider';
 import { Input } from '@meng/ui/components/input';
 import { Logo, Mascot } from '@meng/ui/components/mascot';
+import { Slider } from '@meng/ui/components/slider';
 import { Spinner } from '@meng/ui/components/spinner';
 import { Switch } from '@meng/ui/components/switch';
 import type { Locale, Translate } from '@meng/ui/i18n';
 import { LOCALES, LOCALE_NAMES, errorText, providerText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
-import type { ContentRequest, ExtensionPrefs, OptionsSection, VideoPrefs } from '../protocol.ts';
-import { QUICK_COMMAND, VIDEO_SIZES } from '../protocol.ts';
+import type { ContentRequest, DotPrefs, ExtensionPrefs, OptionsSection, VideoPrefs } from '../protocol.ts';
+import { DOT_RANGES, QUICK_COMMAND, VIDEO_SIZES, dotChangesOf, dotOf } from '../protocol.ts';
 import { BYOK_MAX, KEYS, clearKeyRefused, forgetQuickPlaces, readByokKeys, readDevicePrefs, readQuickPlaces, readRefusedKeys, writeByokKeys, writeDevicePrefs, writeExtensionPrefs, writeVideoPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import { pasteShortcut } from './quick-state.ts';
@@ -30,7 +31,7 @@ import type { Hero, KeyProvider, SavedKey } from './options-state.ts';
 import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, duplicateRow, heroOf, maskOf, moveFirst, newKeyId, savedKeysOf, showsKeyTile, unsentOf } from './options-state.ts';
 import './styles.css';
 
-const SECTIONS: readonly OptionsSection[] = ['keys', 'account', 'lookup', 'advanced', 'help', 'video', 'quick'];
+const SECTIONS: readonly OptionsSection[] = ['keys', 'account', 'lookup', 'advanced', 'help', 'video', 'quick', 'dot'];
 const sectionOf = (hash: string): OptionsSection | null => {
   const name = hash.replace(/^#/, '');
   return (SECTIONS as readonly string[]).includes(name) ? name as OptionsSection : null;
@@ -269,6 +270,11 @@ function Options() {
             </span>
           </Setting>
           <Setting id="meng-hover-lookup" hook="hover-lookup" title={t('options.lookup.hover')} body={t('options.lookup.hoverBody')} checked={prefs.hoverLookup} onChange={(on) => void writeExtensionPrefs({ hoverLookup: on })} />
+          {prefs.hoverLookup && (
+            <Fold id="dot" icon={<Settings2 />} title={t('options.dot')} sub={t('options.dot.sub')} open={open === 'dot'} onToggle={fold('dot')}>
+              <DotBody t={t} prefs={prefs} />
+            </Fold>
+          )}
           <Setting id="meng-ai-words" hook="ai-words" title={t('options.lookup.ai')} body={t('options.lookup.aiBody')} checked={device.aiForWords} onChange={(on) => onDevice({ aiForWords: on })} />
           <Setting id="meng-video-on" hook="video-on" title={t('options.video.home')} body={t('options.video.homeBody')} checked={prefs.video.meng} onChange={(meng) => void writeVideoPrefs({ meng })} />
         </Group>
@@ -695,6 +701,49 @@ function Segmented<T extends string>({ label, value, options, onPick, hook, disa
         </button>
       ))}
     </div>
+  );
+}
+
+const DOT_ROWS = [
+  ['aside', 'options.dot.aside', 'options.dot.asideBody'], ['rest', 'options.dot.rest', 'options.dot.restBody'],
+  ['size', 'options.dot.size', 'options.dot.sizeBody'], ['fade', 'options.dot.fade', 'options.dot.fadeBody'],
+] as const;
+/** The values of the M dot (`DotPrefs`), each with its number, over a line of text that shows where the dot stands. A value is saved when the slider is let go. */
+function DotBody({ t, prefs }: { t: Translate; prefs: ExtensionPrefs }) {
+  const saved = dotOf(prefs);
+  /** What the reader set and the storage has not answered yet: held arrow keys save faster than it answers. */
+  const [moving, setMoving] = useState<Partial<DotPrefs>>({});
+  useEffect(() => setMoving((was) => Object.fromEntries(Object.entries(was).filter(([key, value]) => dotOf(prefs)[key as keyof DotPrefs] !== value))), [prefs]);
+  const dot = { ...saved, ...moving };
+  const save = (key: keyof DotPrefs, value: number): void => {
+    // The storage answers only a change: a value back where it was saved has nothing to wait for, and would outlive a reset.
+    setMoving(({ [key]: _old, ...others }) => (value === saved[key] ? others : { ...others, [key]: value }));
+    void writeExtensionPrefs({ dot: dotChangesOf({ ...prefs.dot, ...moving, [key]: value }) });
+  };
+  const reset = (): void => {
+    setMoving({});
+    void writeExtensionPrefs({ dot: {} });
+  };
+  const text = (key: keyof DotPrefs): string => (key === 'aside' || key === 'size' ? t('options.dot.px', { n: numberOf(t, dot[key]) }) : t('options.dot.seconds', { n: numberOf(t, dot[key] / 1000) }));
+  return (
+    <>
+      <p aria-hidden className="overflow-hidden rounded-lg border border-hair bg-surface px-3.5 pt-2.5 pb-5 font-serif text-[15px] whitespace-nowrap text-ink" data-meng-dot-sample>
+        A seasoned <span className="relative bg-sel">navigator
+          <span key={dot.fade} className="absolute rounded-full bg-red-deep transition-opacity ease-out motion-reduce:transition-none starting:opacity-0"
+            style={{ left: `calc(100% + ${dot.aside - dot.size / 2}px)`, top: 'calc(100% + 3px)', width: dot.size, height: dot.size, transitionDuration: `${dot.fade}ms` }} />
+        </span> weighed them together.
+      </p>
+      {DOT_ROWS.map(([key, title, body]) => (
+        <Row key={key} bare title={t(title)} body={t(body)} control={(
+          <span className="flex w-60 max-w-full items-center gap-3" data-meng-dot={key}>
+            <Slider label={t(title)} valueText={text(key)} value={dot[key]} {...DOT_RANGES[key]} onValueChange={(value) => setMoving({ ...moving, [key]: value })}
+              onValueCommitted={(value) => save(key, value)} />
+            <span className="w-16 shrink-0 text-right text-[13px] font-medium whitespace-nowrap tabular-nums" data-meng-dot-value>{text(key)}</span>
+          </span>
+        )} />
+      ))}
+      <Button variant="secondary" size="sm" className="justify-self-start" disabled={Object.keys(prefs.dot).length === 0} onClick={reset} data-meng-dot-reset>{t('options.dot.reset')}</Button>
+    </>
   );
 }
 
