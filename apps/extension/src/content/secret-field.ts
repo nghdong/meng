@@ -8,30 +8,43 @@ const SECRET_FILLS = new Set(['current-password', 'new-password', 'one-time-code
 export const secretField = (autocomplete: string, textSecurity: string): boolean =>
   (textSecurity !== '' && textSecurity !== 'none') || autocomplete.toLowerCase().split(/\s+/).some((token) => SECRET_FILLS.has(token));
 
-/** The names of a secret in lower case. The first ones are part of no other word, so "loginpassword" counts too; the others are whole words: "shipping" and
- *  "opinion" hold no "pin". */
-const SECRET_WORDS = /password|passwd|passcode|passphrase|m[aậ]t ?kh[aẩ]u|(?<![\p{L}\p{N}])(?:pwd|secrets?|tokens?|api ?keys?|(?:private|access) keys?|(?:seed|recovery) phrases?|security codes?|t?otp|pin|cvv2?|cvc2?|csc)(?!\p{L})/u;
-/** In the page's own name for a field, "pass" is a password too; in a label people read, it may be a verb. */
-const SECRET_NAME = /(?<![\p{L}\p{N}])(?:user)?pass(?!\p{L})/u;
+/** The names of a secret, whole words in lower case: "shipping" and "opinion" hold no "pin". `KEYS` are the ones a page shows in a box of several lines too. */
+const KEYS = /(?<![\p{L}\p{N}])(?:(?:api|private|access|secret|recovery|licen[cs]e) ?keys?|(?:seed|recovery|secret) phrases?|(?:client|app|shared) secret)(?!\p{L})/u;
+const LABELS = /password|passwd|passcode|passphrase|m[aậ]t ?kh[aẩ]u|(?<![\p{L}\p{N}])(?:pwd|secret|token(?! input)|security codes?|t?otp|cvv2?|cvc2?|csc)(?!\p{L})/u;
+/** In a name the page gives a field, "pass" and "pin" are secrets too; in a label people read, they may be verbs. */
+const NAMES = /(?<![\p{L}\p{N}])(?:(?:user|new|old|login|confirm)?pass|pin|secrets|tokens)(?!\p{L})/u;
+/** Names written with no break between their words, such as "txtpwd". No other name holds these. */
+const GLUED = /pwd|(?:api|secret|private|access)key/;
+/** A label longer than this is a hint or a question about something else ("Never send us your password by mail"). */
+const LABEL_TEXT = 30;
 const spaced = (text: string): string =>
-  text.normalize('NFC').replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2').replace(/[\s_-]+/g, ' ').toLowerCase();
-/** Whether a field is named like a secret: `names` are the page's own (`name`, `id`), `labels` what the reader sees (the label, the placeholder). */
-export const secretNamed = (names: readonly string[], labels: readonly string[]): boolean =>
-  names.some((name) => SECRET_WORDS.test(spaced(name)) || SECRET_NAME.test(spaced(name))) || labels.some((label) => SECRET_WORDS.test(spaced(label)));
+  text.normalize('NFC').replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2').replace(/[\s_-]+/g, ' ').trim().toLowerCase();
+/** Whether a field is named like a secret: `names` are the page's own (`name`, `id`), `labels` what the reader sees (the label, the placeholder). In a box of
+ *  several lines (`area`) a label counts only when it asks for a key: nobody types a password there. */
+export const secretNamed = (names: readonly string[], labels: readonly string[], area = false): boolean =>
+  names.some((name) => LABELS.test(spaced(name)) || NAMES.test(spaced(name)) || KEYS.test(spaced(name)) || GLUED.test(name.toLowerCase().replace(/[\s_-]/g, '')))
+  || labels.some((label) => {
+    const text = spaced(label);
+    return text.length <= LABEL_TEXT && (KEYS.test(text) || (!area && (LABELS.test(text) || /(?<!\p{L})PIN(?!\p{L})/u.test(label))));
+  });
 const namedSecret = (field: Field): boolean => {
   const root = field.getRootNode() as Document | ShadowRoot;
   const by = (field.getAttribute('aria-labelledby') ?? '').split(/\s+/).flatMap((id) => (id === '' ? [] : root.getElementById(id) ?? []));
   // A label around a textarea holds the field's own text too, which names nothing.
   const own = field.textContent ?? '';
-  return secretNamed([field.name, field.id], [field.placeholder, field.getAttribute('aria-label') ?? '', ...[...(field.labels ?? []), ...by].map((label) => (label.textContent ?? '').replace(own, ''))]);
+  const labels = [field.placeholder, field.getAttribute('aria-label') ?? '', ...[...(field.labels ?? []), ...by].map((label) => (label.textContent ?? '').replace(own, ''))];
+  return secretNamed([field.name, field.id], field.type === 'search' ? [] : labels, field instanceof HTMLTextAreaElement);
 };
 
 /** The fields known to hold a secret. A field never leaves: what was a password once is a password when the page shows it. */
 const secrets = new WeakSet<Element>();
-/** The password fields last typed in or focused. Some pages show a password by putting a new text field in the place of the old one, which keeps its value
+/** The password fields the page last held. Some pages show a password by putting a new text field in the place of the old one, which keeps its value
  *  after it left the page. */
 const typed: HTMLInputElement[] = [];
 const TYPED_KEPT = 4;
+const PASSWORDS = 'input[type="password" i]';
+/** A page with more fields than this is a table to fill in, too many to look at on each press: there only its password fields are. */
+const FIELDS_LOOKED = 60;
 const isPassword = (target: EventTarget | null): target is HTMLInputElement => target instanceof HTMLInputElement && target.type === 'password';
 const keep = (field: HTMLInputElement): void => {
   secrets.add(field);
@@ -42,7 +55,7 @@ const keep = (field: HTMLInputElement): void => {
 };
 /** Whether a password field of the page, or one gone from it, holds the same text as `field`. */
 const sameAsPassword = (field: Field): boolean =>
-  field.value !== '' && [...typed, ...document.querySelectorAll<HTMLInputElement>('input[type="password" i]')].some((one) => one !== field && one.value === field.value);
+  field.value !== '' && [...typed, ...document.querySelectorAll<HTMLInputElement>(PASSWORDS)].some((one) => one !== field && one.value === field.value);
 
 /** Whether a field holds a secret, or ever did. */
 export function holdsSecret(field: Field): boolean {
@@ -57,10 +70,15 @@ export function watchSecrets(): void {
   new MutationObserver((records) => {
     for (const { oldValue, target } of records) if (oldValue?.toLowerCase() === 'password') secrets.add(target as Element);
   }).observe(document, { subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true });
-  const see = ({ target }: Event): void => {
-    if (isPassword(target)) keep(target);
-    else if (target instanceof HTMLInputElement) holdsSecret(target);
+  // A press on a button may show a password: the page's fields are looked at before the page hears of it.
+  const look = (): void => {
+    const fields = document.querySelectorAll('input');
+    for (const field of fields.length <= FIELDS_LOOKED ? fields : document.querySelectorAll<HTMLInputElement>(PASSWORDS)) {
+      if (field.type === 'password') keep(field);
+      else if (field.type === 'text') holdsSecret(field);
+    }
   };
-  window.addEventListener('focusin', see, true);
+  window.addEventListener('pointerdown', look, true);
+  window.addEventListener('focusin', look, true);
   window.addEventListener('input', ({ target }) => { if (isPassword(target)) keep(target); }, true);
 }

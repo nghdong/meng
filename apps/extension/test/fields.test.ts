@@ -45,11 +45,18 @@ test('a field that holds a secret is never read, whatever its type: by its autoc
 });
 
 test('a field named like a secret is never read, whole words only, however the page writes the name', () => {
-  for (const name of ['password', 'userPassword', 'new_password', 'login-password-2', 'pwd', 'pass', 'user_pass', 'userpass', 'apiKey', 'api_key', 'APIKey', 'accessToken', 'secret', 'client-secret', 'otp', 'otpCode', 'card_cvc', 'pin1', 'loginpassword', 'matkhau', 'mat_khau_moi'])
+  for (const name of ['password', 'userPassword', 'new_password', 'login-password-2', 'pwd', 'txtpwd', 'loginpwd', 'pass', 'user_pass', 'userpass', 'newpass', 'apiKey', 'api_key', 'APIKey', 'APIkey', 'secretkey', 'privatekey', 'accessToken',
+    'secret', 'client-secret', 'otp', 'otpCode', 'card_cvc', 'pin1', 'loginpassword', 'matkhau', 'mat_khau_moi'])
     assert.equal(secretNamed([name], []), true, name);
-  for (const label of ['Password', 'Your passphrase:', 'Mật khẩu', 'Nhập mật khẩu mới', 'Mật khẩu'.normalize('NFD'), 'API key', 'Enter your PIN', 'Personal access token', 'Security code (CVV)', 'Recovery phrase'])
+  for (const label of ['Password', 'Your passphrase:', 'Mật khẩu', 'Nhập mật khẩu mới', 'Mật khẩu'.normalize('NFD'), 'API key', 'Enter your PIN', 'Personal access token', 'Security code (CVV)', 'Recovery phrase', 'Client secret'])
     assert.equal(secretNamed([], [label]), true, label);
-  for (const name of ['shipping', 'opinion', 'passage', 'passenger', 'compass', 'spinner', 'q', 'search', 'comment', 'tokenizer', 'secretary', 'pincode'])
+  for (const name of ['shipping', 'opinion', 'passage', 'passenger', 'compass', 'spinner', 'q', 'search', 'comment', 'tokenizer', 'token-input-tags', 'secretary', 'pincode'])
     assert.equal(secretNamed([name], [name]), false, name);
-  assert.equal(secretNamed([], ['What did you pass on the way?', 'Boarding pass']), false, 'in a label, "pass" is a word people read');
+});
+
+test('a label that only speaks of a secret does not close a field people write in', () => {
+  for (const label of ['What did you pass on the way?', 'Boarding pass', 'Pin a note', 'Max 4,000 tokens', 'Describe the issue. Do not include passwords or tokens.', 'What is the secret to your success?'])
+    assert.equal(secretNamed([], [label]), false, label);
+  assert.equal(secretNamed([], ['Never send us your password'], true), false, 'nobody types a password in a box of several lines');
+  assert.equal(secretNamed([], ['Recovery phrase'], true), true);
 });

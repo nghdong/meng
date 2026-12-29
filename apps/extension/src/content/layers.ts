@@ -128,13 +128,13 @@ interface Layer {
 function textAt(source: Element, x: number, y: number): boolean {
   for (const element of document.elementsFromPoint(x, y)) {
     if (ours(element)) continue;
-    if (textIn(element, x, y)) return true;
+    if (element.matches('input, textarea, select') || textIn(element, x, y)) return true;
     if (element === source || element.contains(source)) return false;
   }
   return false;
 }
 /** Words of the image that the page's own text covers, such as a headline set over a banner, are left out: the page's text is already there to select.
- *  So are words under a frame: what a frame draws is not the image's. */
+ *  So are words under a form field, which are what the user typed there, and words under a frame: what a frame draws is not the image's. */
 function uncovered(source: Element, text: OcrText): OcrText {
   const rect = source.getBoundingClientRect();
   const covered = (box: OcrBox): boolean => {

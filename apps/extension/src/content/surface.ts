@@ -224,12 +224,13 @@ export const sentenceAround = (text: string, start: number, end: number): string
   return squash(text.slice(opened === -1 ? 0 : opened + 1, closes === -1 ? text.length : end + closes + 1));
 };
 
-/** Whether `text` is out of sight: not rendered, or inside a box shrunk to a pixel with its overflow cut, the way pages keep words for screen readers
+/** Whether `text` is out of sight: not rendered, drawn as dots in the place of its letters, or inside a box shrunk to a pixel with its overflow cut, the way pages keep words for screen readers
  *  ("Message from …", "Edited"). Chrome lets a double click or a drag take such words, and the reader never saw them. */
 export function hiddenAt(text: Text): boolean {
   const parent = text.parentElement;
   if (parent === null) return false;
   if (typeof parent.checkVisibility === 'function' && !parent.checkVisibility({ visibilityProperty: true })) return true;
+  if (!/^(none)?$/.test(getComputedStyle(parent).getPropertyValue('-webkit-text-security'))) return true;
   for (let element: Element | null = parent; element !== null && element !== document.body; element = element.parentElement) {
     const box = element.getBoundingClientRect();
     if ((box.width <= 1 || box.height <= 1) && getComputedStyle(element).overflow !== 'visible') return true;
