@@ -47,7 +47,7 @@ const NEVER = /^(script|style|noscript|textarea|input|select|option|template|svg
 const TRANSCRIPT = '.meng-yt-s';
 /** Characters the reader does not see: soft hyphens, zero-width marks, and the private letters icon fonts draw. */
 const UNSEEN = /[\u00ad\u200b-\u200d\u2060\ufeff\p{Co}]/u;
-const INK = /[\p{L}\p{N}]/u;
+const INK = (): RegExp => /[\p{L}\p{N}]/u;
 /** How far around the selection its own block is read, and the blocks beside it. */
 const NEAR = 2_100;
 const BESIDE = LIMITS.neighbor + 50;
@@ -180,7 +180,7 @@ function tall(look: Look, element: Element): boolean {
 }
 const outOfFlow = (look: Look, element: Element): boolean => /^(absolute|fixed)$/.test(styleOf(look, element).position);
 
-const CAPITAL = /^\s*["“‘]?\p{Lu}\s*$/u;
+const CAPITAL = (): RegExp => /^\s*["“‘]?\p{Lu}\s*$/u;
 const breakOf = (look: Look, element: Element): string =>
   (IN_LINE.test(element.tagName) && element.parentElement !== null && !/flex|grid/.test(styleOf(look, element.parentElement).display) ? '\n' : PART);
 const stronger = (a: string, b: string): string => (a === PART || b === PART ? PART : a || b);
@@ -219,7 +219,7 @@ function joinOf(look: Look, last: Text, next: Text, spaced = false): string {
       }
     };
     for (let element = side.parentElement; element !== null && element !== common; element = element.parentElement) {
-      if (side === last && styleOf(look, element).float !== 'none' && CAPITAL.test(element.textContent)) return '';
+      if (side === last && styleOf(look, element).float !== 'none' && CAPITAL().test(element.textContent)) return '';
       pass();
       const flow = flowOf(look, element);
       if (flow === 'chip') [boxed, broken] = [true, ''];
@@ -245,7 +245,7 @@ function gapOf(look: Look, last: Text, next: Text, common: Node, boxed: boolean)
   if (!before.writingMode.startsWith('horizontal')) return '';
   const size = parseFloat(before.fontSize);
   // A capital set much larger than the letters after it is the first letter of their word.
-  if (CAPITAL.test(last.data) && size >= parseFloat(after.fontSize) * 1.5 && /^\p{L}/u.test(next.data)) return '';
+  if (CAPITAL().test(last.data) && size >= parseFloat(after.fontSize) * 1.5 && /^\p{L}/u.test(next.data)) return '';
   if (b.top >= a.bottom - a.height / 2 || b.bottom <= a.top) return boxed ? ' ' : '';
   let gap = b.left - a.right;
   // The padding of a box around bare text, as of `code`, is not a space: "<code>map</code>s".
@@ -260,7 +260,7 @@ function gapOf(look: Look, last: Text, next: Text, common: Node, boxed: boolean)
   return gap <= Math.min(size, parseFloat(after.fontSize)) * 0.14 || /^[.,;:!?)\]}’”]/.test(next.data) || /[([{“‘]$/.test(last.data) ? '' : ' ';
 }
 
-const NOTE = /^(?:\[[\p{L}\d ,–-]{1,18}\]|[\d,–\-\s*†‡§]{1,9}|[a-z])$/u;
+const NOTE = (): RegExp => /^(?:\[[\p{L}\d ,–-]{1,18}\]|[\d,–\-\s*†‡§]{1,9}|[a-z])$/u;
 /** Whether `node` is a note mark: raised, short, and a link or in brackets, or after a word. The 2 of m² and the 6 of 10⁶ are none. */
 function isNote(look: Look, node: Text): boolean {
   const own = node.data.trim();
@@ -274,7 +274,7 @@ function isNote(look: Look, node: Text): boolean {
   }
   if (raised === null) return false;
   const all = raised.textContent.trim();
-  if (!NOTE.test(all)) return false;
+  if (!NOTE().test(all)) return false;
   return all.startsWith('[') || raised.querySelector('a') !== null || raised.closest('a') !== null
     || /(?:\p{L}{3}[.,;:!?"'”’)]*|[.!?]["”’)]*)$/u.test((raised.previousSibling?.textContent ?? '').trimEnd());
 }
@@ -350,7 +350,7 @@ export function readPage(range: Range, root: Node, seen = false): Reading | null
   const look: Look = {
     loose: false, styles: new Map(), shows: new Map(), drawn: new Map(), cuts: new Map(), flows: new Map(), outside: new Map(), breaks: new Map(), seen: new Set(), lines: new Map(), notes: [],
   };
-  const ink = (piece: Piece): boolean => INK.test(piece.node.data.slice(piece.from, piece.to));
+  const ink = (piece: Piece): boolean => INK().test(piece.node.data.slice(piece.from, piece.to));
   const take = (): Piece[] | null => {
     const kept: Piece[] = [];
     let length = 0;
@@ -489,7 +489,7 @@ export function besideOf(element: Element, root: Node): { before: string; after:
     for (let passed = 0; passed < NODES; passed++) {
       const node = (step === 1 ? walker.nextNode() : walker.previousNode()) as Text | null;
       if (node === null) break;
-      if (element.contains(node) || !INK.test(node.data)) continue;
+      if (element.contains(node) || !INK().test(node.data)) continue;
       const near = Math.min(node.data.length, 200);
       range.setStart(node, step === 1 ? 0 : node.data.length - near);
       range.setEnd(node, step === 1 ? near : node.data.length);

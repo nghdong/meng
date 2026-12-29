@@ -1,6 +1,12 @@
 /** What a selection takes of the text it was made in, for a page, a field and a PDF alike: whole words, without the marks beside them. */
 
-const LATIN = /[\p{Script=Latin}\u{1d400}-\u{1d7ff}]/u;
+/** A regular expression built at its first use. The browser builds one that names letters by their script or kind slowly, and the content script runs on every
+ *  page, most of which see no selection: those stand in a function here and in the files beside this one. */
+export const pattern = (source: string, flags: string): (() => RegExp) => {
+  let built: RegExp | null = null;
+  return () => (built ??= new RegExp(source, flags));
+};
+const LATIN = (): RegExp => /[\p{Script=Latin}\u{1d400}-\u{1d7ff}]/u;
 const lettersIn = (text: string): number => text.match(/\p{L}/gu)?.length ?? 0;
 /** One token that reads as a link, an e-mail address, a path or code, which people select to copy, not to learn. */
 export const looksLikeCode = (text: string): boolean =>
@@ -11,7 +17,7 @@ const LETTER = '(?![¹²³⁰⁴-⁹])[\\p{Script=Latin}\\p{Script=Greek}µ\\p{M
 const NUMBER = '\\d+(?:[.,]\\d+)+';
 /** One word, tried in this order: dotted letters (U.S., e.g., Ph.D.), short capitals held by & or / (R&D, A/B), C++ and C#, a number with its unit (1.5-litre),
  *  and letters and digits with single hyphens or apostrophes inside. Latin and Greek letters only (TNF-α), so a word set in Chinese text ends where it does for the reader. */
-const TOKEN = new RegExp(
+const TOKEN = pattern(
   '(?<![\\p{L}\\p{N}])(?:Ph\\.D\\.|(?:\\p{L}\\.){2,}|\\p{Lu}{1,3}(?:[&/]\\p{Lu}{1,3})+(?![\\p{L}\\p{N}])|\\p{Lu}(?:\\+\\+|#)(?![\\p{L}\\p{N}])|[\'’](?:tis|twas|em|n[\'’]|\\d0s))'
   + `|(?:${NUMBER}|(?:${LETTER})+)(?:['’´\\-\\u2010\\u2011](?:${NUMBER}|(?:${LETTER})+))*`, 'gu');
 /** How far from the end of a selection its word is looked for. */
@@ -20,7 +26,7 @@ const NEAR = 80;
 function wordsNear(text: string, at: number): Array<[number, number]> {
   let from = Math.max(0, at - NEAR);
   while (from > 0 && from > at - 3 * NEAR && /\S/.test(text[from - 1]!)) from--;
-  return [...text.slice(from, at + NEAR).matchAll(TOKEN)].map((word) => [from + word.index, from + word.index + word[0].length]);
+  return [...text.slice(from, at + NEAR).matchAll(TOKEN())].map((word) => [from + word.index, from + word.index + word[0].length]);
 }
 /** Whether the selection from `from` to `to`, its spaces trimmed, was most likely made by mistake: it holds no letter or digit (a double click on the space between
  *  two words, on a comma or on a blank line), or it is one letter cut out of a run of letters (a click whose mouse moved a little). The X of "X-ray" is no slip. */
@@ -56,7 +62,7 @@ export function pick(text: string, start: number, end: number, snapToWord: boole
     const around = from < to ? wordsNear(text, from).find(([a, b]) => a < from && to < b) : undefined;
     if (around !== undefined) [from, to] = around;
   }
-  if (stray(text, from, to) || !LATIN.test(text.slice(from, to))) return null;
+  if (stray(text, from, to) || !LATIN().test(text.slice(from, to))) return null;
   if (snapToWord) {
     const left = wordsNear(text, from).find(([a, b]) => a < from && from < b);
     const right = wordsNear(text, to).find(([a, b]) => a < to && to < b);
@@ -68,7 +74,7 @@ export function pick(text: string, start: number, end: number, snapToWord: boole
     trim();
   }
   if (text.slice(from, to).split(/\s+/).length <= FEW) {
-    const words = [...text.slice(from, to).matchAll(TOKEN)];
+    const words = [...text.slice(from, to).matchAll(TOKEN())];
     const last = words.at(-1);
     if (last !== undefined) {
       const first = from + words[0]!.index;

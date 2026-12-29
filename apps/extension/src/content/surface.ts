@@ -4,7 +4,7 @@ import { controlAt, lineAround } from './control.ts';
 import type { Reading } from './drawn.ts';
 import { readPage } from './drawn.ts';
 import { PART, contextOf, sentenceAt } from './sentence.ts';
-import { pick } from './words.ts';
+import { pattern, pick } from './words.ts';
 
 /** `captureSelection` clips every field to `LIMITS`. It returns null for a selection that is longer than `LIMITS.text`, in a password field, or that `pick` drops. */
 export interface Surface {
@@ -300,7 +300,7 @@ export function textSurface(
 export interface Spot { anchor: TextQuoteAnchor; sentence: string; forms: readonly string[] }
 
 const fold = (text: string): string => text.replace(/\s+/g, ' ').toLowerCase();
-const LETTER_AT_EDGE = /[\p{L}\p{M}]/u;
+const LETTER_AT_EDGE = pattern('[\\p{L}\\p{M}]', 'u');
 /** The code point that ends just before `at`, or '' at the start. */
 const pointBefore = (text: string, at: number): string => {
   if (at <= 0) return '';
@@ -313,9 +313,9 @@ const pointAt = (text: string, at: number): string => {
 };
 /** The letters whose lower case and whose case-insensitive match disagree (ſ matches s, µ matches μ, ϐ matches β, a final ς matches σ, İ grows when lowered),
  *  and Σ, which lowers to ς or σ by its place in a word. Found by testing every code point against `toLowerCase` and the `iu` flags. */
-const FOLDS_APART = /[\u00b5\u0130\u017f\u0345\u03a3\u03c2\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u1c80-\u1c88\u1e9b\u1fbe]/u;
-const LETTERS = /[\p{L}\p{M}]+/gu;
-const LEAD = /^[\p{L}\p{M}]+/u;
+const FOLDS_APART = (): RegExp => /[\u00b5\u0130\u017f\u0345\u03a3\u03c2\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u1c80-\u1c88\u1e9b\u1fbe]/u;
+const LETTERS = (): RegExp => /[\p{L}\p{M}]+/gu;
+const LEAD = (): RegExp => /^[\p{L}\p{M}]+/u;
 /** After this many quotes searched in one text, the text gets an index of its words: a page draws all its lookups in one text. */
 const INDEX_AFTER = 16;
 /** The text searched last: in lower case, or null when it holds a letter of `FOLDS_APART`; how many quotes were searched in it; and, after `INDEX_AFTER`,
@@ -324,11 +324,11 @@ let searched: { text: string; lower: string | null; count: number; words: Map<st
 const searchIn = (text: string): NonNullable<typeof searched> => {
   if (searched?.text !== text) {
     const lower = text.toLowerCase();
-    searched = { text, lower: lower.length === text.length && !FOLDS_APART.test(text) ? lower : null, count: 0, words: null };
+    searched = { text, lower: lower.length === text.length && !FOLDS_APART().test(text) ? lower : null, count: 0, words: null };
   }
   if (++searched.count > INDEX_AFTER && searched.words === null && searched.lower !== null) {
     const words = new Map<string, number[]>();
-    for (const run of searched.lower.matchAll(LETTERS)) {
+    for (const run of searched.lower.matchAll(LETTERS())) {
       const starts = words.get(run[0]);
       if (starts === undefined) words.set(run[0], [run.index]);
       else starts.push(run.index);
@@ -341,7 +341,7 @@ const searchIn = (text: string): NonNullable<typeof searched> => {
  *  where a run of letters does, and that run is the letters `first` starts with: all of `first` when the quote goes on after it or may not end inside a word.
  *  Otherwise every place `first` stands. */
 function* startsOf(seen: NonNullable<typeof searched>, lower: string, first: string, open: [boolean, boolean], more: boolean): Generator<number, void, number> {
-  const lead = LEAD.exec(first)?.[0] ?? '';
+  const lead = LEAD().exec(first)?.[0] ?? '';
   const whole = lead.length < first.length || more || !open[1];
   if (seen.words !== null && !open[0] && lead !== '' && whole) {
     const starts = seen.words.get(lead) ?? [];
@@ -363,10 +363,10 @@ function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): G
   if (words.length === 0) return;
   const source = words.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
   const edges = (start: number, end: number): boolean =>
-    (open[0] || !LETTER_AT_EDGE.test(pointBefore(text, start))) && (open[1] || !LETTER_AT_EDGE.test(pointAt(text, end)));
+    (open[0] || !LETTER_AT_EDGE().test(pointBefore(text, start))) && (open[1] || !LETTER_AT_EDGE().test(pointAt(text, end)));
   const seen = searchIn(text);
   const { lower } = seen;
-  if (lower === null || FOLDS_APART.test(quote)) {
+  if (lower === null || FOLDS_APART().test(quote)) {
     const pattern = new RegExp(source, 'giu');
     for (let found = pattern.exec(text); found !== null; found = pattern.exec(text)) {
       const start = found.index;
@@ -478,7 +478,7 @@ export function formsMayPlace(words: ReadonlySet<string>, sentence: string): boo
 export function placeQuote(text: string, spot: Spot): { at: [number, number] | null; exact: boolean } {
   const { anchor, sentence } = spot;
   const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
-    { quote: anchor.exact, open: [LETTER_AT_EDGE.test(anchor.prefix.slice(-1)), LETTER_AT_EDGE.test(anchor.suffix.slice(0, 1))], weight: 1 },
+    { quote: anchor.exact, open: [LETTER_AT_EDGE().test(anchor.prefix.slice(-1)), LETTER_AT_EDGE().test(anchor.suffix.slice(0, 1))], weight: 1 },
   ];
   const seen = new Set([fold(anchor.exact).trim()]);
   for (const form of spot.forms) {
