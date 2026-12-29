@@ -20,7 +20,7 @@ The free tier covers one e2-micro per billing account, in us-west1, us-central1 
 | `meng-signing-key` | `MENG_SIGNING_KEY` | random, made with `openssl rand -base64 48`. Changing it signs every device out |
 | `meng-google-client-id` | `GOOGLE_CLIENT_ID` | Web application client, redirect URI `https://meng-app.nguyenhuydong.com/oauth/idp/google/callback` |
 | `meng-google-client-secret` | `GOOGLE_CLIENT_SECRET` | |
-| `meng-anthropic-api-key` | `ANTHROPIC_API_KEY` | optional. With no version, the instance serves only BYOK |
+| `meng-anthropic-api-key` | `ANTHROPIC_API_KEY` | Meng's own key, which pays for the free lookups. Without it the server still runs and serves only BYOK, see [below](#when-mengs-anthropic-key-is-missing) |
 | `meng-tunnel-token` | `TUNNEL_TOKEN` of cloudflared | `cloudflared tunnel token meng` |
 
 Add a version without the value passing through a shell history:
@@ -33,7 +33,27 @@ gcloud secrets versions add meng-anthropic-api-key --data-file=- --project gen-l
 
 ```bash
 gcloud compute ssh meng-server --zone us-west1-a --command 'sudo systemctl restart meng'
+deploy/gcp/project-key.sh   # asks the live server whether it holds Meng's Anthropic key
 ```
+
+To retire an old key, destroy its version, never the secret: deleting the secret also deletes the access of the VM.
+
+### When Meng's Anthropic key is missing
+
+`start.sh` tries three times to read `meng-anthropic-api-key`, then starts without it, because the dictionary, the sync and people's own keys do not need it. The free lookups are off until the key is back, and [`project-key.sh`](project-key.sh) says so by reading `payers.project` of `/v1/config`:
+
+- A deploy whose server comes up without the key turns red, though the image stays live.
+- The **server watch** workflow (`.github/workflows/server-watch.yml`) asks every 30 minutes, so a restart is covered too, and fails while the key is missing or the server does not answer. GitHub emails a failed run to whoever last changed its schedule, if their notification settings allow it.
+
+To bring the key back, read why on the VM with `sudo journalctl -u meng | grep -B 5 'free lookups'`, add a version (above), and restart. If the secret itself was deleted, create it again and give the VM access:
+
+```bash
+gcloud secrets create meng-anthropic-api-key --replication-policy automatic --project gen-lang-client-0182936557
+gcloud secrets add-iam-policy-binding meng-anthropic-api-key --project gen-lang-client-0182936557 \
+  --member serviceAccount:meng-server@gen-lang-client-0182936557.iam.gserviceaccount.com --role roles/secretmanager.secretAccessor
+```
+
+To run without the key on purpose, set the repository variable `MENG_PROJECT_KEY` to `none`, and both checks pass. The checks cannot tell a key that Anthropic refuses, such as an expired one: the server holds it, so `payers.project` stays true.
 
 The settings that are not secret (`MENG_PUBLIC_URL`, `MENG_TRUSTED_PROXY_HOPS`, `MENG_EXTENSION_IDS` and the quotas `MENG_PROJECT_UNITS_PER_MONTH`, `MENG_PERSONAL_UNITS_PER_DAY`, `MENG_GUEST_UNITS_LIFETIME`, the number of lookups an account keeps, `MENG_LOOKUPS_KEPT`, and the emails that may open the admin page of the webapp, `MENG_ADMIN_EMAILS`) are in [`compose.yaml`](compose.yaml). A change there needs no new image: copy the file to `/opt/meng/compose.yaml` on the VM and restart `meng`. `MENG_TRUSTED_PROXY_HOPS` is 1 because Cloudflare appends the client address to `X-Forwarded-For` and cloudflared adds no hop of its own.
 
@@ -56,7 +76,7 @@ The deploy job creates a GitHub deployment of the environment `meng-vm` whose pa
 6. Wait up to 5 minutes for the container to run the new image and for `ok` from `/healthz`, asked inside the container, so a hiccup of Cloudflare does not roll back a good release. The tunnel is checked after that, and a tunnel that does not answer is only a warning in the job log.
 7. If the check fails, switch back to the previous image. The old server refuses a file that a newer migration changed (`user_version` above its `MIGRATIONS`), so a rollback never writes to that file. If the old image does not start either, the new one has migrated the file and may only have been slow, so it gets one more try of 5 minutes before the VM reports `broken`. After a good deploy, prune the Docker images no longer in use, so the 30 GB disk does not fill up.
 
-The VM reports each step in the guest attribute `meng/deploy`, which [`deploy.sh`](deploy.sh) prints in the job log and records on the GitHub deployment. The job fails unless the VM reports `ok`. GitHub gets no write access to GCP: `meng-deployer` can only read the VM and its guest attributes. Only one deployment runs at a time: when two are created close together, the VM takes the newest, and the older job reports that it was superseded.
+The VM reports each step in the guest attribute `meng/deploy`, which [`deploy.sh`](deploy.sh) prints in the job log and records on the GitHub deployment. The job fails unless the VM reports `ok` and the live server has [Meng's Anthropic key](#when-mengs-anthropic-key-is-missing). GitHub gets no write access to GCP: `meng-deployer` can only read the VM and its guest attributes. Only one deployment runs at a time: when two are created close together, the VM takes the newest, and the older job reports that it was superseded.
 
 The metadata `meng-image` is what a VM with no `/var/lib/meng/image` starts from, such as a new VM. Deploys do not change it, so set it by hand to the current image when you rebuild the VM.
 
@@ -74,7 +94,7 @@ The **store watch** workflow (`.github/workflows/store-watch.yml`) asks the Chro
 
 What follows a live extension, in order: merge the launch PRs that were reviewed (the landing deploys from main by itself), check the landing and the version the store shows, then the server steps that wait for the new extension, if the release needs them: a server release or redeploy, turning on the lookup cap ([below](#turn-on-the-lookup-cap)), and, at least 3 days after it went live and only after a breaking change, raising `MENG_MIN_EXTENSION` on the VM. Đông approves those server steps once, with the extension release itself; a step that was not named then still asks.
 
-GitHub turns off a scheduled workflow after 60 days without a commit in a public repository: if the watch stops, turn it on again in the Actions tab.
+GitHub turns off a scheduled workflow after 60 days without a commit in a public repository: if this watch or **server watch** stops, turn it on again in the Actions tab.
 
 ### When a deploy breaks
 
