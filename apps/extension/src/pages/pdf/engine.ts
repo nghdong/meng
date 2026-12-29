@@ -5,7 +5,9 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import type { Region, Regions } from '../../content/marks.ts';
 import type { Surface, TextIndex } from '../../content/surface.ts';
-import { bringsText, clip, findQuote, offsetOf, rangeOf, sentenceAround, snap, squash, stray, textSurface } from '../../content/surface.ts';
+import { bringsText, clip, findQuote, offsetOf, rangeOf, squash, textSurface } from '../../content/surface.ts';
+import { contextOf } from '../../content/sentence.ts';
+import { pick, stray } from '../../content/words.ts';
 import type { PageSpan } from './across.ts';
 import { footEnd, headStart, joinPages, spanFits } from './across.ts';
 import type { Box, ImageOps, Pictures } from './images.ts';
@@ -154,7 +156,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     const key = `${pane}:${pageIndex}`;
     let one = surfaces.get(key);
     if (one === undefined) {
-      one = textSurface(() => layerOf(pane, pageIndex) ?? empty, () => ({ ...ref!, pageIndex }), { snapToWord, version: () => version });
+      one = textSurface(() => layerOf(pane, pageIndex) ?? empty, () => ({ ...ref!, pageIndex }), { snapToWord, version: () => version, laidOut: true });
       surfaces.set(key, one);
     }
     return one;
@@ -351,7 +353,7 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
     lower.setStart(firstNode, 0);
     const above = surfaceOf(pane, span.from).captureSelection(upper);
     const end = offsetOf(head, range.endContainer, range.endOffset) ?? 0;
-    const [, to] = snapToWord() ? snap(head.text, 0, end) : [0, end];
+    const [, to] = pick(head.text, 0, end, snapToWord(), () => true) ?? [0, end];
     const headAt = headStart(head.text);
     const below = head.text.slice(headAt < to ? headAt : 0, to).trim();
     if (above === null || below === '' || !/[\p{L}\p{N}]/u.test(below)) {
@@ -368,8 +370,8 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       ...above, text,
       context: {
         ...above.context,
-        sentence: clip(sentenceAround(joined, at, at + text.length), LIMITS.sentence),
-        paragraph: clip(squash(joined.slice(Math.max(0, at - LIMITS.paragraph / 2), at + text.length + LIMITS.paragraph / 2)), LIMITS.paragraph),
+        ...contextOf(joined, at, at + text.length),
+        before: above.context.before,
         after: clip(squash(head.text.slice(to, to + LIMITS.neighbor)), LIMITS.neighbor),
       },
     };

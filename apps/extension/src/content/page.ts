@@ -535,13 +535,20 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       popup.showBubble(now.anchor, pointer);
     }
   };
+  let due: ReturnType<typeof setTimeout> | undefined;
+  /** Offers once the browser has moved the selection. On a busy page both clicks of a double click come before the first timer runs, and the word it selected
+   *  would be read twice: only the last one counts. */
+  const offerSoon = (...at: Parameters<typeof offer>): void => {
+    clearTimeout(due);
+    due = setTimeout(() => offer(...at), 0);
+  };
   // On the window and in the capture phase, so a page that stops these events on their way up (an editor, a drag library) does not keep the M dot away.
   window.addEventListener('mouseup', (event) => {
     // A right click, or a Ctrl click that opens the menu on a Mac, selects a word in some browsers: that word is for the menu, not for Meng.
     if (!event.isTrusted || event.button !== 0 || event.ctrlKey || popup.contains(event)) return;
-    setTimeout(() => offer({ x: event.clientX, y: event.clientY }, event.detail), 0);
+    offerSoon({ x: event.clientX, y: event.clientY }, event.detail);
   }, true);
-  window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) setTimeout(() => offer(), 0); }, true);
+  window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) offerSoon(); }, true);
   /** The image under the pointer that Alt+M would read. */
   const aimed = (): Element | null => (hoverAt === null ? null : deps.images?.under(hoverAt.x, hoverAt.y) ?? null);
   /** What Alt+M does here: open the side panel on the open card's word, look up the selection, read the image under the pointer, or open the side panel.

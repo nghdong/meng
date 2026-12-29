@@ -48,7 +48,6 @@ const loadLayers = (surface: ReturnType<typeof textSurface>): Promise<Layers> =>
     locale: () => locale,
     tipsLeft: () => ocrTips,
     page: () => pageKeyOf(surface.pageRef()),
-    index: () => surface.index(),
     adopt: (root) => { layerRoot = root; },
     changed: () => {
       surface.dirty();

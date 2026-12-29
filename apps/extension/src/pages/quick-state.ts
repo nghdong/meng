@@ -4,7 +4,8 @@ import { LIMITS, deriveKeys, newLookupId } from '@meng/domain';
 import type { Translate } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi, PopupView } from '../content/popup.ts';
 import { partsOf, viewOf } from '../content/popup.ts';
-import { looksLikeCode, sentenceAround } from '../content/surface.ts';
+import { contextOf } from '../content/sentence.ts';
+import { looksLikeCode } from '../content/words.ts';
 
 /** The page every quick lookup is saved under. It is not an address, so the webapp shows its title as plain text, and no content script ever draws its lookups. */
 export const QUICK_URL = 'meng:quick';
@@ -80,12 +81,7 @@ export function tokensOf(text: string): Token[] {
 export function wordCapture(text: string, token: Pick<Token, 'start' | 'end'>, title: string, at: number): Capture {
   return {
     id: newLookupId(at as never), text: text.slice(token.start, token.end),
-    context: {
-      sentence: clip(sentenceAround(text, token.start, token.end), LIMITS.sentence),
-      paragraph: clip(text, LIMITS.paragraph),
-      before: text.slice(Math.max(0, token.start - LIMITS.neighbor), token.start).trim(),
-      after: text.slice(token.end, token.end + LIMITS.neighbor).trim(),
-    },
+    context: contextOf(text, token.start, token.end),
     page: { kind: 'web', url: QUICK_URL, title: clip(title, LIMITS.title) }, anchor: null, capturedAt: at as never,
   };
 }
