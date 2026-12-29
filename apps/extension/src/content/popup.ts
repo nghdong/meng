@@ -7,8 +7,8 @@ import { emphasisOf } from '@meng/ui/lib/emphasis';
 import { quoteOf } from '@meng/ui/lib/quote';
 import type { PageStyle } from '@meng/ui/themes';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
-import type { NewsLine, PopupTab } from '../protocol.ts';
-import { EXTENSION_RELOADED } from '../protocol.ts';
+import type { DotPrefs, NewsLine, PopupTab } from '../protocol.ts';
+import { DEFAULT_DOT_PREFS, EXTENSION_RELOADED } from '../protocol.ts';
 import { mount, overlayOf } from './float.ts';
 import { ROOT, ours } from './images.ts';
 import type { PicturesAt, ToneBox, ToneReading } from './tone.ts';
@@ -344,26 +344,29 @@ svg { display: block; flex: none; }
 .ask input:focus-visible { outline: 2px solid ${tokens.focusRing}; outline-offset: 1px; }
 .foot { flex: none; margin-top: 8px; font-size: 13px; line-height: 18px; color: ${tokens.mutedForeground}; }
 .link { color: ${tokens.link}; font: 550 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
-/* The dot and the bloomed M stand at the left of the box, which starts after the selection, so the M grows rightwards and never covers the selected text. */
-.m { position: absolute; left: 0; top: 0; width: 28px; height: 28px; display: grid; align-items: center; justify-items: start; }
-.mv { width: 10px; height: 10px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: ${tokens.primary}; color: ${tokens.primaryForeground};
-  font: 800 0px/1 ${tokens.font}; box-shadow: 0 0 0 1.5px #fff, ${tokens.bubbleShadow};
-  transition: width 140ms ease-out 150ms, height 140ms ease-out 150ms, border-radius 140ms ease-out 150ms, font-size 140ms ease-out 150ms, background-color 120ms ease-out; }
-.m:hover:not(.rest) .mv, .m:focus-visible .mv { width: 20px; height: 20px; border-radius: 6px; font-size: 11px; transition-delay: 0s; }
+/* The dot and the bloomed M stand at the top left of the box, which hangs under the selection, so the M grows right and down and never covers the selected text. */
+.m { position: absolute; left: 0; top: 0; width: 28px; height: 28px; display: grid; align-items: start; justify-items: start; }
+.mv { width: var(--dot); height: var(--dot); margin-top: 1px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: ${tokens.primary}; color: ${tokens.primaryForeground};
+  font: 800 0px/1 ${tokens.font}; box-shadow: 0 0 0 1px #fff, 0 1px 2px rgba(0,0,0,.2); animation: mdot var(--fade) ease-out;
+  transition: width 140ms ease-out 150ms, height 140ms ease-out 150ms, margin-top 140ms ease-out 150ms, box-shadow 140ms ease-out 150ms, border-radius 140ms ease-out 150ms, font-size 140ms ease-out 150ms, background-color 120ms ease-out; }
+.m:hover:not(.rest) .mv, .m:focus-visible .mv { width: 20px; height: 20px; margin-top: 0; border-radius: 6px; font-size: 11px; box-shadow: 0 0 0 1.5px #fff, ${tokens.bubbleShadow}; transition-delay: 0s; }
+@keyframes mdot { from { opacity: 0; } }
+/* It fills round the M while the pointer rests there, so the reader sees the lookup coming. */
+.ring { position: absolute; left: -4px; top: -4px; width: 28px; height: 28px; overflow: visible; pointer-events: none; fill: none; stroke: ${tokens.primary}; stroke-width: 2.5; stroke-dasharray: 0 1; }
 .m:active .mv { scale: .94; }
 .m:focus-visible { outline: none; }
 .m:focus-visible .mv { outline: 2px solid ${tokens.focusRing}; outline-offset: 2px; }
 /* The tooltip hangs right under the M, its left edge on the M's, so it covers the line below the selection, not the selection. */
-.mtip { position: absolute; top: calc(100% - 2px); left: 0; display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 1px solid ${tokens.border}; border-radius: 6px;
+.mtip { position: absolute; top: 24px; left: 0; display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 1px solid ${tokens.border}; border-radius: 6px;
   background: ${tokens.hint}; color: ${tokens.faintForeground}; font: 550 12px/16px ${tokens.font}; white-space: nowrap; pointer-events: none;
   box-shadow: 0 1px 2px rgba(16,16,20,.08); visibility: hidden; opacity: 0; translate: 0 -3px;
   transition: opacity 120ms ease-out, translate 120ms ease-out, visibility 0s linear 120ms; }
 .m.flip .mtip { left: auto; right: 8px; }
-.m.up .mtip { top: auto; bottom: calc(100% - 2px); translate: 0 3px; }
+.m.up .mtip { top: auto; bottom: calc(100% + 4px); translate: 0 3px; }
 .m:hover:not(.rest) .mtip, .m:focus-visible .mtip { visibility: visible; opacity: 1; translate: 0 0; transition: opacity 180ms ease-out ${TIP_DELAY_MS}ms, translate 180ms ease-out ${TIP_DELAY_MS}ms, visibility 0s linear ${TIP_DELAY_MS}ms; }
 .mtip .kbd { padding: 0 4px; border: 1px solid ${tokens.border}; border-radius: 4px; font: 550 11px/14px ${tokens.font}; }
 /* Reduced motion drops the movement but keeps the delays: the dot still waits 150ms before it shrinks back, and the tooltip waits before it shows. */
-@media (prefers-reduced-motion: reduce) { .mv, .mtip { transition-duration: 0s !important; translate: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mv, .mtip { transition-duration: 0s !important; translate: none !important; } .mv { animation: none; } }
 .kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 5px; font: 550 11px/14px ${tokens.font}; }
 /* What's new: one quiet line under a settled answer, the width of the card. The bird mark says it is Meng speaking, not the page. */
 .news { display: flex; align-items: center; gap: 2px; flex: none; margin: 10px -14px -12px; padding: 5px 5px 5px 6px; border-top: 1px solid ${tokens.divider};
@@ -451,13 +454,15 @@ export function cardSize(model: Pick<PopupModel, 'mode' | 'text'>, room: number)
 const CARD_HEIGHT = 260;
 /** The card's text column starts this far in from its edge (the line and the padding), so the card sits this far left of the word. */
 const CARD_INSET = 16;
-/** The M button rests as a 10px dot and blooms to 20px under the pointer; either way it takes clicks in a 28px box, so a click a little off still lands. */
+/** The M button rests as a dot (`DotPrefs.size`) and blooms to 20px under the pointer; either way it takes clicks in a 28px box, so a click a little off still lands. */
 const BUBBLE_BOX = 28;
-const BUBBLE_HALF = BUBBLE_BOX / 2;
-/** The M's box starts this far right of the last selected character, so neither the dot nor the bloomed M covers the selection (Đông, 14/12/2026).
- *  The dot's centre stands this far above the bottom of that line, like one more full stop: above the line it covered the line before. */
+const M_SIZE = 20;
+/** The M's box starts this far under the selection's last line: beside that line, on the way of the hand that drags, a slip landed on it (Đông, 29/12/2026). */
+const DOT_DROP = 2;
+/** With no room under the line, the box starts at least this far right of the last selected character, so the M covers none of the selection. */
 const DOT_GAP = 3;
-const DOT_LIFT = 3;
+/** Room kept between the M, with the ring round it, and the edge of the window. */
+const M_EDGE = 4;
 /** Room the tooltip needs below the M's box; with less, it opens above the M. */
 const TIP_ROOM = 26;
 /** About how wide the tooltip is. */
@@ -472,31 +477,55 @@ export function endRect(anchor: Pick<Range, 'getBoundingClientRect' | 'getClient
 }
 
 /** The top left corner of the M button's hit box, from the rect of the selection's last line (`endRect`). */
-export function bubbleSpot(rect: DOMRect, view: Viewport): { left: number; top: number } | null {
+export function bubbleSpot(rect: DOMRect, view: Viewport, dot: Pick<DotPrefs, 'aside' | 'size'> = DEFAULT_DOT_PREFS): { left: number; top: number } | null {
   if (offScreen(rect, view)) return null;
-  return { left: Math.min(rect.right + DOT_GAP, view.width - BUBBLE_BOX - 4), top: rect.bottom - DOT_LIFT - BUBBLE_HALF };
+  const left = rect.right + dot.aside - dot.size / 2;
+  const under = rect.bottom + DOT_DROP;
+  const lowest = view.height - M_SIZE - M_EDGE;
+  return { left: Math.min(under <= lowest ? left : Math.max(left, rect.right + DOT_GAP), view.width - BUBBLE_BOX - M_EDGE), top: Math.max(0, Math.min(under, lowest)) };
 }
 
 /** True when the pointer stands inside the hit box: the dot then stays a dot until the pointer leaves it once, so it does not bloom by itself at the end of a drag. */
 export const pointerIn = (spot: { left: number; top: number }, pointer: { x: number; y: number }): boolean =>
   pointer.x >= spot.left && pointer.x <= spot.left + BUBBLE_BOX && pointer.y >= spot.top && pointer.y <= spot.top + BUBBLE_BOX;
 
-/** With `hoverLookup` on, the pointer rests on the M this long before it looks up, as on an underlined place before its card: the M has bloomed by then, and a
- *  pointer that only passes over spends no lookup. */
-export const HOVER_LOOKUP_MS = 200;
 /** A click that lands on the M's place this soon after the hover looked up was meant for the M: it must not reach the page, where it would close the card. */
 export const LATE_CLICK_MS = 600;
 
-/** A drag ends right beside the dot, often on it, and the hand still slips a little: the pointer must first go this far from where the mouse was released. */
+/** The hand still slips a little after a drag: the pointer must first go this far from where the mouse was released. */
 export const HOVER_TRAVEL = 5;
+/** A hand at rest still trembles: a pointer that has moved no further than this stands still. */
+export const HOVER_STILL = 3;
 
-/** Calls `run` once the pointer has come onto the M by itself and stayed for `ms`. `released` is where the mouse let the selection go, null for one made with
- *  the keyboard. A scroll or a new selection can also bring the M under a pointer that does not move; Chrome then sends a mousemove that covers no distance.
- *  That, and a pointer with a button down, look nothing up until the pointer has left and come back. */
-export function hoverPress(run: () => void, released: { x: number; y: number } | null, ms = HOVER_LOOKUP_MS) {
+/** Only the M itself listens for a hover, not the whole box that takes its clicks. */
+export const onM = (spot: { left: number; top: number }, pointer: { x: number; y: number }): boolean =>
+  pointer.x >= spot.left && pointer.x <= spot.left + M_SIZE && pointer.y >= spot.top && pointer.y <= spot.top + M_SIZE;
+
+export interface HoverPress {
+  /** Where the mouse let the selection go; null for one made with the keyboard. */
+  released: { x: number; y: number } | null;
+  /** The mouse let go on the very place of the M. */
+  inside: boolean;
+  /** How long the pointer stands still on the M (`DotPrefs.rest`). */
+  rest: number;
+  /** The wait starts, from the beginning each time, or stops. */
+  counting?(on: boolean): void;
+}
+/** Calls `run` once the pointer has come onto the M by itself and stood still there for `rest`: crossing it, however slowly, is not asking. A scroll or a new
+ *  selection can also bring the M under a pointer that does not move; Chrome then sends a mousemove that covers no distance. That, a pointer with a button
+ *  down, and a hand that turns to something else look nothing up until the pointer has left the M and come back. */
+export function hoverPress(run: () => void, { released, inside: starts, rest, counting = () => {} }: HoverPress) {
   let from = released;
-  let decided = false;
+  let inside = starts;
+  let quiet = false;
+  let still: { x: number; y: number } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = (): void => {
+    if (still === null) return;
+    still = null;
+    clearTimeout(timer);
+    counting(false);
+  };
   return {
     /** A move anywhere in the window; the answer is whether the pointer has gone `HOVER_TRAVEL` from where the mouse was released. */
     travelled(at: { x: number; y: number }): boolean {
@@ -504,18 +533,33 @@ export function hoverPress(run: () => void, released: { x: number; y: number } |
       return from === null;
     },
     /** A move on the M. */
-    moved(event: Pick<MouseEvent, 'movementX' | 'movementY' | 'buttons'>): void {
-      if (decided || from !== null) return;
-      decided = true;
-      if (event.buttons === 0 && (event.movementX !== 0 || event.movementY !== 0)) timer = setTimeout(run, ms);
-    },
-    pressed(): void {
-      decided = true;
+    moved({ clientX: x, clientY: y, movementX, movementY, buttons }: Pick<MouseEvent, 'clientX' | 'clientY' | 'movementX' | 'movementY' | 'buttons'>): void {
+      inside = true;
+      if (quiet || from !== null) return;
+      if (buttons !== 0 || (still === null && movementX === 0 && movementY === 0)) {
+        quiet = true;
+        stop();
+        return;
+      }
+      if (still !== null && Math.hypot(x - still.x, y - still.y) <= HOVER_STILL) return;
+      still = { x, y };
       clearTimeout(timer);
+      timer = setTimeout(() => {
+        quiet = true;
+        run();
+      }, rest);
+      counting(true);
+    },
+    /** A key, a press or a scroll: the hand is doing something else. */
+    busy(): void {
+      if (!inside) return;
+      quiet = true;
+      stop();
     },
     left(): void {
-      decided = false;
-      clearTimeout(timer);
+      inside = false;
+      quiet = false;
+      stop();
     },
   };
 }
@@ -581,6 +625,17 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string |
   if (className !== null) element.className = className;
   if (text !== undefined) element.textContent = text;
   return element;
+};
+/** The line that fills round the M while a hover counts (`HoverPress.counting`): its length is 1, so a dash is a share of it. */
+const ringOf = (): SVGSVGElement => {
+  const draw = <K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<string, string>): SVGElementTagNameMap[K] => {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    return element;
+  };
+  const ring = draw('svg', { viewBox: '0 0 28 28', class: 'ring', 'aria-hidden': 'true' });
+  ring.append(draw('rect', { x: '1.5', y: '1.5', width: '25', height: '25', rx: '8.5', pathLength: '1' }));
+  return ring;
 };
 /** Writes an AI answer into `element`, bold where the model marked it with `**`. */
 const say = <E extends HTMLElement>(element: E, text: string): E => {
@@ -674,18 +729,18 @@ export function createPopup(handlers: PopupHandlers) {
     handled.add(event);
     event.stopImmediatePropagation();
     if (type === 'mousedown') event.preventDefault();
-    if (type === 'pointerdown') hovering?.pressed();
+    if (type === 'pointerdown') hovering?.busy();
     if (type === 'click' && event.isTrusted) handlers.bubble();
   };
   /** The hover on the M on the page, with `hoverLookup` on. A press on the M ends it: the click then looks up. */
   let hovering: ReturnType<typeof hoverPress> | null = null;
   /** Where the M stood when a hover on it looked up, for `LATE_CLICK_MS`. */
   let spent: { left: number; top: number; until: number } | null = null;
-  /** The press under way is a late click on the M: its release and its click stay from the page too. */
+  /** The press under way is a late click on the M: its release and its click stay from the page too, and from the card, which opens over the M's place. */
   let late = false;
   const lateClick = (type: string, event: Event): boolean => {
     if (!(event instanceof MouseEvent) || !event.isTrusted) return false;
-    if (type === 'pointerdown') late = spent !== null && performance.now() < spent.until && pointerIn(spent, { x: event.clientX, y: event.clientY }) && !ownsPath(event);
+    if (type === 'pointerdown') late = spent !== null && performance.now() < spent.until && pointerIn(spent, { x: event.clientX, y: event.clientY });
     // A click with no count comes from the keyboard.
     const held = late && !(type === 'click' && event.detail === 0);
     if (type === 'click') late = false;
@@ -718,6 +773,7 @@ export function createPopup(handlers: PopupHandlers) {
   /** Until the prefs arrive the M blooms without its tooltip. */
   let mTipsLeft = 0;
   let hoverLookup = false;
+  let dot = DEFAULT_DOT_PREFS;
   let card: HTMLDivElement | null = null;
   let still = false;
   /** Where the meaning line of the last render came from. */
@@ -850,25 +906,46 @@ export function createPopup(handlers: PopupHandlers) {
   };
   /** Ends `watchHover` of the M on the page. */
   let unwatchHover = (): void => {};
-  /** With `hoverLookup` on, the pointer resting on the M is a click on it (`hoverPress`). A dot under the released mouse then blooms as soon as the pointer
+  /** With `hoverLookup` on, the pointer standing still on the M is a click on it (`hoverPress`). A dot under the released mouse then blooms as soon as the pointer
    *  has moved off that point, since staying looks up. */
-  const watchHover = (button: HTMLElement, released: { x: number; y: number } | null): void => {
+  const watchHover = (button: HTMLElement, released: { x: number; y: number } | null, inside: boolean, clippers: readonly Element[]): void => {
+    const ring = ringOf();
+    button.append(ring);
+    let filling: Animation | null = null;
+    const over = new AbortController();
     const hover = hoverPress(() => {
       if (!button.isConnected || !button.matches('.m:hover')) return;
       const { left, top } = button.getBoundingClientRect();
       spent = { left, top, until: performance.now() + LATE_CLICK_MS };
       handlers.bubble();
-    }, released);
+    }, {
+      released, inside, rest: dot.rest,
+      counting: (on) => {
+        filling?.cancel();
+        filling = on ? ring.firstElementChild!.animate({ strokeDasharray: ['0 1', '1 1'] }, { duration: dot.rest, fill: 'forwards' }) : null;
+      },
+    });
     hovering = hover;
     const travel = (event: MouseEvent): void => {
       if (!event.isTrusted || !hover.travelled({ x: event.clientX, y: event.clientY })) return;
       button.classList.remove('rest');
-      unwatchHover();
+      window.removeEventListener('mousemove', travel, true);
     };
-    unwatchHover = () => { window.removeEventListener('mousemove', travel, true); };
-    window.addEventListener('mousemove', travel, { capture: true, passive: true });
-    button.addEventListener('mousemove', (event) => { if (event.isTrusted) hover.moved(event); });
+    const { signal } = over;
+    window.addEventListener('mousemove', travel, { capture: true, passive: true, signal });
+    window.addEventListener('keydown', (event) => { if (event.isTrusted) hover.busy(); }, { capture: true, signal });
+    // Only a scroll that carries the selection: a box elsewhere on the page may scroll by itself all the time.
+    window.addEventListener('scroll', ({ target }) => { if (target === document || clippers.includes(target as Element)) hover.busy(); }, { capture: true, passive: true, signal });
+    button.addEventListener('mousemove', (event) => {
+      if (!event.isTrusted) return;
+      if (onM(button.getBoundingClientRect(), { x: event.clientX, y: event.clientY })) hover.moved(event);
+      else hover.left();
+    });
     button.addEventListener('mouseleave', hover.left);
+    unwatchHover = () => {
+      over.abort();
+      hover.left();
+    };
   };
   const unbubble = (): void => {
     unwatchHover();
@@ -907,7 +984,7 @@ export function createPopup(handlers: PopupHandlers) {
   };
   const placeBubble = (): void => {
     if (bubbleAt === null) return;
-    const spot = bubbleSpot(endRect(bubbleAt.anchor), viewport(bubbleAt.clippers));
+    const spot = bubbleSpot(endRect(bubbleAt.anchor), viewport(bubbleAt.clippers), dot);
     // An `!important` shadow rule beats the page's rules and the element's `style`.
     bubble.place.replaceSync(spot === null ? ':host { display: none !important; }' : `:host { display: block !important; position: fixed !important; left: ${spot.left}px !important; top: ${spot.top}px !important;
         width: ${BUBBLE_BOX}px !important; height: ${BUBBLE_BOX}px !important; z-index: 2147483647 !important; }`);
@@ -1348,12 +1425,13 @@ export function createPopup(handlers: PopupHandlers) {
   };
 
   return {
-    setPrefs(locale: Locale, pin: PopupTab | null, tipsLeft: number, hover = false): void {
+    setPrefs(locale: Locale, pin: PopupTab | null, tipsLeft: number, hover = false, look: DotPrefs = DEFAULT_DOT_PREFS): void {
       const changed = locale !== t.locale || pin !== pinned;
       if (locale !== t.locale) t = translator(locale);
       pinned = pin;
       mTipsLeft = tipsLeft;
       hoverLookup = hover;
+      dot = look;
       if (changed) render();
     },
     /** The cards opened while this is on come with no entrance: a card asked for from the keyboard is simply there. */
@@ -1439,6 +1517,8 @@ export function createPopup(handlers: PopupHandlers) {
       const button = make('button', 'm');
       button.setAttribute('aria-label', t('popup.bubble'));
       button.append(make('span', 'mv', 'M'));
+      button.style.setProperty('--dot', `${dot.size}px`);
+      button.style.setProperty('--fade', `${dot.fade}ms`);
       if (mTipsLeft > 0) {
         const label = make('span', 'mtip', t('popup.bubble'));
         label.append(make('span', 'kbd', altShortcut('M')));
@@ -1464,8 +1544,8 @@ export function createPopup(handlers: PopupHandlers) {
       button.addEventListener('focus', () => dressBubble(button));
       bubble.root.replaceChildren(button);
       bubbleAt = { anchor, clippers: clippersOf(anchor) };
-      const spot = bubbleSpot(endRect(anchor), viewport(bubbleAt.clippers));
-      if (hoverLookup) watchHover(button, pointer ?? null);
+      const spot = bubbleSpot(endRect(anchor), viewport(bubbleAt.clippers), dot);
+      if (hoverLookup) watchHover(button, pointer ?? null, pointer !== undefined && spot !== null && onM(spot, pointer), bubbleAt.clippers);
       if (pointer !== undefined && spot !== null && pointerIn(spot, pointer)) {
         button.classList.add('rest');
         button.addEventListener('mouseleave', () => button.classList.remove('rest'), { once: true });

@@ -7,10 +7,34 @@ import type { FeatureId } from '@meng/ui/whats-new';
 export type PopupTab = 'explanation' | 'translation' | 'dictionary';
 /** `pinned`: the tab that stands first and opens by itself on every lookup and hover card; null shows only the word and its meaning.
  *  `hoverLookup`: resting the pointer on the M dot looks the selection up, with no click; off until the reader turns it on.
+ *  `dot`: only the values of `DotPrefs` the reader changed, so a default that a later version tunes reaches everyone who left it alone.
  *  `mTipsLeft`: how many more times the tooltip beside the bloomed M shows; at 0 the M blooms without it.
  *  `pdfHintsLeft`: how many more times the side panel opens with the hint under its "Meng PDF" button; any answer to the hint, or opening the reader from the panel, sets it to 0.
  *  `ocrTipsLeft`: how many more reads of an image the chim Lạc tells how to pick its words and that the image stays on this device; at 0 it only says how many it read. */
-export interface ExtensionPrefs { snapToWord: boolean; hoverLookup: boolean; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; ocrTipsLeft: number; video: VideoPrefs }
+export interface ExtensionPrefs { snapToWord: boolean; hoverLookup: boolean; dot: Partial<DotPrefs>; locale: Locale; pinned: PopupTab | null; mTipsLeft: number; pdfHintsLeft: number; ocrTipsLeft: number; video: VideoPrefs }
+/** The M dot after a selection (Đông, 29/12/2026). `aside`: how far its middle stands right of the last selected letter, in px. `rest`: with `hoverLookup` on, how
+ *  long the pointer stands still on the M before it looks up, in ms. `size`: the dot's width at rest, in px. `fade`: how long it takes to appear, in ms. */
+export interface DotPrefs { aside: number; rest: number; size: number; fade: number }
+export const DEFAULT_DOT_PREFS: DotPrefs = { aside: 28, rest: 350, size: 8, fade: 300 };
+/** What Options lets the reader set each to. */
+export const DOT_RANGES: Readonly<Record<keyof DotPrefs, { min: number; max: number; step: number }>> = {
+  aside: { min: 0, max: 40, step: 1 }, rest: { min: 150, max: 800, step: 50 }, size: { min: 6, max: 12, step: 1 }, fade: { min: 0, max: 600, step: 100 },
+};
+/** The values the reader changed, each inside its range; one that is no number, or is the default, is not a change. */
+export const dotChangesOf = (stored: unknown): Partial<DotPrefs> => {
+  const held = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<Record<keyof DotPrefs, unknown>>;
+  const changes: Partial<DotPrefs> = {};
+  for (const key of Object.keys(DOT_RANGES) as Array<keyof DotPrefs>) {
+    const value = held[key];
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const { min, max } = DOT_RANGES[key];
+    const kept = Math.min(Math.max(value, min), max);
+    if (kept !== DEFAULT_DOT_PREFS[key]) changes[key] = kept;
+  }
+  return changes;
+};
+/** The dot as it is drawn. Options shows these values only with `hoverLookup` on, so with it off none of them changes the dot out of sight. */
+export const dotOf = ({ hoverLookup, dot }: Pick<ExtensionPrefs, 'hoverLookup' | 'dot'>): DotPrefs => (hoverLookup ? { ...DEFAULT_DOT_PREFS, ...dot } : DEFAULT_DOT_PREFS);
 /** When the Vietnamese of a sentence shows under Meng's subtitles on a video: only while the video is paused, always, or never. */
 export type VietnameseMode = 'paused' | 'always' | 'off';
 /** How Meng's subtitles show a sentence: whole, with the part being said bright, for a learner; or a part of at most two lines at a time, as film subtitles do. */
@@ -47,7 +71,7 @@ export const videoPrefsOf = (stored: unknown): VideoPrefs => {
 };
 
 /** A part of the options page that opens by itself when the page's URL ends with `#` and its name. */
-export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help' | 'video' | 'quick';
+export type OptionsSection = 'keys' | 'account' | 'lookup' | 'advanced' | 'help' | 'video' | 'quick' | 'dot';
 
 /** The code a content script gives itself once the extension has been updated or reloaded under it: Chrome cut it off, so every call fails until the page reloads.
  *  Not a code of the server (`ERRORS`). */

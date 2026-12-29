@@ -174,12 +174,12 @@ export function spanOf(range: Range, others: readonly Range[]): Range {
 }
 
 export type Spot = { left: number; top: number };
-/** The M button is a dot 3px after the end of the selection's last line, near its bottom, and blooms rightwards to 20px there, its tooltip under it (`bubbleSpot` in content/popup.ts).
+/** The M button is a dot 3px under the selection's last line, right of its end, and blooms right and down to 20px there, its tooltip under it (`bubbleSpot` in content/popup.ts).
  *  `rect` is that line (`endRect`). The strip stands above that line, anchored by its left edge at the line's start (Meng's button system: a toolbar is
  *  anchored at one edge), so it stays off the line and clear of the button and its tooltip; near the top of the window it goes under the button and its tooltip instead. */
 export const toolbarSpot = (rect: DOMRect): Spot => ({
   left: Math.max(8, Math.min(rect.left, window.innerWidth - SELECTION_WIDTH - 8)),
-  top: rect.top > 50 ? rect.top - 47 : rect.bottom + 33,
+  top: rect.top > 50 ? rect.top - 47 : rect.bottom + 50,
 });
 /** About the width of the selection toolbar, to keep it inside the window. */
 const SELECTION_WIDTH = 240;
