@@ -31,6 +31,32 @@ export type Elsewhere = Record<string, Range[]>;
 /** The lookup to draw hot. An open card wins over a place the pointer only passes, so its word stays marked while the reader moves to the card. */
 export const litLookup = <T>(open: T | null, pointed: T | null): T | null => open ?? pointed;
 
+const runs = new WeakMap<Range, Range[]>();
+/** The parts of a place to draw: its text without what the page keeps from being selected, such as the buttons between two messages. */
+export function runsOf(range: Range): Range[] {
+  const { startContainer: first, endContainer: last } = range;
+  if (first === last || first.getRootNode() !== document) return [range];
+  let parts = runs.get(range);
+  if (parts !== undefined) return parts;
+  parts = [];
+  const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  walker.currentNode = first;
+  let run: Range | null = null;
+  for (let node: Node | null = first; node !== null; node = node === last ? null : walker.nextNode()) {
+    if (node.parentElement !== null && getComputedStyle(node.parentElement).userSelect === 'none') {
+      run = null;
+      continue;
+    }
+    if (run === null) {
+      parts.push(run = document.createRange());
+      run.setStart(node, node === first ? range.startOffset : 0);
+    }
+    run.setEnd(node, node === last ? range.endOffset : (node as Text).data.length);
+  }
+  runs.set(range, parts);
+  return parts;
+}
+
 /** `elsewhere` draws the places outside the page's own tree. They never go in `CSS.highlights`, which the page can read, and a range there would hand the page
  *  the closed shadow root that holds them. */
 export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => void) {
@@ -52,7 +78,7 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
     const sets = { mark: new Highlight(), pending: new Highlight(), markHot: new Highlight(), pendingHot: new Highlight(), focus: new Highlight() };
     const outside: Elsewhere = Object.fromEntries(Object.values(NAMES).map((name) => [name, []]));
     const add = (name: keyof typeof sets, one: Range): void => {
-      if (one.startContainer.getRootNode() === document) sets[name].add(one);
+      if (one.startContainer.getRootNode() === document) for (const part of runsOf(one)) sets[name].add(part);
       else outside[NAMES[name]]!.push(one);
     };
     for (const { range, mirrors, mark: view } of placed) {
@@ -125,7 +151,9 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
         for (const range of one.range === null ? one.mirrors : [one.range, ...one.mirrors]) {
           // The caret does not reach into Meng's own shadow root (the text read in images): there the boxes alone decide.
           if (range.startContainer.getRootNode() === document && (caret === null || !range.isPointInRange(caret.node, caret.offset))) continue;
-          for (const rect of range.getClientRects()) if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return { ...one, range };
+          for (const part of runsOf(range)) {
+            for (const rect of part.getClientRects()) if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return { ...one, range };
+          }
         }
       }
       return null;

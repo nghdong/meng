@@ -17,6 +17,7 @@ With `--ref`, only the extension comes from that commit. The server, the pages a
 - A vault of 3,600 lookups (2,000 spread over other pages, the rest on the pages below), synced by signing in from Options.
 - `article-N`: a 10,000-word article with N lookups on it (0, 100 or 500). `long-N`: a 70,000-word page. The text is made of English-looking words with a Zipf spread, and each lookup is a rarer word, anchored as the content script anchors a selection.
 - `grow-500`: the article with 500 lookups that adds a paragraph every 200 ms for 10 s, as a live blog does.
+- `tangled-0`: the article with each word in an element of its own, and a row of buttons and an unseen time between two paragraphs, the hardest page to read a selection back from.
 - A 150-page text PDF, opened from disk in Meng PDF.
 - `frames-N`: the article with 24 frames set between its sections, as a news page carries ads and embeds: 10 small frames on its own origin, 8 on another site (another process), 4 written in place (`srcdoc`) and 2 embedded posts of 20 paragraphs. Every frame runs `content.js` and asks the background for its tab's marks. These pages come from a small server of the run's own, since the lane server keeps its pages out of frames.
 - A YouTube watch page: a local copy close enough for Meng's subtitles (a player with `getPlayerResponse`, a CC button whose captions request carries a `pot`, 150 comments, a 90 s video made once with `ffmpeg`, 40 lookups). Chrome sends `www.youtube.com` to a local https server (`--host-resolver-rules`, `--ignore-certificate-errors`), the page starts with its captions on, as for a viewer who left CC on, and the run turns Meng's subtitles on in the stored prefs for a build from before they followed CC. A build with no `youtube.js` measures only the page.
@@ -33,7 +34,7 @@ With `--ref`, only the extension comes from that commit. The server, the pages a
 | `youtube.*` | `load`: the watch page until Meng's subtitle shows (`subtitles_shown_ms`, from navigation) and its underlines; `play`: 8 s of playback, Meng CPU per second, long tasks, frames per second | as `load` |
 | `hover.*` | the pointer rests on an underline until the card opens | includes the 200 ms the card waits on purpose |
 | `sweep.*` | 300 pointer moves over a page with 500 underlines | CPU per move |
-| `select.*` | double click on a word until the M dot shows | 10 words |
+| `select.*` | double click on a word until the M dot shows, on `article-500` and, as `select.tangled.*`, on `tangled-0`; `capture_ms` is reading the selection back, without the dot | 10 words, the median |
 | `popup.*` | Alt+M on a selection until the card opens, and until the fake AI's answer settles | 5 lookups |
 | `scroll.*` | 60 wheel steps on the 70,000-word page with 500 lookups | frames per second, Meng CPU |
 | `grow.*` | 12 s on `grow-500` | Meng CPU, longest block, redraws |

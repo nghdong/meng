@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { labelLike, layerOfLabels, lineAround } from '../src/content/control.ts';
 import type { Spot } from '../src/content/surface.ts';
-import { EDIT_QUIET_MS, caretAt, editableAt, selectedRange, editingQuiet, findQuote, indexText, likeness, likenessAtMost, looksLikeCode, movesSelection, nodeAt, onSelection, pick, quietAt, snap, stray } from '../src/content/surface.ts';
+import { EDIT_QUIET_MS, caretAt, editableAt, selectedRange, editingQuiet, findQuote, indexText, likeness, likenessAtMost, movesSelection, nodeAt, onSelection, quietAt } from '../src/content/surface.ts';
+import { looksLikeCode, pick, stray } from '../src/content/words.ts';
 
 interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -17,7 +18,7 @@ const textOf = (tree: Tree): string => indexText(build(tree) as unknown as Node)
 const wordAt = (text: string, word: string, occurrence = 0): string => {
   let at = -1;
   for (let i = 0; i <= occurrence; i++) at = text.indexOf(word, at + 1);
-  const [from, to] = snap(text, at, at + word.length);
+  const [from, to] = pick(text, at, at + word.length, true)!;
   return text.slice(from, to);
 };
 
@@ -54,6 +55,15 @@ const spotAt = (text: string, word: string, forms: string[] = []): Spot => {
   return { anchor: { exact: word, prefix: text.slice(Math.max(0, at - 32), at), suffix: text.slice(at + word.length, at + word.length + 32) }, sentence, forms };
 };
 const around = (text: string, at: [number, number] | null): string | null => (at === null ? null : `${text.slice(Math.max(0, at[0] - 13), at[0])}[${text.slice(at[0], at[1])}]`);
+
+test('Test 50: a place saved by 0.5.2, whose anchor held the marks and hidden words between its ends, is found again', () => {
+  const page = 'Your plan was postponed.\nCopy\nRetry\nToday 7:32 AM\nThe town flourished. It grew.';
+  for (const exact of ['flourished.', 'postponed.\nCopy\nRetry\nToday 7:32 AM\nThe town', 'town']) {
+    const at = page.indexOf(exact);
+    const anchor = { exact, prefix: page.slice(Math.max(0, at - 32), at), suffix: page.slice(at + exact.length, at + exact.length + 32) };
+    assert.deepEqual(findQuote(page, { anchor, sentence: 'The town flourished.', forms: [] }), [at, at + exact.length], exact);
+  }
+});
 
 test('the place is found again when the page is unchanged, or changed away from it', () => {
   const spot = spotAt(PAGE, 'vote');
@@ -219,9 +229,41 @@ test('one letter dragged inside a longer word is a slip, a whole word or a one-l
   assert.equal(picked(text, 'I'), 'I');
   assert.equal(picked(text, 'book'), 'book');
   assert.equal(picked(text, ' book '), 'book');
-  assert.equal(picked(text, 'read a b'), 'read a book');
+  assert.equal(picked(text, 'read a b'), 'read a', 'one letter of the next word, dragged along with whole ones, is let go');
+  assert.equal(picked(text, 'read a bo'), 'read a book');
   assert.equal(stray(text, text.indexOf('o'), text.indexOf('o') + 1), true);
   assert.equal(stray('page 7 of 9', 5, 6), false, 'a digit may be highlighted in a PDF');
+});
+
+test('Test 50: a word is taken whole: its hyphens, digits, dots and signs with it, in its own script', () => {
+  assert.equal(picked('The state-owned firm', 'owned'), 'state-owned');
+  assert.equal(picked("You don't say", 'don'), "don't");
+  assert.equal(picked('New COVID-19 cases', 'COVID'), 'COVID-19');
+  assert.equal(picked('Levels of TNF-α rose', 'TNF'), 'TNF-α');
+  assert.equal(picked('She takes β-blockers daily', 'blockers'), 'β-blockers');
+  assert.equal(picked('The B2B market', 'B', true), 'B2B', 'no letter stands beside it');
+  assert.equal(picked('The B2B market', 'The B'), 'The B2B');
+  assert.equal(picked('A 1.5-litre pan', 'litre'), '1.5-litre');
+  assert.equal(picked('The U.S. economy', 'U'), 'U.S.');
+  assert.equal(picked('The U.S. economy', '.'), 'U.S.', 'a double click on the dot in it');
+  assert.equal(picked('Our R&D team', 'R'), 'R&D');
+  assert.equal(picked('An A/B test', 'A/B'), 'A/B');
+  assert.equal(picked('Written in C++ here', 'C'), 'C++');
+  assert.equal(picked('An X-ray scan', 'X'), 'X-ray');
+  assert.equal(picked('使用Kubernetes部署', 'Kuber'), 'Kubernetes');
+  assert.equal(picked('The vote — postponed again', 'postponed'), 'postponed', 'a dash parts two words');
+});
+
+test('Test 50: the marks beside a word or two are let go, a short whole sentence and a passage keep theirs', () => {
+  assert.equal(picked('The town flourished. Then', 'flourished.'), 'flourished', 'with its stop it would be a passage');
+  assert.equal(picked('An “ambitious” plan', '“ambitious”'), 'ambitious');
+  assert.equal(picked('The plan (see below) holds', '(see below)'), 'see below');
+  assert.equal(picked('It was _serendipity_ then', '_serendipity_'), 'serendipity', 'stars and underscores mark a word in plain text');
+  assert.equal(picked('The town grew and flourished. Then', 'town grew and flourished.'), 'town grew and flourished.');
+  assert.equal(picked('It ended. The town grew and flourished.', '. The town grew and'), 'The town grew and', 'the stop of the word before');
+  const text = 'It snowed. Nobody came. We left.';
+  const at = text.indexOf('Nobody');
+  assert.deepEqual(pick(text, at, at + 12, true, () => true), [at, at + 12]);
 });
 
 test('links, e-mail addresses, paths and code are left to copy', () => {

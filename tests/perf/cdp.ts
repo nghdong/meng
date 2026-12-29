@@ -124,6 +124,27 @@ export const until = async (check: () => Promise<boolean>, ms: number, what: str
 
 /** A V8 CPU profile, as `Profiler.stop` returns it. */
 export interface CpuProfile { nodes: { id: number; parent?: number; children?: number[]; callFrame: { functionName: string; url: string } }[]; samples: number[]; timeDeltas: number[] }
+/** How long each call of the function `name` in a frame of `url` took, what it called included. */
+export function callsOf(profile: CpuProfile, url: (frameUrl: string) => boolean, name: string): number[] {
+  const inside = new Set<number>();
+  const enter = (node: CpuProfile['nodes'][number], over: boolean): void => {
+    const within = over || (node.callFrame.functionName === name && url(node.callFrame.url));
+    if (within) inside.add(node.id);
+    for (const child of node.children ?? []) enter(byId.get(child)!, within);
+  };
+  const byId = new Map(profile.nodes.map((node) => [node.id, node]));
+  if (profile.nodes[0] !== undefined) enter(profile.nodes[0], false);
+  const calls: number[] = [];
+  let on = false;
+  profile.samples.forEach((id, i) => {
+    if (inside.has(id)) {
+      if (!on) calls.push(0);
+      calls[calls.length - 1]! += (profile.timeDeltas[i + 1] ?? 0) / 1000;
+    }
+    on = inside.has(id);
+  });
+  return calls;
+}
 /** `ms`: time with a frame of `url` on the stack. `blockMs`: the most of that time inside one stretch of busy samples, the nearest a profile gets to "one task".
  *  A stretch ends at an idle sample. */
 export function profileTime(profile: CpuProfile, url: (frameUrl: string) => boolean): { ms: number; blockMs: number } {

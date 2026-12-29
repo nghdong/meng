@@ -3,7 +3,9 @@ import { LIMITS, newLookupId } from '@meng/domain';
 import type { Anchor } from './popup.ts';
 import type { Field } from './secret-field.ts';
 import { holdsSecret } from './secret-field.ts';
-import { clip, pick, sentenceAround, squash } from './surface.ts';
+import { contextOf, lineEnds, sentenceAt } from './sentence.ts';
+import { clip } from './surface.ts';
+import { pick } from './words.ts';
 
 /** Input types that hold prose. A password, an e-mail address, a URL or a number is never read. */
 const PROSE = new Set(['text', 'search']);
@@ -20,23 +22,20 @@ export function fieldSpan(field: Field): { start: number; end: number } | null {
 /** A lookup of the text selected in `field`. It has no anchor: Meng cannot underline inside a field, so the place is not drawn again. */
 export function fieldCapture(field: Field, span: { start: number; end: number }, page: PageRef, snapToWord: boolean): Capture | null {
   const value = field.value;
-  const picked = pick(value, span.start, span.end, snapToWord);
+  const picked = pick(value, span.start, span.end, snapToWord, (at) => value.slice(sentenceAt(value, span.start, span.end)[0], at).trim() === '');
   if (picked === null) return null;
   const [from, to] = picked;
   const text = value.slice(from, to).trim();
   if (text.length > LIMITS.text) return null;
-  const lineStart = value.lastIndexOf('\n', from - 1) + 1;
-  const lineEnd = value.indexOf('\n', to);
-  const paragraph = value.slice(lineStart, lineEnd === -1 ? value.length : lineEnd);
+  // A paragraph is its line, and the lines around that were only wrapped.
+  let opens = value.lastIndexOf('\n', from - 1);
+  while (opens > 0 && !lineEnds(value, opens)) opens = value.lastIndexOf('\n', opens - 1);
+  let closes = value.indexOf('\n', to);
+  while (closes !== -1 && !lineEnds(value, closes)) closes = value.indexOf('\n', closes + 1);
   const at = Date.now();
   return {
     id: newLookupId(at as never), text,
-    context: {
-      sentence: clip(sentenceAround(paragraph, from - lineStart, to - lineStart), LIMITS.sentence),
-      paragraph: clip(squash(paragraph), LIMITS.paragraph),
-      before: squash(value.slice(Math.max(0, from - LIMITS.neighbor), from)).slice(-LIMITS.neighbor),
-      after: clip(squash(value.slice(to, to + LIMITS.neighbor)), LIMITS.neighbor),
-    },
+    context: contextOf(value, from, to, [opens + 1, closes === -1 ? value.length : closes]),
     page: page.kind === 'web' ? { ...page, url: clip(page.url, LIMITS.url), title: clip(page.title, LIMITS.title) } : { ...page, title: clip(page.title, LIMITS.title) },
     anchor: null,
     capturedAt: at as never,

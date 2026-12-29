@@ -67,6 +67,13 @@ export function article(paragraphs: number, seed = 0x1ead): Article {
   return { title, paragraphs: texts, html };
 }
 
+/** `base` as the pages that are hardest to read back: each word in an element of its own, and between two paragraphs a row of buttons and a time shown on hover. */
+export function tangled(base: Article): Article {
+  const row = '<div style="user-select:none"><button>Copy</button><button>Retry</button><span style="opacity:0">Today 7:32 AM</span></div>';
+  const html = base.html.replace(/(<p>)(.*?)<\/p>/g, (_, open: string, inside: string) => `${open}${inside.split(/(<[^>]*>)/).map((part) => (part.startsWith('<') ? part : part.replace(/\S+/g, '<span><span>$&</span></span>'))).join('')}</p>${row}`);
+  return { ...base, html };
+}
+
 /** A page that keeps adding paragraphs, as a feed or a live blog does: one every `everyMs`, `times` times. The server's CSP refuses inline scripts, so the script is its own file. */
 export function growing(base: Article, script: string, everyMs: number, times: number): { html: string; js: string } {
   const js = `(() => { let n = 0; const main = document.querySelector('article');

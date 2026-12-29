@@ -6,7 +6,7 @@ import type { PageStyle } from '@meng/ui/themes';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, OcrBox, OcrLayers, OcrRead, OcrTarget, OcrText, OcrTones } from '../protocol.ts';
 import { OCR_TARGETS } from '../protocol.ts';
-import type { TextIndex } from './surface.ts';
+import { besideOf } from './drawn.ts';
 import { indexText, offsetOf } from './surface.ts';
 import type { Elsewhere } from './marks.ts';
 import { markCss } from './marks.ts';
@@ -34,7 +34,6 @@ export interface LayerHost {
   /** How many more reads the chim Lạc tells how to pick words and that the image stays on this device (`ocrTipsLeft`). */
   tipsLeft(): number;
   page(): PageKey;
-  index(): TextIndex;
   /** The shadow root that holds the layers, for the surface to index. */
   adopt(root: ShadowRoot): void;
   /** The text of the layers changed: the page's observer cannot see it. */
@@ -865,21 +864,14 @@ export function createLayers(host: LayerHost): Layers {
       const own = indexText(layer.element);
       const start = offsetOf(own, range.startContainer, range.startOffset) ?? 0;
       const end = offsetOf(own, range.endContainer, range.endOffset) ?? start;
-      let pageBefore = '';
-      let pageAfter = '';
-      if (layer.source.isConnected && layer.source.parentNode !== null) {
-        const all = host.index();
-        const at = offsetOf(all, layer.source.parentNode, [...layer.source.parentNode.childNodes].indexOf(layer.source as ChildNode)) ?? 0;
-        pageBefore = all.text.slice(Math.max(0, at - LIMITS.neighbor), at);
-        pageAfter = all.text.slice(at, at + LIMITS.neighbor);
-      }
+      const page = layer.source.isConnected ? besideOf(layer.source, document.body) : { before: '', after: '' };
       const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
       return {
         ...capture,
         context: {
           ...capture.context,
-          before: squash(`${pageBefore}\n${own.text.slice(0, start)}`).slice(-LIMITS.neighbor),
-          after: squash(`${own.text.slice(end)}\n${pageAfter}`).slice(0, LIMITS.neighbor),
+          before: squash(`${page.before}\n${own.text.slice(0, start)}`).slice(-LIMITS.neighbor),
+          after: squash(`${own.text.slice(end)}\n${page.after}`).slice(0, LIMITS.neighbor),
         },
       };
     },

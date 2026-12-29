@@ -1,6 +1,10 @@
 import type { Capture, PageRef, TextQuoteAnchor } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
 import { controlAt, lineAround } from './control.ts';
+import type { Reading } from './drawn.ts';
+import { readPage } from './drawn.ts';
+import { PART, contextOf, sentenceAt } from './sentence.ts';
+import { pick } from './words.ts';
 
 /** `captureSelection` clips every field to `LIMITS`. It returns null for a selection that is longer than `LIMITS.text`, in a password field, or that `pick` drops. */
 export interface Surface {
@@ -16,6 +20,8 @@ export interface TextIndex { root: Node; text: string; nodes: Text[]; starts: nu
 const BLOCK = /^(P|LI|TD|TH|DD|DT|BLOCKQUOTE|H[1-6]|PRE|ARTICLE|SECTION|DIV|BODY|FIGCAPTION|CAPTION)$/;
 const BREAKS = /^(P|LI|TD|TH|DD|DT|BLOCKQUOTE|H[1-6]|PRE|ARTICLE|SECTION|DIV|BODY|FIGCAPTION|CAPTION|UL|OL|DL|TR|TABLE|THEAD|TBODY|TFOOT|HEADER|FOOTER|NAV|MAIN|ASIDE|FIGURE|FORM|FIELDSET|LEGEND|DETAILS|SUMMARY|ADDRESS|HR)$/;
 const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'TEMPLATE', 'SVG', 'MENG-ROOT']);
+/** Whether a change only puts up or takes down something of Meng's own, such as the M dot, which the index does not hold. */
+const isOwn = (record: MutationRecord): boolean => record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeName === 'MENG-ROOT');
 export function bringsText(record: MutationRecord): boolean {
   const hasLetters = (node: Node): boolean => {
     const element = node.nodeType === 1 ? node as Element : node.nodeType === 3 ? node.parentElement ?? record.target as Element : null;
@@ -112,42 +118,9 @@ export function rangeOf(index: TextIndex, start: number, end: number): Range | n
   return range;
 }
 
-const LETTER = /[\p{L}\p{M}'’-]/u;
-const LATIN = /\p{Script=Latin}/u;
 export const clip = (text: string, limit: number): string => (text.length <= limit ? text : text.slice(0, limit));
 export const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-export function snap(text: string, start: number, end: number): [number, number] {
-  let from = start;
-  let to = end;
-  while (from > 0 && LETTER.test(text[from - 1]!)) from--;
-  while (to < text.length && LETTER.test(text[to]!)) to++;
-  return [from, to];
-}
-const lettersIn = (text: string): number => text.match(/\p{L}/gu)?.length ?? 0;
-/** One token that reads as a link, an e-mail address, a path or code, which people select to copy, not to learn. */
-export const looksLikeCode = (text: string): boolean =>
-  !/\s/.test(text) && (/^(https?:\/\/|www\.)/i.test(text) || /^[^@]+@[^@]+\.\p{L}{2,}$/u.test(text) || /[\\_{}<>=|`]|:\/\/|\(\)|\/[^/]*\//.test(text));
-/** Whether the selection from `from` to `to`, its spaces trimmed, was most likely made by mistake: it holds no letter or digit (a double click on the space between
- *  two words, on a comma or on a blank line), or it is one letter dragged inside a longer word (a click whose mouse moved a little). */
-export function stray(text: string, from: number, to: number): boolean {
-  const own = text.slice(from, to);
-  if (!/[\p{L}\p{N}]/u.test(own)) return true;
-  if (lettersIn(own) !== 1 || /[^\p{L}\p{M}]/u.test(own)) return false;
-  const [wordFrom, wordTo] = snap(text, from, to);
-  return lettersIn(text.slice(wordFrom, wordTo)) > 1;
-}
-/** The part of `text` from `start` to `end` that a lookup takes, or null for a `stray` selection, one with no Latin letter, or a link, an e-mail address or code.
- *  With `snapToWord`, a selection that cuts a word grows to the whole word, but only from letters it holds itself, so a space never grows into the next word. */
-export function pick(text: string, start: number, end: number, snapToWord: boolean): [number, number] | null {
-  let from = start;
-  let to = end;
-  while (from < to && /\s/.test(text[from]!)) from++;
-  while (to > from && /\s/.test(text[to - 1]!)) to--;
-  if (stray(text, from, to) || !LATIN.test(text.slice(from, to))) return null;
-  if (snapToWord) [from, to] = snap(text, from, to);
-  return looksLikeCode(text.slice(from, to)) ? null : [from, to];
-}
 const CONTROL = 'button, select, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"]';
 /** Longer than this, a "button" is a card that holds text to read, as some feeds wrap whole posts in one. */
 const CONTROL_LABEL = 80;
@@ -215,46 +188,42 @@ export function onSelection(rects: Iterable<{ left: number; right: number; top: 
 }
 /** Keys that move or grow a selection. Any other key, with Shift held to type a capital, leaves it where it was. */
 export const movesSelection = (key: string): boolean => /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/.test(key);
-/** The sentence of `text` that holds the characters from `start` to `end`, its spaces squashed. */
-export const sentenceAround = (text: string, start: number, end: number): string => {
-  const before = text.slice(0, start);
-  const after = text.slice(end);
-  const opened = Math.max(before.lastIndexOf('. '), before.lastIndexOf('! '), before.lastIndexOf('? '), before.lastIndexOf('\n'));
-  const closes = after.search(/[.!?](\s|$)|\n/);
-  return squash(text.slice(opened === -1 ? 0 : opened + 1, closes === -1 ? text.length : end + closes + 1));
-};
-
-/** Whether `text` is out of sight: not rendered, drawn as dots in the place of its letters, or inside a box shrunk to a pixel with its overflow cut, the way pages keep words for screen readers
- *  ("Message from …", "Edited"). Chrome lets a double click or a drag take such words, and the reader never saw them. */
-export function hiddenAt(text: Text): boolean {
-  const parent = text.parentElement;
-  if (parent === null) return false;
-  if (typeof parent.checkVisibility === 'function' && !parent.checkVisibility({ visibilityProperty: true })) return true;
-  if (!/^(none)?$/.test(getComputedStyle(parent).getPropertyValue('-webkit-text-security'))) return true;
-  for (let element: Element | null = parent; element !== null && element !== document.body; element = element.parentElement) {
-    const box = element.getBoundingClientRect();
-    if ((box.width <= 1 || box.height <= 1) && getComputedStyle(element).overflow !== 'visible') return true;
-  }
-  return false;
-}
-
 /** Where each anchor cut on this page was cut. Of two copies of a sentence, the anchor alone does not tell which one the reader looked up. */
 const taken = new WeakMap<TextQuoteAnchor, Range>();
 export const takenAt = (anchor: TextQuoteAnchor | null): Range | null => (anchor === null ? null : taken.get(anchor) ?? null);
 
+/** A selection in text Meng laid out itself, read from its index: the block around its start is its paragraph. */
+function readRaw(all: TextIndex, range: Range): Reading | null {
+  const start = offsetOf(all, range.startContainer, range.startOffset);
+  const end = offsetOf(all, range.endContainer, range.endOffset);
+  if (start === null || end === null || end <= start) return null;
+  const opens = start + (all.text.slice(start, end).search(/\S/) + 1 || 1) - 1;
+  const first = nodeAt(all, opens, false);
+  if (first === null) return null;
+  let block: Element | null = first[0].parentElement;
+  while (block !== null && !BLOCK.test(block.tagName.toUpperCase())) block = block.parentElement;
+  let [from, to] = [all.nodes.indexOf(first[0]), all.nodes.indexOf(first[0])];
+  while (block?.contains(all.nodes[from - 1] ?? null)) from--;
+  while (block?.contains(all.nodes[to + 1] ?? null)) to++;
+  const bounds: [number, number] = block === null ? [0, all.text.length] : [all.starts[from]!, Math.max(end, all.starts[to]! + all.nodes[to]!.data.length)];
+  return { text: all.text, start, end, bounds, code: false, place: (a, b) => ({ start: nodeAt(all, a, false)!, end: nodeAt(all, b, true)! }) };
+}
+
 /** With `version`, the caller says when the text under `root` changed, and the surface watches nothing itself. */
+/** `laidOut` says that Meng placed the text itself, word by word, as it does a PDF page and the text read in images: it is read from the index, not as it is
+ *  drawn. */
 /** `dirty` says that text the observer cannot see changed: the text of a closed shadow root that `shadow` names. */
 export function textSurface(
   root: () => Element,
   page: () => PageRef,
-  options: { snapToWord: () => boolean; changed?: (records: MutationRecord[]) => void; version?: () => number; shadow?: (element: Element) => ShadowRoot | null },
+  options: { snapToWord: () => boolean; changed?: (records: MutationRecord[]) => void; version?: () => number; shadow?: (element: Element) => ShadowRoot | null; laidOut?: boolean },
 ): Surface & { index(): TextIndex; dirty(): void } {
   let cached: { root: Element; index: TextIndex; version: number } | null = null;
   let version = 0;
   const current = options.version ?? (() => version);
   if (options.version === undefined) {
     new MutationObserver((records) => {
-      version++;
+      if (!records.every(isOwn)) version++;
       options.changed?.(records);
     }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   }
@@ -273,37 +242,32 @@ export function textSurface(
       // A selection in an open shadow root of the page is read in that root, which the page's index does not walk into.
       const shadowRoot = pageShadowOf(range.commonAncestorContainer);
       const all = shadowRoot === null ? index() : indexText(shadowRoot);
-      const start = offsetOf(all, range.startContainer, range.startOffset);
-      const end = offsetOf(all, range.endContainer, range.endOffset);
-      if (start === null || end === null || end <= start) return null;
-      const picked = pick(all.text, start, end, options.snapToWord());
+      const laidOut = options.laidOut === true || (shadowRoot === null && range.commonAncestorContainer.getRootNode() instanceof ShadowRoot);
+      const reading = laidOut ? readRaw(all, range) : readPage(range, shadowRoot ?? root());
+      if (reading === null) return null;
+      const { text: read, bounds, code } = reading;
+      const opens = (at: number): boolean => read.slice(sentenceAt(read, reading.start, reading.end)[0], at).trim() === '';
+      const picked = pick(read, reading.start, reading.end, options.snapToWord(), opens);
       if (picked === null) return null;
       const [from, to] = picked;
-      const text = all.text.slice(from, to).trim();
+      const text = read.slice(from, to).replaceAll(PART, '\n').trim();
       if (text.length > LIMITS.text) return null;
-      // The sentence is read around the first letter taken, not around the start of the range: a selection dragged from the end of one line starts in that
-      // line's block, and its word then got the sentence of the line above.
-      const first = nodeAt(all, from, false);
-      if (first === null || hiddenAt(first[0]) || controlAt(first[0], lineAround(all.text, from))) return null;
-      let block: Element | null = first[0].parentElement;
-      while (block !== null && !BLOCK.test(block.tagName.toUpperCase())) block = block.parentElement;
-      const blockIndex = block === null ? null : indexText(block);
-      const inBlock = blockIndex === null ? null : offsetOf(blockIndex, first[0], first[1]);
-      const paragraphText = blockIndex?.text ?? all.text;
-      const local = inBlock ?? from;
+      const place = reading.place(from, to);
+      if (controlAt(place.start[0], lineAround(read.replaceAll(PART, '\n'), from))) return null;
+      // The anchor is cut from the raw text of the page, in which every saved place is found again, whatever the reading left out between its ends.
+      const start = offsetOf(all, ...place.start);
+      const end = offsetOf(all, ...place.end);
+      if (start === null || end === null || end <= start) return null;
       const at = Date.now();
       const ref = page();
-      const anchor = { exact: all.text.slice(from, to), prefix: all.text.slice(Math.max(0, from - LIMITS.anchorContext), from), suffix: all.text.slice(to, to + LIMITS.anchorContext) };
-      const place = rangeOf(all, from, to);
-      if (place !== null) taken.set(anchor, place);
+      const exact = all.text.slice(start, end);
+      const anchor = exact.length > LIMITS.text ? null
+        : { exact, prefix: all.text.slice(Math.max(0, start - LIMITS.anchorContext), start), suffix: all.text.slice(end, end + LIMITS.anchorContext) };
+      const spot = rangeOf(all, start, end);
+      if (spot !== null && anchor !== null) taken.set(anchor, spot);
       return {
         id: newLookupId(at as never), text,
-        context: {
-          sentence: clip(sentenceAround(paragraphText, local, local + (to - from)), LIMITS.sentence),
-          paragraph: clip(squash(paragraphText), LIMITS.paragraph),
-          before: squash(all.text.slice(Math.max(0, from - LIMITS.neighbor), from)).slice(-LIMITS.neighbor),
-          after: clip(squash(all.text.slice(to, to + LIMITS.neighbor)), LIMITS.neighbor),
-        },
+        context: contextOf(read, from, to, bounds, code),
         page: ref.kind === 'web' ? { ...ref, url: clip(ref.url, LIMITS.url), title: clip(ref.title, LIMITS.title) } : { ...ref, title: clip(ref.title, LIMITS.title) },
         anchor,
         capturedAt: at as never,

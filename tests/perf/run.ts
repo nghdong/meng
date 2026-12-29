@@ -11,9 +11,9 @@ import type { Entity } from '@meng/domain';
 import { openSqliteStore } from '@meng/store-sqlite';
 import { putEntities, testerOf, vaultEntities } from '../reads/seed.ts';
 import type { CpuProfile, Session } from './cdp.ts';
-import { Browser, profileTime, until } from './cdp.ts';
+import { Browser, callsOf, profileTime, until } from './cdp.ts';
 import type { Frame } from './pages.ts';
-import { article, framed, growing, lookupsOn, pdf, smallFrame, youtube } from './pages.ts';
+import { article, framed, growing, lookupsOn, pdf, smallFrame, tangled, youtube } from './pages.ts';
 import { BUDGETS, table } from './report.ts';
 
 /** Usage: `bun tests/perf/run.ts [--ref <git ref>] [--label <name>] [--out <dir>] [--runs 3] [--port 18900] [--only <scenario,…>] [--headed]`.
@@ -79,7 +79,7 @@ if (values.ref !== undefined) sh('git', ['worktree', 'remove', '--force', source
 
 const ARTICLE = article(120);
 const LONG = article(900, 0x10ef);
-const pages = { 'article-0': ARTICLE, 'article-100': ARTICLE, 'article-500': ARTICLE, 'long-0': LONG, 'long-500': LONG, 'grow-500': ARTICLE } as const;
+const pages = { 'article-0': ARTICLE, 'article-100': ARTICLE, 'article-500': ARTICLE, 'long-0': LONG, 'long-500': LONG, 'grow-500': ARTICLE, 'tangled-0': tangled(ARTICLE) } as const;
 type PageName = keyof typeof pages;
 const urlOf = (name: PageName): string => `${base}/perf/${name}.html`;
 const onPage = (name: PageName): number => Number(name.split('-')[1]);
@@ -249,7 +249,7 @@ const closeTab = async (tab: Session): Promise<void> => {
   await browser.send('Target.closeTarget', { targetId: targetInfo.targetId });
 };
 /** `MENG_PERF_PROFILES=<dir>` keeps each CPU profile as `<dir>/<name>.cpuprofile`, which Chrome DevTools opens in its Performance panel. */
-const profiled = async <T>(tab: Session, body: () => Promise<T>, name?: string): Promise<{ value: T; meng: { ms: number; blockMs: number } }> => {
+const profiled = async <T>(tab: Session, body: () => Promise<T>, name?: string): Promise<{ value: T; meng: { ms: number; blockMs: number }; profile: CpuProfile }> => {
   await tab.send('Profiler.start');
   const value = await body();
   const { profile } = await tab.send<{ profile: CpuProfile }>('Profiler.stop');
@@ -258,7 +258,7 @@ const profiled = async <T>(tab: Session, body: () => Promise<T>, name?: string):
     mkdirSync(keep, { recursive: true });
     writeFileSync(join(keep, `${label.replace(/[^\w.-]+/g, '_')}-${name}.cpuprofile`), JSON.stringify(profile));
   }
-  return { value, meng: profileTime(profile, ourScript) };
+  return { value, meng: profileTime(profile, ourScript), profile };
 };
 /** `profiled`, plus the service worker's time and the time in the tab's frames from other sites, which run in a process of their own. All those frames come from
  *  one site, so the first one's profile holds them all: a second profiler on the same process would count it twice. */
@@ -673,10 +673,9 @@ try {
     put('sweep.long_task_max_ms', longOf(probe, from).max);
   });
 
-  await scenario('select', async () => {
-    const tab = await pageTab();
+  const selecting = async (tab: Session, prefix: string): Promise<void> => {
     const waits: number[] = [];
-    const { meng } = await profiled(tab, async () => {
+    const { meng, profile } = await profiled(tab, async () => {
       for (let i = 0; i < 10; i++) {
         await clearSelection(tab);
         const word = await wordAt(tab, 10 + i * 9, 2);
@@ -689,10 +688,24 @@ try {
       }
     });
     await clearSelection(tab);
-    put('select.dot_ms', median(waits));
-    put('select.dot_max_ms', Math.max(...waits));
-    put('select.meng_cpu_per_selection_ms', meng.ms / 10);
-    put('select.meng_block_ms', meng.blockMs);
+    put(`${prefix}.dot_ms`, median(waits));
+    put(`${prefix}.dot_max_ms`, Math.max(...waits));
+    put(`${prefix}.meng_cpu_per_selection_ms`, meng.ms / 10);
+    put(`${prefix}.meng_block_ms`, meng.blockMs);
+    const captures = callsOf(profile, ourScript, 'captureSelection');
+    if (captures.length > 0) put(`${prefix}.capture_ms`, median(captures));
+  };
+  await scenario('select', async () => {
+    await selecting(await pageTab(), 'select');
+    const tab = await openTab(urlOf('tangled-0'));
+    await tab.send('Page.bringToFront');
+    await sleep(1000);
+    // The first selection on a page also reads the whole page once.
+    await clickAt(tab, 300, 300, 2);
+    await sleep(300);
+    await selecting(tab, 'select.tangled');
+    await closeTab(tab);
+    await (await pageTab()).send('Page.bringToFront');
   });
 
   await scenario('scroll', async () => {
