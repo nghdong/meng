@@ -715,6 +715,15 @@ function DotBody({ t, prefs }: { t: Translate; prefs: ExtensionPrefs }) {
   const [moving, setMoving] = useState<Partial<DotPrefs>>({});
   useEffect(() => setMoving((was) => Object.fromEntries(Object.entries(was).filter(([key, value]) => dotOf(prefs)[key as keyof DotPrefs] !== value))), [prefs]);
   const dot = { ...saved, ...moving };
+  const save = (key: keyof DotPrefs, value: number): void => {
+    // The storage answers only a change: a value back where it was saved has nothing to wait for, and would outlive a reset.
+    setMoving(({ [key]: _old, ...others }) => (value === saved[key] ? others : { ...others, [key]: value }));
+    void writeExtensionPrefs({ dot: dotChangesOf({ ...prefs.dot, ...moving, [key]: value }) });
+  };
+  const reset = (): void => {
+    setMoving({});
+    void writeExtensionPrefs({ dot: {} });
+  };
   const text = (key: keyof DotPrefs): string => (key === 'aside' || key === 'size' ? t('options.dot.px', { n: numberOf(t, dot[key]) }) : t('options.dot.seconds', { n: numberOf(t, dot[key] / 1000) }));
   return (
     <>
@@ -728,12 +737,12 @@ function DotBody({ t, prefs }: { t: Translate; prefs: ExtensionPrefs }) {
         <Row key={key} bare title={t(title)} body={t(body)} control={(
           <span className="flex w-60 max-w-full items-center gap-3" data-meng-dot={key}>
             <Slider label={t(title)} valueText={text(key)} value={dot[key]} {...DOT_RANGES[key]} onValueChange={(value) => setMoving({ ...moving, [key]: value })}
-              onValueCommitted={(value) => void writeExtensionPrefs({ dot: dotChangesOf({ ...prefs.dot, ...moving, [key]: value }) })} />
+              onValueCommitted={(value) => save(key, value)} />
             <span className="w-16 shrink-0 text-right text-[13px] font-medium whitespace-nowrap tabular-nums" data-meng-dot-value>{text(key)}</span>
           </span>
         )} />
       ))}
-      <Button variant="secondary" size="sm" className="justify-self-start" disabled={Object.keys(prefs.dot).length === 0} onClick={() => void writeExtensionPrefs({ dot: {} })} data-meng-dot-reset>{t('options.dot.reset')}</Button>
+      <Button variant="secondary" size="sm" className="justify-self-start" disabled={Object.keys(prefs.dot).length === 0} onClick={reset} data-meng-dot-reset>{t('options.dot.reset')}</Button>
     </>
   );
 }

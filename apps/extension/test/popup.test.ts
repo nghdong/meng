@@ -110,6 +110,7 @@ test('with no room under the selection the M stands beside its last line, whole 
   const last = rectAt(300, VIEW.height - 22);
   assert.deepEqual(bubbleSpot(last, VIEW), { left: 384, top: VIEW.height - 24 });
   assert.deepEqual(bubbleSpot(last, VIEW, { aside: 0, size: 8 }), { left: 363, top: VIEW.height - 24 }, 'right at the corner it would cover the selection');
+  assert.equal(bubbleSpot(rectAt(10, 1), { ...VIEW, height: 20 })?.top, 0, 'in a frame as low as the M, its top is not cut');
 });
 
 test('the dot sits at the end of the last selected line, not at the corner of the whole selection', () => {

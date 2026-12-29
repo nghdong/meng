@@ -482,7 +482,7 @@ export function bubbleSpot(rect: DOMRect, view: Viewport, dot: Pick<DotPrefs, 'a
   const left = rect.right + dot.aside - dot.size / 2;
   const under = rect.bottom + DOT_DROP;
   const lowest = view.height - M_SIZE - M_EDGE;
-  return { left: Math.min(under <= lowest ? left : Math.max(left, rect.right + DOT_GAP), view.width - BUBBLE_BOX - M_EDGE), top: Math.min(under, lowest) };
+  return { left: Math.min(under <= lowest ? left : Math.max(left, rect.right + DOT_GAP), view.width - BUBBLE_BOX - M_EDGE), top: Math.max(0, Math.min(under, lowest)) };
 }
 
 /** True when the pointer stands inside the hit box: the dot then stays a dot until the pointer leaves it once, so it does not bloom by itself at the end of a drag. */
