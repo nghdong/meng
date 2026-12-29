@@ -123,6 +123,15 @@ test('Test 50: the text on each side of a selection leaves out what the reader d
   assert.deepEqual([context.before, context.after, context.paragraph], ['Before it. The', 'came. After it.', 'The frost came.']);
 });
 
+test('Test 50: letters drawn as dots stay out of all that is kept of a lookup, its anchor too', () => {
+  const dots = (text: string): Tree => ['span', { '-webkit-text-security': 'disc' }, text];
+  const trees: Tree[] = [['div', dots('hunter1'), ' The frost came. ', dots('hunter2'), ' It stayed.'], ['p', dots('hunter3')]];
+  const kept = capture(trees, 'frost')!;
+  assert.doesNotMatch(JSON.stringify(kept), /hunter/);
+  assert.deepEqual(kept.anchor, { exact: 'frost', prefix: ' The ', suffix: ' came. ' });
+  assert.deepEqual([capture(trees, 'frost', 'stayed')?.text, capture(trees, 'frost', 'stayed')?.anchor], ['frost came. It stayed', null]);
+});
+
 test('Test 50: the underline of a passage skips what the page keeps from being selected', () => {
   const trees: Tree[] = [['p', 'Your plan was postponed.'], ['div', { userSelect: 'none' }, 'Copy'], ['p', 'We will let you know.']];
   onPage(trees, ({ select }) => {

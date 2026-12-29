@@ -209,6 +209,21 @@ function readRaw(all: TextIndex, range: Range): Reading | null {
   return { text: all.text, start, end, bounds, code: false, place: (a, b) => ({ start: nodeAt(all, a, false)!, end: nodeAt(all, b, true)! }) };
 }
 
+/** How far the text around an anchor may be cut on each side: `LIMITS.anchorContext`, or up to text drawn as dots, which is kept nowhere. Null when the anchor
+ *  itself runs over such text. */
+function plainAround({ text, nodes, starts }: TextIndex, start: number, end: number): [number, number] | null {
+  let [from, to] = [Math.max(0, start - LIMITS.anchorContext), Math.min(text.length, end + LIMITS.anchorContext)];
+  for (let at = 0; at < nodes.length && starts[at]! < to; at++) {
+    const parent = nodes[at]!.parentElement;
+    const ends = starts[at]! + nodes[at]!.data.length;
+    if (ends <= from || parent === null || /^(none)?$/.test(getComputedStyle(parent).getPropertyValue('-webkit-text-security'))) continue;
+    if (ends <= start) from = ends;
+    else if (starts[at]! >= end) to = starts[at]!;
+    else return null;
+  }
+  return [from, to];
+}
+
 /** With `version`, the caller says when the text under `root` changed, and the surface watches nothing itself. */
 /** `laidOut` says that Meng placed the text itself, word by word, as it does a PDF page and the text read in images: it is read from the index, not as it is
  *  drawn. */
@@ -261,8 +276,8 @@ export function textSurface(
       const at = Date.now();
       const ref = page();
       const exact = all.text.slice(start, end);
-      const anchor = exact.length > LIMITS.text ? null
-        : { exact, prefix: all.text.slice(Math.max(0, start - LIMITS.anchorContext), start), suffix: all.text.slice(end, end + LIMITS.anchorContext) };
+      const around = plainAround(all, start, end);
+      const anchor = exact.length > LIMITS.text || around === null ? null : { exact, prefix: all.text.slice(around[0], start), suffix: all.text.slice(end, around[1]) };
       const spot = rangeOf(all, start, end);
       if (spot !== null && anchor !== null) taken.set(anchor, spot);
       return {
