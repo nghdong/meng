@@ -529,7 +529,9 @@ const KEEP_ROOM = 180;
  *  `keep` are boxes the card keeps out of while it can (`Stage.kept`): an image Meng holds the words of, in its reading frame, while the reader looks up a
  *  word beside it (Đông's hand test of 0.4.0, 20/12/2026, Wikipedia: the card and the frame overlapped and blended). The card slides sideways, still under its
  *  text, then tries the other side of the text, counting its full height; where every place would cover a box, it opens where it would have and covers it
- *  whole, the frame staying under it. */
+ *  whole, the frame staying under it.
+ *  A passage may leave no readable room on either side, or fill the window. The card then stands beside its column, level with the end of the passage in view,
+ *  where the reader's pointer is; with no room there either it opens over that end, always whole inside the window. */
 export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Box | null = null, keep: readonly Box[] = [], tallest = CARD_TALLEST): { left: number; top: number | null; bottom: number | null; maxHeight: number } | null {
   if (offScreen(rect, view)) return null;
   const left = Math.min(Math.max(8, rect.left - CARD_INSET), view.width - width - 8);
@@ -539,13 +541,21 @@ export function cardSpot(rect: DOMRect, width: number, view: Viewport, clear: Bo
   const under = { left, top: edge.bottom + 8, bottom: null, maxHeight: Math.min(tallest, below) };
   const over = { left, top: null, bottom: view.height - edge.top + 8, maxHeight: Math.min(tallest, above) };
   const first = (clear === null ? below >= 240 || below >= above : above < 200 && below >= above) ? under : over;
-  if (keep.length === 0) return first;
   type Spot = typeof under | typeof over;
   const covers = (spot: Spot): boolean => {
     const top = spot.top ?? view.height - spot.bottom! - spot.maxHeight;
     const bottom = top + spot.maxHeight;
     return keep.some((box) => box.left < spot.left + width && box.right > spot.left && box.top < bottom && box.bottom > top);
   };
+  if (clear === null && rect.height > KEEP_ROOM && Math.max(below, above) < KEEP_ROOM) {
+    const maxHeight = Math.min(tallest, view.height - 16);
+    const top = Math.max(8, Math.min(rect.bottom, view.height - 8) - maxHeight);
+    const stand = (at: number): Spot => ({ left: at, top, bottom: null, maxHeight });
+    const beside = [rect.right + KEEP_GAP, rect.left - KEEP_GAP - width].filter((at) => at >= 8 && at + width <= view.width - 8).map(stand);
+    const over = stand(Math.max(8, Math.min(rect.right, view.width - 8) - width));
+    return beside.find((spot) => !covers(spot)) ?? beside[0] ?? over;
+  }
+  if (keep.length === 0) return first;
   const slid = (spot: Spot): Spot[] => [spot, ...keep.flatMap((box) => [box.left - KEEP_GAP - width, box.right + KEEP_GAP])
     .filter((at) => at >= 8 && at + width <= view.width - 8 && at <= rect.right && at + width >= rect.left)
     .sort((a, b) => Math.abs(a - left) - Math.abs(b - left))
@@ -1320,10 +1330,16 @@ export function createPopup(handlers: PopupHandlers) {
       parts.push(note);
     }
     if (news !== null && model.state === 'settled' && notice === null && signing === null) parts.push(newsLine(news));
+    // Each chunk of the answer draws the card again: the reader who has scrolled into it stays where they were.
+    const read = card.querySelector<HTMLElement>('.panel');
+    const readTo = read?.scrollTop ?? 0;
+    const readIn = read?.dataset.panel;
     card.replaceChildren(...parts);
     if (fresh) popup.root.replaceChildren(card);
     if (focused !== undefined) card.querySelector<HTMLElement>(`[data-focus="${focused}"]`)?.focus();
     placeCard();
+    const now = card.querySelector<HTMLElement>('.panel');
+    if (readTo > 0 && now !== null && now.dataset.panel === readIn) now.scrollTop = readTo;
     popup.element.dataset.mengState = model.state;
     popup.element.dataset.mengTab = view.open ?? '';
     if (model.error === null) delete popup.element.dataset.mengError;
@@ -1351,6 +1367,7 @@ export function createPopup(handlers: PopupHandlers) {
       if (model !== null && card !== null) {
         card.classList.remove('enter');
         card.style.minHeight = '';
+        card.querySelector('.panel')?.scrollTo(0, 0);
       }
       if (model === null) card = null;
       shownFrom = null;

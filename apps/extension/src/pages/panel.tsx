@@ -27,7 +27,7 @@ import { NewsSay, NewsView, sendNews, useNews } from './news-view.tsx';
 import { QuickLookup } from './quick-lookup.tsx';
 import { offerPicked, pickedViewerUrl, viewerUrl } from './reader-link.ts';
 import type { Row } from './panel-rows.ts';
-import { offPageRows, placedRows, rowOf, shownOf } from './panel-rows.ts';
+import { offPageRows, placedRows, rowOf, sentenceAdds, shownOf } from './panel-rows.ts';
 import { extensionSettingsUrl, fileHint, fileSwitchLabel } from './file-access.ts';
 import { SignInCard, signingIn, useSignIn } from './sign-in.tsx';
 import './styles.css';
@@ -590,19 +590,22 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
       <Reveal open={open}>
         <div className="grid gap-2.5 px-3.5 pt-0.5 pb-3 text-[15px] leading-[22px]" data-meng-word-detail>
           {long && (
-            <Button variant="ghost" size="sm" aria-expanded={whole} data-meng-passage-whole={whole} className="-ml-2 w-fit text-ink-soft hover:bg-surface"
+            <Button variant="ghost" size="sm" aria-expanded={whole} data-meng-passage-whole={whole} className="-ml-2 w-fit text-ink-soft [overflow-anchor:none] hover:bg-surface"
               onClick={(event) => {
                 setWhole(!whole);
-                // Shut again, the row is far shorter than the scroll had gone: bring its head back.
-                const at = event.currentTarget.closest('[data-meng-word]');
-                if (whole) requestAnimationFrame(() => at?.scrollIntoView({ block: 'nearest' }));
+                // Its head has scrolled away above the list: bring it back, so the passage reads from its start.
+                const head = event.currentTarget.closest('[data-meng-word]');
+                const list = event.currentTarget.closest('[data-meng-panel-body]');
+                requestAnimationFrame(() => {
+                  if (head !== null && list !== null && head.getBoundingClientRect().top < list.getBoundingClientRect().top) head.scrollIntoView({ block: 'start' });
+                });
               }}>
               <ChevronDown data-icon="inline-start" className={whole ? 'rotate-180' : ''} />{t(whole ? 'passage.less' : 'passage.whole')}
             </Button>
           )}
           {listed.map((one) => (
             <Fragment key={one.lookupId}>
-              {!onPage && one.mode === 'word' && one.sentence !== '' && <p className="text-ink-soft" data-meng-word-sentence={one.lookupId}>“{withWord(one.sentence, one.text, one.pending ? 'meng-rest-dotted' : 'meng-rest')}”</p>}
+              {!onPage && sentenceAdds(one) && <p className="text-ink-soft" data-meng-word-sentence={one.lookupId}>“{withWord(one.sentence, one.text, one.pending ? 'meng-rest-dotted' : 'meng-rest')}”</p>}
               {one.waiting && <p className="flex min-h-[26px] items-center gap-2 text-[13px] leading-[18px] text-ink-soft" data-meng-waiting><AiWait />{t('panel.explaining')}</p>}
               {partsOf(one).map((section) => (
                 <div key={section.key}>

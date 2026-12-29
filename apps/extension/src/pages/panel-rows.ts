@@ -1,4 +1,5 @@
 import type { MarkView } from '@meng/client';
+import { LONG_PASSAGE } from '@meng/ui/lib/quote';
 import type { LookupId } from '@meng/domain';
 import type { PageState } from '../protocol.ts';
 
@@ -27,5 +28,12 @@ export const offPageRows = (marks: readonly MarkView[]): Row[] => rowsOf(marks);
 
 /** The lookup an open row shows: the one its stepper stands on, or its first place on the page. */
 export const shownOf = (row: Row, at: LookupId | null): MarkView => row.marks.find((mark) => mark.lookupId === at) ?? row.marks[0]!;
+
+/** Whether the sentence of a lookup tells more than its text: a phrase (a passage too, from four words up) needs it, while a whole sentence or a long passage would
+ *  only read twice. */
+export function sentenceAdds(mark: Pick<MarkView, 'text' | 'sentence'>): boolean {
+  const plain = (text: string): string => fold(text.replace(/\s+/gu, ' ')).replace(/[.!?…"”’)]+$/u, '');
+  return mark.text.length <= LONG_PASSAGE && !plain(mark.text).includes(plain(mark.sentence));
+}
 
 export const rowOf = (rows: readonly Row[], lookupId: LookupId): Row | null => rows.find((row) => row.marks.some((mark) => mark.lookupId === lookupId)) ?? null;
