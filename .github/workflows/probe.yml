@@ -1,0 +1,15 @@
+# Temporary, removed before the merge: what a GitHub runner gets from the live server.
+name: probe
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          for u in https://meng-app.nguyenhuydong.com/v1/config https://meng-app.nguyenhuydong.com/healthz https://meng.nguyenhuydong.com/; do
+            code=$(curl -sS --max-time 15 -D h -o b -w '%{http_code}' "$u" 2>e) || true
+            echo "::notice::$u -> $code | $(grep -i -E '^(cf-mitigated|server|content-type|retry-after):' h | tr -d '\r' | tr '\n' ' ') | $(head -c 200 e | tr '\n' ' ') | $(sed 's/<[^>]*>/ /g' b | tr -s ' \n' ' ' | head -c 300)"
+          done
