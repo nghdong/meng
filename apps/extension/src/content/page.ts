@@ -23,8 +23,8 @@ import { markOf } from './mark.ts';
 import type { PicturesAt } from './tone.ts';
 
 /** Text as the card compares it with the words read from a picture: lowered, with no spaces (a range's text drops the line breaks of a scan, which a
- *  capture keeps) and no marks around it. */
-const wordOf = (text: string): string => text.toLowerCase().replace(/\s+/gu, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+ *  capture keeps), no hyphens (a word cut at the end of a line is read whole) and no marks around it. */
+const wordOf = (text: string): string => text.toLowerCase().replace(/[\s\u00ad\u2010\u2011-]+/gu, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
 
 /** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
 export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }

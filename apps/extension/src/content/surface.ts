@@ -192,7 +192,7 @@ export const movesSelection = (key: string): boolean => /^(Arrow(Up|Down|Left|Ri
 const taken = new WeakMap<TextQuoteAnchor, Range>();
 export const takenAt = (anchor: TextQuoteAnchor | null): Range | null => (anchor === null ? null : taken.get(anchor) ?? null);
 
-/** A selection in text Meng laid out itself, read from its index: the block around its start is its paragraph. */
+/** A selection in the text read in an image, read from its index: the block around its start is its paragraph. */
 function readRaw(all: TextIndex, range: Range): Reading | null {
   const start = offsetOf(all, range.startContainer, range.startOffset);
   const end = offsetOf(all, range.endContainer, range.endOffset);
@@ -225,13 +225,12 @@ function plainAround({ text, nodes, starts }: TextIndex, start: number, end: num
 }
 
 /** With `version`, the caller says when the text under `root` changed, and the surface watches nothing itself. */
-/** `laidOut` says that Meng placed the text itself, word by word, as it does a PDF page and the text read in images: it is read from the index, not as it is
- *  drawn. */
+/** `read` reads a selection in text Meng laid out itself, such as a PDF page, whose elements say nothing of what is a line or a paragraph. */
 /** `dirty` says that text the observer cannot see changed: the text of a closed shadow root that `shadow` names. */
 export function textSurface(
   root: () => Element,
   page: () => PageRef,
-  options: { snapToWord: () => boolean; changed?: (records: MutationRecord[]) => void; version?: () => number; shadow?: (element: Element) => ShadowRoot | null; laidOut?: boolean },
+  options: { snapToWord: () => boolean; changed?: (records: MutationRecord[]) => void; version?: () => number; shadow?: (element: Element) => ShadowRoot | null; read?: (range: Range) => Reading | null },
 ): Surface & { index(): TextIndex; dirty(): void } {
   let cached: { root: Element; index: TextIndex; version: number } | null = null;
   let version = 0;
@@ -257,8 +256,9 @@ export function textSurface(
       // A selection in an open shadow root of the page is read in that root, which the page's index does not walk into.
       const shadowRoot = pageShadowOf(range.commonAncestorContainer);
       const all = shadowRoot === null ? index() : indexText(shadowRoot);
-      const laidOut = options.laidOut === true || (shadowRoot === null && range.commonAncestorContainer.getRootNode() instanceof ShadowRoot);
-      const reading = laidOut ? readRaw(all, range) : readPage(range, shadowRoot ?? root());
+      // The text read in an image is laid out in a closed shadow root of Meng's own.
+      const inImage = shadowRoot === null && range.commonAncestorContainer.getRootNode() instanceof ShadowRoot;
+      const reading = options.read !== undefined ? options.read(range) : inImage ? readRaw(all, range) : readPage(range, shadowRoot ?? root());
       if (reading === null) return null;
       const { text: read, bounds, code } = reading;
       const opens = (at: number): boolean => read.slice(sentenceAt(read, reading.start, reading.end)[0], at).trim() === '';
