@@ -71,7 +71,8 @@ export class FakeElement extends FakeNode {
     const wanted = selector.split(',').map((one) => one.trim());
     return texts(this, (node) => node instanceof FakeElement && node !== this && wanted.includes(node.localName))[0] as FakeElement | undefined ?? null;
   }
-  checkVisibility({ opacityProperty = false } = {}): boolean {
+  checkVisibility({ opacityProperty = false, visibilityProperty = false } = {}): boolean {
+    if (visibilityProperty && styled(this)['visibility'] !== 'visible') return false;
     for (let at: FakeElement | null = this; at !== null; at = at.parentNode) if (styled(at)['display'] === 'none' || (opacityProperty && styled(at)['opacity'] === '0')) return false;
     return true;
   }

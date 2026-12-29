@@ -36,7 +36,6 @@ interface Look {
   flows: Map<Element, Flow>;
   outside: Map<Element, 'never' | 'above' | 'no'>;
   breaks: Map<Element, string>;
-  fonts: Map<Element, string>;
   seen: Set<Element>;
   lines: Map<Element, boolean>;
   /** The note marks left out. */
@@ -51,7 +50,7 @@ const UNSEEN = /[\u00ad\u200b-\u200d\u2060\ufeff\p{Co}]/u;
 const INK = /[\p{L}\p{N}]/u;
 /** How far around the selection its own block is read, and the blocks beside it. */
 const NEAR = 2_100;
-const BESIDE = LIMITS.neighbor + 300;
+const BESIDE = LIMITS.neighbor + 50;
 /** How many text nodes one capture may pass on each side, and inside the selection. */
 const NODES = 1_500;
 const SELECTED = 12_000;
@@ -95,8 +94,9 @@ const outsideOf = (look: Look, element: Element): 'never' | 'above' | 'no' => on
 /** Whether the page draws `element`. One with `display: contents` has no box, and its text shows as that of the element around it. */
 const rendered = (look: Look, element: Element): boolean => once(look.drawn, element, () => {
   const style = styleOf(look, element);
-  if (style.visibility !== 'visible' || style.contentVisibility === 'hidden' || (!look.loose && style.opacity === '0')) return false;
-  return /^(inline|contents)$/.test(style.display) && element.parentElement !== null ? rendered(look, element.parentElement) : element.checkVisibility({ opacityProperty: !look.loose });
+  if (style.contentVisibility === 'hidden') return false;
+  if (element.checkVisibility({ opacityProperty: !look.loose, visibilityProperty: true })) return true;
+  return style.display === 'contents' && style.visibility === 'visible' && element.parentElement !== null && rendered(look, element.parentElement);
 });
 /** Whether the page shows the text of `element`, and lets the reader select it. The reading set above a word is not part of its line. */
 const showsOf = (look: Look, element: Element): Shows => once(look.shows, element, () => {
@@ -109,11 +109,14 @@ const showsOf = (look: Look, element: Element): Shows => once(look.shows, elemen
   if (style.userSelect !== 'none') return 'yes';
   return element.closest('button, [role="button"], [aria-hidden="true"]') === null ? 'aside' : 'no';
 });
-/** The text of the element that gives `element` its font. An icon stands alone in it. */
-const fontText = (look: Look, element: Element): string => once(look.fonts, element, () => {
-  const over = element.parentElement;
-  return over !== null && styleOf(look, over).fontFamily === styleOf(look, element).fontFamily ? fontText(look, over) : element.textContent.trim();
-});
+/** Whether `name` stands alone in the element that gives `element` its font, as the name of an icon does. */
+function alone(look: Look, element: Element, name: string): boolean {
+  const { fontFamily } = styleOf(look, element);
+  for (let over: Element | null = element; over !== null && styleOf(look, over).fontFamily === fontFamily; over = over.parentElement) {
+    if (over.textContent.trim() !== name) return false;
+  }
+  return true;
+}
 /** Whether the letters of `node` take room on the page: not squeezed to nothing, not pushed off its edge, and not an icon drawn from the letters of its name.
  *  The texts of one box stand together, so one of them on the page answers for the rest. */
 function inked(look: Look, { node, from, to }: Piece): boolean {
@@ -125,7 +128,7 @@ function inked(look: Look, { node, from, to }: Piece): boolean {
   let holder = parent;
   while (holder.parentElement !== null && styleOf(look, holder).display === 'inline' && styleOf(look, holder).position === 'static') holder = holder.parentElement;
   const name = node.data.trim();
-  const icon = /^[a-z][a-z0-9_]{3,}$/.test(name) && fontText(look, parent) === name;
+  const icon = /^[a-z][a-z0-9_]{3,}$/.test(name) && alone(look, parent, name);
   if (look.seen.has(holder) && !icon) return true;
   const box = rectOf(node, from, to);
   if (box.width === 0 || box.height === 0) return parent.closest(TRANSCRIPT) !== null;
@@ -143,6 +146,8 @@ function inked(look: Look, { node, from, to }: Piece): boolean {
   look.seen.add(holder);
   return true;
 }
+/** How many characters of `piece` a reading holds: the spaces of the HTML's own lines are one. */
+const lengthOf = ({ node, from, to }: Piece): number => node.data.slice(from, to).replace(/\s+/g, ' ').length;
 const readable = (look: Look, piece: Piece): boolean => {
   const parent = piece.node.parentElement;
   const shows = parent === null ? 'yes' : showsOf(look, parent);
@@ -290,12 +295,11 @@ function firstText(walker: TreeWalker, container: Node, offset: number): [Text, 
 /** Settles the texts that are not plainly part of the line: one the reader cannot select stays only where the line runs through it, and one that floats beside
  *  the line (a pull quote, a tooltip) goes when the line runs on past it. */
 function settle(look: Look, pieces: Piece[], opens: Piece, inky: (piece: Piece) => boolean): Piece[] {
-  const floats = (node: Text): Element | null => {
-    for (let element = node.parentElement; element !== null && !element.contains(opens.node); element = element.parentElement) {
-      if (outOfFlow(look, element) || styleOf(look, element).float !== 'none') return element;
-    }
-    return null;
-  };
+  const known = new Map<Element, Element | null>();
+  const floats = (element: Element | null): Element | null => (element === null ? null : once(known, element, () => {
+    if (element.contains(opens.node)) return null;
+    return outOfFlow(look, element) || styleOf(look, element).float !== 'none' ? element : floats(element.parentElement);
+  }));
   const inLine = (join: string): boolean => join === '' || join === ' ';
   const out: Piece[] = [];
   let last: Piece | null = null;
@@ -311,7 +315,7 @@ function settle(look: Look, pieces: Piece[], opens: Piece, inky: (piece: Piece) 
       piece.join = joinOf(look, last.node, piece.node);
       next.join = joinOf(look, piece.node, next.node);
     } else if (!inLine(piece.join) && last !== null) {
-      const beside = floats(piece.node);
+      const beside = floats(piece.node.parentElement);
       const past = beside === null ? undefined : pieces.slice(at + 1).find((one) => inky(one) && !beside.contains(one.node));
       if (past !== undefined && inLine(joinOf(look, last.node, past.node))) {
         past.join = joinOf(look, last.node, past.node);
@@ -344,7 +348,7 @@ export function readPage(range: Range, root: Node, seen = false): Reading | null
     if (node === range.endContainer) break;
   }
   const look: Look = {
-    loose: false, styles: new Map(), shows: new Map(), drawn: new Map(), cuts: new Map(), flows: new Map(), outside: new Map(), breaks: new Map(), fonts: new Map(), seen: new Set(), lines: new Map(), notes: [],
+    loose: false, styles: new Map(), shows: new Map(), drawn: new Map(), cuts: new Map(), flows: new Map(), outside: new Map(), breaks: new Map(), seen: new Set(), lines: new Map(), notes: [],
   };
   const ink = (piece: Piece): boolean => INK.test(piece.node.data.slice(piece.from, piece.to));
   const take = (): Piece[] | null => {
@@ -355,7 +359,7 @@ export function readPage(range: Range, root: Node, seen = false): Reading | null
     for (const piece of chosen) {
       if (!readable(look, piece)) continue;
       kept.push(piece);
-      const own = piece.node.data.slice(piece.from, piece.to).replace(/\s+/g, ' ').length;
+      const own = lengthOf(piece);
       if ((every += own) > LIMITS.text * 3 || (!piece.aside && (length += own) > LIMITS.text * 1.5)) return null;
     }
     return kept;
@@ -405,7 +409,7 @@ export function readPage(range: Range, root: Node, seen = false): Reading | null
       (step === 1 ? piece : near).join = join;
       if (join === PART) parted = true;
       near = piece;
-      length += piece.to - piece.from;
+      length += lengthOf(piece);
     }
   };
   for (let at = 1, last = 0; at < pieces.length; at++) {
