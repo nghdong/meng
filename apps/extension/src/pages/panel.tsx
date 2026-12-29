@@ -18,6 +18,7 @@ import type { MascotPose } from '@meng/ui/components/mascot';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@meng/ui/components/tooltip';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut } from '@meng/ui/i18n';
+import { LONG_PASSAGE, quoteOf } from '@meng/ui/lib/quote';
 import type { ContentRequest, LookupSnapshot, PageState, PanelRequest, PdfTab, PdfTabRequest, Reply, WordEraseProgress, WordLookups, WordLookupsRequest } from '../protocol.ts';
 import { QUICK_COMMAND, wordEraseKey } from '../protocol.ts';
 import { readDevicePrefs, readExtensionPrefs, takeNewsView, writeExtensionPrefs } from '../storage.ts';
@@ -26,7 +27,7 @@ import { NewsSay, NewsView, sendNews, useNews } from './news-view.tsx';
 import { QuickLookup } from './quick-lookup.tsx';
 import { offerPicked, pickedViewerUrl, viewerUrl } from './reader-link.ts';
 import type { Row } from './panel-rows.ts';
-import { offPageRows, placedRows, rowOf, shownOf } from './panel-rows.ts';
+import { offPageRows, placedRows, rowOf, sentenceAdds, shownOf } from './panel-rows.ts';
 import { extensionSettingsUrl, fileHint, fileSwitchLabel } from './file-access.ts';
 import { SignInCard, signingIn, useSignIn } from './sign-in.tsx';
 import './styles.css';
@@ -520,9 +521,12 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
   const [dictionary, setDictionary] = useState(false);
   /** Off the page an open row lists the word's lookups, the newest first, a few at a time: a word looked up hundreds of times keeps its actions in reach. */
   const [listing, setListing] = useState(OFF_PAGE_FIRST);
+  /** An open row shows the start of a long passage and of its translation, so its actions stay in reach; the button under them shows both whole. */
+  const [whole, setWhole] = useState(false);
   useEffect(() => {
     if (open) return;
     setDictionary(false);
+    setWhole(false);
     setListing(OFF_PAGE_FIRST);
   }, [open]);
   // While the row folds shut it keeps the look it had open: the head eases back with the body, and the stepper stays as it was.
@@ -539,6 +543,7 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
   const image = images.has(mark.lookupId);
   const gloss = mark.senses[0]?.terms.slice(0, 3).join(', ') ?? null;
   const lemma = mark.lemma !== null && fold(mark.lemma) !== fold(mark.text) ? mark.lemma : null;
+  const long = mark.mode === 'passage' && Math.max(mark.text.length, mark.meaning?.length ?? 0) > LONG_PASSAGE;
   const partsOf = (one: MarkView) => one.sections.filter((section) => section.key !== 'meaning' && section.key !== 'lemma' && section.text.trim() !== '');
   return (
     <div ref={refOf} data-meng-word={row.key} data-meng-shown={mark.lookupId} data-meng-lookups={row.marks.length} data-open={open} data-flash={flash}
@@ -547,7 +552,7 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
         <button type="button" aria-expanded={open} onClick={onToggle} data-meng-panel-mark={row.key}
           className={`meng-ease block min-w-0 flex-1 cursor-pointer pt-2.5 pr-1 pl-3.5 text-left outline-none transition-[padding] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink ${open ? 'pb-1.5' : 'pb-2.5'}`}>
           {mark.mode === 'passage'
-            ? <span className={`block text-[15px] leading-[22px] font-medium ${shown ? '' : 'truncate'}`}>“{mark.text}”</span>
+            ? <span className={`text-[15px] leading-[22px] font-medium [overflow-wrap:anywhere] ${!shown ? 'block truncate' : long && !whole ? 'line-clamp-2' : 'block'}`}>“{mark.text}”</span>
             : (
               <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[15px] leading-[22px] font-medium">
                 <span className={onPage ? `meng-head-mark ${markClass(mark)}` : ''}>{mark.text}</span>
@@ -555,7 +560,7 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
                 {shown && lemma !== null && <span className={`meng-ease text-[13px] leading-5 font-normal text-ink-soft transition-opacity starting:opacity-0 ${open ? '' : 'opacity-0'}`}>{withParts(t('panel.lemmaOf'), { word: <b className="font-medium text-ink">{lemma}</b> })}</span>}
               </span>
             )}
-          <Meaning t={t} mark={mark} gloss={gloss} open={open} clamp={!shown} />
+          <Meaning t={t} mark={mark} gloss={gloss} open={open} clamp={!shown ? 'line-clamp-2' : long && !whole ? 'line-clamp-8' : 'block'} />
         </button>
         {/* The chevron and the badges beside it open the row too: they are part of its head, and the button stays the one place for the keyboard. */}
         <div className="flex cursor-pointer items-center gap-1 pr-3 text-ink-muted" onClick={onToggle} data-meng-row-end={row.key}>
@@ -584,9 +589,23 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
       </div>
       <Reveal open={open}>
         <div className="grid gap-2.5 px-3.5 pt-0.5 pb-3 text-[15px] leading-[22px]" data-meng-word-detail>
+          {long && (
+            <Button variant="ghost" size="sm" aria-expanded={whole} data-meng-passage-whole={whole} className="-ml-2 w-fit text-ink-soft [overflow-anchor:none] hover:bg-surface"
+              onClick={(event) => {
+                setWhole(!whole);
+                // Its head has scrolled away above the list: bring it back, so the passage reads from its start.
+                const head = event.currentTarget.closest('[data-meng-word]');
+                const list = event.currentTarget.closest('[data-meng-panel-body]');
+                requestAnimationFrame(() => {
+                  if (head !== null && list !== null && head.getBoundingClientRect().top < list.getBoundingClientRect().top) head.scrollIntoView({ block: 'start' });
+                });
+              }}>
+              <ChevronDown data-icon="inline-start" className={whole ? 'rotate-180' : ''} />{t(whole ? 'passage.less' : 'passage.whole')}
+            </Button>
+          )}
           {listed.map((one) => (
             <Fragment key={one.lookupId}>
-              {!onPage && one.sentence !== '' && <p className="text-ink-soft" data-meng-word-sentence={one.lookupId}>“{withWord(one.sentence, one.text, one.pending ? 'meng-rest-dotted' : 'meng-rest')}”</p>}
+              {!onPage && sentenceAdds(one) && <p className="text-ink-soft" data-meng-word-sentence={one.lookupId}>“{withWord(one.sentence, one.text, one.pending ? 'meng-rest-dotted' : 'meng-rest')}”</p>}
               {one.waiting && <p className="flex min-h-[26px] items-center gap-2 text-[13px] leading-[18px] text-ink-soft" data-meng-waiting><AiWait />{t('panel.explaining')}</p>}
               {partsOf(one).map((section) => (
                 <div key={section.key}>
@@ -618,7 +637,7 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
           )}
           <div className="-mx-3.5 -mb-3 flex min-h-11 items-center gap-1.5 border-t border-cream-line py-1.5 pr-1.5 pl-2.5">
             {onPage && times > 1 && (
-              <div role="group" aria-label={t('panel.stepLabel', { word: mark.text })} data-meng-find-bar={row.key} data-meng-find-position={`${index + 1}/${times}`}
+              <div role="group" aria-label={t('panel.stepLabel', { word: quoteOf(mark.text) })} data-meng-find-bar={row.key} data-meng-find-position={`${index + 1}/${times}`}
                 className="inline-flex h-7 items-center rounded-lg border border-line bg-surface shadow-xs">
                 <StepButton label={t('panel.previous')} onClick={() => go(-1)} data="prev"><ArrowUp size={14} /></StepButton>
                 <span className="px-0.5 text-[13px] font-medium whitespace-nowrap tabular-nums" aria-live="polite">{t('panel.stepPosition', { index: index + 1, total: times })}</span>
@@ -635,14 +654,14 @@ function WordRow({ t, row, onPage, images, open, flash, unsynced, at, refOf, onT
 }
 
 /** The AI's meaning in bold when the row is open; the dictionary's gloss in regular weight while there is none; the sparkle while the AI answers. */
-/** The size and weight ease along with the fold; the two-line clamp comes back only once the row is shut. */
-function Meaning({ t, mark, gloss, open, clamp }: { t: Translate; mark: MarkView; gloss: string | null; open: boolean; clamp: boolean }) {
+/** The size and weight ease along with the fold; the two-line clamp comes back only once the row is shut. An open row of a long passage keeps a clamp too, a looser one. */
+function Meaning({ t, mark, gloss, open, clamp }: { t: Translate; mark: MarkView; gloss: string | null; open: boolean; clamp: 'line-clamp-2' | 'line-clamp-8' | 'block' }) {
   const text = mark.meaning ?? gloss;
   const size = open ? 'mt-0.5 text-[15px] leading-[22px]' : 'mt-0 text-[13px] leading-[18px]';
   const tone = open && mark.meaning !== null ? 'font-medium text-ink' : 'font-normal text-ink-soft';
   if (text === null && !mark.waiting) return null;
   return (
-    <span className={`meng-ease transition-[font-size,line-height,font-weight,color,margin-top] ${clamp ? 'line-clamp-2' : 'block'} ${size} ${tone}`} data-meng-meaning={mark.meaning === null ? 'dictionary' : 'ai'}>
+    <span className={`meng-ease transition-[font-size,line-height,font-weight,color,margin-top] [overflow-wrap:anywhere] ${clamp} ${size} ${tone}`} data-meng-meaning={mark.meaning === null ? 'dictionary' : 'ai'}>
       {mark.waiting && mark.meaning === null && !open && <><AiWait />{' '}</>}
       {text ?? (open ? null : t('panel.explaining'))}
     </span>
@@ -905,7 +924,7 @@ interface Erasing { key: LookupId; page: PageRef; mark: MarkView; count: number 
 function EraseQuestion({ t, row, erasing, onErase, onEraseRun }: {
   t: Translate; row: Row; erasing: Erasing | null; onErase: (asking: boolean) => void; onEraseRun: () => Promise<unknown>;
 }) {
-  const word = row.marks[0]?.text ?? '';
+  const word = quoteOf(row.marks[0]?.text ?? '');
   // The question keeps its last words while it fades out, after Huỷ or the end of the erase has cleared `erasing`.
   const [last, setLast] = useState(erasing);
   if (erasing !== null && erasing !== last) setLast(erasing);

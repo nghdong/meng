@@ -7,7 +7,7 @@ import type { MarkView } from '@meng/client';
 import { translator } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi } from '../src/content/popup.ts';
 import { EXTENSION_RELOADED } from '../src/protocol.ts';
-import { bubbleSpot, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf, wordLookupCount } from '../src/content/popup.ts';
+import { bubbleSpot, cardSize, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf, wordLookupCount } from '../src/content/popup.ts';
 
 const GENERIC = new Set(['system-ui', 'sans-serif', 'ui-serif', 'serif']);
 
@@ -144,6 +144,28 @@ test('the open popup follows its text on scroll and flips above it near the bott
   assert.deepEqual(low, { left: 284, top: null, bottom: 158, maxHeight: 420 }, 'below the text there is no room left');
   assert.equal(cardSpot(rectAt(10, 200), 320, VIEW)?.left, 8, 'never closer than 8px to the window');
   assert.equal(cardSpot(scrolled(word, 300), 320, VIEW), null, 'off the screen, it hides until the text comes back');
+});
+
+test('the card of a long passage is wider and lower than the card of a word, and never wider than its window', () => {
+  assert.deepEqual(cardSize({ mode: 'word', text: 'resilient' }, 1200), { width: 320, tallest: 420 });
+  assert.deepEqual(cardSize({ mode: 'passage', text: 'They only shrugged and went back to work.' }, 1200), { width: 320, tallest: 420 }, 'a sentence fits the card of a word');
+  const passage = { mode: 'passage' as const, text: 'word '.repeat(600) };
+  assert.deepEqual(cardSize(passage, 1200), { width: 400, tallest: 320 });
+  assert.equal(cardSize(passage, 360).width, 344, 'a frame narrower than the card');
+  const { width, tallest } = cardSize(passage, VIEW.width);
+  assert.equal(cardSpot(rectAt(300, 200), width, VIEW, null, [], tallest)?.maxHeight, 320);
+});
+
+test('a passage that leaves no readable room over or under it gets its card beside it, or over its end, whole inside the window', () => {
+  const fills = rectAt(300, -30, 440, 900);
+  assert.deepEqual(cardSpot(fills, 400, VIEW, null, [], 320), { left: 748, top: 472, bottom: null, maxHeight: 320 }, 'beside its column');
+  assert.deepEqual(cardSpot(rectAt(700, -30, 440, 900), 400, VIEW, null, [], 320)?.left, 292, 'on the left when the right is full');
+  assert.deepEqual(cardSpot(rectAt(300, 100, 440, 670), 400, VIEW, null, [], 320)?.top, 450, 'level with the end of the passage');
+  const wide = cardSpot(rectAt(20, -30, 1160, 900), 400, VIEW, null, [], 320);
+  assert.deepEqual(wide, { left: 780, top: 472, bottom: null, maxHeight: 320 }, 'no room beside a wide column: over the end of the passage');
+  const shallow = cardSpot(fills, 344, { width: 360, height: 280 }, null, [], 320);
+  assert.deepEqual(shallow, { left: 8, top: 8, bottom: null, maxHeight: 264 }, 'a window lower than the card');
+  assert.deepEqual(cardSpot(rectAt(300, 300, 440, 300), 400, VIEW, null, [], 320)?.bottom, VIEW.height - 300 + 8, 'room for a readable card over it: over it, as ever');
 });
 
 test('the popup of a word in a box to keep clear opens over the box, and under it only when there is no room over', () => {

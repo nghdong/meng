@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MarkView } from '@meng/client';
-import { offPageRows, placedRows, rowOf, shownOf } from '../src/pages/panel-rows.ts';
+import { offPageRows, placedRows, rowOf, sentenceAdds, shownOf } from '../src/pages/panel-rows.ts';
 
 // Lookup ids are UUIDv7, so a smaller id is an older lookup.
 const mark = (id: string, text: string, mode: MarkView['mode'] = 'word'): MarkView => ({
@@ -36,4 +36,15 @@ test('passages are never grouped, and lookups off the page group by word too', (
 
 test('a lookup the panel has no mark for joins no row', () => {
   assert.deepEqual(placedRows(places('a', 'b'), byId(mark('b', 'run'))).map((row) => row.key), ['b']);
+});
+
+test('a phrase keeps its sentence, and a whole sentence or a long passage does not read twice', () => {
+  const sentence = 'The gulls had returned, and everyone went back to work again before the evening bell rang.';
+  assert.equal(sentenceAdds({ text: 'gulls', sentence }), true);
+  assert.equal(sentenceAdds({ text: 'went back to work again', sentence }), true, 'four words or more are a passage, and still a part of a sentence');
+  assert.equal(sentenceAdds({ text: sentence, sentence }), false);
+  assert.equal(sentenceAdds({ text: 'The gulls had returned, and everyone went back  to work again before the evening bell rang', sentence }), false, 'taken without its full stop');
+  assert.equal(sentenceAdds({ text: `${sentence} Then it was dark.`, sentence }), false);
+  assert.equal(sentenceAdds({ text: 'word '.repeat(100), sentence: 'word '.repeat(110) }), false);
+  assert.equal(sentenceAdds({ text: 'gulls', sentence: '' }), false, 'a lookup saved with no sentence');
 });

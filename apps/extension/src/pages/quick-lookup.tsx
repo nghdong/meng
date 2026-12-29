@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { BookOpen, Check, CornerDownLeft, Hourglass, KeyRound, Languages, Lightbulb, RotateCw, Search, Trash, TriangleAlert, X } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, CornerDownLeft, Hourglass, KeyRound, Languages, Lightbulb, RotateCw, Search, Trash, TriangleAlert, X } from 'lucide-react';
 import type { ClientLookupEvent } from '@meng/client';
 import type { Capture, MengError } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
@@ -15,6 +15,7 @@ import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { providerText } from '@meng/ui/i18n';
 import { AI_WAIT_NODE, ICON } from '@meng/ui/icons';
 import { cn } from '@meng/ui/lib/utils';
+import { LONG_PASSAGE, quoteOf } from '@meng/ui/lib/quote';
 import type { Notice, PopupAction, PopupModel, PopupSignIn } from '../content/popup.ts';
 import { dictionaryRows, signInNotice } from '../content/popup.ts';
 import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, PopupTab, QuickWake, Reply } from '../protocol.ts';
@@ -28,6 +29,8 @@ type Slot = 'main' | 'word';
 type Held = 'unlikely' | 'long';
 
 const INTERRUPTED: MengError = { code: 'interrupted', message: 'the background closed the lookup' };
+/** How many characters of a long passage stand over its translation until the reader asks for the rest: about four lines. */
+const PASSAGE_START = 160;
 const TAB_LABEL: Record<PopupTab, MessageKey> = { explanation: 'popup.ai.explanation', translation: 'popup.ai.translation', dictionary: 'popup.tab.dictionary' };
 const ask = (request: ContentRequest): void => { void chrome.runtime.sendMessage(request).catch(() => {}); };
 /** A lookup the person dropped leaves the server, and so every other device, at once rather than at the next sync. */
@@ -274,6 +277,11 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
   const pinned = prefs?.pinned ?? null;
   const passage = main === null || main.bare ? null : main.capture.text;
   const tokens = useMemo(() => (passage === null ? [] : tokensOf(passage)), [passage]);
+  /** The lookup whose long passage is shown whole. Otherwise its first words stand over the translation, which is what the person came for. */
+  const [wholeOf, setWholeOf] = useState<string | null>(null);
+  const long = passage !== null && passage.length > LONG_PASSAGE;
+  const whole = main !== null && wholeOf === main.capture.id;
+  const shownTokens = long && !whole ? tokens.slice(0, tokens.findLastIndex((token) => token.word && token.end <= PASSAGE_START) + 1) : tokens;
   const enter = <Kbd>Enter</Kbd>;
   const state = held !== null ? 'held' : main === null ? 'empty' : main.model.state;
   return (
@@ -349,12 +357,19 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
           <div className="rounded-xl border border-hair bg-surface px-3.5 pt-2 pb-3">
             {!main.bare && (
               <p className="border-b border-hair-soft pt-1 pb-2.5 text-base leading-[26px] [overflow-wrap:anywhere]" data-meng-quick-text>
-                {tokens.map((token) => (!token.word ? <Fragment key={token.start}>{token.text}</Fragment> : (
+                {shownTokens.map((token) => (!token.word ? <Fragment key={token.start}>{token.text}</Fragment> : (
                   <button key={token.start} type="button" data-meng-quick-token={token.text} aria-pressed={word?.token?.start === token.start}
                     className={cn('cursor-pointer rounded-[4px] outline-none hover:bg-cream focus-visible:bg-cream focus-visible:outline-2 focus-visible:outline-ink',
                       word?.token?.start === token.start && 'bg-pick text-on-pick hover:bg-pick')}
                     onClick={() => pick(token)}>{token.text}</button>
                 )))}
+                {long && !whole && '…'}
+                {long && (
+                  <Button type="button" variant="ghost" size="sm" aria-expanded={whole} className="-ml-2 flex w-fit text-ink-soft" data-meng-passage-whole={whole}
+                    onClick={() => setWholeOf(whole ? null : main.capture.id)}>
+                    <ChevronDown data-icon="inline-start" className={whole ? 'rotate-180' : ''} />{t(whole ? 'passage.less' : 'passage.whole')}
+                  </Button>
+                )}
               </p>
             )}
             <Card t={t} run={main} slot="main" pinned={pinned} onAct={(action) => act('main', main, action)} onSelect={(tab) => select('main', tab)} />
@@ -442,7 +457,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
             <ConfirmPopover key={run.capture.id} side="bottom" align="end" confirm={t('popup.discardYes')} cancel={t('erase.cancel')}
               onConfirm={() => onAct('discard')} data-meng-confirm=""
               trigger={<IconButton type="button" size="icon-sm" variant="destructive-quiet" label={t('popup.discard')} data-meng-action="discard"><Trash /></IconButton>}>
-              <p className="text-pretty text-ink-soft"><span className="font-semibold text-ink">{t('erase.title', { word: model.text.length > 40 ? `${model.text.slice(0, 40)}…` : model.text })}</span> {t('erase.body')}</p>
+              <p className="text-pretty text-ink-soft"><span className="font-semibold text-ink">{t('erase.title', { word: quoteOf(model.text) })}</span> {t('erase.body')}</p>
             </ConfirmPopover>
           </div>
         )}

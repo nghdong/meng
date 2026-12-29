@@ -14,6 +14,7 @@ import type { MascotPose } from '@meng/ui/components/mascot';
 import { Mascot } from '@meng/ui/components/mascot';
 import { Spinner } from '@meng/ui/components/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@meng/ui/components/tooltip';
+import { quoteOf } from '@meng/ui/lib/quote';
 import { hrefOf } from './route.ts';
 import { useT } from './locale.tsx';
 import type { Paged } from './use.ts';
@@ -339,7 +340,7 @@ function LookupFoot({ lookup, onChanged }: { lookup: Lookup; onChanged: () => vo
           onConfirm={() => send({ kind: 'lookup.erase', lookupId: lookup.id })}
           trigger={<IconButton label={t('web.lookup.erase')} side="left" variant="destructive-quiet" disabled={busy} data-meng-erase={lookup.id}><Trash2 /></IconButton>}>
           <p className="text-pretty text-ink-soft">
-            <span className="font-semibold text-ink">{t('erase.title', { word: lookup.mode === 'passage' && lookup.text.length > 40 ? `${lookup.text.slice(0, 40)}…` : lookup.text })}</span>{' '}
+            <span className="font-semibold text-ink">{t('erase.title', { word: quoteOf(lookup.text) })}</span>{' '}
             {t('erase.body')}
           </p>
         </ConfirmPopover>

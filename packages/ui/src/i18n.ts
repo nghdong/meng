@@ -132,6 +132,8 @@ const vi = {
   'erase.title': 'Bỏ lượt tra “{word}”?',
   'erase.body': 'Lượt tra này và câu trả lời của nó bị xoá hẳn trên mọi thiết bị, không lấy lại được.',
   'erase.cancel': 'Huỷ',
+  'passage.whole': 'Xem cả đoạn',
+  'passage.less': 'Thu gọn',
 
   'sessions.title': 'Phiên đăng nhập',
   'sessions.web': 'Trình duyệt (webapp)',
@@ -1558,6 +1560,8 @@ const en: Record<MessageKey, string> = {
   'erase.title': 'Discard the lookup of “{word}”?',
   'erase.body': 'This lookup and its answer are deleted for good on every device. This cannot be undone.',
   'erase.cancel': 'Cancel',
+  'passage.whole': 'Show the whole passage',
+  'passage.less': 'Show less',
 
   'sessions.title': 'Sessions',
   'sessions.web': 'Browser (webapp)',
