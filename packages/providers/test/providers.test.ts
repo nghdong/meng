@@ -16,6 +16,7 @@ const capture: Capture = {
 };
 const keys = deriveKeys(capture);
 const NO_PERMISSION = JSON.stringify({ type: 'error', error: { type: 'permission_error', message: 'Your API key does not have permission to use the specified resource.' } });
+const NO_WORKSPACE = JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use. Add the header, or use an API key that is scoped to a workspace.' } });
 const USAGE: TokenUsage = { input: 40, output: 12, cacheRead: 0, cacheWrite: 0 };
 
 async function collect(events: AsyncIterable<ExplainEvent>): Promise<ExplainEvent[]> {
@@ -101,7 +102,7 @@ describe('anthropicAt', () => {
     response.end();
   };
 
-  test('check asks for one model with the key, and reads 200 as ok, only 401 as a refused key, and anything else as unreachable', async () => {
+  test('check asks for one model with the key, and reads 200 as ok, a no from Anthropic as a refused key, and anything else as unreachable', async () => {
     let seen: { path?: string; headers?: IncomingMessage['headers'] } = {};
     let status = 200;
     let answered = '{}';
@@ -119,6 +120,10 @@ describe('anthropicAt', () => {
     assert.equal(await adapter.check({ apiKey: 'sk-test' }, new AbortController().signal), 'unreachable', 'a 403 may come from a proxy on the way');
     answered = NO_PERMISSION;
     assert.equal(await adapter.check({ apiKey: 'sk-test' }, new AbortController().signal), 'key_rejected');
+    status = 400;
+    assert.equal(await adapter.check({ apiKey: 'sk-test' }, new AbortController().signal), 'unreachable', 'any other 400 says nothing about the key');
+    answered = NO_WORKSPACE;
+    assert.equal(await adapter.check({ apiKey: 'sk-test' }, new AbortController().signal), 'key_rejected', 'a key scoped to the organization');
     answered = '{}';
     status = 529;
     assert.equal(await adapter.check({ apiKey: 'sk-test' }, new AbortController().signal), 'unreachable');
@@ -167,7 +172,7 @@ describe('anthropicAt', () => {
   test('an HTTP error was not billed: sent is false, and the status picks the code', async () => {
     const cases = [
       [401, '{}', 'key_rejected'], [403, NO_PERMISSION, 'key_rejected'], [403, '{}', 'provider_unavailable'], [403, '<html>blocked</html>', 'provider_unavailable'], [403, 'null', 'provider_unavailable'],
-      [400, '{}', 'provider_refused'], [429, '{}', 'provider_unavailable'], [529, '{}', 'provider_unavailable'],
+      [400, NO_WORKSPACE, 'key_rejected'], [400, '{}', 'provider_refused'], [429, '{}', 'provider_unavailable'], [529, '{}', 'provider_unavailable'],
     ] as const;
     for (const [status, body, code] of cases) {
       handler = (_request, _body, response) => { response.writeHead(status).end(body); };

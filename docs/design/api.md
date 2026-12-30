@@ -219,7 +219,7 @@ The design is in [design.md](../design.md) section 3.6. The route checks in this
 | Check | Refusal |
 |---|---|
 | The operator takes new keys (`MENG_HELD_KEYS` is `open`) | `403 held_keys_closed` |
-| The vendor and model are in `offers`, the cap is one of `HELD_KEY.caps`, and the text has the shape of an API key (`heldSecretProblem`) | `422 invalid_request`, with a message that never repeats the text |
+| The vendor and model are in `offers`, the cap is one of `HELD_KEY.caps`, and the text is one string with no spaces and no admin key or subscription token (`heldSecretProblem`) | `422 invalid_request`, with a message that never repeats the text |
 | The server holds fewer than `MENG_HELD_KEYS_MAX` keys, or the caller already has one | `409 held_keys_full` |
 | The vendor takes the key. The question costs nothing: it lists one model | `422 held_key_rejected`, or `502 provider_unavailable` when the vendor did not answer |
 

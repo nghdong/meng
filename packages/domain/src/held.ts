@@ -36,13 +36,14 @@ export interface HeldKeyChange { paused?: boolean; capMicroUsd?: number }
 /** `groups`: how many groups share a held key. */
 export interface HeldKeyCounts { total: number; paused: number; resting: number; groups: number }
 
-/** Why a text cannot be a key Meng may hold, from its shape alone, or null. Only an API key passes: an admin key opens the whole organization, and the tokens
- *  of a Claude subscription may not be used outside Anthropic's own apps. */
+/** Why Meng does not ask the vendor about a text, or null. It names only the kinds Meng must never hold, wherever they stand in the text: an admin key opens
+ *  the whole organization (`admin` from the Claude Console, `api01` from Claude Enterprise), and the tokens of a Claude subscription may not be used outside
+ *  Anthropic's own apps. No prefix is required, because Anthropic adds kinds of keys: whether a key works is the vendor's answer (`ProviderAdapter.check`). */
 export function heldSecretProblem(provider: ProviderId, secret: string): 'not_a_key' | 'wrong_kind' | null {
   switch (provider) {
     case 'anthropic':
-      if (/^sk-ant-(admin|oat|ort|sid)/.test(secret)) return 'wrong_kind';
-      return /^sk-ant-api[A-Za-z0-9_-]{20,}$/.test(secret) && secret.length <= HELD_KEY.secretLength ? null : 'not_a_key';
+      if (/sk-ant-(admin|api01|oat|ort|sid)/i.test(secret)) return 'wrong_kind';
+      return /^[\x21-\x7e]{20,}$/.test(secret) && secret.length <= HELD_KEY.secretLength ? null : 'not_a_key';
     case 'google':
     case 'openai':
       return 'not_a_key';

@@ -126,8 +126,13 @@ async function* anthropicStream(
 }
 
 /** Whether Anthropic says the key is no good. A 403 may also come from a proxy on the way, or from Anthropic for where the request came from, and then
- *  the key may still be good. */
-const refusesKey = (status: number, body: string): boolean => status === 401 || (status === 403 && errorIn(body)?.type === 'permission_error');
+ *  the key may still be good. The 400 answers a key scoped to a whole organization: every request must then name a workspace, and Meng knows none. */
+function refusesKey(status: number, body: string): boolean {
+  if (status === 401) return true;
+  const error = errorIn(body);
+  return (status === 403 && error?.type === 'permission_error')
+    || (status === 400 && typeof error?.message === 'string' && error.message.includes('anthropic-workspace-id'));
+}
 interface AnthropicError { type?: unknown; message?: unknown; details?: { error_code?: unknown } | null }
 function errorIn(body: string): AnthropicError | null {
   try {

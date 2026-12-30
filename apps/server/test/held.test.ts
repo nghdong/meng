@@ -120,8 +120,9 @@ describe('Test 45: keys held at Meng, over HTTP', () => {
     const bad: Array<[string, unknown, string]> = [
       ['an admin key', deposit(`sk-ant-admin01-${'x'.repeat(80)}`), 'invalid_request'],
       ['a token of a Claude subscription', deposit(`sk-ant-oat01-${'x'.repeat(80)}`), 'invalid_request'],
-      ['a kind of key Meng does not know', deposit(`sk-ant-xyz01-${'x'.repeat(80)}`), 'invalid_request'],
-      ['a key of another vendor', deposit(`sk-proj-${'x'.repeat(80)}`), 'invalid_request'],
+      ['an admin key of Claude Enterprise', deposit(`sk-ant-api01-${'x'.repeat(80)}`), 'invalid_request'],
+      ['an admin key pasted with its name', deposit(`ANTHROPIC_API_KEY=sk-ant-admin01-${'x'.repeat(80)}`), 'invalid_request'],
+      ['a text too short to be a key', deposit('sk-ant-usr-xxxx'), 'invalid_request'],
       ['a key with a line break', deposit(`${SECRET}\nx`), 'invalid_request'],
       ['another provider', { ...deposit(), provider: 'google' }, 'invalid_request'],
       ['a model Meng did not try', { ...deposit(), model: 'claude-opus-5-6' }, 'invalid_request'],
@@ -136,6 +137,17 @@ describe('Test 45: keys held at Meng, over HTTP', () => {
       assert.equal((answered.error as { code: string }).code, code, name);
       assert.ok(!JSON.stringify(answered).includes('xxxx'), `${name}: the error repeats the key`);
       assert.equal((await get(lane, access)).key, null, name);
+    }
+  });
+
+  test('takes any kind of key that the vendor takes, whatever it starts with, and asks the vendor before it keeps one', async () => {
+    const lane = openLane(ON);
+    for (const [index, prefix] of ['sk-ant-api03-', 'sk-ant-usr-', 'sk-ant-xyz01-', 'a-later-kind.'].entries()) {
+      const { access } = await signIn(lane, `alice${index}`);
+      assert.equal(await codeOf(send(lane, access, deposit(`${prefix}${'x'.repeat(48)}nope`), `198.51.100.${index}`)), 'held_key_rejected', prefix);
+      assert.equal((await get(lane, access)).key, null, prefix);
+      const { key } = await statusOf(send(lane, access, deposit(`${prefix}${'x'.repeat(48)}Lm4q`), `198.51.100.${index}`));
+      assert.deepEqual([key?.hint, key?.state], ['Lm4q', 'ready'], prefix);
     }
   });
 
