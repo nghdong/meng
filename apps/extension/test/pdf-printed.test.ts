@@ -88,20 +88,25 @@ test('Test 51: a word cut at the end of a line is whole, and a hyphen of its own
   assert.match(cut('stop-the-', 'world pause'), /stop-the-world pause/);
   assert.match(cut('self-atten-', 'tion layer'), /self-attention layer/, 'a chain whose last word is cut');
   assert.match(cut('mono-', 'crystalline-silicon cell'), /monocrystalline-silicon cell/, 'a chain whose first word is cut');
+  assert.match(cut('end-', 'to-end test'), /end-to-end test/);
   assert.match(cut('pho-', 'to-realistic view'), /photo-realistic view/);
   const pages = [page(...column(50, 500, ['The evidence is that every small town becomes re-']), ['1', 250, 570]), page(...column(50, 60, ['silient long before the water arrives.']), ['2', 250, 570])];
   const word = taken(pages, 'silient');
   assert.equal(word.paragraph, 'The evidence is that every small town becomes resilient long before the water arrives.');
 });
 
-test('Test 51: a hyphen beside a number stays, with no space after it', () => {
+test('Test 51: a hyphen beside a number stays, and one before "and" or "or" only where a word is said later', () => {
   const read = (first: string, second: string): string[] => paragraphs(page(...column(50, 200, [`It was an old and deep ${first}`, `${second} and it is all there is to say.`])));
   assert.deepEqual(read('34-', 'layer net'), ['It was an old and deep 34-layer net and it is all there is to say.']);
   assert.deepEqual(read('IEEE-', '754 number'), ['It was an old and deep IEEE-754 number and it is all there is to say.']);
   assert.deepEqual(read('ResNet-', '34. It ran'), ['It was an old and deep ResNet-34. It ran and it is all there is to say.'], 'a number after a hyphen opens no list');
   assert.deepEqual(read('6-', 'to 8-inch pipe'), ['It was an old and deep 6- to 8-inch pipe and it is all there is to say.']);
+  assert.deepEqual(read('10-', 'by 12-foot room'), ['It was an old and deep 10- by 12-foot room and it is all there is to say.']);
+  assert.deepEqual(read('10-', 'by-12 room'), ['It was an old and deep 10-by-12 room and it is all there is to say.']);
   assert.deepEqual(read('pre-', 'and post-war house'), ['It was an old and deep pre- and post-war house and it is all there is to say.']);
-  assert.deepEqual(read('thou-', 'sand and one'), ['It was an old and deep thousand and one and it is all there is to say.']);
+  assert.deepEqual(read('old-', 'or new house'), ['It was an old and deep old- or new house and it is all there is to say.']);
+  for (const [first, second] of [['thou-', 'sand'], ['superi-', 'or'], ['pri-', 'or'], ['col-', 'or']] as const)
+    assert.deepEqual(read(first, `${second} number`), [`It was an old and deep ${first.slice(0, -1)}${second} number and it is all there is to say.`]);
 });
 
 test('Test 51: letters are read as letters, note marks go, and each letter keeps its place in the page', () => {

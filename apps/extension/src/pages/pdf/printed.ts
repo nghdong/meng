@@ -47,8 +47,11 @@ const OWN_HYPHEN = /(?:^|[^\p{L}])(?:self|well|non)[-\u2010]$/iu;
 const PREFIX = /^(?:with|under|over|out|for|any|some|every|there|where|here|how|what|when|who|not|car|man|per|pro|con)$/;
 /** The middle of a chain: "to" of "English-to-German". */
 const LINK = /^(?:to|of|the|and|or|by|for)$/;
-/** After these the hyphen stands for a word said later: "pre- and post-war", "6- to 8-inch". */
+/** Before these the hyphen of a number stands for a word said later, or for a size: "6- to 8-inch", "10- by 12-foot". */
+const RANGE = /^(?:and|or|to|by|through)\s/;
+/** Before these the hyphen of a word may stand for one said later, as the hyphened word that soon follows says: "pre- and post-war". "Pri-" and "or" are one. */
 const SHARED = /^(?:and|or)\s/;
+const SAID_LATER = /^\S+(?: \S+){0,2} \S*\p{L}-\p{L}/u;
 const LIGATURES: Readonly<Record<string, string>> = { ﬀ: 'ff', ﬁ: 'fi', ﬂ: 'fl', ﬃ: 'ffi', ﬄ: 'ffl', ﬅ: 'st', ﬆ: 'st' };
 const plain = (text: string): string => text.replace(/[ﬀ-ﬆ]/g, (letter) => LIGATURES[letter] ?? letter);
 
@@ -205,15 +208,15 @@ function seam(line: string, next: string, words: ReadonlySet<string>): '' | ' ' 
   if (line.endsWith('/')) return '';
   if (!HYPHEN.test(line) || !/^[\p{L}\p{N}]/u.test(next)) return ' ';
   // Only letters are cut: "34-layer", "ResNet-34".
-  if (/\p{N}.$/u.test(line)) return SHARED.test(next) || /^to\s/.test(next) ? ' ' : '';
+  if (/\p{N}.$/u.test(line)) return RANGE.test(next) ? ' ' : '';
   if (/^\p{N}/u.test(next)) return '';
   const [chain, rest] = [/[\p{L}-]*$/u.exec(line.slice(0, -1))![0].toLowerCase(), /^\p{L}+(?:-\p{L}+)*/u.exec(next)![0].toLowerCase()];
   const [head, tail] = [chain.slice(chain.lastIndexOf('-') + 1), rest.split('-')[0]!];
   if (words.has(chain + tail) || words.has(head + tail)) return 'cut';
-  if (SHARED.test(next)) return ' ';
+  if (SHARED.test(next) && (words.has(head) || SAID_LATER.test(next))) return ' ';
   if (/[/@:]\S*$/.test(line) || OWN_HYPHEN.test(line) || !/^\p{Ll}/u.test(next)) return '';
   if (words.has(`${chain}-${tail}`) || words.has(`${chain}-${rest}`)) return '';
-  if ((head !== chain && LINK.test(head)) || (tail !== rest && LINK.test(tail) && (tail !== 'to' || head.length > 3 || words.has(head)))) return '';
+  if ((head !== chain && LINK.test(head)) || (tail !== rest && LINK.test(tail) && (tail !== 'to' || head.length > 3 || words.has(head) || rest.endsWith(`-${head}`)))) return '';
   return head.length > 2 && tail.length > 2 && !PREFIX.test(head) && words.has(head) && words.has(tail) ? '' : 'cut';
 }
 
