@@ -14,7 +14,7 @@
 <body>
 <p class="muted"><a href="#en" lang="en">English</a></p>
 <h1>Chính sách quyền riêng tư của Meng</h1>
-<p class="muted">Áp dụng cho tiện ích Meng trên Chrome và máy chủ meng-app.nguyenhuydong.com. Cập nhật ngày 25/12/2026.</p>
+<p class="muted">Áp dụng cho tiện ích Meng trên Chrome và máy chủ meng-app.nguyenhuydong.com. Cập nhật ngày 30/12/2026.</p>
 
 <p>Meng giúp bạn tra từ và đoạn văn tiếng Anh ngay trên trang web hoặc trong tệp PDF, rồi lưu lại để học. Trang này nói rõ dữ liệu nào rời khỏi máy bạn, đi đâu, và vì sao.</p>
 
@@ -22,7 +22,7 @@
 <ul>
   <li>Không bán, cho thuê hay chia sẻ dữ liệu của bạn cho bên quảng cáo hay môi giới dữ liệu.</li>
   <li>Không có quảng cáo, không có công cụ theo dõi hay phân tích hành vi.</li>
-  <li>Không đọc hay gửi nội dung trang web khi bạn không tra. Tiện ích chạy trên mọi trang chỉ để bắt thao tác tra (nhấp đúp hoặc bôi đen) và gạch chân những từ bạn đã lưu. Việc so khớp gạch chân diễn ra trên máy bạn.</li>
+  <li>Không lấy hay gửi nội dung trang web khi bạn không tra. Tiện ích chạy trên mọi trang chỉ để bắt thao tác tra (nhấp đúp hoặc bôi đen), gạch chân những từ bạn đã lưu, và nhận ra ô mật khẩu để tránh. Việc so khớp gạch chân và kiểm tra ô mật khẩu diễn ra trên máy bạn.</li>
   <li>Không dùng dữ liệu của bạn vào mục đích nào khác ngoài việc tra và lưu từ.</li>
 </ul>
 
@@ -41,7 +41,7 @@
   <tr><td>Máy chủ Meng tự cài đặt</td><td>Người bạn chọn</td><td>Như dòng meng-app ở trên</td><td>Chỉ khi bạn tự đổi địa chỉ máy chủ trong trang Tuỳ chọn (mục Nâng cao) và cấp quyền cho địa chỉ đó</td></tr>
 </table>
 <p>Google (Google Translate và Gemini API), Free Dictionary API và Anthropic xử lý dữ liệu theo chính sách của họ. Hai địa chỉ Google dùng để dịch là các địa chỉ công khai của Google Translate, không có hợp đồng riêng với Meng.</p>
-<p>Khi bạn tra chữ trong một khung nhúng của trang (iframe), tiêu đề và địa chỉ trang gửi đi là của trang đang mở trên tab, không phải của khung. Khi bạn tra chữ trong ô nhập liệu hoặc khung soạn thảo, câu và đoạn văn gửi đi lấy từ chữ trong ô đó, kể cả chữ bạn tự gõ; Meng chỉ đọc ô đó khi bạn tra, và không bao giờ đọc ô mật khẩu.</p>
+<p>Khi bạn tra chữ trong một khung nhúng của trang (iframe), tiêu đề và địa chỉ trang gửi đi là của trang đang mở trên tab, không phải của khung. Khi bạn tra chữ trong ô nhập liệu hoặc khung soạn thảo, câu và đoạn văn gửi đi lấy từ chữ trong ô đó, kể cả chữ bạn tự gõ; Meng chỉ lấy chữ trong ô khi bạn tra ở đó, và không bao giờ tra, lưu hay gửi đi chữ trong ô mật khẩu. Để tránh cả những ô mà trang đang hiện rõ mật khẩu, trong khả năng nhận ra được, Meng kiểm tra chữ trong các ô nhập của trang, gồm cả ô mật khẩu, khi bạn bấm chuột hoặc chuyển ô. Việc kiểm tra diễn ra ngay trên máy bạn, không lưu lại và không gửi đi đâu.</p>
 <p>Khi bạn tra trên một file mở từ máy (địa chỉ bắt đầu bằng file://), địa chỉ trang là đường dẫn của file trên máy, có thể chứa tên thư mục và tên người dùng của máy.</p>
 
 <h2>Nếu bạn không đăng nhập</h2>
@@ -128,10 +128,10 @@
 
 <h1 id="en" lang="en">Meng privacy policy (English)</h1>
 <div lang="en">
-<p class="muted">Covers the Meng Chrome extension and the server at meng-app.nguyenhuydong.com. Updated 25 December 2026.</p>
+<p class="muted">Covers the Meng Chrome extension and the server at meng-app.nguyenhuydong.com. Updated 30 December 2026.</p>
 <p>Meng looks up English words and passages on web pages and in PDFs and keeps them for study.</p>
 <ul>
-  <li><strong>Never:</strong> no sale or transfer of user data to third parties, no ads, no analytics or tracking, no use of data for anything but looking up and saving words. The content script reads a page only when you look something up. Underlining saved words is matched on your device.</li>
+  <li><strong>Never:</strong> no sale or transfer of user data to third parties, no ads, no analytics or tracking, no use of data for anything but looking up and saving words. The content script takes text from a page only when you look something up. Underlining saved words and telling password fields apart, to keep out of them, happen on your device.</li>
   <li><strong>Every host the extension contacts</strong>, and nothing else:
     <ul>
       <li>translate.googleapis.com (Google Translate): the selected word, for the Vietnamese meaning. First source.</li>
@@ -144,7 +144,7 @@
       <li>accounts.google.com (Google): the Google sign-in page, when you choose to sign in.</li>
       <li>A self-hosted Meng server: only if you set its address in Options, under Advanced, and grant access to it.</li>
     </ul>
-    For text in a frame embedded in the page (an iframe), the title and URL sent are those of the page open in the tab, not of the frame. For text selected in a form field or an editor, the sentence and paragraph sent come from the text of that field, including what you typed; Meng reads the field only when you look something up there, and never reads a password field.
+    For text in a frame embedded in the page (an iframe), the title and URL sent are those of the page open in the tab, not of the frame. For text selected in a form field or an editor, the sentence and paragraph sent come from the text of that field, including what you typed; Meng takes text from the field only when you look something up there, and never looks up, saves or sends what a password field holds. To keep out, as far as it can tell, of fields where the page shows a password in plain sight too, Meng checks the text in the page's fields, password fields included, when you click or move to another field. The check happens on your computer, and nothing of it is saved or sent.
     For a file opened from your computer (an address that starts with file://), the page URL is the file's path, which may hold folder names and your computer's user name.
   </li>
   <li><strong>Without sign-in:</strong> saved lookups stay on your device. The server keeps a random guest id and a usage counter only. When you look up with your own API key, the extension sends the Meng server the provider, the model and the token counts of that lookup, to estimate usage; never the text or the page address. Turn it off with "Send anonymous usage numbers" in Options, under Advanced.</li>
