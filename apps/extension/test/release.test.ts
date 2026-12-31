@@ -10,20 +10,21 @@ import { ANTHROPIC_API_URL, GOOGLE_API_URL } from '@meng/providers';
 import { MESSAGES } from '@meng/ui/i18n';
 import { build } from 'vite';
 import type { Manifest } from '../release.ts';
-import { BRAND_ICONS, buildPlan, builtManifest, CONTENT_MESSAGES, DEFAULT_BACKEND, distFiles, droppedMessagesIn, extensionId, isChromeVersion, keeps, keptCatalog, loadsRemoteCode, localOcr, manifestIcons, OCR_FILES, pagesBuild, PDF_WORKER, refuseDroppedMessages, refusePermissions, refuseRemoteCode, scriptBuild, UNPACKED_KEY } from '../release.ts';
+import { BRAND_ICONS, buildPlan, builtManifest, CONTENT_MESSAGES, DEFAULT_BACKEND, distFiles, droppedMessagesIn, extensionId, isChromeVersion, keeps, keptCatalog, loadsRemoteCode, localOcr, manifestIcons, OCR_FILES, pagesBuild, PDF_WORKER, refuseDroppedMessages, refusePermissions, refuseRemoteCode, scriptBuild, squashedCss, UNPACKED_KEY } from '../release.ts';
 import { GOOGLE_SOURCE_URLS } from '../src/background/dictionary.ts';
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as Manifest & {
-  permissions: string[]; optional_host_permissions: string[]; content_security_policy: { extension_pages: string };
+  permissions: string[]; content_scripts: { matches: string[] }[]; content_security_policy: { extension_pages: string };
   icons: Record<string, string>; action: { default_icon: Record<string, string> };
 };
 
 const CALLED = [ANTHROPIC_API_URL, GOOGLE_API_URL, ...Object.values(GOOGLE_SOURCE_URLS).map((url) => url('word' as WordKey))].map((url) => `${new URL(url).origin}/*`);
 
-test('the manifest asks for the eight permissions of design.md 3.5, none with an install warning, never tabs, and host access only to the origins it calls', () => {
-  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'contextMenus', 'identity', 'offscreen', 'sidePanel', 'storage', 'system.display', 'unlimitedStorage']);
-  assert.deepEqual([...manifest.host_permissions].sort(), [...CALLED].sort(), 'the two AI providers and the three dictionary sources, nothing else');
-  assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*'], 'only a self-hosted backend is asked for at run time');
+test('the manifest asks for the permissions of design.md 3.5, never tabs, and for the pages its content script already runs on', () => {
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'contextMenus', 'identity', 'offscreen', 'scripting', 'sidePanel', 'storage', 'system.display', 'unlimitedStorage']);
+  const pages = ['http://*/*', 'https://*/*', 'file:///*'];
+  assert.deepEqual([...manifest.host_permissions].sort(), [...CALLED, ...pages].sort(), 'the two AI providers, the three dictionary sources, and the pages Meng puts a new version into; never `<all_urls>`, which would let it picture a tab nobody asked it to');
+  assert.deepEqual(manifest.content_scripts[0]!.matches, pages, 'no page beyond the ones the install prompt already names');
   assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'", 'WebAssembly for the bundled text reader, and no other source');
   assert.deepEqual(manifest.web_accessible_resources, [
     { resources: ['layers.js'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true },
@@ -296,4 +297,11 @@ test('the content build stops on a message it does not ship, named whole or buil
   assert.deepEqual(droppedMessagesIn("t('report.'+kind)", CONTENT_MESSAGES), ['report.*']);
   assert.throws(() => refuseDroppedMessages("t('options.title')", CONTENT_MESSAGES), /options\.title.*CONTENT_MESSAGES/);
   assert.throws(() => keptCatalog('const vi = {};', CONTENT_MESSAGES), /update keptCatalog/);
+});
+
+test('the CSS a content script ships as text loses its comments and the whitespace it does not need, and nothing between two values', () => {
+  const source = 'export const SHEET = (tokens) => `\n/* why */\n.a, .b > i {\n  margin: 0 ${tokens.gap} 1px;\n  border: ${tokens.width} solid;\n}\n@media (width > 1px) and (hover: hover) { .a :hover { top: calc(1px + 2px); } }\n`;';
+  assert.equal(squashedCss(source), 'export const SHEET = (tokens) => `.a,.b > i{margin:0 ${tokens.gap} 1px;border:${tokens.width} solid}@media (width > 1px) and (hover:hover){.a :hover{top:calc(1px + 2px)}}`;');
+  const other = 'const text = `\n  a: b;\n`;\nconst SHEET = `.one { top: 0; }`;';
+  assert.equal(squashedCss(other), other, 'only a template named for CSS that opens a line of its own');
 });

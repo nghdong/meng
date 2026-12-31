@@ -1,3 +1,5 @@
+import { ended } from './life.ts';
+
 /** The element of the page that holds `node`: the node's own element, or, for a node inside a shadow root (a word of Meng's layer over an image, text of a
  *  page's web component), the element that root hangs from, and so on up to the page. */
 export function lightOf(node: Node): Element | null {
@@ -55,6 +57,7 @@ export function floatOf(element: Element | null): Element | null {
  *  comes back above a dialog the page opened since. Inside a popover the holder is part of it, so a click on Meng's card is no click outside, which would
  *  close the page's popover. */
 export function mount(holder: HTMLElement, near: Element | null, parent: Element = document.documentElement): void {
+  if (ended()) return;
   const float = floatOf(near);
   const into = float ?? parent;
   if (holder.parentNode !== into) into.append(holder);

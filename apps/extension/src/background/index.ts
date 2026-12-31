@@ -14,6 +14,8 @@ import { createOcr } from './ocr.ts';
 import { openQuick, watchQuick } from './quick.ts';
 import { afterInstall } from '../news.ts';
 import { paintDot } from './dot.ts';
+import type { TakeoverChrome } from './takeover.ts';
+import { arrive, resume, takeOver } from './takeover.ts';
 
 const BUNDLED: RemoteConfig = {
   api: { version: 1, features: [] }, server: { version: 'bundled' }, minClient: { extension: '0.0.0' }, payers: { project: true },
@@ -92,9 +94,26 @@ chrome.runtime.onConnect.addListener((port) => {
 const MENU = 'ocr';
 /** Where the content script runs: elsewhere the menu could not read the image. */
 const MENU_PAGES = chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? [];
+const openTabs: TakeoverChrome = {
+  scripts: chrome.runtime.getManifest().content_scripts ?? [],
+  tabs: (url) => chrome.tabs.query({ url, discarded: false }),
+  arrive: async (tabId, allFrames) => {
+    const answers = await chrome.scripting.executeScript({ target: { tabId, allFrames }, func: arrive });
+    return answers.find(({ frameId }) => frameId === 0)?.result === true;
+  },
+  run: async (tabId, { js = [], all_frames: allFrames = false, world = 'ISOLATED' }) => {
+    await chrome.scripting.executeScript({ target: { tabId, allFrames }, files: js, world: world as chrome.scripting.ExecutionWorld });
+  },
+  resume: async (tabId) => {
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: resume });
+  },
+};
 const menuTitle = (prefs: ExtensionPrefs): string => translator(prefs.locale)('ocr.menu');
 chrome.runtime.onInstalled.addListener(({ reason }) => {
-  if (reason === 'install' || reason === 'update') void changeNews((state, now) => afterInstall(state, reason, now)).catch(() => {});
+  if (reason === 'install' || reason === 'update') {
+    void changeNews((state, now) => afterInstall(state, reason, now)).catch(() => {});
+    void takeOver(openTabs).catch(() => {});
+  }
   void readExtensionPrefs().then((prefs) => {
     chrome.contextMenus.removeAll(() => chrome.contextMenus.create({ id: MENU, title: menuTitle(prefs), contexts: ['image'], documentUrlPatterns: MENU_PAGES }, () => void chrome.runtime.lastError));
   });

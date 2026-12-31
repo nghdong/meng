@@ -14,6 +14,7 @@ import { ROOT, foreignAt, imageAt, keyOf, lettersOf, moving, ours, textIn } from
 import type { BirdMood } from './bird.ts';
 import { createBird } from './bird.ts';
 import { floatOf, mount } from './float.ts';
+import { onEnd } from './life.ts';
 import type { Seen } from './partial.ts';
 import { fragmentsOnly, joined, mergeRead, mergeTones, partial, seenOf, tonesUnder, unseen } from './partial.ts';
 import { createReadingUi } from './reading.ts';
@@ -188,6 +189,7 @@ export function createLayers(host: LayerHost): Layers {
     root.adoptedStyleSheets = [sheet];
     host.adopt(root);
     document.body.append(holder);
+    onEnd(() => holder?.remove());
     return root;
   };
   /** The layers live at the end of `<body>`, or inside the dialog or full-screen element that holds an open frame's image, in the top layer, where they stay
@@ -407,6 +409,7 @@ export function createLayers(host: LayerHost): Layers {
     // In full screen `mount` makes the holder a popover, whose own box the browser draws with a border at the middle of the window: an empty fixed box instead.
     holder.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483647; display: block;';
     const shadow = holder.attachShadow({ mode: 'closed' });
+    onEnd(() => holder.remove());
     const sheet = new CSSStyleSheet();
     const sheetOf = (style: PageStyle): string => `.t { position: fixed; z-index: 2147483647; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; max-width: min(520px, calc(100vw - 32px));
       padding: 10px 14px; border: 1px solid ${style.border}; border-radius: ${style.radius}; background: ${style.background}; color: ${style.foreground};
@@ -802,6 +805,17 @@ export function createLayers(host: LayerHost): Layers {
       return readImages([source], typeof given === 'string' || at === undefined ? 'key' : 'click', at);
   };
 
+  const clear = (): void => {
+    toast?.hide();
+    bird.hide();
+    choose(null);
+    for (const image of [...reading.keys()]) stop(image);
+    for (const layer of [...layers]) drop(layer);
+    ui.clear();
+    known.clear();
+    armed = false;
+  };
+  onEnd(clear);
   return {
     fresh: (element) => !scanning && !reading.has(element) && fresh(element),
     scan,
@@ -889,15 +903,6 @@ export function createLayers(host: LayerHost): Layers {
       bird.hide();
       return ui.quiet();
     },
-    clear() {
-      toast?.hide();
-      bird.hide();
-      choose(null);
-      for (const image of [...reading.keys()]) stop(image);
-      for (const layer of [...layers]) drop(layer);
-      ui.clear();
-      known.clear();
-      armed = false;
-    },
+    clear,
   };
 }

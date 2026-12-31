@@ -9,6 +9,7 @@ import { openChannel } from './channel.ts';
 import { fieldAnchor, fieldCapture, fieldOf, fieldSpan } from './fields.ts';
 import type { FrameMessage } from './frames.ts';
 import type { Card, GuestHost } from './guest.ts';
+import type { Handover } from './life.ts';
 import { frameTokens, guestCard, guestHost, tooSmall } from './guest.ts';
 import type { Elsewhere, Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
@@ -93,6 +94,8 @@ export interface Surfaced extends Channel {
   openPlace(lookupId: string): boolean;
   /** The host's text moved under a still pointer: the card follows its word. The pointer did not move, so the card stays open. */
   moved(): void;
+  /** What a newer version that takes over this page goes on with (`resume` of the background). */
+  handing(): Handover;
   /** Closes the open card, as a click elsewhere would: a host whose text left the page from under the card's word. */
   closeCard(): void;
 }
@@ -786,6 +789,12 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
       return true;
     },
     moved: () => popup.follow(),
+    handing: (): Handover => {
+      if (!card.isOpen()) return popup.bubbleShown() ? { act: 'offer' } : {};
+      if (shown?.capture != null && lastError?.code === EXTENSION_RELOADED) return { act: 'lookup' };
+      if (shown?.lookupId == null || streaming.has(shown.lookupId)) return {};
+      return { card: shown.lookupId, video: shown.anchor.commonAncestorContainer.parentElement?.closest('[data-meng-home]') != null };
+    },
     closeCard: shutCard,
     lookUpNow: (): boolean => {
       const now = read();
