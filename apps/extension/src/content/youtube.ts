@@ -8,7 +8,7 @@ import type { CaptionEvent, Offer, Sentence, Timed, TrackList, Unit } from './ca
 import { NUDGE, captionsUrl, dropAt, holds, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
 import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
-import { life, onEnd } from './life.ts';
+import { adopt, life, onEnd } from './life.ts';
 import type { Surfaced } from './page.ts';
 import { TRACKS_ANSWER, TRACKS_WANTED } from './tracks.ts';
 import { pageStage } from './stage.ts';
@@ -1227,7 +1227,7 @@ async function arrive(): Promise<void> {
     listening = true;
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(PAGE_CSS);
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    adopt(sheet);
     chrome.runtime.onMessage.addListener((message: BackgroundNotice | { type?: unknown }) => {
       if (message.type === 'prefs_changed') current?.prefs((message as Extract<BackgroundNotice, { type: 'prefs_changed' }>).prefs);
       return false;

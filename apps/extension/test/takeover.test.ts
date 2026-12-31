@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import type { PageMarks } from '@meng/client';
+import { PAGE_STYLE } from '@meng/ui/themes';
 import type { OpenTab, TabScript, TakeoverChrome } from '../src/background/takeover.ts';
 import { arrive, resume, takeOver } from '../src/background/takeover.ts';
 import type { Handover, Life } from '../src/content/life.ts';
 import { endListeners, ended, life, onEnd } from '../src/content/life.ts';
+import { createMarker } from '../src/content/marks.ts';
 
 const { content_scripts: scripts } = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf8')) as { content_scripts: TabScript[] };
 const YOUTUBE = 3;
@@ -49,18 +52,17 @@ const world = globalThis as unknown as World;
 /** Chrome sends these two to the page as text: run from their text, one that uses a name of its file fails here. */
 const asText = <T>(run: () => T): (() => T) => (0, eval)(`(${run.toString()})`) as () => T;
 const [arriveInPage, resumeInPage] = [asText(arrive), asText(resume)];
-class FakeElement extends EventTarget { removed = false; remove(): void { this.removed = true; } }
-const sheet = (cssText: string): unknown => ({ cssRules: [{ cssText }] });
-let page: EventTarget & { adoptedStyleSheets: unknown[]; documentElement: EventTarget; querySelectorAll(): FakeElement[] };
-let drawn: FakeElement[];
+class FakeElement extends EventTarget {}
+class FakeSheet { replaceSync(): void {} }
+let page: EventTarget & { adoptedStyleSheets: unknown[]; documentElement: EventTarget };
+const ownSheet = new FakeSheet();
 let highlights: Map<string, unknown>;
-const NAMES = ['document', 'window', 'Element', 'CSS'] as const;
+const NAMES = ['document', 'window', 'Element', 'CSS', 'CSSStyleSheet', 'Highlight'] as const;
 const before = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
 beforeEach(() => {
-  drawn = [new FakeElement(), new FakeElement()];
   highlights = new Map<string, unknown>([['meng-mark', 1], ['page-own', 1]]);
-  page = Object.assign(new EventTarget(), { adoptedStyleSheets: [sheet('p { color: red; }'), sheet('::highlight(meng-mark) { color: red; }')], documentElement: new EventTarget(), querySelectorAll: () => drawn });
-  for (const [name, value] of Object.entries({ document: page, window: new EventTarget(), Element: FakeElement, CSS: { highlights } })) Object.defineProperty(globalThis, name, { value, configurable: true });
+  page = Object.assign(new EventTarget(), { adoptedStyleSheets: [ownSheet], documentElement: new EventTarget() });
+  for (const [name, value] of Object.entries({ document: page, window: new EventTarget(), Element: FakeElement, CSS: { highlights }, CSSStyleSheet: FakeSheet, Highlight: Set })) Object.defineProperty(globalThis, name, { value, configurable: true });
 });
 afterEach(() => {
   NAMES.forEach((name, at) => { if (before[at] === undefined) delete (globalThis as Record<string, unknown>)[name]; else Object.defineProperty(globalThis, name, before[at]); });
@@ -79,21 +81,19 @@ const oldVersion = (detail: string, secrets: EventTarget[] = []): void => page.a
   page.dispatchEvent(new CustomEvent('meng-left', { detail }));
 });
 
-test('the version before hands over and leaves, and what it drew in the page goes, not what the page drew', () => {
+test('the version before hands over what was open and the fields it knew', () => {
   const field = new FakeElement();
-  oldVersion(JSON.stringify({ card: 'one', act: 'offer', captions: [['video', 'https://www.youtube.com/api/timedtext?v=video']] }), [field]);
+  oldVersion(JSON.stringify({ card: 'one', offer: true, captions: [['video', 'https://www.youtube.com/api/timedtext?v=video']] }), [field]);
   assert.equal(arriveInPage(), true);
-  assert.deepEqual(world.__mengGiven, { given: { card: 'one', video: false, act: 'offer', captions: [['video', 'https://www.youtube.com/api/timedtext?v=video']] }, secrets: [field] as unknown as Element[] });
-  assert.deepEqual([...highlights.keys()], ['page-own']);
-  assert.deepEqual(page.adoptedStyleSheets, [sheet('p { color: red; }')]);
-  assert.equal(drawn.every(({ removed }) => removed), true);
+  assert.deepEqual(world.__mengGiven, { given: { card: 'one', video: false, offer: true, captions: [['video', 'https://www.youtube.com/api/timedtext?v=video']] }, secrets: [field] as unknown as Element[] });
 });
 
 test('a page that writes the handover itself gets nothing of another shape through', () => {
-  oldVersion(JSON.stringify({ card: { toString: 1 }, video: 'yes', act: 'erase', captions: [['a', 'b'], ['a'], 'x', [1, 2]], more: 1 }));
+  oldVersion(JSON.stringify({ card: { toString: 1 }, video: 'yes', offer: 'yes', act: 'lookup', captions: [['a', 'b'], ['a'], 'x', [1, 2]], more: 1 }));
   assert.equal(arriveInPage(), true);
-  assert.deepEqual(world.__mengGiven?.given, { video: false, captions: [['a', 'b']] });
+  assert.deepEqual(world.__mengGiven?.given, { video: false, offer: false, captions: [['a', 'b']] });
   delete world.__mengGiven;
+  highlights.delete('meng-mark');
   page.addEventListener('meng-arrive', () => page.dispatchEvent(new CustomEvent('meng-left', { detail: 'null' })));
   assert.equal(arriveInPage(), true, 'a string that is no handover');
 });
@@ -102,7 +102,6 @@ test('a version too old to leave keeps its page: the new scripts find their plac
   assert.equal(arriveInPage(), false);
   assert.equal(world.__mengLife?.page, true);
   assert.equal(world.__mengLife?.video, true);
-  assert.equal(drawn.some(({ removed }) => removed), false);
 });
 
 test('a page with no Meng is entered, once, and one where this version runs already is not', () => {
@@ -128,8 +127,8 @@ test('the new version goes on with what was open, and leaves the card on a subti
   };
   assert.deepEqual(await went({ card: 'one' }), ['card one']);
   assert.equal(world.__mengGiven?.given.card, undefined, 'opened once');
-  assert.deepEqual(await went({ act: 'offer' }), ['offer']);
-  assert.deepEqual(await went({ act: 'lookup' }), ['lookup']);
+  assert.deepEqual(await went({ offer: true }), ['offer']);
+  assert.deepEqual(await went({ act: 'lookup', offer: true } as Handover), ['offer'], 'no handover looks anything up');
   assert.deepEqual(await went({ card: 'one', video: true }), []);
   assert.deepEqual(await went({}), []);
 });
@@ -151,4 +150,19 @@ test('one run ends whole: every listener on the window and the document, whateve
   press();
   assert.deepEqual(heard, ['end']);
   assert.equal(ended(), true);
+});
+
+test('a run takes its underlines and its style sheet with it, so a page that made it leave early is entered', () => {
+  const marker = createMarker({ all: () => [], regionOf: () => 0, reveal: () => {} });
+  marker.setStyle(PAGE_STYLE);
+  marker.draw({ marks: [], ignoredBy: [] } as unknown as PageMarks);
+  assert.equal(highlights.has('meng-focus'), true);
+  assert.equal(page.adoptedStyleSheets.length, 2);
+  life().over.abort();
+  marker.draw({ marks: [], ignoredBy: [] } as unknown as PageMarks);
+  assert.deepEqual([...highlights.keys()], ['page-own']);
+  assert.deepEqual(page.adoptedStyleSheets, [ownSheet]);
+  // The new version has a world of its own.
+  delete world.__mengLife;
+  assert.equal(arriveInPage(), true);
 });

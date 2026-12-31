@@ -1,7 +1,8 @@
 /** What a run of Meng that leaves a page hands to the run of a newer version that takes its place: the looked-up place whose card was open and whether it stood on
- *  the subtitles of a video, what was under way on the selection, and the addresses the video player asked its captions from, by video. It crosses the page as a
- *  string, which the page could write itself, so it holds only what does no harm when made up, and `arrive` of the background checks its shape. */
-export interface Handover { card?: string; video?: boolean; act?: 'offer' | 'lookup'; captions?: Array<[string, string]> }
+ *  the subtitles of a video, whether the selection was offered the M dot or was being looked up, and the addresses the video player asked its captions from, by
+ *  video. It crosses the page as a string, which the page could write itself, so it holds only what does no harm when made up, and `arrive` of the background
+ *  checks its shape. Nothing in it starts a lookup: a lookup cut short is offered again, for the reader to press. */
+export interface Handover { card?: string; video?: boolean; offer?: boolean; captions?: Array<[string, string]> }
 /** One run of Meng's content scripts on a page, from their start until a newer version takes over. It lives on the global object of the extension's isolated
  *  world, as the stage does, so `content.js`, `layers.js` and `youtube.js` end together. Chrome gives each version a world of its own.
  *  `given` and `secrets` come from the version before: `secrets` are the fields it knew to hold a secret (`holdsSecret`), which this one cannot tell by looking.
@@ -14,6 +15,12 @@ export const life = (): Life => (world.__mengLife ??= { over: new AbortControlle
 export const ended = (): boolean => life().over.signal.aborted;
 /** Runs `run` when this run of Meng leaves the page. */
 export const onEnd = (run: () => void): void => life().over.signal.addEventListener('abort', run);
+/** Puts a style sheet on the page itself, until this run leaves it. The page may have replaced its list since, so a caller may ask again. */
+export function adopt(sheet: CSSStyleSheet): void {
+  if (document.adoptedStyleSheets.includes(sheet)) return;
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  onEnd(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((one) => one !== sheet); });
+}
 
 /** Ends with this run every listener Meng puts on the window, the document or its root, which outlive whatever Meng draws. One place rather than a signal at
  *  each of some sixty calls, where the one forgotten would answer the reader twice after an update. Only Meng's own view of the three changes: the page and

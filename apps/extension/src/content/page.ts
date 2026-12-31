@@ -204,6 +204,12 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     logError(error.code);
     card.fail(error);
   };
+  /** Whether the open card's lookup lost its connection before it ended. Chrome closes the port of an update a moment before it cuts the script off. */
+  let cut = false;
+  const breakOff = (error: { code: string; message: string }): void => {
+    cut = true;
+    fail(error);
+  };
   const frames = deps.frames;
   /** One card at a time in the tab: the frame that opens one tells the others, which close theirs, and remember where it is to close it on their own clicks. */
   let cardIn: number | null = null;
@@ -282,11 +288,12 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     shown = { capture, lookupId: capture.id, anchor };
     openCard(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null }, capture.anchor?.exact);
     lightUp();
+    cut = false;
     let port: PortLike;
     try {
       port = deps.connect();
     } catch {
-      fail(RELOADED);
+      breakOff(RELOADED);
       return;
     }
     streaming.add(capture.id);
@@ -313,13 +320,13 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     port.onClose(() => {
       if (!streaming.delete(capture.id)) return;
       discardOnSettle.delete(capture.id);
-      if (shown?.lookupId === capture.id) fail(deps.alive() ? INTERRUPTED : RELOADED);
+      if (shown?.lookupId === capture.id) breakOff(deps.alive() ? INTERRUPTED : RELOADED);
     });
     try {
       port.post(quota ? { capture, force, quota } : { capture, force });
     } catch {
       streaming.delete(capture.id);
-      fail(RELOADED);
+      breakOff(RELOADED);
     }
   };
   /** A call to the background. Once the extension has reloaded under this page, the open card says to reload the page. */
@@ -790,8 +797,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     },
     moved: () => popup.follow(),
     handing: (): Handover => {
-      if (!card.isOpen()) return popup.bubbleShown() ? { act: 'offer' } : {};
-      if (shown?.capture != null && lastError?.code === EXTENSION_RELOADED) return { act: 'lookup' };
+      if (!card.isOpen()) return popup.bubbleShown() ? { offer: true } : {};
+      if (shown?.capture != null && cut) return { offer: true };
       if (shown?.lookupId == null || streaming.has(shown.lookupId)) return {};
       return { card: shown.lookupId, video: shown.anchor.commonAncestorContainer.parentElement?.closest('[data-meng-home]') != null };
     },

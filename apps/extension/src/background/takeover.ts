@@ -47,8 +47,8 @@ export async function takeOver(chrome: TakeoverChrome, wait: (ms: number) => Pro
   }
 }
 
-/** Runs in a page, before the scripts of this version: asks the version before to leave, keeps what it hands over for them (`life.ts` of the content scripts)
- *  and clears what it drew into the page itself. The answer is whether they may come in: not where they run already, nor beside a version too old to know how
+/** Runs in a page, before the scripts of this version: asks the version before to leave, keeps what it hands over for them (`life.ts` of the content
+ *  scripts). The answer is whether they may come in: not where they run already, nor beside a version too old to know how
  *  to leave, which would answer the reader twice. Its underlines on the page give that one away, and the scripts then find their place taken. Chrome sends the
  *  function to the page as text, so it uses nothing outside itself. */
 export function arrive(): boolean {
@@ -60,10 +60,10 @@ export function arrive(): boolean {
   const secret = ({ target }: Event): void => { if (target instanceof Element) secrets.push(target); };
   const left = (event: Event): void => {
     try {
-      const { card, video, act, captions } = JSON.parse(String((event as CustomEvent<unknown>).detail)) as Record<string, unknown>;
+      const { card, video, offer, captions } = JSON.parse(String((event as CustomEvent<unknown>).detail)) as Record<string, unknown>;
       if (typeof card === 'string') given.card = card;
       given.video = video === true;
-      if (act === 'offer' || act === 'lookup') given.act = act;
+      given.offer = offer === true;
       if (Array.isArray(captions)) given.captions = captions.flatMap((one: unknown) => (Array.isArray(one) && typeof one[0] === 'string' && typeof one[1] === 'string' ? [[one[0], one[1]]] : []));
     } catch {}
   };
@@ -72,26 +72,21 @@ export function arrive(): boolean {
   const nobody = document.dispatchEvent(new Event('meng-arrive', { cancelable: true }));
   document.removeEventListener('meng-secret', secret);
   document.removeEventListener('meng-left', left);
-  if (nobody) {
-    if (CSS.highlights.has('meng-mark')) {
-      world.__mengLife = { page: true, video: true };
-      return false;
-    }
-  } else {
-    for (const name of [...CSS.highlights.keys()]) if (name.startsWith('meng-')) CSS.highlights.delete(name);
-    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => ![...sheet.cssRules].some((rule) => rule.cssText.includes('meng-')));
-    for (const element of document.querySelectorAll('meng-root, meng-ocr')) element.remove();
+  if (nobody && CSS.highlights.has('meng-mark')) {
+    world.__mengLife = { page: true, video: true };
+    return false;
   }
   world.__mengGiven = { given, secrets };
   return true;
 }
 
-/** Runs in a page, after the scripts of this version: goes on with what the reader had open. A card on the subtitles of a video waits for them, and `youtube.js`
+/** Runs in a page, after the scripts of this version: goes on with what the reader had open. The page can write what it was handed (`Handover`), so it never
+ *  looks anything up: that sends the reader's text, and takes their press. A card on the subtitles of a video waits for them, and `youtube.js`
  *  opens it. Like `arrive`, it uses nothing outside itself. */
 export function resume(): void {
   const world = globalThis as unknown as { __mengGiven?: { given: Handover }; __mengSurfaceHost?: SurfaceHost };
   const given = world.__mengGiven?.given;
-  if (given === undefined || (given.card === undefined && given.act === undefined)) return;
+  if (given === undefined || (given.card === undefined && given.offer !== true)) return;
   void (async () => {
     // A frame first asks the background which page it is on.
     for (let waited = 0; world.__mengSurfaceHost?.begin === undefined; waited += 50) {
@@ -101,7 +96,6 @@ export function resume(): void {
     const surface = await world.__mengSurfaceHost.begin();
     if (given.card !== undefined && given.video !== true && surface.openPlace(given.card)) delete given.card;
     // As after a selection made with the mouse, which a field asks for (`editingQuiet`), with the pointer away from the dot.
-    if (given.act === 'offer') surface.offer({ x: -1, y: -1 });
-    if (given.act === 'lookup') surface.lookUpNow();
+    if (given.offer === true) surface.offer({ x: -1, y: -1 });
   })().catch(() => {});
 }

@@ -1,4 +1,4 @@
-import { ended } from './life.ts';
+import { adopt, ended } from './life.ts';
 
 /** The element of the page that holds `node`: the node's own element, or, for a node inside a shadow root (a word of Meng's layer over an image, text of a
  *  page's web component), the element that root hangs from, and so on up to the page. */
@@ -37,7 +37,7 @@ function hideBackdrops(): void {
     backdrops = new CSSStyleSheet();
     backdrops.replaceSync('[data-meng-float]::backdrop { display: none !important; background: none !important; backdrop-filter: none !important; }');
   }
-  if (!document.adoptedStyleSheets.includes(backdrops)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, backdrops];
+  adopt(backdrops);
 }
 
 /** The part of the page that shows over everything else and holds an element: an open modal dialog or popover (`overlayOf`), or the element shown full
