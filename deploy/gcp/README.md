@@ -60,7 +60,8 @@ gcloud services enable logging.googleapis.com monitoring.googleapis.com --projec
 gcloud beta monitoring channels create --project $P --display-name 'Meng operator' --type email --channel-labels email_address=…
 gcloud beta monitoring channels list --project $P --format 'value(name)'
 gcloud monitoring policies create --project $P --policy-from-file deploy/gcp/alert-policy.json --notification-channels <the name above>
-# writes one line as the VM's own service account, as the server does; the email must arrive within minutes:
+# wait 10 minutes: a new policy missed a line written 2 minutes after it was made. Then write one as the VM's own
+# service account, as the server does. The email must arrive within a minute; another test within the hour needs another problem:
 gcloud compute ssh meng-server --zone us-west1-a --project $P --command \
   'gcloud logging write meng-alert "{\"problem\":\"test\"}" --payload-type json --severity ERROR'
 ```
