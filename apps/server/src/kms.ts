@@ -1,7 +1,7 @@
 import type { KeySealer, SealedFor } from '@meng/core/held';
 
 const KMS_URL = 'https://cloudkms.googleapis.com/v1';
-const TOKEN_URL = 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
+export const TOKEN_URL = 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
 const KMS_MS = 5_000;
 /** A token this close to its end is not used for one more call. */
 const TOKEN_SPARE_MS = 60_000;
