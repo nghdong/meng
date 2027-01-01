@@ -2,13 +2,14 @@ import type {
   AdminAllTime, AdminBucket, AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportImage, AdminReportsQuery, AdminSplit, AdminUser, AdminUsersQuery, Answer, AnswerSection, AppendResult, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, ContractId, DictionaryEntry, DictionarySourceId,
   Digest, DraftResult, DraftVerdict, Entity, ErasedLookup, ErrorCode, ExportHeader, ExportPage, FundView, GrantId, GrantView, GroupChange, GroupDraft, GroupId, GroupInvite, GroupJoin, GroupMember, GroupStatus, HeldKeyChange, HeldKeyCounts, HeldKeyDeposit, HeldKeyStatus, HeldKeyView, IgnoreRule, ImportEntity,
   ImportResult, Json, LemmaKey, Lookup, LookupDraft, LookupEvent, LookupId, LookupOutcome, LookupQuery, Me, MemberId, MengError, Page, PageRef, ProviderId, PushDraftsResult,
-  QuotaConfig, Receipt, RemoteConfig, ReportDetail, ReportDraft, ReportId, ReportImage, ReportReceipt, Rev, SyncCursor, SyncPage, TextQuoteAnchor, Timestamp, TokenUsage, UsageReport, UserId, VaultHead, Word, WordDetail,
+  QuotaConfig, Receipt, RemoteConfig, ReportDetail, ReportDraft, ReportId, ReportImage, ReportReceipt, Rev, SentenceDraft, SentenceTranslation, SyncCursor, SyncPage, TextQuoteAnchor, Timestamp, TokenUsage, UsageReport, UserId, VaultHead, Word, WordDetail,
   WordKey, WordQuery, WordSummary,
 } from '@meng/domain';
 import { ERRORS, GROUP, HELD_KEY, INVITE_CODE, LIMITS, REPORT_IMAGE_TYPES, REPORT_KINDS, REPORT_LIMITS, WORD_STATUSES, isLemmaKey, lemmaKey } from '@meng/domain';
 
 export interface Routes {
   'POST /v1/lookups': { request: { capture: Capture; force: boolean }; response: AsyncIterable<LookupEvent> };
+  'POST /v1/translations': { request: SentenceDraft; response: SentenceTranslation };
   'POST /v1/drafts': { request: { drafts: LookupDraft[] }; response: PushDraftsResult };
   'POST /v1/usage': { request: { entries: UsageReport[] }; response: null };
   'POST /v1/changes': { request: { changes: Change[] }; response: AppendResult };
@@ -374,6 +375,9 @@ const context = object<Capture['context']>({
 });
 const capture = object<Capture>({ id: lookupId, text: str(LIMITS.text), context, page: pageRef, anchor: nullable(anchor), capturedAt: timestamp });
 
+const sentenceDraft = object<SentenceDraft>({
+  id: lookupId, text: refine(str(LIMITS.sentence), (text) => text.trim() !== '', 'empty sentence'), before: str(LIMITS.neighbor), after: str(LIMITS.neighbor), title: str(LIMITS.title),
+});
 const sections = array(object<AnswerSection>({ key: str(LIMITS.raw), label: str(LIMITS.raw), text: str(LIMITS.raw) }));
 const answer = tagged<Answer, 'kind'>('kind', {
   word: object({ kind: literal('word'), contract, meaning: str(LIMITS.raw), lemma: nullable(str<LemmaKey>(LIMITS.raw)), sections }),
@@ -627,6 +631,9 @@ type ResponseCodec<T> = [T] extends [null] ? { in: 'none' } : [T] extends [Async
 type RouteCodec<R extends RouteName> = { request: RequestCodec<Routes[R]['request']>; response: ResponseCodec<Routes[R]['response']> };
 const ROUTES: { [R in RouteName]: RouteCodec<R> } = {
   'POST /v1/lookups': { request: { in: 'body', decode: object({ capture, force: bool }) }, response: { in: 'stream' } },
+  'POST /v1/translations': {
+    request: { in: 'body', decode: sentenceDraft }, response: { in: 'body', decode: object<SentenceTranslation>({ translation: str(LIMITS.raw), payer: openString }) },
+  },
   'POST /v1/drafts': {
     request: { in: 'body', decode: object({ drafts: array(draft, BATCH.drafts) }) },
     response: { in: 'body', decode: object<PushDraftsResult>({ verdicts: array(draftVerdict), entities: entities(entity) }) },

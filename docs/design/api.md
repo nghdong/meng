@@ -1,6 +1,6 @@
 # Meng API
 
-> Part of the [v1 design](../design.md). HTTP is a thin layer over `Vault`, `runLookup`, `pullPage`, and `Store.read`. The account routes and `POST /v1/usage` write directly with one `Store.write`. The `Routes` table in [`@meng/wire`](../../packages/wire/src/index.ts) lists the endpoints as types, with what the client sends and what the server returns. This file records the conventions and the semantics that the types cannot express.
+> Part of the [v1 design](../design.md). HTTP is a thin layer over `Vault`, `runLookup`, `translateSentence`, `pullPage`, and `Store.read`. The account routes and `POST /v1/usage` write directly with one `Store.write`. The `Routes` table in [`@meng/wire`](../../packages/wire/src/index.ts) lists the endpoints as types, with what the client sends and what the server returns. This file records the conventions and the semantics that the types cannot express.
 
 ## Conventions
 
@@ -20,7 +20,7 @@
   | `anonymous` | 600 per minute | client address | public endpoints, webapp files, the OAuth steps except the two of `sign_in`, exchanging a code or a secret for an access token, and every request refused before its own bucket |
   | `sign_in` | 120 per minute | client address | `GET /oauth/authorize` and `GET /oauth/agent/authorize`, whose query is at most `AUTHORIZE_QUERY_MAX` characters |
   | `guest_grant` | 60 per hour | client address | issuing a guest token |
-  | `lookup` | 20 per minute | principal | `POST /v1/lookups` |
+  | `lookup` | 20 per minute | principal | `POST /v1/lookups` and `POST /v1/translations` together |
   | `write` | 60 per minute | principal | drafts, changes, file import, account deletion, session revocation |
   | `read` | 120 per minute | principal | every `GET` under `/v1` without `search` |
   | `search` | 20 per minute | principal | a `GET` with `search` |
@@ -62,7 +62,7 @@
 - **Untrusted content in the webapp.** Text taken from pages and the answers of the AI render in the same origin that holds the cookie. The server sends `WEB_CSP` with the webapp's files: only their own scripts run, and the page connects only to the server that sent it. `X-Content-Type-Options: nosniff` goes with them. The webapp shows page text and answers only as text, and it creates only `http(s)` links.
 - **Webapp files.** At start-up the server reads every regular file in the webapp's build directory into memory once (`loadWebFiles`), and it skips symbolic links. `GET /` returns `index.html`, and every other file is served at its own path, such as `/assets/index-…js`, through the `anonymous` bucket. Any other path is still a JSON `404 not_found`, and no path reads the disk. If the build directory is missing, or `index.html` is missing, the server prints one line at start-up and `/` returns `404`. The webapp routes by hash (`#/words`), so the server needs no fallback to `index.html`.
 - **Validation at the boundary.** `parseRequest` turns JSON into domain types once. The code inside trusts the types and does not check them again.
-- **Timeouts.** Every client request has a 10-second timeout, except `POST /v1/held-key`, which waits for the vendor and the key service and has 30 seconds. The stream of `POST /v1/lookups` instead has a 30-second timeout between two events, and the server sends a `: ping` line every 15 seconds. A timeout is `offline`.
+- **Timeouts.** Every client request has a 10-second timeout, except `POST /v1/held-key`, which waits for the vendor and the key service and has 30 seconds, and `POST /v1/translations`, which waits for the AI and has 30 seconds. The stream of `POST /v1/lookups` instead has a 30-second timeout between two events, and the server sends a `: ping` line every 15 seconds. A timeout is `offline`.
 - **Operational logs.** The logs never record a request body. They record only ids, error codes, and token counts.
 
 ## Endpoints
@@ -70,6 +70,7 @@
 | Endpoint | Who can call | Request → Response | Calling again |
 |---|---|---|---|
 | `POST /v1/lookups` | guest, user | `{ capture, force }` → a stream of `LookupEvent` | the key is `capture.id`. See "Quota lookups" |
+| `POST /v1/translations` | guest, user | `SentenceDraft` → `SentenceTranslation` | `409` once the id has run. See "Translating a sentence" |
 | `POST /v1/drafts` | user | `{ drafts }` → `PushDraftsResult` | insert-if-absent by id. See "Pushing drafts" |
 | `POST /v1/usage` | guest | `{ entries }` → `204`. Each entry is a `UsageReport`, with no content field and no id. A user token → `403 forbidden` | additive, so the device does not send again. See "Usage reports" |
 | `POST /v1/changes` | user | `{ changes }` → `AppendResult` | each change by its `id` ([design.md](../design.md) section 3.1, "Rules of `Change`") |
@@ -167,6 +168,27 @@ The first row of the table is the check by id, separate from `decideRecall`. A s
 | The account is deleted while the server is still streaming | nothing is saved. The ledger row still closes with the actual outcome of the stream | does not apply |
 | The process dies between the gate and the close | the `reserved` row stays. The next start-up closes it `aborted` and keeps the units. The result is lost | same as the left column |
 | The server receives SIGTERM | it stops accepting new lookups (`503 shutting_down`) and waits up to 30 seconds for the running lookups. A lookup that has not finished by then goes as in the row above | same as the left column |
+
+## Translating a sentence (`POST /v1/translations`)
+
+The reader of Meng's subtitles on YouTube may ask the AI for a better translation of the sentence on screen. `translateSentence` answers in one JSON body. A server that has the route lists `TRANSLATION_FEATURE` in `api.features`; an older one answers `404`.
+
+- **What comes in.** The sentence, at most `LIMITS.sentence` characters, the sentences around it, the title of the video, and a new id. The address of the video is not a field, so a body that carries it gets `422 invalid_request`.
+- **What is kept.** Nothing but the ledger row. The server saves no lookup, and the device keeps the translation itself.
+- **What it costs.** The prompt, the payers and their order, the counters and the weight are those of a passage lookup, 3 units by default, also for a sentence of one or two words. The answer has a lower cap than a passage's, `TRANSLATE_MAX_TOKENS`, since a sentence is short. A lookup of the admin page is a ledger row, so a translated sentence counts there as one.
+
+The errors are those of "Quota lookups", as the status of the response: `in_progress` and `already_processed` for an id that ran, `project_quota_off`, and the codes of a full counter. After the AI was asked:
+
+| Case | Response | Ledger |
+|---|---|---|
+| The AI translated | `200` | `completed`, in full |
+| The AI refused, answered nothing, or was cut for length | `provider_refused` | `completed`, in full |
+| A held key's vendor refused before it did any work | none yet: the next payer is asked | the row goes, as in a lookup |
+| The call failed on Meng's quota, or ran past `TRANSLATE_DEADLINE_MS`, before the AI wrote anything | `provider_unavailable`, or the code of the failure | the row goes, and every counter gets its units back |
+| The same, after the AI had started to answer (`wrote`) | the same | `aborted`, in full |
+| A held key's call failed after it was sent | the same | `aborted`, with the cost it may have had |
+| The caller left | nobody reads it. The call to the AI is cancelled | `aborted`, in full |
+| The server is stopping | `503 shutting_down`. A translation that runs has the same 30 seconds as a lookup | unchanged |
 
 ## Pushing drafts (`POST /v1/drafts`)
 

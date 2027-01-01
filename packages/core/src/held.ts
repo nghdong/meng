@@ -43,7 +43,7 @@ export interface KeySealer {
 }
 export interface SealedFor { user: UserId; provider: Open<ProviderId> }
 
-export type HeldExplainPort = (request: { key: HeldKey; capture: Capture; keys: LookupKeys; signal: AbortSignal }) => AsyncIterable<ExplainEvent>;
+export type HeldExplainPort = (request: { key: HeldKey; capture: Capture; keys: LookupKeys; signal: AbortSignal; maxTokens?: number }) => AsyncIterable<ExplainEvent>;
 /** `takes`: whether this instance still offers the vendor and model a key was sent for. */
 export interface HeldLane { explain: HeldExplainPort; takes(key: Pick<HeldKey, 'provider' | 'model'>): boolean }
 

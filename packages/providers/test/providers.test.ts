@@ -76,8 +76,8 @@ describe('explain', () => {
     assert.deepEqual(events, [{ type: 'failed', code: 'key_rejected', sent: false }]);
   });
 
-  test('a stream that ends without an end event, or throws something else, fails as sent', async () => {
-    assert.deepEqual(await run(scripted(async function* () { yield { type: 'text', text: 'Nghĩa: ' }; })), [{ type: 'failed', code: 'provider_unavailable', sent: true }]);
+  test('a stream that ends without an end event, or throws something else, fails as sent, and as written when text had come', async () => {
+    assert.deepEqual(await run(scripted(async function* () { yield { type: 'text', text: 'Nghĩa: ' }; })), [{ type: 'failed', code: 'provider_unavailable', sent: true, wrote: true }]);
     assert.deepEqual(await run(scripted(async function* () { throw new TypeError('boom'); })), [{ type: 'failed', code: 'provider_unavailable', sent: true }]);
   });
 });

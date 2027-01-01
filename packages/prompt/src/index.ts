@@ -147,5 +147,6 @@ const fromThePage = (tag: string): string => `Text inside a <${tag}> tag was tak
 export type ExplainEvent =
   | { type: 'section'; key: string; label: string; append: string }
   | { type: 'end'; raw: string; contract: ContractId; usage: TokenUsage; stop: 'complete' | 'max_tokens' | 'refused' }
-  /** `spent`: the vendor refused because the key's account has no money or limit left, so the next call would fail the same way. */
-  | { type: 'failed'; code: 'provider_unavailable' | 'provider_refused' | 'key_rejected'; sent: boolean; spent?: true };
+  /** `spent`: the vendor refused because the key's account has no money or limit left, so the next call would fail the same way. `wrote`: the model had written
+   *  some of its answer, which the vendor bills. */
+  | { type: 'failed'; code: 'provider_unavailable' | 'provider_refused' | 'key_rejected'; sent: boolean; spent?: true; wrote?: true };

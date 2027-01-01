@@ -26,14 +26,14 @@ describe('Test 45: keys held at Meng, over HTTP', () => {
   test('a server with no KMS key offers nothing', async () => {
     const lane = openLane();
     const { access } = await signIn(lane, 'alice');
-    assert.deepEqual(await features(lane), ['reports']);
+    assert.deepEqual(await features(lane), ['reports', 'translations']);
     assert.equal(await codeOf(lane.send('GET', '/v1/held-key', { token: access })), 'not_found');
     assert.equal(await codeOf(send(lane, access)), 'not_found');
   });
 
   test('a key goes in, pays for lookups, and never comes out', async () => {
     const lane = openLane(ON);
-    assert.deepEqual(await features(lane), ['reports', 'held_key', 'groups']);
+    assert.deepEqual(await features(lane), ['reports', 'translations', 'held_key', 'groups']);
     const { access } = await signIn(lane, 'alice');
     const empty = await get(lane, access);
     assert.deepEqual(empty, { accepting: 'open', key: null, offers: [{ provider: 'anthropic', models: ['claude-haiku-5-5'] }], backupDays: 14 });

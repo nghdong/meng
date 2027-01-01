@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Clock, LookupDeps, Store } from '@meng/core';
-import { createVault, pullPage, runLookup } from '@meng/core';
+import { createVault, pullPage, runLookup, translateSentence } from '@meng/core';
 import { closeStale, recordGuestUsage } from '@meng/core/billing';
 import { quotaKeyOf } from '@meng/core/accounts';
 import { adminReportDetailOf, adminReportOf, fileReport, keptSince, senderOf, withdrawReport } from '@meng/core/reports';
@@ -14,7 +14,7 @@ import { adminOverview, adminWindow } from '@meng/core/admin';
 import type { Grant } from '@meng/core/accounts';
 import { resumeGroup, stopGroup } from '@meng/core/group';
 import type { GrantId, GroupId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
-import { GROUP_FEATURE, HELD_KEY_FEATURE } from '@meng/domain';
+import { GROUP_FEATURE, HELD_KEY_FEATURE, TRANSLATION_FEATURE } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
 import type { ProviderAdapter } from '@meng/providers';
 import { ANTHROPIC_API_URL, anthropicAdapter, anthropicAt, explain, googleAdapter } from '@meng/providers';
@@ -145,6 +145,14 @@ export function createApp(deps: ServerDeps): App {
   const callbackUrl = `${config.publicUrl}/oauth/idp/google/callback`;
   const publicHost = new URL(config.publicUrl).host;
 
+  /** Holds `drain` back until the returned function is called. */
+  const busy = (): (() => void) => {
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => { finish = resolve; });
+    running.add(finished);
+    void finished.then(() => running.delete(finished));
+    return finish;
+  };
   async function streamLookup({ session, request, body }: Call): Promise<Response> {
     if (draining) throw error('shutting_down', 'the server is stopping');
     const { capture, force } = body as Routes['POST /v1/lookups']['request'];
@@ -155,10 +163,7 @@ export function createApp(deps: ServerDeps): App {
       ...lookups, explain: port === null ? null : (call) => { opened(); return port(call); },
       held: lane === null || lane === undefined ? null : { ...lane, explain: (call) => { opened(); return lane.explain(call); } },
     };
-    let finish = () => {};
-    const finished = new Promise<void>((resolve) => { finish = resolve; });
-    running.add(finished);
-    void finished.then(() => running.delete(finished));
+    const finish = busy();
     const events = runLookup(deps, session, capture, { force, signal: request.signal })[Symbol.asyncIterator]();
     const first = events.next();
     try {
@@ -214,6 +219,18 @@ export function createApp(deps: ServerDeps): App {
 
   const ROUTES: Record<RouteName, RouteSpec> = {
     'POST /v1/lookups': { method: 'POST', path: '/v1/lookups', access: 'session', takes: 'both', bucket: () => 'lookup', serve: streamLookup },
+    'POST /v1/translations': {
+      method: 'POST', path: '/v1/translations', access: 'session', takes: 'both', bucket: () => 'lookup',
+      async serve({ session, request, body }) {
+        if (draining) throw error('shutting_down', 'the server is stopping');
+        const finish = busy();
+        try {
+          return json('POST /v1/translations', await translateSentence(lookups, session, body as Routes['POST /v1/translations']['request'], request.signal));
+        } finally {
+          finish();
+        }
+      },
+    },
     'POST /v1/drafts': {
       method: 'POST', path: '/v1/drafts', access: 'session', takes: 'user', bucket: () => 'write',
       async serve({ session, body }) {
@@ -715,12 +732,12 @@ function countingFrom(store: Store, signingKey: string, now: Timestamp): Activit
   return counter;
 }
 /** `POST /v1/lookups` answers 200 before it knows, so `streamLookup` counts it once the AI or the vault answered. */
-const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/drafts', 'POST /v1/usage']);
+const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/translations', 'POST /v1/drafts', 'POST /v1/usage']);
 
 type Env = { Bindings: { peer: string } };
 export type Ctx = Context<Env>;
 /** The names in `RemoteConfig.api.features` that every server of this release has. */
-export const FEATURES = ['reports'];
+export const FEATURES = ['reports', TRANSLATION_FEATURE];
 function lookupDepsOf({ config, store, clock, providers, held }: ServerDeps): LookupDeps {
   if (config.held !== null && held === undefined) throw new Error('MENG_KMS_KEY is set, but this server got no way to seal a key');
   const project = config.project;
@@ -732,7 +749,7 @@ function lookupDepsOf({ config, store, clock, providers, held }: ServerDeps): Lo
     price: ({ provider, model, usage }) => priced(provider)?.costMicroUsd(model, usage) ?? null,
     knownModels: new Set(Object.values(providers).flatMap((one) => one?.models ?? [])),
     explain: project === null || adapter === undefined ? null
-      : ({ capture, keys, signal }) => explain({ adapter, apiKey: project.apiKey, model: project.model, capture, keys, signal }),
+      : (call) => explain({ adapter, apiKey: project.apiKey, model: project.model, ...call }),
     model: { provider: project?.provider ?? 'anthropic', model: project?.model ?? '' },
     held: config.held === null || held === undefined ? null : heldLane(config.held, held),
   };

@@ -286,21 +286,24 @@ function readGoogleUsage(usage: TokenUsage, from: GoogleChunk['usageMetadata']):
   usage.output = count(from.candidatesTokenCount) + count(from.thoughtsTokenCount);
 }
 
+/** `maxTokens`: a lower cap on the answer than the prompt's own. */
 export async function* explain(request: {
-  adapter: ProviderAdapter; apiKey: string; model: string; capture: Capture; keys: LookupKeys; signal: AbortSignal;
+  adapter: ProviderAdapter; apiKey: string; model: string; capture: Capture; keys: LookupKeys; signal: AbortSignal; maxTokens?: number;
 }): AsyncIterable<ExplainEvent> {
-  const { adapter, apiKey, model, capture, keys, signal } = request;
+  const { adapter, apiKey, model, capture, keys, signal, maxTokens = Infinity } = request;
+  let wrote = false;
   let failure: Extract<ExplainEvent, { type: 'failed' }> = { type: 'failed', code: 'provider_unavailable', sent: true };
   try {
     const prompt = buildPrompt(CURRENT[keys.mode], promptInputOf(capture, keys));
     let raw = '';
     let room: number = LIMITS.raw;
     let cut = false;
-    for await (const event of adapter.stream({ model, effort: 'low', system: prompt.system, user: prompt.user, maxTokens: prompt.maxTokens }, { apiKey }, signal)) {
+    for await (const event of adapter.stream({ model, effort: 'low', system: prompt.system, user: prompt.user, maxTokens: Math.min(prompt.maxTokens, maxTokens) }, { apiKey }, signal)) {
       if (event.type === 'end') {
         yield { type: 'end', raw, contract: prompt.contract, usage: event.usage, stop: cut ? 'max_tokens' : event.stop };
         return;
       }
+      wrote ||= event.text !== '';
       if (cut) continue;
       const points = Array.from(event.text);
       const text = points.length <= room ? event.text : points.slice(0, room).join('');
@@ -312,5 +315,5 @@ export async function* explain(request: {
   } catch (error) {
     if (error instanceof ProviderError) failure = { type: 'failed', code: error.code, sent: error.sent, ...(error.spent ? { spent: true } : {}) };
   }
-  yield failure;
+  yield wrote ? { ...failure, wrote } : failure;
 }
