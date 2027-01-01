@@ -160,8 +160,8 @@ function Version({ t, way, children }: { t: Translate; way: SaidWay; children: R
   );
 }
 
-/** The lookups of the day, of the guest or of the project are used up: the AI cannot answer, and a dictionary still can. */
-const OUT_OF_LOOKUPS = new Set(['quota_exhausted', 'anonymous_limit_reached', 'project_quota_off', 'guest_grant_limited']);
+/** The lookups of the day, of the guest or of the project are used up, or the month's budget is: the AI cannot answer, and a dictionary still can. */
+const OUT_OF_LOOKUPS = new Set(['quota_exhausted', 'anonymous_limit_reached', 'budget_paused', 'project_quota_off', 'guest_grant_limited']);
 function Gloss({ t, text }: { t: Translate; text: string }) {
   const [gloss, setGloss] = useState<string | null>(null);
   useEffect(() => {

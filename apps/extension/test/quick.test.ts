@@ -65,6 +65,17 @@ test('quick lookup: a question about a word is read as the word, and the other r
     'how do you say xin chào in english': 'phrase: xin chào', 'từ "honest" nghĩa là gì': 'word: honest',
     'Tôi đang học tiếng Anh': 'sentence: Tôi đang học tiếng Anh', 'tên bạn là gì?': 'sentence: tên bạn là gì?', 'What does it mean?': 'passage: What does it mean?', 'What is love in English': 'passage: What is love in English',
   });
+  // What stands round the question is not the word it asks about.
+  guessesAre({
+    'serendipity nghĩa là gì vậy': 'word: serendipity', 'serendipity là gì vậy bạn': 'word: serendipity', 'honest la gi the a': 'word: honest', 'cho mình hỏi honest nghĩa là gì ạ': 'word: honest',
+    'honest tiếng việt là gì': 'word: honest', 'nghĩa của từ honest': 'word: honest', 'thật thà tiếng anh là gì vậy': 'phrase, or whole: thật thà',
+    'tên bạn là gì vậy': 'sentence: tên bạn là gì vậy', 'cho mình hỏi đường đến ga': 'sentence: cho mình hỏi đường đến ga', 'bạn đang làm gì vậy': 'sentence: bạn đang làm gì vậy',
+  });
+  guessesAre({
+    'dịch "tôi đói" sang tiếng anh': 'phrase, or whole: tôi đói', 'dịch tôi đói sang tiếng anh': 'phrase, or whole: tôi đói', 'nói "tôi đói" bằng tiếng anh': 'phrase, or whole: tôi đói',
+    'dịch câu này sang tiếng anh: bạn đang làm gì vậy?': 'sentence, or whole: bạn đang làm gì vậy?', 'dịch từ chối sang tiếng anh': 'phrase, or whole: từ chối',
+    'dịch câu này sang tiếng anh': 'sentence: dịch câu này sang tiếng anh', 'tôi muốn nói chuyện bằng tiếng anh': 'sentence: tôi muốn nói chuyện bằng tiếng anh', 'dịch sang tiếng việt: The dog ran home.': 'passage: The dog ran home.',
+  });
   for (const unmarked of ['sang', 'cam on', 'xin chao', 'nha', 'ngai qua', 'chuc ngu ngon']) assert.match(guessed(unmarked), /^(?:word|passage), or say: /, unmarked);
   for (const english of ['honest', 'get up', 'run', 'to be or not to be', 'tea', 'put on', 'made', 'machine', 'I can', 'day']) assert.match(guessed(english), /^(?:word|passage): /, english);
   assert.deepEqual(wholeGuess('thật thà tiếng anh là gì'), { kind: 'say', shape: 'sentence', topic: 'thật thà tiếng anh là gì', other: null });
@@ -74,6 +85,8 @@ test('quick lookup: a question about a word is read as the word, and the other r
 test('quick lookup: what Meng cannot do yet is known before any AI is asked, with the words it can look up instead', () => {
   guessesAre({
     'affect khác gì effect': 'compare: affect / effect', 'so sánh say với tell': 'compare: say / tell', 'affect vs effect': 'compare: affect / effect',
+    'in on at khác nhau': 'compare: in / on / at', 'in, on và at khác nhau thế nào vậy': 'compare: in / on / at', 'sự khác biệt giữa make và do': 'compare: make / do',
+    'chung toi khac nhau': 'passage, or say: chung toi khac nhau', 'anh và em khác nhau': 'sentence: anh và em khác nhau', 'He go to school đúng không vậy': 'fix: He go to school', 'cách dùng make vậy': 'usage: make',
     'I very like it, đúng không?': 'fix: I very like it', 'sửa câu này: I very like it': 'fix: I very like it', 'khi nào dùng since': 'usage: since', 'cách dùng present perfect': 'usage: present perfect',
     'I like cats vs dogs because they are cute': 'passage: I like cats vs dogs because they are cute', 'Chúng ta đi đúng không': 'sentence: Chúng ta đi đúng không',
   });
@@ -81,7 +94,7 @@ test('quick lookup: what Meng cannot do yet is known before any AI is asked, wit
 
 test('quick lookup: a guess at a long text is quick, whatever the text', () => {
   const started = performance.now();
-  for (const text of ['khác '.repeat(40), 'a khác '.repeat(28), 'là gì '.repeat(33), 'tiếng anh '.repeat(20), '"'.repeat(200), 'ạ '.repeat(LIMITS.text / 2 - 1)]) guessOf(text);
+  for (const text of ['khác '.repeat(40), 'a khác '.repeat(28), 'là gì '.repeat(33), 'tiếng anh '.repeat(20), '"'.repeat(200), `dịch ${'"a '.repeat(60)}`, 'dịch câu này '.repeat(15), ' vậy'.repeat(49), `gì${' a'.repeat(95)}x`, 'ạ '.repeat(LIMITS.text / 2 - 1)]) guessOf(text);
   assert.equal(performance.now() - started < 200, true);
 });
 

@@ -38,6 +38,10 @@ interface Run {
   selected: PopupTab | null; signing: PopupSignIn; shown: boolean;
 }
 type About = Pick<Run, 'asked' | 'picked'>;
+/** A word read as English by mistake is no word the person looked up, so it leaves the word list once its other reading has answered. One they had before stays
+ *  (`from` is then another lookup). Until then it stays too: the other reading may fail, and this is the answer they have. */
+const mistakenIn = (asked: Asked | null): Run | null =>
+  (asked?.read === 'say' && asked.before !== null && !asked.before.shown && asked.before.answer?.from === asked.before.capture.id ? asked.before : null);
 type Slot = 'main' | 'word';
 type Held = 'unlikely' | 'vietnamese' | 'long';
 /** What the box says about its own text instead of looking it up: too long, pasted by hand and not like anything to look up, or a question Meng cannot answer yet. */
@@ -165,7 +169,10 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
       change((model) => applyEvent(model, event), event.type === 'settled');
       if (event.type !== 'settled') return;
       const answer = { from: event.item.id, answer: event.item.answer };
-      setRun((run) => (run === null || run.capture.id !== capture.id ? run : { ...run, answer }));
+      const mistaken = event.error === null && event.item.answer !== null ? mistakenIn(about.asked) : null;
+      if (mistaken !== null) drop(mistaken.capture.id);
+      setRun((run) => (run === null || run.capture.id !== capture.id ? run
+        : { ...run, answer, asked: mistaken === null || run.asked === null ? run.asked : { ...run.asked, before: { ...mistaken, shown: true } } }));
       if (event.error !== null) noteError(String(event.error.code));
       streaming.current.delete(capture.id);
       // A discard waits for `settled`, since the lookup is saved only then.
@@ -209,11 +216,8 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
     if (asked.before !== null) return setMain(asked.before);
     const read = asked.guess.other;
     if (read === null) return;
-    // Read as English by mistake, it is no word the person looked up. One they had before stays (`from` is then another lookup).
-    const mistaken = read === 'say' && !run.shown && run.answer?.from === run.capture.id;
-    if (mistaken) drop(run.capture.id);
     const guess = (read === 'whole' ? wholeGuess(asked.typed) : sayGuess(asked.typed)) as Asked['guess'];
-    look('main', captureOf(guess, t('quick.page'), Date.now()), { asked: { typed: asked.typed, guess, read, before: { ...run, asked, shown: run.shown || mistaken } }, picked: null });
+    look('main', captureOf(guess, t('quick.page'), Date.now()), { asked: { typed: asked.typed, guess, read, before: { ...run, asked } }, picked: null });
   };
 
   /** The shortcut was pressed: the window just opened, or came back to the front. */
@@ -452,7 +456,7 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
                 </SayCard>
               )}
             </div>
-            {main.asked !== null && main.model.state === 'settled' && <Otherwise t={t} asked={main.asked} onSwap={() => swap(main)} />}
+            {main.asked !== null && (main.model.state === 'settled' || (main.model.state === 'error' && main.asked.before !== null)) && <Otherwise t={t} asked={main.asked} onSwap={() => swap(main)} />}
           </div>
         )}
         {fromClipboard && main !== null && <Caption hook="data-meng-quick-source">{t('quick.fromClipboard')}</Caption>}
