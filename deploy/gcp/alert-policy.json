@@ -1,0 +1,22 @@
+{
+  "displayName": "Meng lookups are failing",
+  "documentation": {
+    "mimeType": "text/markdown",
+    "subject": "Meng lookups are failing: ${log.extracted_label.problem}",
+    "content": "Lookups on Meng's own key get no answer: **${log.extracted_label.problem}**. The dictionary, the sync and people's own keys still work.\n\n- `no_key`: the server started without the key.\n- `key_rejected`: Anthropic refuses the key, for example because it expired.\n- `no_credit`: the Anthropic account has no money or limit left.\n- `provider_refused`: Anthropic refuses the request, for example because the model was retired.\n- `provider_unavailable`: Anthropic has not answered for 5 minutes or more.\n\nWhat to do: https://github.com/nghdong/meng/blob/main/deploy/gcp/README.md#when-lookups-stop-working\n\nIf it goes on, the next email comes in a day."
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "The server wrote to meng-alert",
+      "conditionMatchedLog": {
+        "filter": "logName=\"projects/gen-lang-client-0182936557/logs/meng-alert\" AND severity>=ERROR",
+        "labelExtractors": { "problem": "EXTRACT(jsonPayload.problem)" }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "notificationRateLimit": { "period": "3600s" },
+    "autoClose": "86400s"
+  }
+}

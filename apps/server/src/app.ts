@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createHmac, randomUUID } from 'node:crypto';
-import type { Clock, LookupDeps, Store } from '@meng/core';
+import type { Clock, ExplainPort, LookupDeps, Store } from '@meng/core';
 import { createVault, pullPage, runLookup, translateSentence } from '@meng/core';
 import { closeStale, recordGuestUsage } from '@meng/core/billing';
 import { quotaKeyOf } from '@meng/core/accounts';
@@ -23,6 +23,8 @@ import type { RouteName, Routes, TokenResponse } from '@meng/wire';
 import { BATCH, encodeEvent, parseRequest, writeError, writeResponse } from '@meng/wire';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
+import type { OutageTeller } from './alarm.ts';
+import { LookupAlarm, cloudLogTeller } from './alarm.ts';
 import type { ServerConfig } from './config.ts';
 import { ENV, parseConfig } from './config.ts';
 import type { GroupRoutes } from './group.ts';
@@ -45,6 +47,8 @@ export { googleIdp } from './oauth.ts';
 export { listen } from './node.ts';
 export type { WebFiles } from './web.ts';
 export { loadWebFiles } from './web.ts';
+export type { LookupOutage, LookupProblem, OutageTeller } from './alarm.ts';
+export { LookupAlarm, cloudLogTeller } from './alarm.ts';
 export type { HeldParts } from './held.ts';
 export { checkSealer } from './held.ts';
 export { kmsSealer, sealedForBytes } from './kms.ts';
@@ -54,6 +58,7 @@ export interface ServerDeps {
   web?: WebFiles;
   /** Required when `config.held` is set. */
   held?: HeldParts;
+  alarm?: LookupAlarm;
 }
 
 export const RATE_LIMITS = {
@@ -738,18 +743,19 @@ type Env = { Bindings: { peer: string } };
 export type Ctx = Context<Env>;
 /** The names in `RemoteConfig.api.features` that every server of this release has. */
 export const FEATURES = ['reports', TRANSLATION_FEATURE];
-function lookupDepsOf({ config, store, clock, providers, held }: ServerDeps): LookupDeps {
+function lookupDepsOf({ config, store, clock, providers, held, alarm }: ServerDeps): LookupDeps {
   if (config.held !== null && held === undefined) throw new Error('MENG_KMS_KEY is set, but this server got no way to seal a key');
   const project = config.project;
   const adapter = project === null ? undefined : providers[project.provider];
   if (project !== null && adapter === undefined) throw new Error(`no adapter for the project provider ${project.provider}`);
+  const ownExplain: ExplainPort | null = project === null || adapter === undefined ? null
+    : (call) => explain({ adapter, apiKey: project.apiKey, model: project.model, ...call });
   const priced = (provider: Receipt['provider']): ProviderAdapter | undefined => (Object.hasOwn(providers, provider) ? providers[provider as ProviderId] : undefined);
   return {
     store, clock, quota: project?.quota ?? null, vaultBytes: config.vaultBytes, lookupsKept: config.lookupsKept,
     price: ({ provider, model, usage }) => priced(provider)?.costMicroUsd(model, usage) ?? null,
     knownModels: new Set(Object.values(providers).flatMap((one) => one?.models ?? [])),
-    explain: project === null || adapter === undefined ? null
-      : (call) => explain({ adapter, apiKey: project.apiKey, model: project.model, ...call }),
+    explain: ownExplain === null || alarm === undefined ? ownExplain : alarm.watch(ownExplain),
     model: { provider: project?.provider ?? 'anthropic', model: project?.model ?? '' },
     held: config.held === null || held === undefined ? null : heldLane(config.held, held),
   };
@@ -1042,6 +1048,7 @@ export async function run(argv: string[], env: Record<string, string | undefined
           providers: { anthropic: anthropicAt(config.project?.baseUrl ?? ANTHROPIC_API_URL), google: googleAdapter }, idp: googleIdp(config.idp), webDir,
           // Never at `ANTHROPIC_BASE_URL`: a person sent their key for Anthropic, not for whatever stands before it.
           held: config.held === null ? undefined : { sealer: kmsSealer(config.held.kmsKey), providers: { anthropic: anthropicAdapter } },
+          tell: config.alertLog === null ? undefined : cloudLogTeller(config.alertLog),
         });
         return 0;
       }
@@ -1169,7 +1176,7 @@ function printReport(report: StoredReport, folder: string | null): void {
   });
 }
 
-export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'providers' | 'idp' | 'held'> & { host?: string; webDir?: string }): Promise<void> {
+export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'providers' | 'idp' | 'held'> & { host?: string; webDir?: string; tell?: OutageTeller }): Promise<void> {
   const stopping = new Promise<void>((resolve) => { process.once('SIGTERM', resolve); process.once('SIGINT', resolve); });
   const store = openSqliteStore(config.dbFile);
   const clock: Clock = { now: () => Date.now() as Timestamp };
@@ -1179,7 +1186,8 @@ export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'provi
   purge();
   const purging = setInterval(() => { try { purge(); } catch (thrown) { console.error(`report purge failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`); } }, REPORT_PURGE_MS);
   const web = parts.webDir === undefined ? undefined : loadWebFiles(parts.webDir);
-  const app = createApp({ config, store, providers: parts.providers, clock, rateLimiter: memoryRateLimiter(clock), idp: parts.idp, web, held: parts.held });
+  const alarm = parts.tell === undefined ? undefined : new LookupAlarm({ clock, tell: parts.tell, hasKey: config.project !== null });
+  const app = createApp({ config, store, providers: parts.providers, clock, rateLimiter: memoryRateLimiter(clock), idp: parts.idp, web, held: parts.held, alarm });
   const host = parts.host ?? '0.0.0.0';
   const flushActivity = () => { try { app.flushActivity(); } catch (thrown) { console.error(`activity flush failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`); } };
   const counting = setInterval(flushActivity, ACTIVITY_FLUSH_MS);
@@ -1192,7 +1200,10 @@ export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'provi
       else console.error(`held keys: the KMS key does not work, so no key can be sent or used: ${problem}`);
     });
   }
+  void alarm?.check();
+  const reminding = setInterval(() => { void alarm?.check(); }, ALARM_CHECK_MS);
   await stopping;
+  clearInterval(reminding);
   console.log('meng stopping: waiting for running lookups');
   await app.drain(30_000);
   clearInterval(counting);
@@ -1208,3 +1219,4 @@ export async function serve(config: ServerConfig, parts: Pick<ServerDeps, 'provi
 const STOP_GRACE_MS = 1_000;
 const REPORT_PURGE_MS = 6 * 3_600_000;
 const ACTIVITY_FLUSH_MS = 5 * 60_000;
+const ALARM_CHECK_MS = 5 * 60_000;

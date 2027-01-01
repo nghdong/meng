@@ -1,6 +1,7 @@
 import type { DictionarySourceId, ProviderId, QuotaConfig } from '@meng/domain';
 import { DICTIONARY_SOURCES } from '@meng/domain';
 import { ANTHROPIC_API_URL } from '@meng/providers';
+import { ALERT_LOG_NAME } from './alarm.ts';
 import { KMS_KEY_NAME } from './kms.ts';
 
 export interface ServerConfig {
@@ -23,6 +24,8 @@ export interface ServerConfig {
   /** Keys that people send to Meng, sealed with `kmsKey`. Null without `MENG_KMS_KEY`: this instance holds none and offers none.
    *  `mode`: 'closed' takes no new key, and 'paused' also uses none of those it holds. `backupDays`: how long a backup keeps a deleted key. */
   held: { kmsKey: string; mode: HeldMode; max: number; backupDays: number | null } | null;
+  /** The log of Google Cloud Logging that hears when lookups on Meng's own key stop working. Null: nobody is told. */
+  alertLog: string | null;
 }
 const HELD_MODES = ['open', 'closed', 'paused'] as const;
 export type HeldMode = (typeof HELD_MODES)[number];
@@ -56,6 +59,7 @@ export const ENV = {
   MENG_HELD_KEYS: { required: false, default: 'open' },
   MENG_HELD_KEYS_MAX: { required: false, default: '100' },
   MENG_BACKUP_DAYS: { required: false, default: null },
+  MENG_ALERT_LOG: { required: false, default: null },
   MENG_VERSION: { required: false, default: 'dev' },
 } as const satisfies Record<string, { required: boolean | 'with_project'; default: string | null }>;
 export function parseConfig(env: Record<string, string | undefined>): ServerConfig {
@@ -116,11 +120,13 @@ export function parseConfig(env: Record<string, string | undefined>): ServerConf
   if (mode === undefined) throw new Error(`MENG_HELD_KEYS must be one of ${HELD_MODES.join(', ')}, got ${asked}`);
   const held = kmsKey === null ? null
     : { kmsKey, mode, max: whole('MENG_HELD_KEYS_MAX', 0), backupDays: value('MENG_BACKUP_DAYS') === null ? null : whole('MENG_BACKUP_DAYS', 1, 3650) };
+  const alertLog = value('MENG_ALERT_LOG');
+  if (alertLog !== null && !ALERT_LOG_NAME.test(alertLog)) throw new Error(`MENG_ALERT_LOG must be projects/…/logs/…, got ${alertLog}`);
   return {
     publicUrl: origin, dbFile: required('MENG_DB'), port: whole('MENG_PORT', 1, 65_535), signingKey,
     idp: { kind: 'google', clientId: required('GOOGLE_CLIENT_ID'), clientSecret: required('GOOGLE_CLIENT_SECRET') },
     project, vaultBytes: whole('MENG_VAULT_BYTES', 1), lookupsKept: whole('MENG_LOOKUPS_KEPT', 0), trustedProxyHops: whole('MENG_TRUSTED_PROXY_HOPS', 0, 16), extensionIds, dictionary,
-    minExtension: version('MENG_MIN_EXTENSION', required('MENG_MIN_EXTENSION')), admins, held, version: required('MENG_VERSION'),
+    minExtension: version('MENG_MIN_EXTENSION', required('MENG_MIN_EXTENSION')), admins, held, alertLog, version: required('MENG_VERSION'),
   };
 }
 function version(name: string, read: string): string {

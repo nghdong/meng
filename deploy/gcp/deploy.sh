@@ -7,8 +7,7 @@
 #
 # It creates a GitHub deployment of the environment `meng-vm` whose payload names the image; deployer.sh on the VM
 # polls for it. MENG_ALLOW_DOWNGRADE=true lets it go to a lower version. Then it reads the guest attribute meng/deploy that deployer.sh writes (read-only access to the VM)
-# and records the outcome on the deployment. Exits 0 only when the VM reports ok for this deployment and the live
-# server does not say that Meng's Anthropic key is missing (project-key.sh).
+# and records the outcome on the deployment. Exits 0 only when the VM reports ok for this deployment.
 set -eu
 image=${1:?usage: deploy.sh <image>}
 REPO=${MENG_REPO:-nghdong/meng}
@@ -54,12 +53,7 @@ while :; do
       waiting) ;;
       ok)
         case $report in *tunnel-unreachable*) echo "warning: the server is healthy on the VM, but $image does not answer through the tunnel yet" >&2 ;; esac
-        status success 'live'; echo "== live: $image"
-        # No answer is only a warning, like the tunnel above: "server watch" asks again.
-        key=0; "$(dirname "$0")/project-key.sh" || key=$?
-        [ "$key" = 1 ] || exit 0
-        echo "== the image stays live. Once the key is back, run Deploy server with this version: it changes nothing on the VM and completes the release" >&2
-        exit 1 ;;
+        status success 'live'; echo "== live: $image"; exit 0 ;;
       rolled-back) status failure 'rolled back'; echo "== $image failed /healthz; the VM went back to ${4:-the previous image}" >&2; exit 1 ;;
       failed|refused) status failure "${4:-failed}"; echo "== nothing changed on the VM: ${1:-} ${4:-}" >&2; exit 1 ;;
       broken)

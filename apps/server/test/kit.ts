@@ -8,8 +8,8 @@ import type { Capture, DictionaryEntry, IgnoreRule, Lookup, LookupId, PageRef, R
 import { captureOf, deriveKeys, lemmaKey, newLookupId, wordKey } from '@meng/domain';
 import type { ProviderAdapter, ProviderEvent } from '@meng/providers';
 import { ProviderError, anthropicAdapter } from '@meng/providers';
-import type { App, IdentityProvider, ServerConfig, WebFiles } from '@meng/server';
-import { createApp, memoryRateLimiter, parseConfig } from '@meng/server';
+import type { App, IdentityProvider, OutageTeller, ServerConfig, WebFiles } from '@meng/server';
+import { LookupAlarm, createApp, memoryRateLimiter, parseConfig } from '@meng/server';
 import { openSqliteStore } from '@meng/store-sqlite';
 
 export const T0 = Date.UTC(2026, 10, 22, 10, 0, 0);
@@ -63,7 +63,7 @@ const heldProvider = (provider: ProviderAdapter): ProviderAdapter => ({
   },
 });
 
-export function openLane(extra: Record<string, string | undefined> = {}, web?: WebFiles): Lane {
+export function openLane(extra: Record<string, string | undefined> = {}, web?: WebFiles, tell?: OutageTeller): Lane {
   const file = join(mkdtempSync(join(tmpdir(), 'meng-server-')), 'meng.sqlite');
   const config = parseConfig(env({ MENG_DB: file, ...extra }));
   const store = openSqliteStore(config.dbFile);
@@ -77,7 +77,8 @@ export function openLane(extra: Record<string, string | undefined> = {}, web?: W
     },
   };
   const held = config.held === null ? undefined : { sealer: fakeSealer, providers: { anthropic: heldProvider(provider) } };
-  const app = createApp({ config, store, providers: { anthropic: provider }, clock, rateLimiter: memoryRateLimiter(clock), idp: fakeGoogle, web, held });
+  const alarm = tell === undefined ? undefined : new LookupAlarm({ clock, tell, hasKey: true });
+  const app = createApp({ config, store, providers: { anthropic: provider }, clock, rateLimiter: memoryRateLimiter(clock), idp: fakeGoogle, web, held, alarm });
   const lane: Lane = {
     app, config, store, now: T0, calls: 0, file, apiKeys: [], script: answer,
     send(method, path, options = {}) {
