@@ -4,6 +4,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { minify } from 'terser';
 import type { InlineConfig, Plugin } from 'vite';
 import type { MessageKey } from '@meng/ui/i18n';
 import { MESSAGES } from '@meng/ui/i18n';
@@ -179,9 +180,20 @@ export const squashedCss = (source: string): string => source.replace(SHIPPED_CS
     (found.startsWith('${') ? found : close ?? open ?? after ?? ' ')).trim()}\``);
 const shippedCss: Plugin = { name: 'meng-shipped-css', enforce: 'pre', transform: (code) => squashedCss(code) };
 
+/** Minifies a script once more with terser, which finds what Vite's minifier leaves. `reduce_funcs` stays off: it writes a function used once into its caller, and
+ *  one made anew on each turn of a loop runs unoptimized (13 ms more on a page of 24 frames). */
+const smaller: Plugin = {
+  name: 'meng-smaller',
+  async generateBundle({ format }, bundle) {
+    for (const file of Object.values(bundle)) {
+      if (file.type === 'chunk') file.code = (await minify(file.code, { ecma: 2022, module: format === 'es', compress: { passes: 2, reduce_funcs: false } })).code!;
+    }
+  },
+};
+
 /** `keep`: for a content script, the messages of `@meng/ui/i18n` it ships (`CONTENT_MESSAGES`, `VIDEO_MESSAGES`). */
 export const scriptBuild = ({ out, define }: Settings, entry: string, name: string, format: 'iife' | 'es', keep?: readonly string[]): InlineConfig => ({
-  configFile: false, logLevel: 'warn', define, publicDir: false, plugins: [shippedCss, ...(keep === undefined ? [] : [contentCatalog(keep)])],
+  configFile: false, logLevel: 'warn', define, publicDir: false, plugins: [shippedCss, smaller, ...(keep === undefined ? [] : [contentCatalog(keep)])],
   build: { outDir: out, emptyOutDir: false, minify: true, sourcemap: false, lib: { entry, formats: [format], name: 'meng', fileName: () => name } },
 });
 

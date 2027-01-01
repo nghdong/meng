@@ -46,7 +46,7 @@ test('a field that holds a secret is never read, whatever its type: by its autoc
 
 test('a field named like a secret is never read, whole words only, however the page writes the name', () => {
   for (const name of ['password', 'userPassword', 'new_password', 'login-password-2', 'pwd', 'txtpwd', 'loginpwd', 'pass', 'user_pass', 'userpass', 'newpass', 'apiKey', 'api_key', 'APIKey', 'APIkey', 'secretkey', 'privatekey', 'accessToken',
-    'secret', 'client-secret', 'otp', 'otpCode', 'card_cvc', 'pin1', 'loginpassword', 'matkhau', 'mat_khau_moi'])
+    'secret', 'client-secret', 'otp', 'otpCode', 'card_cvc', 'pin1', 'loginpassword', 'private_key\u0301', 'matkhau', 'mat_khau_moi'])
     assert.equal(secretNamed([name], []), true, name);
   for (const label of ['Password', 'Your passphrase:', 'Mật khẩu', 'Nhập mật khẩu mới', 'Mật khẩu'.normalize('NFD'), 'API key', 'Enter your PIN', 'Personal access token', 'Security code (CVV)', 'Recovery phrase', 'Client secret', 'Password (at least 8 characters)',
     'Nhập mật khẩu mới (ít nhất 8 ký tự)', 'Create a strong password for your account', 'Step 2. Password', 'Secrets', 'Access tokens', 'Pin', 'Mã xác thực'])

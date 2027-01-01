@@ -25,11 +25,16 @@ const WHOLE = (): RegExp => /^(?:(?:your|access|api|personal|client|app|shared|a
 const ASK_TEXT = 60;
 const spaced = (text: string): string =>
   text.normalize('NFC').replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2').replace(/[\s_-]+/g, ' ').trim().toLowerCase();
+/** What a name holds, its spaces, dashes and underscores aside, when one of the patterns above can match it. Most fields of a page hold none of these, and the
+ *  patterns, which take the browser about 2 ms to build, are then never built: this runs on the first press on a page. */
+const HINT = /pass|p[iw]|psk|key|phrase|secret|token|otp|cv[cv]|csc|code|contrase|number|tkh|x[aá]c|th[eẻ]/;
+const hinted = (text: string): boolean => HINT.test(text.normalize('NFC').toLowerCase().replace(/[\s_-]/g, ''));
 /** Whether a field is named like a secret: `names` are the page's own (`name`, `id`), `labels` what the reader sees (the label, the placeholder). In a box of
  *  several lines (`area`) a label counts only when it asks for a key: nobody types a password there. */
 export const secretNamed = (names: readonly string[], labels: readonly string[], area = false): boolean =>
-  names.some((name) => LABELS().test(spaced(name)) || NAMES().test(spaced(name)) || KEYS().test(spaced(name)) || GLUED.test(name.toLowerCase().replace(/[\s_-]/g, '')))
+  names.some((name) => GLUED.test(name.toLowerCase().replace(/[\s_-]/g, '')) || (hinted(name) && (LABELS().test(spaced(name)) || NAMES().test(spaced(name)) || KEYS().test(spaced(name)))))
   || labels.some((label) => {
+    if (!hinted(label)) return false;
     // What follows the first stop or bracket says how, not what: "Password (at least 8 characters)".
     const said = label.split(/[(.!?:\n]/).find((part) => /\p{L}/u.test(part)) ?? '';
     return [label, said].some((one) => {
