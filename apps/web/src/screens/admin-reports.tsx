@@ -32,7 +32,7 @@ export function AdminReports({ open }: { open: ReportId | null }) {
   const { meng } = useWeb();
   const t = useT();
   const [turn, setTurn] = useState(0);
-  const list = usePaged(`reports:${turn}`, (cursor) => meng.admin.reports({ cursor, limit: PAGE }));
+  const list = usePaged(`reports:${turn}`, PAGE, (cursor, limit) => meng.admin.reports({ cursor, limit }));
   /** A narrow screen swaps the list for the report, so the report starts at the top, and the list comes back at the top too. */
   useEffect(() => { if (window.matchMedia(NARROW).matches) window.scrollTo({ top: 0 }); }, [open]);
   return (

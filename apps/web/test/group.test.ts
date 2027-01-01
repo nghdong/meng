@@ -14,7 +14,7 @@ import { JoinForm, Welcome } from '../src/screens/invite.tsx';
 import { WebContext } from '../src/use.ts';
 
 const render = (locale: Locale, element: ReactElement): string => renderToStaticMarkup(createElement(LocaleContext, { value: translator(locale) },
-  createElement(WebContext, { value: { meng: {} as MengLibrary, signedOut: () => {} } }, element)));
+  createElement(WebContext, { value: { meng: {} as MengLibrary, signedOut: () => {}, places: new Map() } }, element)));
 const yes = async () => true;
 const held: HeldKeyView = {
   provider: 'anthropic', model: 'claude-haiku-5-5', hint: 'Lm4q', createdAt: Date.UTC(2026, 11, 22) as Timestamp, state: 'ready', pausedBy: null, trouble: null,

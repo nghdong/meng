@@ -5,7 +5,7 @@ The history screen lists every live lookup, newest first, 50 at a time, passages
 ## Sub-features
 
 - `history-page` shows 50 `[data-meng-lookup]` rows, newest first.
-- `history-erase` erases a row with "Bỏ": the question opens under the bin with focus on Huỷ (Enter keeps the row), a click on its "Bỏ" erases, and the row leaves the list.
+- `history-erase` erases a row with "Bỏ": the question opens under the bin with focus on Huỷ (Enter keeps the row), a click on its "Bỏ" erases, and the row leaves the list, which stays where it was scrolled.
 - `history-erase-cancel` keeps the row when the confirmation is cancelled (Escape).
 - `history-hidden-switch` shows the switch only for an account with a hidden lookup (the default seed has some).
 - `history-hidden-on` adds hidden rows when the switch is on.

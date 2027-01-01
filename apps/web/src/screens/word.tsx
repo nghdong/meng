@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import type { DictionaryEntry, LemmaKey, LookupId, WordDetail } from '@meng/domain';
 import { numberText } from '@meng/ui/i18n';
-import { hrefOf } from '../route.ts';
-import { Chevron, Loading, LookupRow, PagedFooter, Reveal, Said, Sheet, Trouble, dayWord } from '../show.tsx';
+import { ALL_WORDS, hrefOf } from '../route.ts';
+import { Chevron, Loading, LookupRow, PagedFooter, Reveal, Said, Sheet, Trouble, dayWord, focusBeside } from '../show.tsx';
 import { useT } from '../locale.tsx';
 import { useFail, usePaged, useWeb } from '../use.ts';
 import { Badge } from '@meng/ui/components/badge';
@@ -13,11 +13,10 @@ type Loaded = { kind: 'loading' } | { kind: 'missing' } | { kind: 'error'; code:
 /** One word: what it means, then every sentence it was met in, each opening in place. The dictionary waits folded.
  *  No status and no review control (decisions.md, open question 7). */
 export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
-  const { meng } = useWeb();
+  const { meng, places } = useWeb();
   const t = useT();
   const fail = useFail();
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
-  const [turn, setTurn] = useState(0);
   const [open, setOpen] = useState<LookupId | null>(null);
   const [dictionary, setDictionary] = useState(false);
 
@@ -25,18 +24,28 @@ export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
     if (lemma === null) return setLoaded({ kind: 'missing' });
     meng.word(lemma).then(
       (detail) => setLoaded(detail === null ? { kind: 'missing' } : { kind: 'word', detail }),
-      (error: unknown) => setLoaded({ kind: 'error', code: fail(error) }),
+      (error: unknown) => {
+        const code = fail(error);
+        setLoaded((now) => (now.kind === 'word' ? now : { kind: 'error', code }));
+      },
     );
   }, [meng, fail, lemma]);
   useEffect(load, [load]);
 
-  const lookups = usePaged(JSON.stringify([lemma, turn]), (cursor) => (lemma === null
+  const lookups = usePaged(lemma ?? '', 50, (cursor, limit) => (lemma === null
     ? Promise.resolve({ items: [], next: null })
-    : meng.lookups({ cursor, limit: 50, lemma, hidden: 'exclude' })));
-  const changed = () => { setOpen(null); load(); setTurn((n) => n + 1); };
+    : meng.lookups({ cursor, limit, lemma, hidden: 'exclude' })));
+  const erased = (id: LookupId) => {
+    focusBeside(lookups.items, id);
+    setOpen(null);
+    lookups.edit((rows) => rows.filter((row) => row.id !== id));
+    load();
+  };
+  /** The list as the reader left it, search and all. */
+  const list = places.get('words')?.href ?? hrefOf({ screen: 'words', ...ALL_WORDS });
 
   const back = (
-    <a className="inline-flex w-fit items-center gap-1.5 rounded-md text-sm font-medium text-ink-soft hover:text-ink" href={hrefOf({ screen: 'words' })} data-meng-back>
+    <a className="inline-flex w-fit items-center gap-1.5 rounded-md text-sm font-medium text-ink-soft hover:text-ink" href={list} data-meng-back>
       <ArrowLeft size={16} aria-hidden />{t('web.word.back')}
     </a>
   );
@@ -48,7 +57,7 @@ export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
         {back}
         <Said pose="think" title={t('web.word.missingTitle')} data="word-missing">
           <p>{t('web.word.missingBody')}</p>
-          <a className="font-medium text-red-press underline-offset-4 hover:underline" href={hrefOf({ screen: 'words' })}>{t('web.word.toList')}</a>
+          <a className="font-medium text-red-press underline-offset-4 hover:underline" href={list}>{t('web.word.toList')}</a>
         </Said>
       </section>
     );
@@ -100,7 +109,7 @@ export function WordScreen({ lemma }: { lemma: LemmaKey | null }) {
           <Sheet data="word-lookups">
             {lookups.items.map((lookup) => (
               <LookupRow key={lookup.id} lookup={lookup} head="sentence" open={open === lookup.id}
-                onToggle={() => setOpen(open === lookup.id ? null : lookup.id)} onChanged={changed} />
+                onToggle={() => setOpen(open === lookup.id ? null : lookup.id)} onChanged={() => erased(lookup.id)} />
             ))}
           </Sheet>
         )}

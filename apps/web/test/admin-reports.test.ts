@@ -18,7 +18,7 @@ const idle = (): Promise<never> => new Promise(() => {});
 const meng = { admin: { reportImage: idle } } as unknown as MengLibrary;
 
 function render(element: ReactElement): string {
-  return renderToStaticMarkup(createElement(LocaleContext, { value: translator('vi') }, createElement(WebContext, { value: { meng, signedOut: () => {} } }, element)));
+  return renderToStaticMarkup(createElement(LocaleContext, { value: translator('vi') }, createElement(WebContext, { value: { meng, signedOut: () => {}, places: new Map() } }, element)));
 }
 /** The tags React drew, without their quoted values: escaped text holds no `<` and an escaped value no `"`, so every tag and attribute name here is one the page meant. */
 function inert(html: string): void {
