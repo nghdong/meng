@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BookOpen, ChevronDown, CircleAlert, ExternalLink, Eye, Languages, Lightbulb, Trash2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { Answer, Lookup, PageRef, Timestamp } from '@meng/domain';
+import type { Answer, ChangeBody, Lookup, LookupId, PageRef, Timestamp } from '@meng/domain';
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut, errorText } from '@meng/ui/i18n';
 import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
@@ -13,12 +13,13 @@ import { Emphasis } from '@meng/ui/components/emphasis';
 import type { MascotPose } from '@meng/ui/components/mascot';
 import { Mascot } from '@meng/ui/components/mascot';
 import { Spinner } from '@meng/ui/components/spinner';
+import { cn } from '@meng/ui/lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@meng/ui/components/tooltip';
 import { quoteOf } from '@meng/ui/lib/quote';
 import { hrefOf } from './route.ts';
 import { useT } from './locale.tsx';
 import type { Paged } from './use.ts';
-import { useFail, useWeb } from './use.ts';
+import { forgetLookup, useFail, useWeb } from './use.ts';
 
 export const STORE_URL = 'https://chromewebstore.google.com/detail/akgeekfdaeghhjnjcdbfoggoomdbhnkh';
 
@@ -47,6 +48,20 @@ export function Lead({ title, children, aside }: { title: string; children?: Rea
       {aside}
     </div>
   );
+}
+
+/** On a list with `aria-busy` while its old rows wait for the new ones: they dim, but only when the wait is long enough to notice. */
+export const HELD = 'transition-opacity duration-150 aria-busy:opacity-60 aria-busy:delay-200';
+
+/** The sign of that wait, beside what the reader just changed: the rows under it may be many screens long. It comes as late as the dimming. Inside a label, so it stays out of the name; `aria-busy` on the rows says it. */
+export const Waiting = ({ className }: { className?: string }) => <Spinner aria-hidden className={cn('transition-opacity delay-200 duration-150 starting:opacity-0', className)} data-meng-waiting />;
+
+/** Erasing a row takes the focus with it. The row that moves into its place gets it, or the one above, so the keyboard goes on from there. */
+export function focusBeside(rows: Lookup[], gone: LookupId): void {
+  const at = rows.findIndex((row) => row.id === gone);
+  const beside = rows[at + 1] ?? rows[at - 1];
+  if (beside === undefined) return;
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-meng-lookup-toggle="${beside.id}"]`)?.focus({ preventScroll: true }));
 }
 
 /** One white sheet of rows split by soft hairlines. */
@@ -237,9 +252,11 @@ export function HowTo() {
   );
 }
 
+type OnChanged = (kind: 'lookup.erase' | 'lookup.hidden') => void;
+
 /** One lookup as a row that opens in place. `head` "word" leads with the looked-up text (history); "sentence" with the sentence it stood in (a word's page). */
 export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
-  lookup: Lookup; head: 'word' | 'sentence'; open: boolean; onToggle: () => void; onChanged: () => void;
+  lookup: Lookup; head: 'word' | 'sentence'; open: boolean; onToggle: () => void; onChanged: OnChanged;
 }) {
   const t = useT();
   const answer = answerText(lookup.answer);
@@ -306,19 +323,22 @@ function Pill({ children }: { children: ReactNode }) {
 }
 
 /** The foot of an open lookup: where it was made, and the rare actions. "Bỏ" asks first and erases for good; "Hiện lại" only for a lookup an older version hid. */
-function LookupFoot({ lookup, onChanged }: { lookup: Lookup; onChanged: () => void }) {
-  const { meng } = useWeb();
+function LookupFoot({ lookup, onChanged }: { lookup: Lookup; onChanged: OnChanged }) {
+  const { meng, places } = useWeb();
   const t = useT();
   const fail = useFail();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const send = async (change: Parameters<typeof meng.change>[0][number]) => {
+  const send = async (change: Extract<ChangeBody, { kind: 'lookup.erase' | 'lookup.hidden' }>) => {
     setBusy(true);
     setError(null);
     try {
       const { results: [result] } = await meng.change([change]);
       if (result.status === 'rejected') setError(result.code);
-      else onChanged();
+      else {
+        if (change.kind === 'lookup.erase') forgetLookup(places, lookup);
+        onChanged(change.kind);
+      }
     } catch (thrown) {
       setError(fail(thrown));
     } finally {
@@ -351,7 +371,7 @@ function LookupFoot({ lookup, onChanged }: { lookup: Lookup; onChanged: () => vo
 }
 
 /** Below a paged list: the error and a retry, a spinner, or "Xem thêm". An empty list shows `empty` in one plain line, or is the screen's own business without it. */
-export function PagedFooter({ list, empty }: { list: Paged<unknown>; empty?: string }) {
+export function PagedFooter({ list, empty }: { list: Omit<Paged<unknown>, 'edit'>; empty?: string }) {
   const t = useT();
   if (list.error !== null) {
     if (list.items.length === 0) return <Trouble code={list.error} onRetry={list.reload} />;
@@ -362,6 +382,8 @@ export function PagedFooter({ list, empty }: { list: Paged<unknown>; empty?: str
       </div>
     );
   }
+  // While old rows wait for the new ones, the spinner is at the top, where the reader just asked for them (`Waiting`).
+  if (list.stale && list.items.length > 0) return null;
   if (list.loading) return <Loading />;
   if (list.items.length === 0 && empty !== undefined) return <p className="px-1 py-4 text-ink-soft" data-meng-empty="list">{empty}</p>;
   if (list.next === null) return null;

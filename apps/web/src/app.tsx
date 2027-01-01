@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { MouseEvent } from 'react';
 import { ChartColumn, Database, KeyRound, LogOut, MessageSquareHeart, MonitorSmartphone, Sparkles } from 'lucide-react';
 import type { MengLibrary } from '@meng/client';
 import { GROUP_FEATURE, HELD_KEY_FEATURE } from '@meng/domain';
@@ -7,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { Logo, Mascot } from '@meng/ui/components/mascot';
 import type { Locale, MessageKey } from '@meng/ui/i18n';
 import type { Route } from './route.ts';
-import { hrefOf, routeOf } from './route.ts';
+import { ALL_WORDS, hrefOf, routeOf } from './route.ts';
 import { AdminScreen } from './screens/admin.tsx';
 import { DataScreen } from './screens/data.tsx';
 import { HistoryScreen } from './screens/history.tsx';
@@ -20,21 +21,26 @@ import { WordScreen } from './screens/word.tsx';
 import { WordsScreen } from './screens/words.tsx';
 import { LocaleContext, LocaleSwitch, useLocale, useT } from './locale.tsx';
 import { ErrorNote, Loading } from './show.tsx';
-import type { Web } from './use.ts';
-import { SUPPORT_URL, WebContext, codeOf } from './use.ts';
+import type { Places, Web } from './use.ts';
+import { SUPPORT_URL, WebContext, codeOf, useWeb } from './use.ts';
 
 type Session = { kind: 'loading' } | { kind: 'signed_out'; code: string | null } | { kind: 'signed_in'; email: string | null; admin: boolean };
 
+/** `popstate` comes before the browser moves the scroll of a Back, so a list can still note where the reader was. */
 const subscribe = (onChange: () => void) => {
+  window.addEventListener('popstate', onChange);
   window.addEventListener('hashchange', onChange);
-  return () => window.removeEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('popstate', onChange);
+    window.removeEventListener('hashchange', onChange);
+  };
 };
 const useRoute = (): Route => routeOf(useSyncExternalStore(subscribe, () => window.location.hash));
 
 /** Every day: the words and the history. Once in a while: the rest, behind the account button. */
 const TABS: Array<{ route: Route; label: MessageKey; screens: Route['screen'][] }> = [
-  { route: { screen: 'words' }, label: 'web.nav.words', screens: ['words', 'word'] },
-  { route: { screen: 'history' }, label: 'nav.history', screens: ['history'] },
+  { route: { screen: 'words', ...ALL_WORDS }, label: 'web.nav.words', screens: ['words', 'word'] },
+  { route: { screen: 'history', hidden: false }, label: 'nav.history', screens: ['history'] },
 ];
 /** Shown only where the server serves groups (`GROUP_FEATURE`). */
 const GROUP_TAB: (typeof TABS)[number] = { route: { screen: 'group' }, label: 'web.nav.group', screens: ['group', 'invite'] };
@@ -57,7 +63,8 @@ export function App({ meng }: { meng: MengLibrary }) {
   const signedOut = useCallback((code: string | null) => setSession({ kind: 'signed_out', code }), []);
   const [features, setFeatures] = useState<string[] | null>(null);
   const [welcome, setWelcome] = useState(false);
-  const web = useMemo<Web>(() => ({ meng, signedOut }), [meng, signedOut]);
+  const [places] = useState<Places>(() => new Map());
+  const web = useMemo<Web>(() => ({ meng, signedOut, places }), [meng, signedOut, places]);
 
   useEffect(() => {
     meng.account.me().then(
@@ -74,9 +81,12 @@ export function App({ meng }: { meng: MengLibrary }) {
   }, [meng, signedIn]);
   const admin = session.kind === 'signed_in' && session.admin;
   /** For anyone but the admin, `#/admin` is an unknown page like any other, so it opens the words and says nothing about an admin page. */
-  const route: Route = (asked.screen === 'admin' && !admin) || (features !== null && NEEDS[asked.screen]?.some((one) => !features.includes(one))) ? { screen: 'words' } : asked;
+  const route: Route = (asked.screen === 'admin' && !admin) || (features !== null && NEEDS[asked.screen]?.some((one) => !features.includes(one))) ? { screen: 'words', ...ALL_WORDS } : asked;
   useEffect(() => { if (route.screen !== 'group') setWelcome(false); }, [route.screen]);
-  useEffect(() => { window.scrollTo({ top: 0 }); }, [route.screen]);
+  useLayoutEffect(() => {
+    const place = route.screen === 'words' || route.screen === 'history' ? places.get(route.screen) : undefined;
+    window.scrollTo({ top: place?.href === hrefOf(route) ? place.scroll : 0 });
+  }, [route.screen]);
   const menu = [...MENU.slice(0, 1), ...(features?.includes(HELD_KEY_FEATURE) === true ? [HELD_MENU] : []), ...MENU.slice(1), ...(admin ? [ADMIN_MENU] : [])];
   const tabs = features?.includes(GROUP_FEATURE) === true ? [...TABS, GROUP_TAB] : TABS;
   const wide = route.screen === 'admin';
@@ -90,9 +100,9 @@ export function App({ meng }: { meng: MengLibrary }) {
           <WebContext value={web}>
             <Header route={route} email={session.email} tabs={tabs} menu={menu} wide={wide} onLocale={setLocale} onSignOut={() => void meng.account.signOut().then(() => signedOut(null), () => signedOut(null))} />
             <main className={`mx-auto w-full flex-1 px-4 pt-8 pb-20 sm:px-6 ${wide ? 'max-w-6xl' : 'max-w-[760px]'}`}>
-              {route.screen === 'words' && <WordsScreen />}
+              {route.screen === 'words' && <WordsScreen view={route} />}
               {route.screen === 'word' && <WordScreen key={route.lemma ?? ''} lemma={route.lemma} />}
-              {route.screen === 'history' && <HistoryScreen />}
+              {route.screen === 'history' && <HistoryScreen hidden={route.hidden} />}
               {route.screen === 'ai' && <AiScreen />}
               {route.screen === 'held' && (features === null ? <Loading /> : <HeldKeyScreen />)}
               {route.screen === 'group' && (features === null ? <Loading /> : <GroupScreen welcome={welcome} />)}
@@ -110,16 +120,20 @@ export function App({ meng }: { meng: MengLibrary }) {
   );
 }
 
+/** A click that opens the link in another tab or window leaves this one as it is. */
+const elsewhere = (event: MouseEvent): boolean => event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+
 function Header({ route, email, tabs, menu, wide, onLocale, onSignOut }: {
   route: Route; email: string | null; tabs: typeof TABS; menu: typeof MENU; wide: boolean; onLocale: (locale: Locale) => void; onSignOut: () => void;
 }) {
   const t = useT();
+  const { places } = useWeb();
   const initial = (email ?? '?').charAt(0).toLocaleUpperCase();
   const inMenu = menu.some((item) => item.route.screen === route.screen);
   return (
     <header className="sticky top-0 z-10 border-b border-hair bg-paper/92 backdrop-blur-sm">
       <div className={`mx-auto flex h-15 w-full items-center gap-2 px-4 sm:gap-5 sm:px-6 ${wide ? 'max-w-6xl' : 'max-w-[760px]'}`}>
-        <a href={hrefOf({ screen: 'words' })} className="shrink-0 rounded-md max-[374px]:hidden" aria-label="Meng">
+        <a href={hrefOf({ screen: 'words', ...ALL_WORDS })} onClick={(event) => { if (!elsewhere(event)) places.delete('words'); }} className="shrink-0 rounded-md max-[374px]:hidden" aria-label="Meng">
           <Logo height={24} className="max-sm:hidden" />
           <Logo mark height={28} className="sm:hidden" />
         </a>
@@ -128,6 +142,11 @@ function Header({ route, email, tabs, menu, wide, onLocale, onSignOut }: {
             const here = screens.includes(route.screen);
             return (
               <a key={label} href={hrefOf(target)} aria-current={here ? 'page' : undefined} data-meng-nav={target.screen}
+                onClick={(event) => {
+                  if (elsewhere(event)) return;
+                  if (target.screen === 'words' || target.screen === 'history') places.delete(target.screen);
+                  if (target.screen === route.screen) window.scrollTo({ top: 0 });
+                }}
                 className="inline-flex h-8 items-center rounded-lg px-3 text-sm font-medium whitespace-nowrap pointer-coarse:h-11 text-ink-soft transition-colors max-[419px]:px-2 max-[339px]:px-1.5 hover:bg-sunk hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">
                 {t(label)}
               </a>
