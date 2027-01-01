@@ -44,17 +44,17 @@ Meng không có quảng cáo, không theo dõi, không bán dữ liệu. Chính 
 ```text
 Meng helps you read and watch English without leaving the page. Meanings and explanations are in Vietnamese.
 
-• Select or double-click a word, then press the small red dot next to it, and its Vietnamese meaning shows right there. It also works in embedded frames, text fields (the body of an email, an editor), dialogs and the page's menus.
+• Select or double-click a word, then press the small red dot next to it, and its Vietnamese meaning shows right there. It also works in embedded frames, text fields (the body of an email, an editor) and dialogs.
 • The AI explains the word in the very sentence you are reading: a short meaning, an explanation and a translation of the whole sentence. A small icon tells you whether the meaning comes from the dictionary or from the AI.
-• New: watch YouTube with Meng's subtitles. Turn on the video's captions (the CC button or the C key) and Meng shows whole English sentences, with the Vietnamese when you pause. Click a word to see its meaning. The M button in the player opens the settings right on the video: text size, Vietnamese, pause on hover, the words you looked up in the video, and a report for a wrong subtitle (sent only when you click Send). You can drag the subtitles somewhere else.
+• New: watch YouTube with Meng's subtitles. Turn on the video's captions (the CC button or the C key) and Meng shows whole English sentences, and the Vietnamese appears when you pause. Click a word to see its meaning. The M button in the player opens the settings right on the video: text size, Vietnamese, pause on hover, the words you looked up in the video, and a report for a wrong subtitle (sent only when you click Send). You can drag the subtitles somewhere else.
 • New: look up the text in images. Point at an image and press Alt+M (⌥M on a Mac), or right-click it and choose "Read the text in this image". Once Meng has read it, double-click a word in the image to look it up like any other text. It reads images with several columns, zoomed images and the text in a video frame. Meng reads the text on your own device, and the image is never sent anywhere.
 • New: quick lookup from anywhere. Press Ctrl+Shift+1 (⌘⇧1 on a Mac), then type or paste a word. The side panel has a lookup box too.
-• New: at home on dark backgrounds. When the page or your computer is dark, the lookup card, the side panel and the options page turn dark too.
-• Read PDFs with Meng PDF: open a file from your computer or the web, look words up, highlight, take notes, then save them right into the PDF file.
-• Every word you look up is kept. Come back to the page and it has a faint underline; hover over it to see the meaning again. The side panel lists each word on one line.
+• New: dark mode. When the page or your computer is dark, the lookup card, the side panel and the options page turn dark too.
+• Read PDFs with Meng PDF: open a file from your computer or the web, look words up, highlight, take notes, then save your highlights and notes right into the PDF file.
+• Every word you look up is kept. Come back to the page and it has a faint underline; hover over it to see the meaning again. The side panel gives each word one row.
 • Found a problem or have an idea? Choose "Report a problem or share an idea" right inside Meng.
 
-No account needed: the words you look up stay on your device. Sign in with Google if you want to sync between devices and see your words on the web. Free AI lookups are included, every day once you sign in, or you can use your own AI (Gemini or Claude, up to 5 keys). The interface is in Vietnamese or English.
+No account needed: the words you look up stay on your device. Sign in with Google if you want to sync between devices and see your words on the web. You get some free AI lookups to try, and more every day once you sign in. Or use your own AI (Gemini or Claude, up to 5 keys). The interface is in Vietnamese or English.
 
 Meng has no ads, does not track you and does not sell data. Privacy policy: https://meng-app.nguyenhuydong.com/privacy.html
 ```
@@ -78,6 +78,7 @@ The same for both languages. The files are kept outside the repo.
 | Screenshot 3 | `3-chu-trong-anh.png`: looking up the text in an image |
 | Screenshot 4 | `4-tra-nhanh.png`: the quick lookup window and the side panel |
 | Screenshot 5 | `5-pdf.png`: Meng PDF with a highlight, a note and the lookup card |
+| Global promo video | empty |
 | Small promo tile | `promo-440x280.png` |
 | Marquee promo tile | `marquee-1400x560.png` |
 
@@ -88,6 +89,7 @@ The same for both languages. The files are kept outside the repo.
 | Official URL | `https://nguyenhuydong.com` |
 | Homepage URL | `https://meng.nguyenhuydong.com` |
 | Support URL | `https://meng.nguyenhuydong.com/support` |
+| Mature content | off |
 
 ## Privacy
 
@@ -211,7 +213,15 @@ https://meng-app.nguyenhuydong.com/privacy.html
 
 ## Test instructions
 
-Optional, for the reviewers: Meng needs no account. A test account goes only into the dashboard, never into this file.
+For the reviewers, and optional: Meng needs no account.
+
+| Box | Value |
+|---|---|
+| Username (at most 100 characters) | empty |
+| Password (at most 100 characters) | empty |
+| Additional instructions (at most 500 characters) | empty |
+
+If a test account is ever needed, it goes only into the dashboard, never into this file.
 
 # Notes for developers
 
