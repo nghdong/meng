@@ -1,6 +1,6 @@
 import type {
   ChangeResult, ClientId, ContractId, DictionaryEntry, DictionarySourceId, Digest, DraftResult, Entity, EntityFamily, ErrorCode, GrantId, IgnoreRule,
-  ImportEntity, LemmaKey, Lookup, LookupId, MengError, Open, ProviderId, QuotaConfig, Rev, Timestamp, TokenUsage, UserId, Word, WordKey, WordStatus,
+  ImportEntity, LemmaKey, Lookup, LookupId, MengError, Open, PayerSource, ProviderId, QuotaConfig, Rev, Timestamp, TokenUsage, UserId, Word, WordKey, WordStatus,
 } from './model.ts';
 import type { HeldKeyCounts } from './held.ts';
 import type { ReportDetail, ReportId, ReportImageType, ReportKind } from './report.ts';
@@ -77,6 +77,13 @@ export type LookupOutcome =
   | { kind: 'unanswered'; error: MengError; entities: Entity[] | null }
   | { kind: 'reused'; entities: Entity[] }
   | { kind: 'replayed'; by: LookupId; entities: Entity[] };
+
+/** In `api.features` of `GET /v1/config` where the server translates a sentence of a video's subtitles. */
+export const TRANSLATION_FEATURE = 'translations';
+/** A whole sentence to translate for a reader who asked, as the subtitles of a video say it. It is no lookup: the server saves none of it, and `id` names its
+ *  ledger row alone. `before` and `after`: the sentences around it. `title`: the video's. Its address is not sent. */
+export interface SentenceDraft { id: LookupId; text: string; before: string; after: string; title: string }
+export interface SentenceTranslation { translation: string; payer: Open<PayerSource> }
 
 /** `complete` is false when the source is a replica not fully pulled. */
 export interface ExportPage { entities: ImportEntity[]; next: string | null; complete: boolean }
