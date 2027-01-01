@@ -56,6 +56,7 @@ Set the email up once, as the owner of the project. The address goes only into t
 
 ```bash
 P=gen-lang-client-0182936557
+gcloud services enable logging.googleapis.com monitoring.googleapis.com --project $P   # the server writes through the first one
 gcloud beta monitoring channels create --project $P --display-name 'Meng operator' --type email --channel-labels email_address=…
 gcloud beta monitoring channels list --project $P --format 'value(name)'
 gcloud monitoring policies create --project $P --policy-from-file deploy/gcp/alert-policy.json --notification-channels <the name above>
