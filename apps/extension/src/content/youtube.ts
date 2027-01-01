@@ -68,7 +68,7 @@ const PAGE_CSS = `
 .${WHOLE}.meng-yt-held .meng-yt-u.${AWAY} { display: inline; }
 .${WHOLE}:not(.meng-yt-held) .meng-yt-u.${MORE}::after { content: '…'; }
 .${PIECE} { padding-inline: 1.2em; }
-.${PIECE} .${NOW}:not(:first-child) .meng-yt-l:first-child::before, .${PIECE} .${NOW}:not(:last-child) .meng-yt-l:last-child::after { content: '…'; position: absolute; }
+.${PIECE} .meng-yt-u.${NOW}:not(:first-child) .meng-yt-l:first-child::before, .${PIECE} .meng-yt-u.${NOW}:not(:last-child) .meng-yt-l:last-child::after { content: '…'; position: absolute; }
 .${PIECE} .meng-yt-l::before { margin-left: -1em; }
 .${OPEN} { min-width: min(var(--meng-yt-piece), var(--meng-yt-max, 94%)); }
 .${OPEN} .meng-yt-vi { min-width: 100%; }
