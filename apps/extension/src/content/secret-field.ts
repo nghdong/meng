@@ -32,7 +32,7 @@ const hinted = (text: string): boolean => HINT.test(text.normalize('NFC').toLowe
 /** Whether a field is named like a secret: `names` are the page's own (`name`, `id`), `labels` what the reader sees (the label, the placeholder). In a box of
  *  several lines (`area`) a label counts only when it asks for a key: nobody types a password there. */
 export const secretNamed = (names: readonly string[], labels: readonly string[], area = false): boolean =>
-  names.some((name) => hinted(name) && (LABELS().test(spaced(name)) || NAMES().test(spaced(name)) || KEYS().test(spaced(name)) || GLUED.test(name.toLowerCase().replace(/[\s_-]/g, ''))))
+  names.some((name) => GLUED.test(name.toLowerCase().replace(/[\s_-]/g, '')) || (hinted(name) && (LABELS().test(spaced(name)) || NAMES().test(spaced(name)) || KEYS().test(spaced(name)))))
   || labels.some((label) => {
     if (!hinted(label)) return false;
     // What follows the first stop or bracket says how, not what: "Password (at least 8 characters)".
