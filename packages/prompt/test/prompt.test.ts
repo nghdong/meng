@@ -126,7 +126,7 @@ describe('buildPrompt and parseAnswer', () => {
     for (const [text, says] of [['toi muon xin nghi '.repeat(12), true], ['Chao anh,\nem gui file', true], ['chị ấy muốn nghi', true], ['toi muốn xin nghi', false], ['that tha', false]] as const) {
       assert.equal(buildPrompt('passage@3', inputOf(typed(text, 'sentence'))).system.includes('may be typed without Vietnamese marks'), says, text);
     }
-    for (const [line, text] of [['**Cách nói: talk big**', 'talk big'], ['Cách nói: give **up**', 'give up'], ['Cách nói: ***so** good*', 'so good'], ['Cách nói: 2*3', '2*3']] as const) {
+    for (const [line, text] of [['**Cách nói: talk big**', 'talk big'], ['Cách nói: give **up**', 'give up'], ['Cách nói: ***so** good*', 'so good'], ['Cách nói: 2*3', '2*3'], ['Cách nói: what the h**l', 'what the h**l']] as const) {
       assert.equal(said('passage@2', `${line}\nKhi dùng: x`).ways[0]?.text, text, line);
       for (const size of [1, 2, 3, 7]) assert.equal([...streamed(buildPrompt('passage@2', inputOf(typed('chém gió', 'phrase'))), `${line}\nKhi dùng: x`, size)].map(([, one]) => one.trim()).join('|'), `${text}|x`, `${line}, chunks of ${size}`);
     }

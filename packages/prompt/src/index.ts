@@ -173,7 +173,7 @@ function saidTexts(say: SayShape, lines: string[]): Map<string, { label: string;
     texts.set(key, current);
   }
   // A word or phrase on show, to copy and to keep: bold, which only its example may have, is no part of it. A star at the end waits for what follows, so the stream reads the same.
-  if (say === 'phrase') for (const [key, way] of texts) if (/^(?:translation|text\.\d)$/.test(key)) way.text = way.text.replaceAll(/^\s*\*/.test(way.text) ? '*' : '**', '').replace(/\*+\s*$/, '');
+  if (say === 'phrase') for (const [key, way] of texts) if (/^(?:translation|text\.\d)$/.test(key)) way.text = (/^\s*\*/.test(way.text) ? way.text.replaceAll('*', '') : way.text.replaceAll(/(?<!\p{L})\*\*|\*\*(?!\p{L})/gu, '')).replace(/\*+\s*$/, '');
   return texts;
 }
 
