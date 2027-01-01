@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { CircleAlert, CircleCheck, EyeOff, Info, LockKeyhole, Pause, Play, Send, Server, ShieldCheck, Trash2, Users, Wallet } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { GroupStatus, HeldKeyChange, HeldKeyStatus, HeldKeyView, Open, ProviderId, Timestamp } from '@meng/domain';
-import { HELD_KEY, heldSecretProblem, nextDay } from '@meng/domain';
+import { HELD_KEY, heldLeft, heldSecretProblem, nextDay } from '@meng/domain';
 import { Badge } from '@meng/ui/components/badge';
 import { Button } from '@meng/ui/components/button';
 import { CardFooter } from '@meng/ui/components/card';
@@ -26,8 +26,7 @@ interface Draft { secret: string; capMicroUsd: number; mine: boolean; model: str
 const EMPTY: Draft = { secret: '', capMicroUsd: HELD_KEY.defaultCap, mine: false, model: null, share: false };
 
 const modelText = (t: Translate, model: string): string => t.maybe(`model.${model}`) ?? model;
-export const usdNumber = (t: Translate, micro: number, digits: number): string => (micro / 1_000_000).toLocaleString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: digits });
-const CENT = 10_000;
+export const usdNumber = (t: Translate, micro: number, digits: number, least = 0): string => (micro / 1_000_000).toLocaleString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { minimumFractionDigits: least, maximumFractionDigits: digits });
 export const usdText = (t: Translate, micro: number): string => t('web.held.cap.usd', { amount: usdNumber(t, micro, 2) });
 /** Rounded down to a thousand, as an estimate reads. */
 const lookupsFor = (micro: number): number => Math.floor(micro / HELD_KEY.lookupMicroUsd / 1000) * 1000;
@@ -346,8 +345,8 @@ export function HeldKeyCard({ held, group, canSend, onChange, onDelete, onReplac
     await work();
     setBusy(null);
   };
-  const share = Math.min(1, held.spentMicroUsd / held.capMicroUsd);
-  const little = held.spentMicroUsd > 0 && held.spentMicroUsd < CENT;
+  const left = heldLeft(held);
+  const share = held.capMicroUsd <= 0 ? 0 : left / held.capMicroUsd;
   const facts: Array<{ label: MessageKey; value: string; data: string }> = [
     { label: 'web.held.provider', value: `${providerText(t, held.provider)} ····${held.hint}`, data: 'hint' },
     { label: 'web.held.model.label', value: modelText(t, held.model), data: 'model' },
@@ -387,11 +386,11 @@ export function HeldKeyCard({ held, group, canSend, onChange, onDelete, onReplac
           </dl>
           <div className="grid gap-1.5">
             <div className="flex flex-wrap justify-between gap-x-4 text-[13px] leading-[18px] text-ink-soft">
-              <span className="tabular-nums" data-meng-held-spent={held.spentMicroUsd}>{t(little ? 'web.held.spentLittle' : 'web.held.spent', { spent: usdText(t, little ? CENT : held.spentMicroUsd), cap: usdText(t, held.capMicroUsd) })}</span>
+              <span className="tabular-nums" data-meng-held-left={left}>{t('web.held.left', { left: t('web.held.cap.usd', { amount: usdNumber(t, left, 2, 2) }), cap: usdText(t, held.capMicroUsd) })}</span>
               <span className="text-ink-muted">{t('web.held.counted')}</span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-sunk" role="meter" aria-label={t('web.held.month')} aria-valuemin={0} aria-valuemax={held.capMicroUsd} aria-valuenow={Math.min(held.spentMicroUsd, held.capMicroUsd)}>
-              <div className={`h-full rounded-full ${share > 0.95 ? 'bg-red-deep' : 'bg-ink'}`} style={{ width: `${share * 100}%` }} />
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-sunk" role="meter" aria-label={t('web.held.month')} aria-valuemin={0} aria-valuemax={held.capMicroUsd} aria-valuenow={left}>
+              <div className={`h-full rounded-full ${share < 0.05 ? 'bg-red-deep' : 'bg-ink'}`} style={{ width: `${share * 100}%` }} />
             </div>
           </div>
           <p className="text-[13px] leading-[19px] text-ink-soft text-pretty">{t('web.held.exact')}</p>
@@ -402,7 +401,7 @@ export function HeldKeyCard({ held, group, canSend, onChange, onDelete, onReplac
         </div>
         <CardFooter className="flex-wrap">
           <ConfirmPopover confirm={t('web.held.delete')} cancel={t('action.cancel')} side="top" align="start" onConfirm={() => run('delete', onDelete)} data-meng-held-delete-ask=""
-            trigger={<Button variant="destructive" className="mr-auto" disabled={busy !== null} data-meng-held-delete><Trash2 data-icon="inline-start" />{t('web.held.delete')}</Button>}>
+            trigger={<Button variant="destructive-quiet" className="mr-auto" disabled={busy !== null} data-meng-held-delete><Trash2 data-icon="inline-start" />{t('web.held.delete')}</Button>}>
             <p>{t('web.held.deleteAsk')}</p>
             {led !== null && <p className="wrap-anywhere">{t('web.held.deleteAskGroup', { name: led.name })}</p>}
           </ConfirmPopover>

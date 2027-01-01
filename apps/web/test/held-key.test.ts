@@ -17,12 +17,12 @@ const held: HeldKeyView = {
 const card = (locale: Locale, change: Partial<HeldKeyView> = {}, canSend = true): string =>
   render(locale, createElement(HeldKeyCard, { held: { ...held, ...change }, group: null, canSend, onChange: async () => true, onDelete: async () => true, onReplace: () => {} }));
 
-test('the card tells the vendor, the last characters, the lookups and the spend in the language of the reader', () => {
+test('the card tells the vendor, the last characters, the lookups and the money left in the language of the reader', () => {
   const vi = card('vi');
-  for (const text of ['Claude ····Lm4q', 'Claude Haiku 5.5', '2.057 lượt tra', 'Khoảng 1,23 USD / 10 USD tháng này', 'Đang chạy']) assert.ok(vi.includes(text), text);
+  for (const text of ['Claude ····Lm4q', 'Claude Haiku 5.5', '2.057 lượt tra', 'Còn khoảng 8,76 USD / 10 USD tháng này', 'Đang chạy']) assert.ok(vi.includes(text), text);
   const en = card('en');
-  for (const text of ['2,057 lookups', 'About 1.23 USD / 10 USD this month', 'Running']) assert.ok(en.includes(text), text);
-  assert.ok(card('vi', { spentMicroUsd: 10, lookups: 1 }).includes('Chưa tới 0,01 USD / 10 USD tháng này'), 'a first lookup is not free');
+  for (const text of ['2,057 lookups', 'About 8.76 USD left of 10 USD this month', 'Running']) assert.ok(en.includes(text), text);
+  assert.ok(card('vi', { spentMicroUsd: 10, lookups: 1 }).includes('Còn khoảng 9,99 USD / 10 USD tháng này'), 'a first lookup is not free');
   assert.ok(!vi.includes('data-meng-notice'), 'a key at work needs no notice');
 });
 

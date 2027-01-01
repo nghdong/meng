@@ -393,7 +393,7 @@ function Panel() {
   /** Only on a page Meng reads, where the plain "Meng PDF" button stands and no other bird talks; a show counts only once it is on screen. */
   // A guest's sign-in is the panel's one red button, so the PDF tip's own button steps back to secondary while it shows.
   const guestFoot = loaded && session === 'none' && (signIn.state.kind === 'idle' || signIn.state.kind === 'opening');
-  const showPdfHint = loaded && pdfHintsLeft > 0 && state !== null && !pdf && !inReader;
+  const showPdfHint = loaded && pdfHintsLeft > 0 && state !== null && !pdf && !inReader && !ignored;
   const countPdfHint = (): void => {
     if (hintCounted.current) return;
     hintCounted.current = true;
@@ -452,14 +452,14 @@ function Panel() {
               <p className="max-w-[270px] text-ink-soft">{t('panel.readerEmpty')}</p>
             </Empty>
           )}
-          {hidden && <NoTextChat key={tabId ?? 'none'} t={t} fileOff={hint} bird={birdFree} onReload={reloadTab} onChoosePdf={choosePdf} />}
+          {hidden && <NoTextChat quiet={guestFoot} key={tabId ?? 'none'} t={t} fileOff={hint} bird={birdFree} onReload={reloadTab} onChoosePdf={choosePdf} />}
           {state !== null && ignored && marks !== null && (
             <>
               <div className="flex flex-col items-center gap-2 rounded-xl border border-cream-line bg-cream px-4 pt-4 pb-4.5 text-center" data-meng-ignored={marks.ignoredBy.map((rule) => rule.scope).join(' ')}>
                 <Mascot pose="sleep" size={88} />
                 <h2 className="text-base leading-6 font-semibold">{t('panel.offTitle')}</h2>
                 <p>{offText(t, marks.ignoredBy)}</p>
-                <Button className="mt-1" data-meng-underline-on
+                <Button className="mt-1" variant={guestFoot ? 'secondary' : 'default'} data-meng-underline-on
                   onClick={() => setRules(marks.ignoredBy.map(({ scope, value, subdomains }) => ({ scope, value, subdomains, ignored: false })))}>
                   {t('panel.turnBackOn')}
                 </Button>
@@ -845,7 +845,7 @@ function Do({ children }: { children: ReactNode }) {
 type Answer = 'pdf' | 'web' | 'file';
 const ANSWER: Record<Answer, MessageKey> = { pdf: 'panel.chatPdf', web: 'panel.chatWeb', file: 'panel.chatFile' };
 
-function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate; fileOff: boolean; bird: boolean; onReload: () => void; onChoosePdf: () => void }) {
+function NoTextChat({ t, fileOff, bird, quiet, onReload, onChoosePdf }: { t: Translate; fileOff: boolean; bird: boolean; quiet: boolean; onReload: () => void; onChoosePdf: () => void }) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [later, setLater] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -874,11 +874,11 @@ function NoTextChat({ t, fileOff, bird, onReload, onChoosePdf }: { t: Translate;
           <p className="ml-auto max-w-[220px] rounded-[16px_4px_16px_16px] bg-sunk px-3.5 py-2 text-sm leading-5 font-medium" data-meng-chat-answer>{t(ANSWER[answer])}</p>
           <Said pose={bird ? 'happy' : null}>
             {answer === 'pdf' && (
-              <Bubble>{t(fileOff ? 'panel.chatPdfReply' : 'panel.chatPdfReplyOn')}<Do><Button size="sm" onClick={choose} data-meng-choose-pdf><FileText data-icon="inline-start" />{t('panel.choosePdf')}</Button>{other}</Do></Bubble>
+              <Bubble>{t(fileOff ? 'panel.chatPdfReply' : 'panel.chatPdfReplyOn')}<Do><Button size="sm" variant={quiet ? 'secondary' : 'default'} onClick={choose} data-meng-choose-pdf><FileText data-icon="inline-start" />{t('panel.choosePdf')}</Button>{other}</Do></Bubble>
             )}
             {answer === 'pdf' && picking && <Bubble>{t('panel.chatPdfPicking')}</Bubble>}
-            {answer === 'web' && <Bubble>{t('panel.chatWebReply')}<Do><Button size="sm" onClick={onReload} data-meng-reload>{t('panel.reloadTab')}</Button>{other}</Do></Bubble>}
-            {answer === 'file' && <Bubble>{withParts(t('panel.chatFileReply'), { switch: switchName })}<Do><Button size="sm" onClick={settings} data-meng-file-settings>{t('panel.fixFileButton')}</Button>{other}</Do></Bubble>}
+            {answer === 'web' && <Bubble>{t('panel.chatWebReply')}<Do><Button size="sm" variant={quiet ? 'secondary' : 'default'} onClick={onReload} data-meng-reload>{t('panel.reloadTab')}</Button>{other}</Do></Bubble>}
+            {answer === 'file' && <Bubble>{withParts(t('panel.chatFileReply'), { switch: switchName })}<Do><Button size="sm" variant={quiet ? 'secondary' : 'default'} onClick={settings} data-meng-file-settings>{t('panel.fixFileButton')}</Button>{other}</Do></Bubble>}
           </Said>
           {answer === 'pdf' && fileOff && (
             <div className={`grid justify-items-start gap-2 ${bird ? 'pl-16' : ''}`}>

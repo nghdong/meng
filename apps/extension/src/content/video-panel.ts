@@ -413,7 +413,7 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
     // Text on a slide or a whiteboard is not in the captions: Alt+M on the video reads it. Meng never offers it by itself on a video, so the panel tells.
     const frame = group(row(el('span', 'tile', icon('scan')), label(t('videoPanel.frame'), t('videoPanel.frame.note', { key: altShortcut('M') })), kbd(altShortcut('M'))));
     const all = button('all', host.openOptions, t('videoPanel.allSettings'), icon('out', 13));
-    return [head, note(t('videoPanel.cc')), settings, zones, frame, all];
+    return [head, ...(host.cc() ? [note(t('videoPanel.cc'))] : []), settings, zones, frame, all];
   };
   const pageWords = (): Node[] => {
     const words = host.places();
@@ -430,7 +430,6 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
         el('div', 'stack', el('span', 'label', el('b', '', t('videoPanel.background'))),
           segmented(t('videoPanel.background'), BACKGROUNDS.map((one) => [one, t(`videoPanel.background.${one}`)] as const), prefs.background, (background) => host.save({ background }))),
       ),
-      note(t('videoPanel.display.note')),
     ];
   };
   const pageControls = (): Node[] => {

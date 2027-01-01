@@ -9,17 +9,19 @@ export const usdOf = (t: Translate, micro: number, cents = false): string =>
   t('web.held.cap.usd', { amount: (micro / 1_000_000).toLocaleString(NUMBER_LOCALES[t.locale], { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 }) });
 
 export const Count = ({ n }: { n: number }) => <span className="grid size-5 shrink-0 place-items-center rounded-md border border-hair bg-well text-[11px] font-medium text-ink-soft tabular-nums">{n}</span>;
-/** What is left of a day's lookups or of a month's money: the number, what it is out of, and the bar, red when little is left. */
-export function Left({ n, max, value, of, label }: { n: number; max: number; value: string; of: string; label: string }) {
+/** What is left of a day's lookups or of a month's money: the number, what it is out of, and the bar, red when little is left. `quiet`: the bar alone, where the title above it says the number. */
+export function Left({ n, max, value, of, label, quiet = false }: { n: number; max: number; value: string; of: string; label: string; quiet?: boolean }) {
   const share = max <= 0 ? 0 : Math.max(0, Math.min(1, n / max));
   return (
     <>
-      <div className="flex flex-wrap items-baseline gap-2" data-meng-left={n}>
-        <span className="text-4xl leading-9 font-semibold tracking-[-0.02em] tabular-nums">{value}</span>
-        <span className="text-sm font-medium text-ink-soft">{of}</span>
-      </div>
-      <div role="img" aria-label={label} className="h-1.5 overflow-hidden rounded-full bg-sunk">
-        <span className={cn('block h-full rounded-full', max > 0 && share < 0.05 ? 'bg-red' : 'bg-amber')} style={{ width: `${Math.round(share * 100)}%` }} />
+      {!quiet && (
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="text-4xl leading-9 font-semibold tracking-[-0.02em] tabular-nums">{value}</span>
+          <span className="text-sm font-medium text-ink-soft">{of}</span>
+        </div>
+      )}
+      <div role="img" aria-label={label} data-meng-left={n} className="h-1.5 overflow-hidden rounded-full bg-sunk">
+        <span className={cn('block h-full rounded-full', max > 0 && share < 0.05 ? 'bg-red' : 'bg-ink')} style={{ width: `${Math.round(share * 100)}%` }} />
       </div>
     </>
   );

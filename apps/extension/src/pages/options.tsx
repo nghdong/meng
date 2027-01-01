@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Download, Eye, EyeOff, LifeBuoy, MessageSquare, Plus, Settings2, SlidersHorizontal, SquareArrowOutUpRight, User, Video, X, Zap } from 'lucide-react';
@@ -22,7 +22,8 @@ import { LOCALES, LOCALE_NAMES, errorText, providerText, timeText } from '@meng/
 import { cn } from '@meng/ui/lib/utils';
 import type { ContentRequest, DotPrefs, ExtensionPrefs, OptionsSection, VideoPrefs } from '../protocol.ts';
 import { DOT_RANGES, QUICK_COMMAND, VIDEO_SIZES, dotChangesOf, dotOf } from '../protocol.ts';
-import { BYOK_MAX, KEYS, clearKeyRefused, forgetQuickPlaces, readByokKeys, readDevicePrefs, readQuickPlaces, readRefusedKeys, writeByokKeys, writeDevicePrefs, writeExtensionPrefs, writeVideoPrefs } from '../storage.ts';
+import type { CardSize } from '../storage.ts';
+import { BYOK_MAX, KEYS, clearKeyRefused, forgetQuickPlaces, readByokKeys, readDevicePrefs, readOptionsCard, readQuickPlaces, readRefusedKeys, writeByokKeys, writeDevicePrefs, writeExtensionPrefs, writeOptionsCard, writeVideoPrefs } from '../storage.ts';
 import { call, codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
 import { pasteShortcut } from './quick-state.ts';
 import { SUPPORT_URL } from './report-state.ts';
@@ -80,6 +81,7 @@ interface Loaded {
   saved: Partial<Record<string, string>>;
   pending: PendingSummary;
   config: RemoteConfig | null;
+  card: CardSize | null;
 }
 /** `id` null: a new key. */
 type Form = { id: string | null; provider: KeyProvider; draft: string; reveal: boolean; checking: boolean; error: 'empty' | 'rejected' | { duplicate: number } | null };
@@ -114,11 +116,11 @@ function Options() {
 
   const reload = useCallback(async () => {
     const mine = ++turn.current;
-    const [device, saved, pending, config, held] = await Promise.all([
-      readDevicePrefs(), readByokKeys(), call('pending'), call('config').catch(() => null), readRefusedKeys(),
+    const [device, saved, pending, config, held, card] = await Promise.all([
+      readDevicePrefs(), readByokKeys(), call('pending'), call('config').catch(() => null), readRefusedKeys(), readOptionsCard(),
     ]);
     if (mine !== turn.current) return;
-    setLoaded({ device, saved, pending, config });
+    setLoaded({ device, saved, pending, config, card });
     setRefused(held);
     if (pending.session === 'expired') {
       setMe(null);
@@ -194,7 +196,7 @@ function Options() {
   if (prefs === null || loaded === null) {
     return trouble === null ? null : <main className="mx-auto max-w-[720px] p-6 text-sm text-ink-soft" data-meng-options data-meng-note={trouble}>{errorText(t, trouble)}</main>;
   }
-  const { device, saved, pending, config } = loaded;
+  const { device, saved, pending, config, card } = loaded;
   const keys = savedKeysOf(device.byok, saved);
   const failing: ReadonlySet<string> = new Set([...faults, ...refused]);
   const hero = heroOf({ session: pending.session, keys, faults: failing, me: me === 'loading' ? null : me });
@@ -277,7 +279,7 @@ function Options() {
       className="isolate mx-auto grid max-w-[720px] grid-cols-[minmax(0,1fr)] gap-5 px-6 pt-7 pb-14 max-sm:px-3.5 max-sm:pt-5">
       <Header t={t} prefs={prefs} />
       {open === 'video' ? <VideoPage t={t} video={prefs.video} onBack={() => { history.replaceState(null, '', location.pathname); setOpen(null); }} /> : <>
-        <HeroCard t={t} hero={hero} kept={pending.session === 'active' ? kept : NOTHING_KEPT} library={device.backendUrl} loading={me === 'loading'} limited={meLimited} keys={keys} faults={failing} quota={quota} sticker={sticker} trouble={trouble}
+        <HeroCard t={t} hero={hero} kept={pending.session === 'active' ? kept : NOTHING_KEPT} library={device.backendUrl} loading={me === 'loading'} card={card} limited={meLimited} keys={keys} faults={failing} quota={quota} sticker={sticker} trouble={trouble}
           open={open === 'keys'} form={form} unchecked={unchecked}
           onSignIn={signIn} onOpenKeys={openKeys} onClose={() => { setOpen(null); setForm(null); }} onForm={setForm} onSave={(current) => void saveKey(current)}
           onMoveFirst={(id) => void saveOrder(moveFirst(keys.map((one) => one.id), id), saved).then(reload)} onRemove={(id) => void removeKey(id)}
@@ -290,7 +292,7 @@ function Options() {
           )} />
         <Label id="meng-lookup">{t('options.zone.often')}</Label>
         <Group>
-          <Setting id="meng-snap" hook="snap" title={t('options.lookup.snap')} body={t('options.lookup.snapBody')} checked={prefs.snapToWord} onChange={(on) => void writeExtensionPrefs({ snapToWord: on })}>
+          <Setting id="meng-snap" hook="snap" title={t('options.lookup.snap')} body="" checked={prefs.snapToWord} onChange={(on) => void writeExtensionPrefs({ snapToWord: on })}>
             <span aria-hidden className="mt-1.5 inline-flex flex-wrap items-center gap-2.5 justify-self-start rounded-lg border border-hair bg-well px-3 py-1.5 font-serif text-[15px] text-ink">
               <span>re<span className="bg-sel">lentl</span>ess</span>
               <span className="font-sans">→</span>
@@ -311,7 +313,6 @@ function Options() {
           <button type="button" className={ROW_BUTTON} onClick={() => { location.hash = 'video'; }} data-meng-zone="video">
             <RowIcon>{<Video />}</RowIcon>
             <RowText title={t('options.video')} sub={t('options.video.sub')} />
-            <Badge variant="note">{t('options.video.new')}</Badge>
             <ChevronRight className="size-5 shrink-0" aria-hidden />
           </button>
           <Fold id="quick" icon={<Zap />} title={t('options.quick')} open={open === 'quick'} onToggle={fold('quick')}
@@ -371,6 +372,8 @@ interface HeroProps {
   onMoveFirst(id: string): void; onRemove(id: string): void; onRetry(): void;
   /** While a sign-in speaks, it takes the place of the card's head: one bird, one voice, and no second invitation to sign in. */
   speaking: ReactNode;
+  /** How tall this card was the last times the page opened. */
+  card: CardSize | null;
 }
 
 function HeroCard(props: HeroProps) {
@@ -384,7 +387,7 @@ function HeroCard(props: HeroProps) {
   /** An AI that pays before Meng's lookups once the keys of this device are gone. */
   const another = payers?.lanes.some((lane) => (lane.id === 'held' || lane.id === 'group') && lane.state === 'keep') === true;
   const text: Record<Hero['kind'], { h: string; p: string; cta?: [string, () => void] }> = {
-    user: { h: t('options.hero.user', { n }), p: t('options.hero.userBody', { limit }) },
+    user: { h: t('options.hero.user', { n }), p: t('options.hero.userBody') },
     guest: { h: t('options.hero.guest', { n }), p: t('options.hero.guestBody', { daily }), cta: [t('action.signInGoogle'), props.onSignIn] },
     own: { h: t('options.hero.own'), p: t('options.hero.ownBody') },
     out: { h: t('options.hero.out'), p: t('options.hero.outBody', { time }), cta: [t('options.cta.ownKey'), props.onOpenKeys('google')] },
@@ -400,29 +403,45 @@ function HeroCard(props: HeroProps) {
   const shownSticker = hero.kind === 'fault' || hero.kind === 'expired' ? null : sticker;
   // The key editor carries its own primary button, so the card's red button steps aside while it is open.
   const cta = open ? undefined : said.cta;
+  const above = useRef<HTMLDivElement>(null);
+  const tall = useRef(props.card);
+  const form = open ? 'open' : 'closed';
+  const waiting = loading && tall.current?.width === innerWidth ? tall.current[form] : null;
+  const settled = !loading && props.speaking === null && shownSticker === null && trouble === null;
+  useLayoutEffect(() => {
+    if (!settled || above.current === null) return;
+    const before = tall.current?.width === innerWidth ? tall.current : { width: innerWidth, closed: null, open: null };
+    const height = above.current.offsetHeight;
+    if (before[form] === height) return;
+    tall.current = { ...before, [form]: height };
+    void writeOptionsCard(tall.current);
+  });
   return (
     <section aria-label={t('options.heroLabel')} className="grid gap-5 overflow-hidden rounded-xl border border-hair bg-card p-5 shadow-xs max-sm:p-4">
-      {props.speaking !== null ? props.speaking : <div className="flex items-start gap-5 max-sm:flex-col max-sm:gap-2.5">
-        <Mascot pose={shownSticker !== null ? 'cheer' : payers?.pose ?? hero.pose} size={88} className="max-sm:size-[64px]" />
-        <div className={cn('grid min-w-0 flex-1 justify-items-start gap-2', loading && 'invisible')} data-meng-hero-text>
-          {shownSticker !== null && (
-            <span className="rounded-md bg-yellow px-1.5 py-0.5 text-xs font-medium text-on-yellow" data-meng-sticker={shownSticker}>
-              {t('options.sticker.saved')}
-            </span>
-          )}
-          <h2 className="text-[22px] leading-7 font-semibold tracking-[-0.01em] text-balance max-sm:text-xl">{said.h}</h2>
-          <p className="text-sm leading-5 text-pretty text-ink-soft">{said.p}</p>
-          {cta !== undefined && (
-            <Button className="mt-1" onClick={cta[1]} data-meng-cta={hero.kind} {...(heroSignsIn(hero) ? { 'data-meng-sign-in': '' } : {})}>{cta[0]}</Button>
-          )}
-          {!open && story !== null && story.fix !== null && (
-            <Button className="mt-1" nativeButton={false} render={<a href={story.fix.href} target="_blank" rel="noopener" />} data-meng-cta="held">{story.fix.label}<SquareArrowOutUpRight data-icon="inline-end" aria-hidden /></Button>
-          )}
-          {trouble !== null && <p className="text-sm text-red-press" data-meng-note={trouble}>{errorText(t, trouble)}</p>}
-        </div>
-      </div>}
-      {payers === null ? <Tiles {...props} />
-        : <PayerLanes t={t} payers={payers} kept={kept} hero={hero} library={library} keys={keys} faults={props.faults} editing={open} onOpenKeys={props.onOpenKeys} />}
+      <div ref={above} style={waiting === null ? undefined : { minHeight: waiting }} className="grid content-start gap-5">
+        {props.speaking !== null ? props.speaking : <div className="flex items-start gap-5 max-sm:flex-col max-sm:gap-2.5">
+          <Mascot pose={shownSticker !== null ? 'cheer' : loading ? 'normal' : payers?.pose ?? hero.pose} size={88} className="max-sm:size-[64px]" />
+          <div className={cn('grid min-w-0 flex-1 justify-items-start gap-2', loading && 'invisible')} data-meng-hero-text>
+            {shownSticker !== null && (
+              <span className="rounded-md bg-yellow px-1.5 py-0.5 text-xs font-medium text-on-yellow" data-meng-sticker={shownSticker}>
+                {t('options.sticker.saved')}
+              </span>
+            )}
+            <h2 className="text-[22px] leading-7 font-semibold tracking-[-0.01em] text-balance max-sm:text-xl">{said.h}</h2>
+            <p className="text-sm leading-5 text-pretty text-ink-soft">{said.p}</p>
+            {cta !== undefined && (
+              <Button className="mt-1" onClick={cta[1]} data-meng-cta={hero.kind} {...(heroSignsIn(hero) ? { 'data-meng-sign-in': '' } : {})}>{cta[0]}</Button>
+            )}
+            {!open && story !== null && story.fix !== null && (
+              <Button className="mt-1" nativeButton={false} render={<a href={story.fix.href} target="_blank" rel="noopener" />} data-meng-cta="held">{story.fix.label}<SquareArrowOutUpRight data-icon="inline-end" aria-hidden /></Button>
+            )}
+            {trouble !== null && <p className="text-sm text-red-press" data-meng-note={trouble}>{errorText(t, trouble)}</p>}
+          </div>
+        </div>}
+        {/* While the one who pays is not known yet, the card keeps its last height and draws no number it may have to take back. */}
+        {waiting !== null ? null : payers === null ? <Tiles {...props} />
+          : <PayerLanes t={t} payers={payers} kept={kept} hero={hero} library={library} keys={keys} faults={props.faults} editing={open} onOpenKeys={props.onOpenKeys} />}
+      </div>
       {open && <KeyEditor {...props} />}
     </section>
   );
@@ -435,27 +454,27 @@ function Tiles({ t, hero, loading, limited, keys, faults, open, onOpenKeys }: He
   const guest = fund?.owner === 'guest';
   const limit = fund?.limit ?? 0;
   const time = fund?.resetsAt == null ? '' : timeText(t, fund.resetsAt);
+  const both = showsKeyTile(hero, keys);
   const expired = hero.kind === 'expired';
   const badge = own ? t('options.tile.standby') : expired ? t('options.tile.paused') : fund === null ? t('options.tile.none') : left === 0 ? t('options.tile.usedUp') : t('options.tile.inUse');
   const caption = own ? t('options.tile.capStandby') : expired ? t('options.tile.capExpired')
     : hero.kind === 'unknown' ? t(limited ? 'options.tile.capBusy' : 'options.tile.capUnknown') : fund === null ? t('options.tile.capNone')
-    : guest ? (left === 0 ? t('options.tile.capGuestOut') : t('options.tile.capGuest'))
-    : left === 0 ? t('options.tile.capOut', { time }) : t('options.tile.capUser', { time });
+    : guest ? (left === 0 ? t('options.tile.capGuestOut') : t('options.tile.capGuest', { limit: numberOf(t, limit) }))
+    : left === 0 ? t('options.tile.capOut', { time }) : both ? t('options.tile.capUser', { time }) : t('options.tile.capDay', { limit: numberOf(t, limit), time });
   const tile = 'grid content-start gap-2.5 rounded-lg border p-4';
-  const both = showsKeyTile(hero, keys);
   const free = (
       <div className={both ? cn(tile, 'border-hair bg-card') : 'grid content-start gap-2.5 border-t border-hair pt-5'} data-meng-tile="free">
-        <div className="flex min-h-6.5 items-center justify-between gap-2">
+        {(both || (!loading && (fund === null || left === 0 || expired))) && <div className="flex min-h-6.5 items-center justify-between gap-2">
           <b className="text-[13px] font-medium text-ink-muted">{t('options.tile.free')}</b>
-          <TileBadge tone={own || expired || fund === null ? 'plain' : left === 0 ? 'red' : 'ink'}>{badge}</TileBadge>
-        </div>
+          {!loading && <TileBadge tone={own || expired || fund === null ? 'plain' : left === 0 ? 'red' : 'ink'}>{badge}</TileBadge>}
+        </div>}
         {/* The number and the meter keep their place while the count is on its way, so the sections below do not jump when it lands. */}
-        {loading && <div aria-hidden className="grid gap-2.5"><div className="h-9" /><div className="h-1.5 rounded-full bg-sunk" /></div>}
+        {loading && <div aria-hidden className="grid gap-2.5">{both && <div className="h-9" />}<div className="h-1.5 rounded-full bg-sunk" /></div>}
         {fund !== null && !loading && (
-          <Left n={left} value={numberOf(t, left)} of={t(guest ? 'options.tile.ofTrial' : 'options.tile.ofDay', { limit: numberOf(t, limit) })} max={limit}
+          <Left n={left} quiet={!both} value={numberOf(t, left)} of={t(guest ? 'options.tile.ofTrial' : 'options.tile.ofDay', { limit: numberOf(t, limit) })} max={limit}
             label={t('options.tile.meter', { n: numberOf(t, left), limit: numberOf(t, limit) })} />
         )}
-        <p className="text-[13px] leading-[18px] text-ink-soft">{caption}</p>
+        <p className={cn('text-[13px] leading-[18px] text-ink-soft', loading && 'invisible')}>{caption}</p>
       </div>
   );
   if (!both) {
@@ -498,7 +517,7 @@ function Tiles({ t, hero, loading, limited, keys, faults, open, onOpenKeys }: He
           </>
         )}
       </div>
-      <span aria-hidden className="absolute top-1/2 left-1/2 grid h-5 -translate-1/2 place-items-center rounded-md border border-hair bg-surface px-1.5 text-[11px] font-medium tracking-[0.04em] text-ink-muted uppercase max-sm:hidden">
+      <span aria-hidden className="absolute top-1/2 left-1/2 grid h-5 -translate-1/2 place-items-center rounded-md border border-hair bg-surface px-1.5 text-xs font-medium text-ink-muted max-sm:hidden">
         {t('options.tile.or')}
       </span>
     </div>
@@ -970,7 +989,6 @@ function VideoPage({ t, video, onBack }: { t: Translate; video: VideoPrefs; onBa
       <Group>
         <Setting id="meng-video-switch" hook="video-switch" title={t('video.button')} body={t('options.video.switchBody')} checked={video.meng} onChange={(meng) => set({ meng })} />
       </Group>
-      <p className="-mt-2 mx-1 text-sm text-ink-soft">{t('options.video.ccNote')}</p>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5" inert={off} data-meng-video-settings data-meng-off={off || undefined}>
         <Label muted={off}>{t('options.zone.often')}</Label>
         <Group>

@@ -127,7 +127,7 @@
   };
 
   var UI = {
-    vi: { dict: 'Đang tra từ điển…', explaining: 'Đang giải thích…', t_expl: 'Giải thích', t_sent: 'Dịch câu', t_dict: 'Từ điển', lemma: 'từ gốc', details: 'Chi tiết', again: 'Tra lại', discard: 'Bỏ', confirm: 'Bỏ?', copied: 'Đã chép', copyFail: 'Không chép được', mtip: 'Tra với Meng' },
+    vi: { dict: 'Đang tra từ điển…', explaining: 'Đang giải thích…', t_expl: 'Giải thích', t_sent: 'Dịch câu', t_dict: 'Từ điển', lemma: 'từ gốc', details: 'Chi tiết', again: 'Tra lại', discard: 'Bỏ', confirm: 'Bỏ?', copied: 'Đã copy', copyFail: 'Không copy được', mtip: 'Tra với Meng' },
     en: { dict: 'Checking the dictionary…', explaining: 'Explaining…', t_expl: 'Explain', t_sent: 'Sentence', t_dict: 'Dictionary', lemma: 'base form', details: 'Details', again: 'Look up again', discard: 'Discard', confirm: 'Discard?', copied: 'Copied', copyFail: 'Could not copy', mtip: 'Look up with Meng' }
   };
 

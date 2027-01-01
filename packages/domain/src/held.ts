@@ -25,6 +25,8 @@ export interface HeldKeyView {
   provider: Open<ProviderId>; model: string; hint: string; createdAt: Timestamp; state: Open<HeldKeyState>; pausedBy: Open<'owner' | 'operator'> | null;
   trouble: Open<HeldTrouble> | null; restUntil: Timestamp | null; capMicroUsd: number; spentMicroUsd: number; lookups: number;
 }
+/** What is left of the month's cap, in micro USD, rounded down to the cent: a first lookup shows that it cost something. */
+export const heldLeft = (held: Pick<HeldKeyView, 'capMicroUsd' | 'spentMicroUsd'>): number => Math.max(0, Math.floor((held.capMicroUsd - held.spentMicroUsd) / 10_000) * 10_000);
 /** `accepting`: whether a key can be sent now. 'full': the instance holds as many keys as it may. 'closed': the operator takes no new ones.
  *  `offers`: the vendors and models a held key may use. `backupDays`: how long a backup keeps a deleted key, encrypted; null when the operator did not say. */
 export interface HeldKeyStatus {

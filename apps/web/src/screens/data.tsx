@@ -68,7 +68,7 @@ export function DataScreen() {
 
   return (
     <section data-meng-screen="data" className="flex flex-col gap-6">
-      <Lead title={t('web.data.title')}>{t('web.data.lead')}</Lead>
+      <Lead title={t('web.data.title')} />
       {error !== null && <ErrorNote code={error} />}
       <Sheet data="data">
         <Row icon={<Download size={16} aria-hidden />} title={t('web.data.exportTitle')} body={t('data.exportBody')}
@@ -101,8 +101,8 @@ export function DataScreen() {
       <div className="grid gap-2 px-1 pt-4">
         <h2 className="text-[13px] leading-5 font-medium text-ink-muted">{t('web.data.leave')}</h2>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="max-w-[460px] text-sm text-ink-soft">{t('data.deleteBody')}</p>
-          <Button variant="destructive" disabled={busy !== null} onClick={() => setConfirming(true)} data-meng-delete-account><Trash2 />{t('data.delete')}</Button>
+          <p className="min-w-0 flex-1 basis-80 text-sm text-ink-soft">{t('data.deleteBody')}</p>
+          <Button variant="destructive-quiet" className="max-sm:-ml-3" disabled={busy !== null} onClick={() => setConfirming(true)} data-meng-delete-account><Trash2 />{t('data.delete')}</Button>
         </div>
       </div>
 
