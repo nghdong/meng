@@ -1,4 +1,4 @@
-import type { ClientLookupEvent, LemmaForms, PageMarks } from '@meng/client';
+import type { LemmaForms, PageMarks } from '@meng/client';
 import type { Capture, DictionaryEntry, PageRef } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import { DEFAULT_LOCALE } from '@meng/ui/i18n';
@@ -12,6 +12,7 @@ import type { Layers } from './layers.ts';
 import { endListeners, ended, life, onEnd } from './life.ts';
 import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
+import type { CardEvent } from './popup.ts';
 import { createPacer } from './redraw.ts';
 import { watchSecrets } from './secret-field.ts';
 import { bringsText, movesSelection, pageShadowOf, selectedRange, textSurface } from './surface.ts';
@@ -153,9 +154,8 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       const port = chrome.runtime.connect({ name: 'lookup' });
       return {
         post: (message) => port.postMessage(message),
-        onEvent: (listener) => port.onMessage.addListener((event: ClientLookupEvent) => listener(event)),
+        onEvent: (listener) => port.onMessage.addListener((event: CardEvent) => listener(event)),
         onClose: (listener) => port.onDisconnect.addListener(() => listener()),
-        close: () => port.disconnect(),
       };
     },
     alive,

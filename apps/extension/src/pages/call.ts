@@ -7,7 +7,7 @@ import { KEYS, extensionPrefsOf, readExtensionPrefs } from '../storage.ts';
 
 type Method = PageCall['method'];
 type Returned<F> = F extends (...args: never[]) => infer R ? Awaited<R> : never;
-type Result<M extends Method> = M extends `account.${infer A}` ? A extends keyof Meng['account'] ? Returned<Meng['account'][A]> : never : M extends keyof Meng ? Returned<Meng[M]> : never;
+type Result<M extends Method> = M extends `${infer O extends 'account' | 'heldKey' | 'group'}.${infer A}` ? A extends keyof Meng[O] ? Returned<Meng[O][A]> : never : M extends keyof Meng ? Returned<Meng[M]> : never;
 
 export async function call<M extends Method>(method: M, ...args: Extract<PageCall, { method: M }>['args']): Promise<Result<M>> {
   const reply = await chrome.runtime.sendMessage({ type: 'call', method, args } as PageCall) as Reply<Result<M>> | undefined;

@@ -81,6 +81,12 @@ export function createMeng(opts: {
     if (options?.maxAge !== undefined && pulledAt !== null && now() - pulledAt < options.maxAge) return Promise.resolve(IDLE);
     return run();
   };
+  /** A route that only an account has. A guest is refused here, so no guest token is asked for. */
+  const signedIn = async <R extends RouteName>(route: R, request: Routes[R]['request']): Promise<Routes[R]['response']> => {
+    const opened = await store();
+    if (await opened.session.current() === null) throw { code: 'unauthenticated', message: 'this device is not signed in' } satisfies MengError;
+    return asked(opened, guest, account, route, request, REQUEST_MS);
+  };
   const parkedSeq = async (id: ChangeId): Promise<number | null> => (await (await store()).changes.parked()).find((row) => row.change.id === id)?.seq ?? null;
   return {
     lookup: (capture, options) => {
@@ -123,10 +129,10 @@ export function createMeng(opts: {
       return { results, entities: [] };
     },
     exportPage: async (cursor) => (await store()).reads.exportPage(cursor, BATCH.page), importEntities: notImplemented, budget: notImplemented, config: configOf(opts, guest),
-    heldKey: { status: notImplemented, send: notImplemented, change: notImplemented, delete: notImplemented },
+    heldKey: { status: () => signedIn('GET /v1/held-key', null), send: notImplemented, change: notImplemented, delete: notImplemented },
     group: {
-      status: notImplemented, create: notImplemented, change: notImplemented, renew: notImplemented, remove: notImplemented, delete: notImplemented,
-      join: notImplemented, leave: notImplemented, use: notImplemented, invite: notImplemented, report: notImplemented,
+      status: () => signedIn('GET /v1/group', null), create: notImplemented, change: notImplemented, renew: notImplemented, remove: notImplemented, delete: notImplemented,
+      join: notImplemented, leave: () => signedIn('POST /v1/group/leave', null), use: notImplemented, invite: notImplemented, report: notImplemented,
     },
     admin: { overview: notImplemented, users: notImplemented, reports: notImplemented, report: notImplemented, reportImage: notImplemented },
     account: {
@@ -399,17 +405,19 @@ async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, captur
     failed = attempt.result;
     const code = attempt.result.kind === 'none' ? attempt.result.aiError : null;
     if (code === 'key_rejected') refused = true;
+    const spent = attempt.spent ? { spent: true as const } : {};
     const next = explainer.keys[index + 1];
     if (attempt.kind === 'streamed' || next === undefined) {
-      emit({ type: 'fallback', from: key.adapter.id, to: null, code, key: key.id });
+      emit({ type: 'fallback', from: key.adapter.id, to: null, code, key: key.id, ...spent });
       return attempt.kind === 'silent' && refused ? { kind: 'none', aiError: 'key_rejected' } : failed;
     }
-    emit({ type: 'fallback', from: key.adapter.id, to: next.adapter.id, code, key: key.id });
+    emit({ type: 'fallback', from: key.adapter.id, to: next.adapter.id, code, key: key.id, ...spent });
   }
   return failed;
 }
 
-type Attempt = { kind: 'answered' | 'streamed' | 'silent'; result: DraftResult };
+/** `spent`: the vendor said the key's account has no money or limit left. */
+type Attempt = { kind: 'answered' | 'streamed' | 'silent'; result: DraftResult; spent: boolean };
 async function explainedWith(key: ByokKey, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void): Promise<Attempt> {
   const { adapter, apiKey, model } = key;
   const idle = new AbortController();
@@ -426,13 +434,13 @@ async function explainedWith(key: ByokKey, capture: Capture, keys: LookupKeys, e
       }
     },
   };
-  const failed = (aiError: Open<ErrorCode>): Attempt => ({ kind: streamed ? 'streamed' : 'silent', result: { kind: 'none', aiError } });
+  const failed = (aiError: Open<ErrorCode>, spent = false): Attempt => ({ kind: streamed ? 'streamed' : 'silent', result: { kind: 'none', aiError }, spent });
   for await (const event of explain({ adapter: watched, apiKey, model, capture, keys, signal: idle.signal })) {
     if (event.type === 'section') emit({ type: 'section', key: event.key, label: event.label, append: event.append });
     else if (event.type === 'end') {
       const { raw, contract, usage } = event;
-      return { kind: 'answered', result: { kind: 'explained', raw, contract, answer: parseAnswer(raw, contract), receipt: { payer: 'byok', provider: adapter.id, model, usage, costMicroUsd: adapter.costMicroUsd(model, usage) } } };
-    } else return failed(idle.signal.aborted ? 'offline' : event.code);
+      return { kind: 'answered', spent: false, result: { kind: 'explained', raw, contract, answer: parseAnswer(raw, contract), receipt: { payer: 'byok', provider: adapter.id, model, usage, costMicroUsd: adapter.costMicroUsd(model, usage) } } };
+    } else return failed(idle.signal.aborted ? 'offline' : event.code, event.spent === true);
   }
   return failed('provider_unavailable');
 }

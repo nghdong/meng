@@ -6,6 +6,7 @@ import type { KeyCheck, PendingSummary } from '@meng/client';
 import { exportFile } from '@meng/client';
 import type { DevicePrefs } from '@meng/client/extension';
 import type { Me, RemoteConfig } from '@meng/domain';
+import { GROUP_FEATURE, HELD_KEY_FEATURE } from '@meng/domain';
 import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
 import { Badge } from '@meng/ui/components/badge';
@@ -27,8 +28,12 @@ import { pasteShortcut } from './quick-state.ts';
 import { SUPPORT_URL } from './report-state.ts';
 import { SignInCard, useSignIn } from './sign-in.tsx';
 import { lostAtSignIn } from './sign-in-state.ts';
+import { Count, Left, ROW_BUTTON, RowIcon, RowText, numberOf, timeOf } from './options-kit.tsx';
 import type { Hero, KeyProvider, SavedKey } from './options-state.ts';
 import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, duplicateRow, heroOf, maskOf, moveFirst, newKeyId, savedKeysOf, showsKeyTile, unsentOf } from './options-state.ts';
+import type { Kept } from './payers.tsx';
+import { GroupRow, NOTHING_KEPT, PayerLanes, storyOf } from './payers.tsx';
+import { payersOf } from './payers-state.ts';
 import './styles.css';
 
 const SECTIONS: readonly OptionsSection[] = ['keys', 'account', 'lookup', 'advanced', 'help', 'video', 'quick', 'dot'];
@@ -59,9 +64,14 @@ async function exportDevice(): Promise<{ name: string; complete: boolean }> {
   return { name, complete };
 }
 
-const NUMBER_LOCALES: Record<Locale, string> = { vi: 'vi-VN', en: 'en-US' };
-const numberOf = (t: Translate, n: number): string => n.toLocaleString(NUMBER_LOCALES[t.locale]);
-const timeOf = (t: Translate, at: number): string => new Date(at).toLocaleTimeString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+/** Null where the server did not answer, or keeps no such thing: the page then says what it says to everyone. */
+async function readKept(features: readonly string[]): Promise<Kept> {
+  const [held, group] = await Promise.all([
+    features.includes(HELD_KEY_FEATURE) ? call('heldKey.status').then((status) => status.key, () => null) : null,
+    features.includes(GROUP_FEATURE) ? call('group.status').catch(() => null) : null,
+  ]);
+  return { held, group };
+}
 
 /** `me` is 'loading' until the first answer, null when it cannot be known. */
 interface Loaded {
@@ -85,6 +95,7 @@ function Options() {
   const [me, setMe] = useState<Me | null | 'loading'>('loading');
   /** The server refused to say, because too many devices behind this address asked for a guest token (`guest_grant`): it answered, so not "cannot reach". */
   const [meLimited, setMeLimited] = useState(false);
+  const [kept, setKept] = useState<Kept>(NOTHING_KEPT);
   /** The ids of the saved keys the provider refused. */
   const [faults, setFaults] = useState<ReadonlySet<string>>(new Set());
   /** The ids of the keys a provider refused during a lookup, as the background noted them. */
@@ -109,16 +120,21 @@ function Options() {
     if (mine !== turn.current) return;
     setLoaded({ device, saved, pending, config });
     setRefused(held);
-    if (pending.session === 'expired') setMe(null);
-    else {
-      call('account.me').then((read) => {
+    if (pending.session === 'expired') {
+      setMe(null);
+      setKept(NOTHING_KEPT);
+    } else {
+      // Both at once, so the status card is drawn once, with the one who really pays.
+      Promise.all([call('account.me'), pending.session === 'active' ? readKept(config?.api.features ?? []) : NOTHING_KEPT]).then(([read, now]) => {
         if (mine !== turn.current) return;
         setMeLimited(false);
         setMe(read);
+        setKept(now);
       }, (error: unknown) => {
         if (mine !== turn.current) return;
         setMeLimited(codeOf(error) === 'guest_grant_limited');
         setMe(null);
+        setKept(NOTHING_KEPT);
       });
     }
     if (!checked.current) {
@@ -146,6 +162,14 @@ function Options() {
       chrome.storage.onChanged.removeListener(changed);
     };
   }, [reload]);
+  // The key and the group are managed on the web: back from there, the page shows how they stand now.
+  const signedIn = loaded?.pending.session === 'active';
+  useEffect(() => {
+    if (!signedIn) return;
+    const back = () => { if (document.visibilityState === 'visible') void reload().catch(() => {}); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [reload, signedIn]);
   useEffect(() => { document.title = t('options.title'); }, [t]);
   useEffect(() => {
     const follow = () => {
@@ -230,6 +254,10 @@ function Options() {
     if (keys.length <= 1) setOpen(null);
     await reload();
   };
+  const putAway = () => {
+    // Leaving also leaves the group this person is in now, which they may have joined on the web since this page last read.
+    call('group.status').then((now) => (now.removed !== null && now.joined === null ? call('group.leave') : now)).then((group) => setKept((now) => ({ ...now, group })), (error: unknown) => setTrouble(codeOf(error)));
+  };
   const signOut = (leftover?: 'keep' | 'discard') => {
     call('account.signOut', ...(leftover === undefined ? [] : [{ leftover }] as const)).then(async (result) => {
       if (result.status === 'leftovers') return setLeaving(result.drafts + result.changes);
@@ -249,7 +277,7 @@ function Options() {
       className="isolate mx-auto grid max-w-[720px] grid-cols-[minmax(0,1fr)] gap-5 px-6 pt-7 pb-14 max-sm:px-3.5 max-sm:pt-5">
       <Header t={t} prefs={prefs} />
       {open === 'video' ? <VideoPage t={t} video={prefs.video} onBack={() => { history.replaceState(null, '', location.pathname); setOpen(null); }} /> : <>
-        <HeroCard t={t} hero={hero} loading={me === 'loading'} limited={meLimited} keys={keys} faults={failing} quota={quota} sticker={sticker} trouble={trouble}
+        <HeroCard t={t} hero={hero} kept={pending.session === 'active' ? kept : NOTHING_KEPT} library={device.backendUrl} loading={me === 'loading'} limited={meLimited} keys={keys} faults={failing} quota={quota} sticker={sticker} trouble={trouble}
           open={open === 'keys'} form={form} unchecked={unchecked}
           onSignIn={signIn} onOpenKeys={openKeys} onClose={() => { setOpen(null); setForm(null); }} onForm={setForm} onSave={(current) => void saveKey(current)}
           onMoveFirst={(id) => void saveOrder(moveFirst(keys.map((one) => one.id), id), saved).then(reload)} onRemove={(id) => void removeKey(id)}
@@ -299,6 +327,7 @@ function Options() {
             <AccountBody t={t} pending={pending} email={email} quota={quota} kept={config?.lookupsKept ?? 0} offerSignIn={!heroSignsIn(hero)} onSignIn={signIn} onSignOut={() => signOut()} onSynced={reload}
               library={device.backendUrl} />
           </Fold>
+          {pending.session === 'active' && <GroupRow t={t} kept={kept} ownDevice={keys.length > 0} library={device.backendUrl} onRead={putAway} />}
           <Fold id="advanced" icon={<SlidersHorizontal />} title={t('options.advanced')} sub={t('options.advanced.sub')} open={open === 'advanced'} onToggle={fold('advanced')}>
             <AdvancedBody t={t} pending={pending} device={device} onDevice={onDevice} onMoved={reload} />
           </Fold>
@@ -336,7 +365,7 @@ function Header({ t, prefs }: { t: Translate; prefs: ExtensionPrefs }) {
 }
 
 interface HeroProps {
-  t: Translate; hero: Hero; loading: boolean; limited: boolean; keys: SavedKey[]; faults: ReadonlySet<string>;
+  t: Translate; hero: Hero; kept: Kept; library: string; loading: boolean; limited: boolean; keys: SavedKey[]; faults: ReadonlySet<string>;
   quota: RemoteConfig['quota']; sticker: Sticker; trouble: string | null; open: boolean; form: Form | null; unchecked: string | null;
   onSignIn(): void; onOpenKeys(target: KeyTarget): () => void; onClose(): void; onForm(form: Form | null): void; onSave(form: Form): void;
   onMoveFirst(id: string): void; onRemove(id: string): void; onRetry(): void;
@@ -345,12 +374,15 @@ interface HeroProps {
 }
 
 function HeroCard(props: HeroProps) {
-  const { t, hero, loading, keys, quota, sticker, trouble, open } = props;
+  const { t, hero, kept, library, loading, keys, quota, sticker, trouble, open } = props;
   const daily = numberOf(t, quota?.personalPerDay ?? 1000);
   const name = hero.fault === null ? '' : providerText(t, hero.fault);
   const n = numberOf(t, hero.left ?? 0);
   const limit = numberOf(t, hero.fund?.limit ?? 0);
   const time = hero.fund?.resetsAt == null ? '' : timeOf(t, hero.fund.resetsAt);
+  const payers = loading ? null : payersOf({ hero, keys, ...kept });
+  /** An AI that pays before Meng's lookups once the keys of this device are gone. */
+  const another = payers?.lanes.some((lane) => (lane.id === 'held' || lane.id === 'group') && lane.state === 'keep') === true;
   const text: Record<Hero['kind'], { h: string; p: string; cta?: [string, () => void] }> = {
     user: { h: t('options.hero.user', { n }), p: t('options.hero.userBody', { limit }) },
     guest: { h: t('options.hero.guest', { n }), p: t('options.hero.guestBody', { daily }), cta: [t('action.signInGoogle'), props.onSignIn] },
@@ -358,19 +390,20 @@ function HeroCard(props: HeroProps) {
     out: { h: t('options.hero.out'), p: t('options.hero.outBody', { time }), cta: [t('options.cta.ownKey'), props.onOpenKeys('google')] },
     trial_out: { h: t('options.hero.trialOut'), p: t('options.hero.trialOutBody', { daily }), cta: [t('action.signInGoogle'), props.onSignIn] },
     backup: { h: t('options.hero.backup', { n: hero.row ?? 1, name }), p: t('options.hero.backupBody'), cta: [t('options.cta.fix'), props.onOpenKeys(keys.find((one) => props.faults.has(one.id)) ?? null)] },
-    fault: { h: t('options.hero.fault', { name }), p: t('options.hero.faultBody', { name }), cta: [t('options.cta.fix'), props.onOpenKeys(keys.find((one) => props.faults.has(one.id)) ?? null)] },
+    fault: { h: t('options.hero.fault', { name }), p: t(another ? 'options.hero.faultBodyNext' : 'options.hero.faultBody', { name }), cta: [t('options.cta.fix'), props.onOpenKeys(keys.find((one) => props.faults.has(one.id)) ?? null)] },
     expired: { h: t('options.hero.expired'), p: t('options.hero.expiredBody'), cta: [t('options.cta.again'), props.onSignIn] },
     none: { h: t('options.hero.none'), p: t('options.hero.noneBody'), cta: [t('options.cta.addKey'), props.onOpenKeys('google')] },
     unknown: { h: t('options.hero.unknown'), p: t(props.limited ? 'options.hero.busyBody' : 'options.hero.unknownBody'), cta: [t('options.cta.retry'), props.onRetry] },
   };
-  const said = text[hero.kind];
+  const story = payers === null ? null : storyOf({ t, payers, kept, hero, library });
+  const said = story === null ? text[hero.kind] : { ...story, cta: story.ownKey ? text.out.cta : undefined };
   const shownSticker = hero.kind === 'fault' || hero.kind === 'expired' ? null : sticker;
   // The key editor carries its own primary button, so the card's red button steps aside while it is open.
   const cta = open ? undefined : said.cta;
   return (
     <section aria-label={t('options.heroLabel')} className="grid gap-5 overflow-hidden rounded-xl border border-hair bg-card p-5 shadow-xs max-sm:p-4">
       {props.speaking !== null ? props.speaking : <div className="flex items-start gap-5 max-sm:flex-col max-sm:gap-2.5">
-        <Mascot pose={shownSticker !== null ? 'cheer' : hero.pose} size={88} className="max-sm:size-[64px]" />
+        <Mascot pose={shownSticker !== null ? 'cheer' : payers?.pose ?? hero.pose} size={88} className="max-sm:size-[64px]" />
         <div className={cn('grid min-w-0 flex-1 justify-items-start gap-2', loading && 'invisible')} data-meng-hero-text>
           {shownSticker !== null && (
             <span className="rounded-md bg-yellow px-1.5 py-0.5 text-xs font-medium text-on-yellow" data-meng-sticker={shownSticker}>
@@ -382,10 +415,14 @@ function HeroCard(props: HeroProps) {
           {cta !== undefined && (
             <Button className="mt-1" onClick={cta[1]} data-meng-cta={hero.kind} {...(heroSignsIn(hero) ? { 'data-meng-sign-in': '' } : {})}>{cta[0]}</Button>
           )}
+          {!open && story !== null && story.fix !== null && (
+            <Button className="mt-1" nativeButton={false} render={<a href={story.fix.href} target="_blank" rel="noopener" />} data-meng-cta="held">{story.fix.label}<SquareArrowOutUpRight data-icon="inline-end" aria-hidden /></Button>
+          )}
           {trouble !== null && <p className="text-sm text-red-press" data-meng-note={trouble}>{errorText(t, trouble)}</p>}
         </div>
       </div>}
-      <Tiles {...props} />
+      {payers === null ? <Tiles {...props} />
+        : <PayerLanes t={t} payers={payers} kept={kept} hero={hero} library={library} keys={keys} faults={props.faults} editing={open} onOpenKeys={props.onOpenKeys} />}
       {open && <KeyEditor {...props} />}
     </section>
   );
@@ -415,15 +452,8 @@ function Tiles({ t, hero, loading, limited, keys, faults, open, onOpenKeys }: He
         {/* The number and the meter keep their place while the count is on its way, so the sections below do not jump when it lands. */}
         {loading && <div aria-hidden className="grid gap-2.5"><div className="h-9" /><div className="h-1.5 rounded-full bg-sunk" /></div>}
         {fund !== null && !loading && (
-          <>
-            <div className="flex flex-wrap items-baseline gap-2" data-meng-left={left}>
-              <span className="text-4xl leading-9 font-semibold tracking-[-0.02em] tabular-nums">{numberOf(t, left)}</span>
-              <span className="text-sm font-medium text-ink-soft">{t(guest ? 'options.tile.ofTrial' : 'options.tile.ofDay', { limit: numberOf(t, limit) })}</span>
-            </div>
-            <div role="img" aria-label={t('options.tile.meter', { n: numberOf(t, left), limit: numberOf(t, limit) })} className="h-1.5 overflow-hidden rounded-full bg-sunk">
-              <span className={cn('block h-full rounded-full', limit > 0 && left / limit < 0.05 ? 'bg-red' : 'bg-amber')} style={{ width: `${limit === 0 ? 0 : Math.round((left / limit) * 100)}%` }} />
-            </div>
-          </>
+          <Left n={left} value={numberOf(t, left)} of={t(guest ? 'options.tile.ofTrial' : 'options.tile.ofDay', { limit: numberOf(t, limit) })} max={limit}
+            label={t('options.tile.meter', { n: numberOf(t, left), limit: numberOf(t, limit) })} />
         )}
         <p className="text-[13px] leading-[18px] text-ink-soft">{caption}</p>
       </div>
@@ -479,7 +509,6 @@ function TileBadge({ tone, children }: { tone: 'plain' | 'ink' | 'red'; children
   const variants = { plain: 'default', ink: 'live', red: 'destructive' } as const;
   return <Badge variant={variants[tone]}>{children}</Badge>;
 }
-const Count = ({ n }: { n: number }) => <span className="grid size-5 shrink-0 place-items-center rounded-md border border-hair bg-well text-[11px] font-medium text-ink-soft tabular-nums">{n}</span>;
 
 function KeyEditor({ t, keys, faults, form, unchecked, onClose, onForm, onSave, onMoveFirst, onRemove, onOpenKeys }: HeroProps) {
   const own = keys.length > 0;
@@ -646,16 +675,6 @@ const Label = ({ id, muted = false, children }: { id?: string; muted?: boolean; 
 /** One card that holds the rows of a zone, with a hairline between rows. */
 const Group = ({ children }: { children: ReactNode }) => (
   <div className="flex flex-col overflow-hidden rounded-xl border border-hair bg-card shadow-xs [&>*+*]:border-t [&>*+*]:border-hair-soft">{children}</div>
-);
-const ROW_BUTTON = 'flex w-full items-center gap-3 px-3.5 py-2.5 text-left outline-none hover:bg-cream focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
-const RowIcon = ({ open = false, children }: { open?: boolean; children: ReactNode }) => (
-  <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg border [&_svg]:size-4', open ? 'border-yellow bg-yellow text-on-yellow' : 'border-hair bg-well text-ink-soft')}>{children}</span>
-);
-const RowText = ({ title, sub }: { title: string; sub: ReactNode }) => (
-  <span className="min-w-0 flex-1">
-    <span className="block text-sm leading-5 font-medium">{title}</span>
-    <span className="block text-[13px] leading-[18px] text-ink-soft">{sub}</span>
-  </span>
 );
 const KBD = 'inline-block rounded-[5px] border border-line bg-well px-1.5 font-sans text-xs leading-[18px] font-medium whitespace-nowrap text-ink-soft';
 /** A sentence with the quick lookup key in it, where the text says `{key}`. */
