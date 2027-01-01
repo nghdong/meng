@@ -449,6 +449,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const ad = (): boolean => player.classList.contains('ad-showing');
   /** The pointer is on the subtitle; Meng paused the video for it; the reader took the video back while still on it, so the hover does not pause again until the pointer has left. */
   let inside = false;
+  /** The pointer last moved on the subtitle itself, not on its grip or its tools, where a rest opens nothing: the box grows over them. */
+  let onWords = false;
   // The version before may have paused it, and left that for this one to end (`Handover`).
   const { given } = life();
   const { again } = given;
@@ -550,7 +552,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       before?.element.parentElement?.classList.remove(NOW);
       open = false;
       // A seek of a paused video brings another sentence under a pointer that rests there already.
-      if (inside && video.paused) wait(true);
+      if (inside && video.paused) wait();
     }
     next?.element.classList.add(NOW);
     next?.element.parentElement?.classList.add(NOW);
@@ -629,16 +631,16 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   });
   /** The pointer has rested on the subtitle: the video pauses, and in the short view the whole sentence opens, unless the video plays on past it. `words`: it rests
    *  on the words or the line under them, not on the grip or the tools, which would move away from under it. */
-  const rest = (words: boolean): void => {
+  const rest = (): void => {
     if (!inside) return;
     if (prefs.hoverPause && !released && !ad()) pause();
-    if (!words || open || prefs.view !== 'short' || (prefs.hoverPause && !video.paused)) return;
-    if (busy()) entering = setTimeout(rest, 500, true);
+    if (!onWords || open || prefs.view !== 'short' || (prefs.hoverPause && !video.paused)) return;
+    if (busy()) entering = setTimeout(rest, 500);
     else unfold();
   };
-  const wait = (words: boolean): void => {
+  const wait = (): void => {
     if (entering !== null) clearTimeout(entering);
-    entering = setTimeout(rest, video.paused ? OPEN_REST_MS : HOVER_REST_MS, words);
+    entering = setTimeout(rest, video.paused ? OPEN_REST_MS : HOVER_REST_MS);
   };
   /** Folds an opened sentence and gives the video back once nothing holds them: the pointer has left the subtitle, no card is open and no text of it is selected. After
    *  a lookup the sentence plays again from its start. */
@@ -708,7 +710,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       });
     }
     // Each move starts the wait again: only a pointer that rests pauses the video.
-    wait(event.target !== grip.host && event.target !== tools.host);
+    onWords = event.target !== grip.host && event.target !== tools.host;
+    wait();
     if (inside) return;
     inside = true;
     if (leaving !== null) clearTimeout(leaving);
