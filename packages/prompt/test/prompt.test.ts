@@ -123,9 +123,13 @@ describe('buildPrompt and parseAnswer', () => {
     const bold = 'Cách nói: **honest**\nKhi dùng: x\nCách nói:\n**truthful**\nVí dụ: Be **truthful**.';
     assert.deepEqual(said('passage@2', bold).ways.map(({ text, example }) => [text, example]), [['honest', null], ['truthful', 'Be **truthful**.']], 'bold is for the example');
     for (const size of [1, 2, 3, 7]) assert.equal([...streamed(buildPrompt('passage@2', inputOf(typed('thật thà', 'phrase'))), bold, size)].map(([, text]) => text.trim()).join('|'), 'honest|x|truthful|Be **truthful**.', `bold, chunks of ${size}`);
-    const boldLine = '**Cách nói: talk big**\nKhi dùng: x';
-    assert.equal(said('passage@2', boldLine).ways[0]?.text, 'talk big', 'bold round the name and the words');
-    for (const size of [1, 2, 3, 7]) assert.equal([...streamed(buildPrompt('passage@2', inputOf(typed('chém gió', 'phrase'))), boldLine, size)].map(([, text]) => text.trim()).join('|'), 'talk big|x', `bold line, chunks of ${size}`);
+    for (const [text, says] of [['toi muon xin nghi '.repeat(12), true], ['Chao anh,\nem gui file', true], ['toi muốn xin nghi', true], ['that tha', false]] as const) {
+      assert.equal(buildPrompt('passage@3', inputOf(typed(text, 'sentence'))).system.includes('may be typed without Vietnamese marks'), says, text);
+    }
+    for (const [line, text] of [['**Cách nói: talk big**', 'talk big'], ['Cách nói: give **up**', 'give up'], ['Cách nói: ***so** good*', 'so good'], ['Cách nói: 2*3', '2*3']] as const) {
+      assert.equal(said('passage@2', `${line}\nKhi dùng: x`).ways[0]?.text, text, line);
+      for (const size of [1, 2, 3, 7]) assert.equal([...streamed(buildPrompt('passage@2', inputOf(typed('chém gió', 'phrase'))), `${line}\nKhi dùng: x`, size)].map(([, one]) => one.trim()).join('|'), `${text}|x`, `${line}, chunks of ${size}`);
+    }
     assert.deepEqual(said('passage@3', 'Bản tiếng Anh 1:\nA.\nB.\nKhi dùng: x\nBản tiếng Anh 2: 3 people came.\n2. They left.').ways.map(({ text }) => text), ['A.\nB.', '3 people came.\n2. They left.']);
     assert.equal(said('passage@2', Array.from({ length: 5 }, (_, i) => `Cách nói: w${i}\nNghĩa: n${i}`).join('\n')).ways.length, 3);
     assert.equal(parseAnswer('Khi dùng: x\nLưu ý: y', 'passage@2').kind, 'unparsed');
