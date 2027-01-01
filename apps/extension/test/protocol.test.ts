@@ -56,7 +56,11 @@ function fakeView(page: PageRef) {
   const view = {
     draws: [] as ExtensionPrefs[], states: 0, focused: null as PageState['focused'],
     page: () => page,
-    draw: (_marks: PageMarks, prefs: ExtensionPrefs) => { view.draws.push(prefs); },
+    draw: (_marks: PageMarks, prefs: ExtensionPrefs, done: () => void) => {
+      view.draws.push(prefs);
+      done();
+    },
+    settled: (run: () => void) => run(),
     state: (): PageState => {
       view.states++;
       return { page, places: [{ lookupId: LOOKUP }], focused: view.focused };
@@ -188,12 +192,13 @@ test('Test 31: a PanelRequest received twice gives the same answer as once', asy
 
 test('Test 31: on a page with an iframe only the top frame answers', async () => {
   const x = await extension();
+  const states = x.pdf.states;
   const reply = await x.ask({ type: 'page_state', tabId: 1 });
   assert.deepEqual(reply?.page, STORY);
   const everyFrame = await x.net.tab(1, { type: 'page_state', tabId: 1 });
   assert.deepEqual((everyFrame as PageState).page, STORY, 'without frameId the iframe still stays quiet');
   assert.equal(x.ad.states, 0, 'the iframe never read its state');
-  assert.equal(x.pdf.states, 0, 'the viewer of tab 2 ignored requests for tab 1');
+  assert.equal(x.pdf.states, states, 'the viewer of tab 2 ignored requests for tab 1');
 });
 
 test('Test 31: a frame below the top starts with the page of its tab and its marks, and the panel lists its places with the top frame\'s', async () => {

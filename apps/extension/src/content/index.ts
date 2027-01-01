@@ -97,8 +97,8 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       pictures: (x, y) => layers?.pictures(x, y) ?? [],
     } : undefined,
     regions: {
-      all: () => {
-        const index = surface.index();
+      *all() {
+        const index = yield* surface.reading();
         return [{ text: index.text, index }];
       },
       regionOf: () => 0,

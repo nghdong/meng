@@ -1492,9 +1492,9 @@ export function createPopup(handlers: PopupHandlers) {
       render();
     },
     close: shut,
-    mark(count: number, underlined: number, ignored: boolean): void {
+    mark(count: number, ignored: boolean): void {
       popup.element.dataset.mengMarks = String(count);
-      popup.element.dataset.mengUnderlined = String(underlined);
+      popup.element.dataset.mengUnderlined = String(count);
       popup.element.dataset.mengIgnored = String(ignored);
       if ((count > 0 || ignored) && !popup.element.isConnected) attach(popup.element, null);
     },

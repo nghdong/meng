@@ -5,14 +5,15 @@ import type { Spot } from '../src/content/surface.ts';
 import { EDIT_QUIET_MS, caretAt, editableAt, selectedRange, editingQuiet, findQuote, indexText, likeness, likenessAtMost, movesSelection, nodeAt, onSelection, quietAt } from '../src/content/surface.ts';
 import { looksLikeCode, pick, stray } from '../src/content/words.ts';
 
-interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
+interface Fake { nodeType: number; parentNode: Fake | null; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
 const build = (tree: Tree): Fake => {
-  if (typeof tree === 'string') return { nodeType: 3, data: tree, firstChild: null, nextSibling: null };
+  if (typeof tree === 'string') return { nodeType: 3, data: tree, parentNode: null, firstChild: null, nextSibling: null };
   const [tag, ...children] = tree;
   const built = children.map(build);
-  built.forEach((child, i) => { child.nextSibling = built[i + 1] ?? null; });
-  return { nodeType: 1, tagName: tag, firstChild: built[0] ?? null, nextSibling: null };
+  const made: Fake = { nodeType: 1, tagName: tag, parentNode: null, firstChild: built[0] ?? null, nextSibling: null };
+  built.forEach((child, i) => Object.assign(child, { parentNode: made, nextSibling: built[i + 1] ?? null }));
+  return made;
 };
 const textOf = (tree: Tree): string => indexText(build(tree) as unknown as Node).text;
 const wordAt = (text: string, word: string, occurrence = 0): string => {
@@ -136,6 +137,19 @@ test('on a page where many lookups are drawn, each finds its place as it would a
   assert.deepEqual(spots.map((spot) => findQuote(page, spot)), alone);
   const folded = `ſ ${page}`;
   assert.deepEqual(spots.map((spot) => findQuote(folded, spot)), alone.map((at) => (at === null ? null : [at[0] + 2, at[1] + 2])));
+});
+
+test('on a long page, whose letters are told apart piece by piece, a word keeps its place wherever a piece ends in it', () => {
+  // U+1D44E, a letter of formulas, takes two places in a string, and the words stand at every distance from the end of a piece.
+  const word = (i: number): string => `${'đ'.repeat(i % 3)}${'\u{1d44e}'.repeat(4)}${i}`;
+  const spots: Spot[] = [];
+  let page = '';
+  for (let i = 0; i < 40; i++) {
+    page = page.padEnd(8192 * (i + 1) - (i % 10), 'of ');
+    page += ` ${word(i)} `;
+    spots.push({ anchor: { exact: word(i), prefix: 'of ', suffix: ' of' }, sentence: '', forms: [] });
+  }
+  assert.deepEqual(spots.map((spot) => findQuote(page, spot)?.[0]), spots.map(({ anchor }) => page.indexOf(anchor.exact)));
 });
 
 test('a quote saved from inside a word may still match inside a word', () => {

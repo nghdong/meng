@@ -508,7 +508,14 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       index: () => domOf(active, current) ?? { root: empty, text: '', nodes: [], starts: [] },
     },
     regions: {
-      all: () => texts.map((_, pageIndex) => regionAt(pageIndex)),
+      *all() {
+        const all: Region[] = [];
+        for (let pageIndex = 0; pageIndex < texts.length; pageIndex++) {
+          all.push(regionAt(pageIndex));
+          yield;
+        }
+        return all;
+      },
       regionOf: (pageIndex) => pageIndex ?? 0,
       reveal: (region) => { activePane()?.viewer.scrollPageIntoView({ pageNumber: region + 1 }); },
     },

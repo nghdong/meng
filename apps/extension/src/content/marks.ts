@@ -4,13 +4,16 @@ import type { PageStyle } from '@meng/ui/themes';
 import type { PageState } from '../protocol.ts';
 import { adopt, ended, onEnd } from './life.ts';
 import type { TextIndex } from './surface.ts';
-import { caretAt, formsMayPlace, offsetOf, placeQuote, rangeOf, wordSet } from './surface.ts';
+import { caretAt, formsMayPlace, isReady, offsetOf, placeQuote, rangeOf, readyFor, wordSet } from './surface.ts';
+import type { Steps } from './turns.ts';
+import { TURN_MS, nextTurn } from './turns.ts';
 
 /** A part of the surface searched on its own: the whole web page, or one page of a PDF. `index` is null while the part has no DOM (a PDF page
  *  outside the rendered ones), so its places are found and counted but have no range until it renders. */
 export interface Region { text: string; index: TextIndex | null; mirrors?: readonly TextIndex[] }
-/** Where the marker finds and shows places. `regionOf` maps a lookup's `pageIndex` to its region; `reveal` brings a region without DOM into view. */
-export interface Regions { all(): Region[]; regionOf(pageIndex: number | null): number; reveal(region: number): void }
+/** Where the marker finds and shows places. `all` reads the regions in steps. `regionOf` maps a lookup's `pageIndex` to its region; `reveal` brings a region
+ *  without DOM into view. */
+export interface Regions { all(): Steps<Region[]>; regionOf(pageIndex: number | null): number; reveal(region: number): void }
 
 /** The place a lookup was looked up, the only place drawn for it: Meng does not look for the word elsewhere on the page (Đông, 17/12/2026). `range` is null
  *  while the region has no DOM. `mirrors` are the same place in the region's mirrors (the other pane of a split PDF view), drawn too. */
@@ -63,7 +66,12 @@ export function runsOf(range: Range): Range[] {
 export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => void) {
   const sheet = new CSSStyleSheet();
   let adopted = false;
-  let placed: Placed[] = [];
+  let placed = new Map<LookupId, Placed>();
+  /** The draw under way: `again` is what to do after the redraw that was asked for meanwhile. */
+  let drawing: { marks: PageMarks; steps: Steps<void>; done: () => void; again: (() => void) | null } | null = null;
+  /** Whether places changed since the last paint in a way to show before the draw is over. */
+  let stale = false;
+  const waiting: Array<() => void> = [];
   /** The lemmas of the marks of the last draw whose quote was not found as saved and that came with no surface forms. */
   let unsure: LemmaKey[] = [];
   let focused: PageState['focused'] = null;
@@ -72,20 +80,21 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
   let lit: LookupId | null = null;
   /** Where the lookups made on this page since it opened were made. */
   const fresh = new Map<LookupId, Range>();
-  const find = (lookupId: LookupId): Placed | null => placed.find((one) => one.mark.lookupId === lookupId) ?? null;
+  const find = (lookupId: LookupId): Placed | null => placed.get(lookupId) ?? null;
   const show = (target: Placed): void => { target.range?.startContainer.parentElement?.scrollIntoView({ block: 'center' }); };
 
   onEnd(() => { for (const name of Object.values(NAMES)) CSS.highlights.delete(name); });
   const paint = (): void => {
     // Once a newer version took over, the names are its own.
     if (ended()) return;
+    stale = false;
     const sets = { mark: new Highlight(), pending: new Highlight(), markHot: new Highlight(), pendingHot: new Highlight(), focus: new Highlight() };
     const outside: Elsewhere = Object.fromEntries(Object.values(NAMES).map((name) => [name, []]));
     const add = (name: keyof typeof sets, one: Range): void => {
       if (one.startContainer.getRootNode() === document) for (const part of runsOf(one)) sets[name].add(part);
       else outside[NAMES[name]]!.push(one);
     };
-    for (const { range, mirrors, mark: view } of placed) {
+    for (const { range, mirrors, mark: view } of placed.values()) {
       const name = view.lookupId === lit ? (view.pending ? 'pendingHot' : 'markHot') : (view.pending ? 'pending' : 'mark');
       for (const one of range === null ? mirrors : [range, ...mirrors]) add(name, one);
     }
@@ -95,6 +104,72 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
     elsewhere?.(outside);
   };
 
+  /** Places `marks` one after the other. What the draw before placed stays there until this one is over, or finds its place, so a redraw does not blink. */
+  function* place({ marks, ignoredBy }: PageMarks): Steps<void> {
+    const shown = ignoredBy.length > 0 ? [] : marks;
+    placed = new Map(shown.flatMap((mark) => {
+      const before = find(mark.lookupId);
+      return before === null ? [] : [[mark.lookupId, { ...before, mark }]];
+    }));
+    stale = true;
+    const wanting = new Set<LemmaKey>();
+    const found = new Set<LookupId>();
+    for (const some of placeAll(shown, regions, fresh, (mark) => { if (mark.lemma !== null) wanting.add(mark.lemma); })) {
+      for (const one of some ?? []) {
+        const id = one.mark.lookupId;
+        found.add(id);
+        stale ||= !placed.has(id);
+        placed.set(id, one);
+      }
+      yield;
+    }
+    // In the order of the marks, newest first: of two places over each other, the pointer gets the newer.
+    placed = new Map(shown.flatMap(({ lookupId: id }) => (found.has(id) ? [[id, placed.get(id)!]] : [])));
+    unsure = [...wanting];
+  }
+  const later = (): void => {
+    const mine = drawing;
+    nextTurn(() => { if (drawing === mine) turn(performance.now() + TURN_MS); });
+  };
+  /** Goes on with the draw under way until `until`, shows what it found, and leaves the rest for another turn. */
+  const turn = (until: number): void => {
+    const mine = drawing;
+    if (mine === null || ended()) return;
+    let over: boolean | undefined;
+    do over = mine.steps.next().done; while (over !== true && performance.now() < until);
+    if (over !== true) {
+      if (stale) paint();
+      later();
+      return;
+    }
+    drawing = null;
+    paint();
+    const target = revealing === null ? null : find(revealing.lookupId);
+    if (target?.range) {
+      revealing = null;
+      show(target);
+    }
+    mine.done();
+    // Before the redraw that waits: on a page that always asks for one more, they would wait for ever.
+    for (const run of waiting.splice(0)) run();
+    // `done` may have begun a draw of newer marks.
+    if (mine.again !== null && drawing === null) {
+      drawing = { marks: mine.marks, steps: place(mine.marks), done: mine.again, again: null };
+      later();
+    }
+  };
+  /** Draws `marks` in turns of `TURN_MS`, the first one at once, and calls `done` when every place is found. Newer marks take the place of a draw under way, which
+   *  then never ends; the same marks again, for a page that changed, wait for it, so a page that keeps changing still gets all its underlines. */
+  const draw = (marks: PageMarks, done: () => void): void => {
+    if (drawing?.marks === marks) drawing.again = done;
+    else {
+      drawing = { marks, steps: place(marks), done, again: null };
+      turn(performance.now() + TURN_MS);
+    }
+  };
+  /** Ends the draw under way now, for an answer that needs every place. */
+  const settle = (): void => { while (drawing !== null && !ended()) turn(Infinity); };
+
   return {
     setStyle(tokens: PageStyle): void {
       sheet.replaceSync(highlightCss(tokens));
@@ -103,16 +178,11 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
         adopted = true;
       }
     },
-    draw(marks: PageMarks): void {
-      const wanting = new Set<LemmaKey>();
-      placed = marks.ignoredBy.length > 0 ? [] : placeAll(marks.marks, regions, fresh, (mark) => { if (mark.lemma !== null) wanting.add(mark.lemma); });
-      unsure = [...wanting];
-      paint();
-      const target = revealing === null ? null : find(revealing.lookupId);
-      if (target?.range) {
-        revealing = null;
-        show(target);
-      }
+    draw,
+    /** Runs `run` once every place is found: at once, or when the draw under way ends. */
+    settled(run: () => void): void {
+      if (drawing === null) run();
+      else waiting.push(run);
     },
     /** A lookup made at `range`: its underline goes there while the page still holds it, even when another place on the page reads the same. */
     made(lookupId: LookupId, range: Range | null): void {
@@ -124,14 +194,18 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
       lit = lookupId;
       paint();
     },
-    placed: (): readonly Placed[] => placed,
+    placed(): readonly Placed[] {
+      settle();
+      return [...placed.values()];
+    },
     unsure: (): readonly LemmaKey[] => unsure,
-    underlined: (): number => placed.length,
     state(page: PageState['page']): PageState {
-      const inPageOrder = [...placed].sort((a, b) => a.region - b.region || a.start - b.start);
+      settle();
+      const inPageOrder = [...placed.values()].sort((a, b) => a.region - b.region || a.start - b.start);
       return { page, places: inPageOrder.map(({ mark }) => ({ lookupId: mark.lookupId })), focused };
     },
     focus(lookupId: LookupId): Placed | null {
+      settle();
       focused = { lookupId };
       paint();
       const target = find(lookupId);
@@ -151,7 +225,7 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
     },
     at(x: number, y: number): (Placed & { range: Range }) | null {
       const caret = caretAt(x, y);
-      for (const one of placed) {
+      for (const one of placed.values()) {
         for (const range of one.range === null ? one.mirrors : [one.range, ...one.mirrors]) {
           // The caret does not reach into Meng's own shadow root (the text read in images): there the boxes alone decide.
           if (range.startContainer.getRootNode() === document && (caret === null || !range.isPointInRange(caret.node, caret.offset))) continue;
@@ -173,49 +247,71 @@ function standsAt(index: TextIndex | null, range: Range, exact: string): [number
   const end = offsetOf(index, range.endContainer, range.endOffset);
   return start !== null && end !== null && index.text.slice(start, end) === exact ? [start, end] : null;
 }
-function placeAll(marks: readonly MarkView[], regions: Regions, fresh: ReadonlyMap<LookupId, Range>, unsure: (mark: MarkView) => void): Placed[] {
-  const all = regions.all();
+/** Without a lookup to place, the text of the page is not read at all. */
+function* placeAll(marks: readonly MarkView[], regions: Regions, fresh: ReadonlyMap<LookupId, Range>, unsure: (mark: MarkView) => void): Steps<void, Placed[] | undefined> {
+  if (!marks.some((mark) => mark.anchor !== null)) return;
+  const all = yield* regions.all();
   const known = (mark: MarkView, region: number): [number, number] | null => {
     const range = fresh.get(mark.lookupId);
     return range === undefined || mark.anchor === null ? null : standsAt(all[region]?.index ?? null, range, mark.anchor.exact);
   };
-  const found = findPlaces(marks, all.map((region) => region.text), regions.regionOf, unsure, known);
-  return found.map((one) => {
-    const region = all[one.region];
-    const index = region?.index ?? null;
-    const mirrors = (region?.mirrors ?? []).flatMap((mirror) => rangeOf(mirror, one.start, one.end) ?? []);
-    return { ...one, range: index === null ? null : rangeOf(index, one.start, one.end), mirrors };
-  });
+  for (const some of findPlaces(marks, all.map((region) => region.text), regions.regionOf, unsure, known)) {
+    yield some?.map((one) => {
+      const region = all[one.region];
+      const index = region?.index ?? null;
+      const mirrors = (region?.mirrors ?? []).flatMap((mirror) => rangeOf(mirror, one.start, one.end) ?? []);
+      return { ...one, range: index === null ? null : rangeOf(index, one.start, one.end), mirrors };
+    });
+  }
 }
 
 export interface FoundPlace { region: number; start: number; end: number; mark: MarkView }
-/** The looked-up place of each lookup, in the region its `pageIndex` names. `unsure` hears of each word read with no surface forms (`details: false`) whose
- *  saved quote is not on the page as it was saved and whose sentence is near enough for the forms of its lemma to find it still (`formsMayPlace`). `known`
- *  gives the place of a lookup that needs no search. */
-export function findPlaces(
+/** How many lookups are placed between two places to stop at. */
+const FEW = 4;
+/** The looked-up place of each lookup, in the region its `pageIndex` names, a few at a time, and undefined at the other places to stop at. `unsure` hears, at the
+ *  end, of each word read with no surface forms (`details: false`) whose saved quote is not on the page as it was saved and whose sentence is near enough for the
+ *  forms of its lemma to find it still (`formsMayPlace`). `known` gives the place of a lookup that needs no search. */
+export function* findPlaces(
   marks: readonly MarkView[], texts: readonly string[], regionOf: (pageIndex: number | null) => number, unsure?: (mark: MarkView) => void,
   known?: (mark: MarkView, region: number) => [number, number] | null,
-): FoundPlace[] {
-  const found: FoundPlace[] = [];
-  /** The words of each region, read the first time a mark there may want forms. */
-  const words = new Map<number, Set<string>>();
-  for (const mark of marks) {
-    if (mark.anchor === null) continue;
-    const region = regionOf(mark.pageIndex);
-    const text = texts[region];
-    if (text === undefined) continue;
-    const stands = known?.(mark, region) ?? null;
-    if (stands !== null) {
-      found.push({ region, start: stands[0], end: stands[1], mark });
-      continue;
+): Steps<void, FoundPlace[] | undefined> {
+  const moved: Array<{ region: number; mark: MarkView }> = [];
+  /** The search that waits for its text to be made ready. */
+  let next: [text: string, quotes: number] | null = null;
+  let at = 0;
+  const few = (): FoundPlace[] => {
+    const found: FoundPlace[] = [];
+    for (const end = Math.min(marks.length, at + FEW); at < end; at++) {
+      const mark = marks[at]!;
+      if (mark.anchor === null) continue;
+      const region = regionOf(mark.pageIndex);
+      const text = texts[region];
+      if (text === undefined) continue;
+      let place = known?.(mark, region) ?? null;
+      if (place === null) {
+        const forms = mark.mode === 'word' ? mark.forms : [];
+        if (!isReady(text, 1 + forms.length)) {
+          next = [text, 1 + forms.length];
+          break;
+        }
+        const quote = placeQuote(text, { anchor: mark.anchor, sentence: mark.sentence, forms });
+        place = quote.at;
+        if (!quote.exact && mark.mode === 'word' && mark.lemma !== null && forms.length === 0) moved.push({ region, mark });
+      }
+      if (place !== null) found.push({ region, start: place[0], end: place[1], mark });
     }
-    const { at, exact } = placeQuote(text, { anchor: mark.anchor, sentence: mark.sentence, forms: mark.mode === 'word' ? mark.forms : [] });
-    if (!exact && unsure !== undefined && mark.mode === 'word' && mark.lemma !== null && mark.forms.length === 0) {
-      let here = words.get(region);
-      if (here === undefined) words.set(region, here = wordSet(text));
-      if (formsMayPlace(here, mark.sentence)) unsure(mark);
-    }
-    if (at !== null) found.push({ region, start: at[0], end: at[1], mark });
+    return found;
+  };
+  while (at < marks.length) {
+    next = null;
+    yield few();
+    if (next !== null) yield* readyFor(...next as [string, number]);
   }
-  return found;
+  if (unsure === undefined) return;
+  const words = new Map<number, Set<string>>();
+  for (const { region, mark } of moved) {
+    let here = words.get(region);
+    if (here === undefined) words.set(region, here = yield* wordSet(texts[region]!));
+    if (formsMayPlace(here, mark.sentence)) unsure(mark);
+  }
 }
