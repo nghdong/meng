@@ -4,7 +4,7 @@ import type { ExplainEvent } from '@meng/prompt';
 import { contractOf, parseAnswer } from '@meng/prompt';
 import { settle } from './billing.ts';
 import type { Lane, LaneCall, LookupDeps, LookupFailure } from './lookup.ts';
-import { alreadyRan, clearTrouble, errorOf, giveBack, leaveHeldLane, takeLane } from './lookup.ts';
+import { alreadyRan, clearTrouble, errorOf, failureOf, giveBack, leaveHeldLane, takeLane } from './lookup.ts';
 
 /** The whole call, every payer it tries included. The reader waits with the video stopped, and the extension gives up a little later than this. */
 export const TRANSLATE_DEADLINE_MS = 25_000;
@@ -51,7 +51,7 @@ export async function translateSentence(deps: LookupDeps, session: Session, draf
     if (end.sent || held === null) {
       if (end.sent && (held !== null || leaving.aborted || end.wrote)) abort();
       else store.write((tx) => giveBack(tx, deps, hold));
-      throw errorOf(end.code);
+      throw failureOf(end);
     }
     lane = store.write((tx): Lane => {
       const now = clock.now();

@@ -59,7 +59,7 @@ const older: Before = async (path, server, request) => {
   return Response.json({ ...config, api: { ...config.api, features: config.api.features.filter((one) => one !== SAY_FEATURE) } });
 };
 
-describe('Test 58: a lookup that is only shown, on the device', () => {
+describe('Test 61: a lookup that is only shown, on the device', () => {
   for (const [who, prefs] of [['the quota', QUOTA_PREFS], ['the key of the device', GUEST_PREFS]] as const) {
     test(`it answers on ${who}, for a guest and a signed-in person, and leaves nothing on the device or in the vault`, HANG, async () => {
       const { meng, adapter, signIn, rows, vault } = open(prefs);
@@ -122,7 +122,7 @@ describe('Test 58: a lookup that is only shown, on the device', () => {
   });
 });
 
-describe('Test 58: a server that does not know it yet', () => {
+describe('Test 61: a server that does not know it yet', () => {
   test('Vietnamese text and a lookup that is only shown say the server is too old, and nothing is sent or kept', HANG, async () => {
     const { meng, sent, rows } = open(QUOTA_PREFS, older);
     for (const settled of [await lookUp(meng, say('thật thà')), await lookUp(meng, capture('honest'), { save: false })]) assert.equal(settled.error?.code, 'server_too_old');

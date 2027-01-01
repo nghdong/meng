@@ -3,7 +3,7 @@
 # The secrets never touch the disk of the VM. A secret that cannot be read stops the start, so systemd tries again
 # instead of running a server with no signing key or no tunnel. The exception is meng-anthropic-api-key: the
 # dictionary, the sync and people's own keys work without it, so the server starts with an empty ANTHROPIC_API_KEY
-# and serves only BYOK. project-key.sh, run after each deploy and by the "server watch" workflow, is what tells.
+# and serves only BYOK. The server then emails the operator itself (README.md, "When lookups stop working").
 set -eu
 umask 077
 META=http://metadata.google.internal/computeMetadata/v1

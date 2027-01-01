@@ -29,7 +29,7 @@ const outcomeOf = (events: LookupEvent[]) => {
   return done.outcome;
 };
 
-describe('Test 57: how to say it in English', () => {
+describe('Test 60: how to say it in English', () => {
   test('a question is kept as a passage with its ways to say it, and brings no word', () => {
     const server = openServer();
     const alice = server.signUp('alice');
@@ -75,7 +75,7 @@ describe('Test 57: how to say it in English', () => {
   });
 });
 
-describe('Test 57: a lookup that is only shown', () => {
+describe('Test 60: a lookup that is only shown', () => {
   test('it answers a signed-in user, takes its units and leaves the vault as it was', async () => {
     const server = openServer();
     const alice = server.signUp('alice');

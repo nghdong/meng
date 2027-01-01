@@ -20,7 +20,7 @@ The free tier covers one e2-micro per billing account, in us-west1, us-central1 
 | `meng-signing-key` | `MENG_SIGNING_KEY` | random, made with `openssl rand -base64 48`. Changing it signs every device out |
 | `meng-google-client-id` | `GOOGLE_CLIENT_ID` | Web application client, redirect URI `https://meng-app.nguyenhuydong.com/oauth/idp/google/callback` |
 | `meng-google-client-secret` | `GOOGLE_CLIENT_SECRET` | |
-| `meng-anthropic-api-key` | `ANTHROPIC_API_KEY` | Meng's own key, which pays for the free lookups. Without it the server still runs and serves only BYOK, see [below](#when-mengs-anthropic-key-is-missing) |
+| `meng-anthropic-api-key` | `ANTHROPIC_API_KEY` | Meng's own key, which pays for the free lookups. Without it the server still runs and serves only BYOK, see [below](#when-lookups-stop-working) |
 | `meng-tunnel-token` | `TUNNEL_TOKEN` of cloudflared | `cloudflared tunnel token meng` |
 
 Add a version without the value passing through a shell history:
@@ -33,17 +33,42 @@ gcloud secrets versions add meng-anthropic-api-key --data-file=- --project gen-l
 
 ```bash
 gcloud compute ssh meng-server --zone us-west1-a --command 'sudo systemctl restart meng'
-deploy/gcp/project-key.sh   # asks the live server whether it holds Meng's Anthropic key
+curl -s https://meng-app.nguyenhuydong.com/v1/config | jq .payers.project   # true: the server holds Meng's Anthropic key
 ```
 
 To retire an old key, destroy its version, never the secret: deleting the secret also deletes the access of the VM.
 
-### When Meng's Anthropic key is missing
+### When lookups stop working
 
-`start.sh` tries three times to read `meng-anthropic-api-key`, then starts without it, because the dictionary, the sync and people's own keys do not need it. The free lookups are off until the key is back, and [`project-key.sh`](project-key.sh) says so by reading `payers.project` of `/v1/config`:
+The server watches the lookups that Meng's own key pays for (`LookupAlarm` in [`alarm.ts`](../../apps/server/src/alarm.ts)) and writes one line to the log `meng-alert` of Cloud Logging, `MENG_ALERT_LOG`, when they stop working. [`alert-policy.json`](alert-policy.json) turns that line into an email, which names the problem:
 
-- A deploy whose server comes up without the key turns red, though the image stays live.
-- The **server watch** workflow (`.github/workflows/server-watch.yml`) asks every 30 minutes, so a restart is covered too, and fails while the key is missing or the server does not answer. GitHub emails a failed run to whoever last changed its schedule, if their notification settings allow it.
+| Problem | When the server writes it | What to do |
+|---|---|---|
+| `no_key` | it started without the key | bring the key back, below |
+| `key_rejected` | Anthropic refused the key 3 times in a row | make a new key in the Claude Console, add a version, restart |
+| `no_credit` | the Anthropic account had no money or limit left 3 times in a row | add credit or raise the limit; no restart |
+| `provider_refused` | Anthropic refused the request at least 3 times in a row, for 5 minutes or more | read `MENG_MODEL` against the models Anthropic still serves |
+| `provider_unavailable` | Anthropic gave no answer at least 3 times in a row, for 5 minutes or more | read https://status.claude.com and wait |
+
+One answer from the AI ends the outage. An outage is told once, then once a day while lookups go on failing, and two emails are an hour apart or more. A person's own key that fails, and a quota that ran out, are not told. Two things are not told either: the month's budget of the project running out (`MENG_PROJECT_UNITS_PER_MONTH`), and a server that is down, since it is the one that writes. The server learns of an outage only from lookups, so on a quiet night the email waits for the third one.
+
+Set the email up once, as the owner of the project. The address goes only into the notification channel, never into this public repository:
+
+```bash
+P=gen-lang-client-0182936557
+gcloud services enable logging.googleapis.com monitoring.googleapis.com --project $P   # the server writes through the first one
+gcloud beta monitoring channels create --project $P --display-name 'Meng operator' --type email --channel-labels email_address=…
+gcloud beta monitoring channels list --project $P --format 'value(name)'
+gcloud monitoring policies create --project $P --policy-from-file deploy/gcp/alert-policy.json --notification-channels <the name above>
+# wait 10 minutes: a new policy missed a line written 2 minutes after it was made. Then write one as the VM's own
+# service account, as the server does. The email must arrive within a minute; another test within the hour needs another problem:
+gcloud compute ssh meng-server --zone us-west1-a --project $P --command \
+  'gcloud logging write meng-alert "{\"problem\":\"test\"}" --payload-type json --severity ERROR'
+```
+
+If that command is refused, the server is too: the service account needs `roles/logging.logWriter`, and the VM the scope `cloud-platform`. Cloud Monitoring charges nothing for alerting before 1 September 2027 (read on 1 January 2027); after that it may be up to 0.35 USD a month for this one policy, and deleting the policy ends it.
+
+`start.sh` tries three times to read `meng-anthropic-api-key`, then starts without it, because the dictionary, the sync and people's own keys do not need it. The free lookups are off until the key is back.
 
 To bring the key back, read why on the VM with `sudo journalctl -u meng | grep -B 5 'free lookups'`, add a version (above), and restart. If the secret itself was deleted, create it again and give the VM access:
 
@@ -53,7 +78,7 @@ gcloud secrets add-iam-policy-binding meng-anthropic-api-key --project gen-lang-
   --member serviceAccount:meng-server@gen-lang-client-0182936557.iam.gserviceaccount.com --role roles/secretmanager.secretAccessor
 ```
 
-To run without the key on purpose, set the repository variable `MENG_PROJECT_KEY` to `none`, and both checks pass. The checks cannot tell a key that Anthropic refuses, such as an expired one: the server holds it, so `payers.project` stays true.
+To run without the key on purpose, take `MENG_ALERT_LOG` out of `compose.yaml` too, or the server reminds you every day.
 
 The settings that are not secret (`MENG_PUBLIC_URL`, `MENG_TRUSTED_PROXY_HOPS`, `MENG_EXTENSION_IDS` and the quotas `MENG_PROJECT_UNITS_PER_MONTH`, `MENG_PERSONAL_UNITS_PER_DAY`, `MENG_GUEST_UNITS_LIFETIME`, `MENG_GUEST_POOL_UNITS_PER_DAY`, `MENG_GUEST_NETWORK_PERCENT`, the number of lookups an account keeps, `MENG_LOOKUPS_KEPT`, and the emails that may open the admin page of the webapp, `MENG_ADMIN_EMAILS`) are in [`compose.yaml`](compose.yaml). A change there needs no new image: copy the file to `/opt/meng/compose.yaml` on the VM and restart `meng`. `MENG_TRUSTED_PROXY_HOPS` is 1 because Cloudflare appends the client address to `X-Forwarded-For` and cloudflared adds no hop of its own.
 
@@ -76,7 +101,7 @@ The deploy job creates a GitHub deployment of the environment `meng-vm` whose pa
 6. Wait up to 5 minutes for the container to run the new image and for `ok` from `/healthz`, asked inside the container, so a hiccup of Cloudflare does not roll back a good release. The tunnel is checked after that, and a tunnel that does not answer is only a warning in the job log.
 7. If the check fails, switch back to the previous image. The old server refuses a file that a newer migration changed (`user_version` above its `MIGRATIONS`), so a rollback never writes to that file. If the old image does not start either, the new one has migrated the file and may only have been slow, so it gets one more try of 5 minutes before the VM reports `broken`. After a good deploy, prune the Docker images no longer in use, so the 30 GB disk does not fill up.
 
-The VM reports each step in the guest attribute `meng/deploy`, which [`deploy.sh`](deploy.sh) prints in the job log and records on the GitHub deployment. The job fails unless the VM reports `ok` and the live server has [Meng's Anthropic key](#when-mengs-anthropic-key-is-missing). GitHub gets no write access to GCP: `meng-deployer` can only read the VM and its guest attributes. Only one deployment runs at a time: when two are created close together, the VM takes the newest, and the older job reports that it was superseded.
+The VM reports each step in the guest attribute `meng/deploy`, which [`deploy.sh`](deploy.sh) prints in the job log and records on the GitHub deployment. The job fails unless the VM reports `ok`. GitHub gets no write access to GCP: `meng-deployer` can only read the VM and its guest attributes. Only one deployment runs at a time: when two are created close together, the VM takes the newest, and the older job reports that it was superseded.
 
 The metadata `meng-image` is what a VM with no `/var/lib/meng/image` starts from, such as a new VM. Deploys do not change it, so set it by hand to the current image when you rebuild the VM.
 
@@ -94,7 +119,7 @@ The **store watch** workflow (`.github/workflows/store-watch.yml`) asks the Chro
 
 What follows a live extension, in order: merge the launch PRs that were reviewed (the landing deploys from main by itself), check the landing and the version the store shows, then the server steps that wait for the new extension, if the release needs them: a server release or redeploy, turning on the lookup cap ([below](#turn-on-the-lookup-cap)), and, at least 3 days after it went live and only after a breaking change, raising `MENG_MIN_EXTENSION` on the VM. Đông approves those server steps once, with the extension release itself; a step that was not named then still asks.
 
-GitHub turns off a scheduled workflow after 60 days without a commit in a public repository: if this watch or **server watch** stops, turn it on again in the Actions tab.
+GitHub turns off a scheduled workflow after 60 days without a commit in a public repository: if this watch stops, turn it on again in the Actions tab.
 
 ### When a deploy breaks
 

@@ -7,7 +7,7 @@ import { HELD_KEY, newLookupId } from '@meng/domain';
 import type { ExplainEvent } from '@meng/prompt';
 import type { Server } from './harness.ts';
 import { QUOTA, T0, USAGE, contentOf, entry, funds, guest, lifetime, openServer, personal, pool, project, used, userOf } from './harness.ts';
-import { BUSY, COST, CUT, DEAD, deposit, heldServer, keyOf, spent } from './held-kit.ts';
+import { BUSY, COST, CUT, DEAD, POOR, deposit, heldServer, keyOf, spent } from './held-kit.ts';
 
 const VIETNAMESE = 'Mọi người nói: "Nghe bạn tự tin hơn hẳn."';
 const end = (raw: string, stop: 'complete' | 'max_tokens' | 'refused' = 'complete'): ExplainEvent => ({ type: 'end', raw, contract: 'passage@1', usage: USAGE, stop });
@@ -166,6 +166,18 @@ describe('Test 54: translating a sentence of the subtitles', () => {
     assert.equal(keyOf(server, alice).restUntil, server.now + HELD_KEY.restMs);
     assert.deepEqual(server.asked, ['held Lm4q', 'held Lm4q', 'pool', 'held Lm4q', 'pool']);
     assert.equal(used(server, personal(alice)), 6);
+  });
+
+  test('a key that is refused or out of credit is an AI that is not there, whoever holds it', async () => {
+    const server = heldServer({ quota: ROOMY });
+    const alice = server.signUp('alice');
+    deposit(server, alice);
+    for (const failed of [DEAD, POOR]) {
+      server.says = failed;
+      server.poolSays = failed;
+      for (const session of [alice, guest('g1')]) assert.equal(await codeOf(ask(server, session)), 'provider_unavailable');
+    }
+    assert.deepEqual(server.asked, ['held Lm4q', 'pool', 'pool', 'pool', 'pool']);
   });
 
   test('a held key that failed midway does not go on to the quota, and keeps what it may have cost', async () => {

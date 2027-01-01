@@ -169,7 +169,7 @@ describe('Test 45: a key held at Meng', () => {
     server.says = DEAD;
     const { outcome } = await ask(server, alice);
     assert.ok(outcome.kind === 'unanswered');
-    assert.equal(outcome.error.code, 'provider_refused', 'key_rejected would send the person to a key on the device');
+    assert.equal(outcome.error.code, 'provider_unavailable', 'key_rejected would send the person to a key on the device');
   });
 
   test('an account deleted while its lookup runs leaves no key and no vault', async () => {
