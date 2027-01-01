@@ -42,12 +42,15 @@ const DARK = 'rgba(8, 8, 8, .78)';
 const EDGE = 12;
 const PANEL_ROOM = 316 + EDGE;
 const ASIDE_MIN = 200;
-/** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size. */
+/** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size.
+ *  YouTube lays its "View products" and "Includes paid promotion" badges in boxes as wide as the player, over the subtitle, which take the pointer where nothing shows: only the badges keep it. */
 const PAGE_CSS = `
 #movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
 #movie_player.meng-yt-veiled :is(.meng-yt, .meng-yt-m, .ytp-tooltip) { visibility: hidden !important; }
 #movie_player.meng-yt-panel-shown .ytp-fullscreen-quick-actions { display: none !important; }
+#movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) { pointer-events: none; }
+#movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) > * { pointer-events: auto; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
 .meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
   max-width: var(--meng-yt-max, 94%); translate: var(--meng-yt-dx, 0px) var(--meng-yt-dy, 0px); transition: translate .25s cubic-bezier(.2, .8, .2, 1);
@@ -143,7 +146,7 @@ const VIEWS: readonly VideoView[] = ['sentence', 'short'];
 const BACKGROUNDS: Record<VideoBackground, { fill: string; shadow: string }> = {
   dark: { fill: DARK, shadow: 'none' },
   soft: { fill: 'rgba(8, 8, 8, .42)', shadow: '0 0 3px rgba(0, 0, 0, .6)' },
-  none: { fill: 'transparent', shadow: '0 0 4px #000, 0 1px 3px #000, 0 0 1px #000' },
+  none: { fill: 'transparent', shadow: '0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 5px #000, 0 1px 4px #000' },
 };
 
 /** Loads a file of the extension the first time it is wanted. A load that failed, as after the extension was reloaded under the page, is tried again the next
@@ -778,6 +781,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   drawTools();
   // A key pressed on one of Meng's buttons is for that button: the player would take Space as play and pause as well.
   for (const host of [tools.host, vietnamese.host, menu.host]) host.addEventListener('keydown', (event) => { if (event.key !== 'Escape') event.stopPropagation(); }, { signal });
+  // Esc gives the keys back to the player.
+  for (const { host, root } of [tools, vietnamese, grip]) host.addEventListener('keydown', (event) => { if (event.key === 'Escape') (root.activeElement as HTMLElement | null)?.blur(); }, { signal });
   for (const host of [tools.host, menu.host]) {
     host.addEventListener('click', (event) => event.stopPropagation(), { signal });
     host.addEventListener('dblclick', (event) => event.stopPropagation(), { signal });
