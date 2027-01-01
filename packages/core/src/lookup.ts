@@ -20,7 +20,13 @@ export interface LookupDeps extends VaultRules {
   model: { provider: ProviderId; model: string };
   /** Null when this instance holds no keys, or when its operator stopped them all. */
   held?: HeldLane | null;
+  /** What the network of this request may still take as a guest. Without it only the counters of the ledger hold a guest back. */
+  network?: GuestAllowance;
 }
+/** It is asked and moved inside `Store.write`, next to the counters of the ledger, so two lookups never share the last unit. `left`: what the pool of all
+ *  guests still holds today. `day`: that of the ledger row, so units given back after midnight do not come off the new day. A write that fails to commit does not
+ *  undo `add`, which leaves the network with a little less until midnight, never with more. */
+export interface GuestAllowance { fits(units: number, left: number): boolean; add(units: number, day: string): void }
 
 export type Gate =
   | { kind: 'settled'; outcome: Exclude<LookupOutcome, { kind: 'answered' }> }
@@ -91,8 +97,14 @@ export function takeLane(tx: Tx, deps: LookupDeps, { principal }: Session, { id,
   const payer = payerOf(principal, deps.quota);
   if (payer === null || deps.quota === null) return { kind: 'unpaid', error: after?.failed ?? errorOf('project_quota_off') };
   const hold = holdFor({ payer, provider: deps.model.provider, model: deps.model.model, costMicroUsd: null }, deps.quota.weights[mode]);
+  const network = principal.kind === 'guest' ? deps.network : undefined;
+  const pool: FundKey = { owner: 'pool', period: hold.day };
+  if (network?.fits(hold.units, deps.quota.anonymousPoolPerDay - tx.ledger.used(pool)) === false) return { kind: 'unpaid', error: exhaustedError(pool, now) };
   const reserved = reserve(tx.ledger, hold, poolLimits(deps.quota));
-  if (reserved === 'reserved') return { kind: 'reserved', hold, held: null };
+  if (reserved === 'reserved') {
+    network?.add(hold.units, hold.day);
+    return { kind: 'reserved', hold, held: null };
+  }
   return reserved === 'exists' ? refused('in_progress') : { kind: 'unpaid', error: exhaustedError(reserved.exhausted, now) };
 }
 /** A lookup nobody pays for is saved without an answer, for a signed-in user. */
@@ -181,7 +193,7 @@ export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: C
     outcome = { kind: 'answered', explained, entities: null };
   } else {
     if (end.sent) settle(tx.ledger, hold.lookupId, { outcome: 'aborted', usage: hold.receipt.usage, costMicroUsd: hold.receipt.costMicroUsd });
-    else release(tx.ledger, hold.lookupId);
+    else giveBack(tx, deps, hold);
     result = { kind: 'none', aiError: end.error.code };
     outcome = { kind: 'unanswered', error: end.error, entities: null };
   }
@@ -190,6 +202,11 @@ export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: C
   if (verdict.status !== 'saved') return outcome;
   if (entities.some((entity) => entity.type === 'lookup.erased')) return { kind: 'replayed', by: capture.id, entities };
   return { ...outcome, entities };
+}
+
+/** The AI did no work for this call, so its units go back to every counter they came from. */
+export function giveBack(tx: Tx, deps: LookupDeps, { lookupId, principal, units, day }: LedgerEntry): void {
+  if (release(tx.ledger, lookupId) === 'released' && principal.kind === 'guest') deps.network?.add(-units, day);
 }
 
 /** The key that just answered works, so whatever made it rest is over. */
