@@ -1,10 +1,10 @@
 import type {
-  Capture, DraftResult, ErrorCode, FundKey, LedgerEntry, LedgerPrincipal, LookupEvent, LookupId, LookupKeys, LookupOutcome, MengError,
+  Capture, ContractId, DraftResult, ErrorCode, FundKey, LedgerEntry, LedgerPrincipal, LookupEvent, LookupId, LookupKeys, LookupOutcome, MengError,
   Open, Principal, ProviderId, QuotaKey, Receipt, Session, Timestamp, UserId,
 } from '@meng/domain';
-import { HELD_KEY, LIFETIME, LIMITS, decideRecall, deriveKeys } from '@meng/domain';
+import { HELD_KEY, LIFETIME, LIMITS, decideRecall, deriveKeys, sayOf } from '@meng/domain';
 import type { ExplainEvent } from '@meng/prompt';
-import { CURRENT, parseAnswer } from '@meng/prompt';
+import { contractOf, parseAnswer } from '@meng/prompt';
 import { STALE_AFTER_MS, STREAM_DEADLINE_MS, closeStale, dayOf, groupLimits, heldLimits, payerOf, poolLimits, release, reserve, settle } from './billing.ts';
 import type { KeyGroup } from './group.ts';
 import type { HeldKey, HeldLane } from './held.ts';
@@ -22,17 +22,24 @@ export interface LookupDeps extends VaultRules {
   held?: HeldLane | null;
 }
 
+/** `save: false`: the caller only shows the answer, so the lookup of a signed-in user reads and writes nothing of the vault, as a guest's does. */
+export interface LookupOptions { force: boolean; save?: boolean }
+/** The account whose vault keeps the lookup. */
+const saverOf = ({ principal }: Session, { save }: Pick<LookupOptions, 'save'>): UserId | null => (principal.kind === 'user' && save !== false ? principal.user : null);
+
 export type Gate =
   | { kind: 'settled'; outcome: Exclude<LookupOutcome, { kind: 'answered' }> }
   | { kind: 'refused'; error: MengError }
-  /** `held`: the key that pays, the person's own or their lead's, when the lookup is on a held key and not on Meng's. */
-  | { kind: 'reserved'; hold: LedgerEntry; keys: LookupKeys; held: HeldKey | null };
-export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, opts: { force: boolean }, now: Timestamp): Gate {
+  /** `held`: the key that pays, the person's own or their lead's, when the lookup is on a held key and not on Meng's. `saver`: the account
+   *  whose vault keeps the lookup, null for a guest and for a lookup that is only shown. */
+  | { kind: 'reserved'; hold: LedgerEntry; keys: LookupKeys; held: HeldKey | null; saver: UserId | null };
+export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, opts: LookupOptions, now: Timestamp): Gate {
   const { principal } = session;
   const keys = deriveKeys(capture);
-  if (principal.kind === 'user') {
-    if (tx.accounts.account(principal.user) === null) return { kind: 'refused', error: errorOf('unauthenticated') };
-    const vault = tx.vault(principal.user);
+  const saver = saverOf(session, opts);
+  if (principal.kind === 'user' && tx.accounts.account(principal.user) === null) return { kind: 'refused', error: errorOf('unauthenticated') };
+  if (saver !== null) {
+    const vault = tx.vault(saver);
     const saved = vault.lookup(capture.id);
     if (saved !== null) return settled({ kind: 'replayed', by: capture.id, entities: [lookupEntity(saved)] });
     const recall = decideRecall(vault.related(keys), keys, { force: opts.force, aiAvailable: true });
@@ -41,7 +48,7 @@ export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Ca
       return settled({ kind: 'replayed', by: recall.id, entities: old === null ? [] : [lookupEntity(old)] });
     }
     if (recall.kind === 'reuse') {
-      const { verdict, entities } = commitDraft(tx, principal.user, { capture, result: { kind: 'reused', from: recall.from, answer: recall.answer } }, deps, now, true);
+      const { verdict, entities } = commitDraft(tx, saver, { capture, result: { kind: 'reused', from: recall.from, answer: recall.answer } }, deps, now, true);
       switch (verdict.status) {
         case 'saved': return settled({ kind: 'reused', entities });
         case 'replayed': return settled({ kind: 'replayed', by: verdict.by, entities });
@@ -53,11 +60,11 @@ export function openGate(tx: Tx, deps: LookupDeps, session: Session, capture: Ca
 
   const ran = alreadyRan(tx, capture.id, now);
   if (ran !== null) return ran;
-  if (principal.kind === 'user' && tx.vault(principal.user).bytes() + LARGEST_LOOKUP_BYTES > deps.vaultBytes) {
+  if (saver !== null && tx.vault(saver).bytes() + LARGEST_LOOKUP_BYTES > deps.vaultBytes) {
     return settled({ kind: 'unanswered', error: errorOf('vault_full'), entities: null });
   }
 
-  return lookupLane(tx, deps, session, capture, keys, null, now);
+  return lookupLane(tx, deps, session, capture, { keys, saver }, null, now);
 }
 
 /** Whether the ledger has a row for this id, which then runs no second time. */
@@ -70,11 +77,15 @@ export function alreadyRan(tx: Tx, id: LookupId, now: Timestamp): { kind: 'refus
 export type Lane = { kind: 'reserved'; hold: LedgerEntry; held: HeldKey | null } | { kind: 'refused'; error: MengError } | { kind: 'unpaid'; error: MengError };
 /** The held key this call already tried, and what it answered. */
 export interface Tried { payer: 'held_key' | 'group_key'; failed: MengError }
+export interface LaneCall { id: LookupId; contract: ContractId; weight: LookupKeys['mode'] }
+/** What the lookup asks of the AI. A few words to say in English take one short answer, so they weigh what a word weighs. */
+const callOf = (capture: Capture, keys: LookupKeys): LaneCall =>
+  ({ id: capture.id, contract: contractOf(capture, keys), weight: sayOf(capture) === 'phrase' ? 'word' : keys.mode });
 /** Who pays, in order: the person's key held at Meng, the key of their group's lead, then Meng's own quota. */
-export function takeLane(tx: Tx, deps: LookupDeps, { principal }: Session, { id, mode }: { id: LookupId; mode: LookupKeys['mode'] }, after: Tried | null, now: Timestamp): Lane {
+export function takeLane(tx: Tx, deps: LookupDeps, { principal }: Session, { id, contract, weight }: LaneCall, after: Tried | null, now: Timestamp): Lane {
   const holdFor = (receipt: Pick<Receipt, 'payer' | 'provider' | 'model' | 'costMicroUsd'>, units: number): LedgerEntry => ({
     lookupId: id, at: now, day: dayOf(now), principal: ledgerPrincipalOf(principal),
-    receipt: { ...receipt, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }, contract: CURRENT[mode], outcome: 'reserved', units,
+    receipt: { ...receipt, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }, contract, outcome: 'reserved', units,
   });
   const lanes = principal.kind === 'guest' || after?.payer === 'group_key' ? [] : after === null ? [ownKey, groupKey] : [groupKey];
   for (const laneOf of lanes) {
@@ -90,20 +101,19 @@ export function takeLane(tx: Tx, deps: LookupDeps, { principal }: Session, { id,
   }
   const payer = payerOf(principal, deps.quota);
   if (payer === null || deps.quota === null) return { kind: 'unpaid', error: after?.failed ?? errorOf('project_quota_off') };
-  const hold = holdFor({ payer, provider: deps.model.provider, model: deps.model.model, costMicroUsd: null }, deps.quota.weights[mode]);
+  const hold = holdFor({ payer, provider: deps.model.provider, model: deps.model.model, costMicroUsd: null }, deps.quota.weights[weight]);
   const reserved = reserve(tx.ledger, hold, poolLimits(deps.quota));
   if (reserved === 'reserved') return { kind: 'reserved', hold, held: null };
   return reserved === 'exists' ? refused('in_progress') : { kind: 'unpaid', error: exhaustedError(reserved.exhausted, now) };
 }
-/** A lookup nobody pays for is saved without an answer, for a signed-in user. */
-function lookupLane(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, keys: LookupKeys, after: Tried | null, now: Timestamp): Gate {
-  const { principal } = session;
-  const lane = takeLane(tx, deps, session, { id: capture.id, mode: keys.mode }, after, now);
-  if (lane.kind === 'reserved') return { ...lane, keys };
+/** A lookup nobody pays for is saved without an answer, where it is saved at all. */
+function lookupLane(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, { keys, saver }: Pick<Reserved, 'keys' | 'saver'>, after: Tried | null, now: Timestamp): Gate {
+  const lane = takeLane(tx, deps, session, callOf(capture, keys), after, now);
+  if (lane.kind === 'reserved') return { ...lane, keys, saver };
   if (lane.kind === 'refused') return lane;
   const { error } = lane;
-  if (principal.kind === 'guest' || tx.accounts.account(principal.user) === null) return settled({ kind: 'unanswered', error, entities: null });
-  const { verdict, entities } = commitDraft(tx, principal.user, { capture, result: { kind: 'none', aiError: error.code } }, deps, now, true);
+  if (saver === null || tx.accounts.account(saver) === null) return settled({ kind: 'unanswered', error, entities: null });
+  const { verdict, entities } = commitDraft(tx, saver, { capture, result: { kind: 'none', aiError: error.code } }, deps, now, true);
   return settled({ kind: 'unanswered', error, entities: verdict.status === 'saved' ? entities : null });
 }
 interface KeyLane { held: HeldKey; share: { group: KeyGroup; lead: QuotaKey } | null }
@@ -166,7 +176,7 @@ function exhaustedError(key: FundKey, now: Timestamp): MengError {
 export type StreamEnd =
   | { kind: 'end'; event: Extract<ExplainEvent, { type: 'end' }> }
   | { kind: 'failed'; error: MengError; sent: boolean };
-export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: Capture, { hold, held }: Pick<Reserved, 'hold' | 'held'>, end: StreamEnd, now: Timestamp): LookupOutcome {
+export function closeGate(tx: Tx, deps: LookupDeps, capture: Capture, { hold, held, saver }: Pick<Reserved, 'hold' | 'held' | 'saver'>, end: StreamEnd, now: Timestamp): LookupOutcome {
   let result: DraftResult;
   let outcome: Extract<LookupOutcome, { kind: 'answered' | 'unanswered' }>;
   if (end.kind === 'end') {
@@ -185,8 +195,8 @@ export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: C
     result = { kind: 'none', aiError: end.error.code };
     outcome = { kind: 'unanswered', error: end.error, entities: null };
   }
-  if (session.principal.kind === 'guest' || tx.accounts.account(session.principal.user) === null) return outcome;
-  const { verdict, entities } = commitDraft(tx, session.principal.user, { capture, result }, deps, now, true);
+  if (saver === null || tx.accounts.account(saver) === null) return outcome;
+  const { verdict, entities } = commitDraft(tx, saver, { capture, result }, deps, now, true);
   if (verdict.status !== 'saved') return outcome;
   if (entities.some((entity) => entity.type === 'lookup.erased')) return { kind: 'replayed', by: capture.id, entities };
   return { ...outcome, entities };
@@ -200,9 +210,9 @@ export function clearTrouble(tx: Tx, { id, user }: HeldKey): void {
 
 type Reserved = Extract<Gate, { kind: 'reserved' }>;
 type LaneEnd = Extract<ExplainEvent, { type: 'end' }> | LookupFailure;
-async function* askLane(deps: LookupDeps, session: Session, capture: Capture, { keys, held }: Reserved, leaving: AbortSignal): AsyncGenerator<LookupEvent, LaneEnd> {
+async function* askLane(deps: LookupDeps, capture: Capture, { keys, held, saver }: Reserved, leaving: AbortSignal): AsyncGenerator<LookupEvent, LaneEnd> {
   const deadline = AbortSignal.timeout(STREAM_DEADLINE_MS);
-  const signal = session.principal.kind === 'guest' ? AbortSignal.any([leaving, deadline]) : deadline;
+  const signal = saver === null ? AbortSignal.any([leaving, deadline]) : deadline;
   const events = held === null ? deps.explain?.({ capture, keys, signal }) : deps.held?.explain({ key: held, capture, keys, signal });
   for await (const event of events ?? []) {
     if (event.type !== 'section') return event;
@@ -211,24 +221,24 @@ async function* askLane(deps: LookupDeps, session: Session, capture: Capture, { 
   return { type: 'failed', code: 'provider_unavailable', sent: events !== undefined };
 }
 
-export async function* runLookup(deps: LookupDeps, session: Session, capture: Capture, opts: { force: boolean; signal: AbortSignal }): AsyncIterable<LookupEvent> {
-  let gate = deps.store.write((tx) => openGate(tx, deps, session, capture, { force: opts.force }, deps.clock.now()));
+export async function* runLookup(deps: LookupDeps, session: Session, capture: Capture, opts: LookupOptions & { signal: AbortSignal }): AsyncIterable<LookupEvent> {
+  let gate = deps.store.write((tx) => openGate(tx, deps, session, capture, opts, deps.clock.now()));
   let running: Reserved | null = null;
   const close = (lane: Reserved, end: StreamEnd): LookupOutcome => {
     running = null;
-    return deps.store.write((tx) => closeGate(tx, deps, session, capture, lane, end, deps.clock.now()));
+    return deps.store.write((tx) => closeGate(tx, deps, capture, lane, end, deps.clock.now()));
   };
   try {
     while (gate.kind === 'reserved') {
       const lane: Reserved = gate;
       running = lane;
-      const end: LaneEnd = yield* askLane(deps, session, capture, lane, opts.signal);
+      const end: LaneEnd = yield* askLane(deps, capture, lane, opts.signal);
       if (end.type === 'failed' && !end.sent && lane.held !== null) {
         const { held } = lane;
         running = null;
         gate = deps.store.write((tx) => {
           const now = deps.clock.now();
-          return lookupLane(tx, deps, session, capture, lane.keys, leaveHeldLane(tx, { hold: lane.hold, held }, end, now), now);
+          return lookupLane(tx, deps, session, capture, lane, leaveHeldLane(tx, { hold: lane.hold, held }, end, now), now);
         });
         continue;
       }

@@ -1,9 +1,9 @@
 import type { Capture, LookupKeys, SentenceDraft, SentenceTranslation, Session, Timestamp } from '@meng/domain';
 import { deriveKeys } from '@meng/domain';
 import type { ExplainEvent } from '@meng/prompt';
-import { parseAnswer } from '@meng/prompt';
+import { contractOf, parseAnswer } from '@meng/prompt';
 import { release, settle } from './billing.ts';
-import type { Lane, LookupDeps, LookupFailure } from './lookup.ts';
+import type { Lane, LaneCall, LookupDeps, LookupFailure } from './lookup.ts';
 import { alreadyRan, clearTrouble, errorOf, leaveHeldLane, takeLane } from './lookup.ts';
 
 /** The whole call, every payer it tries included. The reader waits with the video stopped, and the extension gives up a little later than this. */
@@ -19,7 +19,7 @@ export async function translateSentence(deps: LookupDeps, session: Session, draf
   const { principal } = session;
   const capture = passageOf(draft, clock.now());
   const keys: LookupKeys = { ...deriveKeys(capture), mode: 'passage' };
-  const call = { id: draft.id, mode: keys.mode };
+  const call: LaneCall = { id: draft.id, contract: contractOf(capture, keys), weight: keys.mode };
   const signal = AbortSignal.any([leaving, AbortSignal.timeout(TRANSLATE_DEADLINE_MS)]);
   let lane = store.write((tx): Lane => {
     if (principal.kind === 'user' && tx.accounts.account(principal.user) === null) return { kind: 'refused', error: errorOf('unauthenticated') };

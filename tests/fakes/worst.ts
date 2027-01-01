@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import type { ProviderAdapter, ProviderEvent } from '@meng/providers';
 import { anthropicAdapter } from '@meng/providers';
+import { askedFor } from './provider.ts';
 
 // The dev server's worst case (`bun run dev --worst`): an AI and dictionaries that answer the way real ones do on a bad day.
 // Long meanings, a wrong lemma, markdown and HTML left in the text, a word that cannot break, a passage as long as the longest text a lookup takes, five parts of speech with seven terms each.
@@ -13,15 +14,27 @@ const WORD = [
   'Dịch câu: Du khách cũng gọi người dân nơi đây là kiên cường, dù họ chỉ thấy thị trấn vào mùa hè, khi biển lặng và những con thuyền đánh cá nằm phơi mình trên bãi cát dài suốt cả buổi chiều.',
 ];
 const PASSAGE = [...Array.from({ length: 6 }, () => 'Thị trấn cảng nhỏ đã quen với những mùa đông dài; '.repeat(10)), '\n\nĐoạn thứ hai: ', 'Pneumonoultramicroscopicsilicovolcanoconiosis-và-một-từ-không-thể-ngắt-dòng-được-ở-bất-cứ-đâu-cả '.repeat(3)];
+const WAY = [
+  'Phiên âm: /ˌnjuːmənoʊˌʌltrəˌmaɪkrəˈskɒpɪkˌsɪlɪkoʊvɒlˌkeɪnoʊˌkoʊniˈoʊsɪs/\nNghĩa: bệnh bụi phổi do hít phải bụi silic rất mịn, thường gặp ở thợ mỏ và người sống gần núi lửa\n',
+  'Khi dùng: Chỉ dùng khi muốn khoe một từ thật dài với bạn bè, vì bác sĩ ở bất cứ bệnh viện nào cũng nói "silicosis", còn sách giáo khoa thì viết tắt.\n',
+  'Ví dụ: The doctor told the retired miner that he had **pneumonoultramicroscopicsilicovolcanoconiosis**, and then wrote it down twice because nobody in the room could spell it.\n',
+  'Dịch ví dụ: Bác sĩ bảo người thợ mỏ đã nghỉ hưu rằng ông bị bệnh bụi phổi, rồi viết ra giấy hai lần vì không ai trong phòng đánh vần nổi.\n',
+];
+const TIP = 'Lưu ý: **Đừng** dịch từng chữ; xem https://example.com/tu-dien/anh-viet/pneumonoultramicroscopicsilicovolcanoconiosis?nguon=tu-dien-mo&phien-ban=2026-12, ở đó có đủ cách viết, cách đọc và cả lịch sử của từ này từ năm 1935.';
+const PHRASE = [...['pneumonoultramicroscopicsilicovolcanoconiosis', 'a lung disease caused by breathing in very fine dust', 'silicosis'].flatMap((way) => [`Cách nói: ${way}\n`, ...WAY]), TIP];
+const SENTENCE = [0, 1].flatMap((version) => [
+  `Bản tiếng Anh: ${'The small harbour town had grown used to long winters, and nobody there complained about the wind any more; '.repeat(version === 0 ? 8 : 4)}pneumonoultramicroscopicsilicovolcanoconiosis.\n`,
+  'Khi dùng: Hợp với một bài đăng dài trên mạng, một bài luận ở trường, hoặc khi kể lại chuyện cũ cho người chưa từng đến đó.\n',
+]).concat(TIP);
 const USAGE = { input: 40, output: 12, cacheRead: 0, cacheWrite: 0 };
 
 export function worstProvider(options: { delayMs: number; log: (line: string) => void }): ProviderAdapter {
   return {
     ...anthropicAdapter,
     async *stream(request): AsyncIterable<ProviderEvent> {
-      const word = request.system.includes('Nghĩa:');
-      options.log(`worst-provider contract=${word ? 'word' : 'passage'}`);
-      for (const text of word ? WORD : PASSAGE) {
+      const kind = askedFor(request.system);
+      options.log(`worst-provider contract=${kind}`);
+      for (const text of { word: WORD, passage: PASSAGE, phrase: PHRASE, sentence: SENTENCE }[kind]) {
         await new Promise((resolve) => setTimeout(resolve, Math.max(options.delayMs, 120)));
         yield { type: 'text', text };
       }

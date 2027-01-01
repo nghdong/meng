@@ -111,6 +111,8 @@ const vi = {
 
   'page.pdf': '{title} (trang {page})',
   'lookup.passage': 'Đoạn',
+  'say.badge': 'Sang tiếng Anh',
+  'say.common': 'Hay dùng nhất',
   'lookup.hidden': 'Đã ẩn',
   'lookup.noAnswer': 'Chưa có câu trả lời.',
   'lookup.noAnswerBecause': 'Chưa có câu trả lời ({error}).',
@@ -1568,6 +1570,8 @@ const en: Record<MessageKey, string> = {
 
   'page.pdf': '{title} (page {page})',
   'lookup.passage': 'Passage',
+  'say.badge': 'Into English',
+  'say.common': 'Most common',
   'lookup.hidden': 'Hidden',
   'lookup.noAnswer': 'No answer yet.',
   'lookup.noAnswerBecause': 'No answer yet ({error}).',

@@ -69,7 +69,7 @@
 
 | Endpoint | Who can call | Request → Response | Calling again |
 |---|---|---|---|
-| `POST /v1/lookups` | guest, user | `{ capture, force }` → a stream of `LookupEvent` | the key is `capture.id`. See "Quota lookups" |
+| `POST /v1/lookups` | guest, user | `{ capture, force, save? }` → a stream of `LookupEvent` | the key is `capture.id`. See "Quota lookups" |
 | `POST /v1/translations` | guest, user | `SentenceDraft` → `SentenceTranslation` | `409` once the id has run. See "Translating a sentence" |
 | `POST /v1/drafts` | user | `{ drafts }` → `PushDraftsResult` | insert-if-absent by id. See "Pushing drafts" |
 | `POST /v1/usage` | guest | `{ entries }` → `204`. Each entry is a `UsageReport`, with no content field and no id. A user token → `403 forbidden` | additive, so the device does not send again. See "Usage reports" |
@@ -141,6 +141,10 @@ Every read route of the webapp (`words`, `lookups`, `ignore-rules`) calls the `L
 In the last two `unanswered` rows, a user still gets a saved lookup with no answer. That lookup is the "not understood yet" signal, and it keeps the dictionary entry. The exception is a lookup with `force` at a place that already has an answer. That empty record goes through `commitDraft`, and `commitDraft` returns `replayed`, so nothing is saved and the `entities` of `done` is null. The old answer stays. A guest keeps the draft on the device. In the "vault full" row, the lookup stays on the device as a `rejected` draft.
 
 The first row of the table is the check by id, separate from `decideRecall`. A saved lookup without an answer never runs again under the same id. Looking up again is a new lookup with a new id and `force`.
+
+**A lookup that is only shown.** With `save: false`, the vault of a signed-in user is neither read nor written, as if a guest asked: the rows on the vault do not apply, `entities` is null, and a caller who leaves cancels the call. An account that is gone still gets `unauthenticated`, and the payers, the units and the ledger are those of any lookup. The extension asks this way for a word inside English that Meng itself wrote. When the person keeps that word, the device pushes a draft with the same id, which takes its receipt from the ledger row. The field is left out otherwise, and a server takes it when it lists `SAY_FEATURE`.
+
+**Vietnamese text.** The page of the lookup picks the prompt (`contractOf`): a page of `SAY_URL` asks for the English of the text. On the page of a phrase, text longer than `SAY_PHRASE_MAX` is a sentence, in the prompt and in the units.
 
 **Stream** (`text/event-stream`). Each `LookupEvent` is one event, with `event:` set to its `type` and `data:` set to JSON. The order is zero or more `section` events, then exactly one `done`. The server sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` so that proxies do not batch the events. The backend does not forward the raw stream of the provider. It parses that stream and emits one event per section. `done` carries the full outcome (`LookupOutcome`), so a client that misses some `section` events still converges. A stream that breaks before `done` means the client does not know the outcome. The `open` draft stays on the device, and the device asks again with `POST /v1/drafts`.
 

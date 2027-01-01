@@ -1537,6 +1537,58 @@
         "spotKey": "ran\u0001ZXnIdp3et1GOULYWE079oA",
         "wordKey": "ran"
       }
+    },
+    {
+      "name": "a Vietnamese word to say in English is a passage",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000038",
+        "text": "Th\u1eadt th\u00e0",
+        "context": {
+          "sentence": "",
+          "paragraph": "",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "meng:say",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000038
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "meng:say",
+        "placeKey": "CET9eHllyeOwq4PR0iHJLw",
+        "spotKey": "\u0002LyDFf_1xUGj33Rhj2FkdKw"
+      }
+    },
+    {
+      "name": "the same Vietnamese asked as a sentence is another place",
+      "capture": {
+        "id": "0196a3b2-0000-7000-8000-000000000039",
+        "text": "th\u1eadt th\u00e0",
+        "context": {
+          "sentence": "",
+          "paragraph": "",
+          "before": "",
+          "after": ""
+        },
+        "page": {
+          "kind": "web",
+          "url": "meng:say-sentence",
+          "title": "Example"
+        },
+        "anchor": null,
+        "capturedAt": 1763800000039
+      },
+      "keys": {
+        "mode": "passage",
+        "pageKey": "meng:say-sentence",
+        "placeKey": "6G7n3bNASr152t81sy4d1w",
+        "spotKey": "\u0002LyDFf_1xUGj33Rhj2FkdKw"
+      }
     }
   ],
   "stamps": [

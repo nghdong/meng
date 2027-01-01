@@ -14,7 +14,7 @@ import { adminOverview, adminWindow } from '@meng/core/admin';
 import type { Grant } from '@meng/core/accounts';
 import { resumeGroup, stopGroup } from '@meng/core/group';
 import type { GrantId, GroupId, GuestId, Json, LookupEvent, MengError, ProviderId, Receipt, RemoteConfig, ReportId, Session, Timestamp, UserId } from '@meng/domain';
-import { GROUP_FEATURE, HELD_KEY_FEATURE, TRANSLATION_FEATURE } from '@meng/domain';
+import { GROUP_FEATURE, HELD_KEY_FEATURE, SAY_FEATURE, TRANSLATION_FEATURE } from '@meng/domain';
 import { CURRENT } from '@meng/prompt';
 import type { ProviderAdapter } from '@meng/providers';
 import { ANTHROPIC_API_URL, anthropicAdapter, anthropicAt, explain, googleAdapter } from '@meng/providers';
@@ -155,7 +155,7 @@ export function createApp(deps: ServerDeps): App {
   };
   async function streamLookup({ session, request, body }: Call): Promise<Response> {
     if (draining) throw error('shutting_down', 'the server is stopping');
-    const { capture, force } = body as Routes['POST /v1/lookups']['request'];
+    const { capture, force, save } = body as Routes['POST /v1/lookups']['request'];
     let opened = () => {};
     const gateOpen = new Promise<void>((resolve) => { opened = resolve; });
     const { explain: port, held: lane } = lookups;
@@ -164,7 +164,7 @@ export function createApp(deps: ServerDeps): App {
       held: lane === null || lane === undefined ? null : { ...lane, explain: (call) => { opened(); return lane.explain(call); } },
     };
     const finish = busy();
-    const events = runLookup(deps, session, capture, { force, signal: request.signal })[Symbol.asyncIterator]();
+    const events = runLookup(deps, session, capture, { force, save, signal: request.signal })[Symbol.asyncIterator]();
     const first = events.next();
     try {
       await Promise.race([first, gateOpen]);
@@ -737,7 +737,7 @@ const LOOKUP_ROUTES: ReadonlySet<RouteName> = new Set<RouteName>(['POST /v1/tran
 type Env = { Bindings: { peer: string } };
 export type Ctx = Context<Env>;
 /** The names in `RemoteConfig.api.features` that every server of this release has. */
-export const FEATURES = ['reports', TRANSLATION_FEATURE];
+export const FEATURES = ['reports', TRANSLATION_FEATURE, SAY_FEATURE];
 function lookupDepsOf({ config, store, clock, providers, held }: ServerDeps): LookupDeps {
   if (config.held !== null && held === undefined) throw new Error('MENG_KMS_KEY is set, but this server got no way to seal a key');
   const project = config.project;

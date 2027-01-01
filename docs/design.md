@@ -27,6 +27,7 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 
 | Signatures | File |
 |---|---|
+| `sayOf`, `saidOf`, `SAY_URL`, `SAY_FEATURE` | [`packages/domain/src/say.ts`](../packages/domain/src/say.ts) |
 | `Capture`, `Lookup`, `LookupDraft`, `Entity`, `ChangeBody`, `ImportEntity`, `ERRORS`, `LIMITS`, `deriveKeys`, `pageKeyOf`, `entityStamp`, `entityBytes` | [`packages/domain/src/model.ts`](../packages/domain/src/model.ts) |
 | `decideRecall`, `assignLemma`, `reduceChange`, `mergeImported`, `replacesEntry`, `ignoreRulesFor`, `bestPerPlace` | [`packages/domain/src/rules.ts`](../packages/domain/src/rules.ts) |
 | `ReportDraft`, `ReportReceipt`, `ReportDetail`, `ReportImage`, `REPORT_LIMITS`, `reportImageTypeOf` | [`packages/domain/src/report.ts`](../packages/domain/src/report.ts) |
@@ -44,7 +45,7 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `ReportsTx`, `ReportReads`, `StoredReport`, `fileReport`, `withdrawReport`, `senderOf` | [`packages/core/src/reports.ts`](../packages/core/src/reports.ts) |
 | `ActivityTx`, `ActivityReads`, `ActivityCounts`, `ActivityCounter`, `ActivityFlush`, `ActivityKeys`, `periodsOf`, `daysOf` | [`packages/core/src/activity.ts`](../packages/core/src/activity.ts) |
 | `AdminReads`, `AdminWindow`, `adminWindow`, `periodOfRange`, `adminOverview` | [`packages/core/src/admin.ts`](../packages/core/src/admin.ts) |
-| `buildPrompt`, `parseAnswer`, `ExplainEvent` | [`packages/prompt/src/index.ts`](../packages/prompt/src/index.ts) |
+| `buildPrompt`, `contractOf`, `parseAnswer`, `ExplainEvent` | [`packages/prompt/src/index.ts`](../packages/prompt/src/index.ts) |
 | `ProviderAdapter`, `explain` | [`packages/providers/src/index.ts`](../packages/providers/src/index.ts) |
 | `Routes`, `BATCH`, `chunk`, `parseRequest`, `readResponse` | [`packages/wire/src/index.ts`](../packages/wire/src/index.ts) |
 | `openSqliteStore`, `backupSqlite`, `checkIntegrity`, `MIGRATIONS` | [`packages/store-sqlite/src/index.ts`](../packages/store-sqlite/src/index.ts) |
@@ -245,6 +246,8 @@ A draft (`LookupDraft`) is neither kind. It is the input of a `commitDraft` that
 
 **Recall.** `decideRecall` decides whether a new lookup calls the AI. If the lookup is at the same place on the same page, and the old lookup has an answer or the AI cannot be called right now, it returns the old lookup and creates no record. If it is the same word in the same sentence at another place, it creates a new record that copies the answer, with no AI call and no quota spent. The same function runs in two places. On the device, it runs over the replica and the drafts, for every user, guests included. On the server, it runs in the gate of `runLookup`, over the candidates that `related` returns. Each half of `related`, same place and same word or passage, holds only the 250 lookups with the newest rev. So on the server, an old lookup outside that window is neither returned nor copied, and the new lookup may call the AI and spend quota.
 
+**Vietnamese text asked in English.** A lookup whose page is one of `SAY_URL` holds Vietnamese text and asks how to say it in English. It is a lookup like any other, with an empty context, and `sayOf` reads from its page what it asks: a `phrase` gets two or three ways to say it, a `sentence` gets its English. Such a lookup is always a passage to `deriveKeys`, however short, so it never brings a word into the word list. Its answer is a passage answer under a contract of its own (`SAY_CONTRACTS`): `translation` is the English used most, and `sections` hold the rest, which `saidOf` reads back. A server that answers these lookups lists `SAY_FEATURE` in `api.features`.
+
 **Two kinds of keys.**
 
 - **Name keys** (`LemmaKey`, `WordKey`) are the name of a word after normalization. They are in entities, on the wire, and in export files. Their normalization rule is frozen in v1. A change could fold two lemmas into one key, and that would need lemma merging, which is not built.
@@ -330,7 +333,7 @@ A user's lookup passes two counters, and a guest's lookup passes three. A lookup
 
 **The gate** (`openGate`) is one transaction. In order, it checks whether the vault already has a lookup with this id, runs `decideRecall`, checks whether the ledger already has a row for this id, checks that the user's vault has room, and then runs `reserve`, which either inserts a `reserved` row and adds to every one of its counters, or writes nothing. No transaction spans the call to the AI provider. The gate commits, then the stream runs, then `closeGate` opens a new transaction that saves the lookup and closes the ledger row together. `closeGate` saves through `commitDraft`, so it stops at a tombstone. A lookup discarded while it is still streaming is not saved when the stream ends. If the account is deleted mid-stream, nothing is saved, and the ledger row is still closed.
 
-**Counting units.** The gate reserves the units of the lookup by `QuotaConfig.weights`. The default is 1 for a word lookup and 3 for a passage translation. One question decides how a ledger row is closed: did the request reach the provider?
+**Counting units.** The gate reserves the units of the lookup by `QuotaConfig.weights`. The default is 1 for a word lookup and 3 for a passage translation. A Vietnamese phrase asked in English weighs what a word weighs, a Vietnamese sentence what a passage weighs. One question decides how a ledger row is closed: did the request reach the provider?
 
 | Outcome | `outcome` | `units` |
 |---|---|---|
@@ -578,7 +581,7 @@ The statements below must hold at all times. Most are enforced by a type or by a
 **Content and money**
 
 - The client cannot send a prompt. `Capture` has no prompt, mode, or key field. `PromptInput` has no URL field.
-- The server saves content only for signed-in users, and a translated sentence for nobody. `Tx.vault` needs a `UserId`, and the `Principal` of a guest has no such field.
+- The server saves content only for signed-in users, never a lookup asked with `save: false`, and a translated sentence for nobody. `Tx.vault` needs a `UserId`, and the `Principal` of a guest has no such field.
 - A BYOK key does not leave the device. `UsageReport` has no content field and no lookup id.
 - A key held at Meng got there because its owner pasted it into the webapp. It reaches the store only as a ciphertext bound to its owner and vendor, no response or log holds it, and it goes only to the vendor's official address, only from `runLookup` and `translateSentence`, only for a lookup or a translated sentence of its owner or of a member of the group they lead.
 - A held key never spends more than the cap its owner chose for the month, by Meng's count, and a lookup it pays for touches no counter of the project.

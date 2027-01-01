@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { Capture, ContractId, LookupId, Timestamp } from '@meng/domain';
-import { deriveKeys } from '@meng/domain';
+import { SAY_URL, deriveKeys, saidOf } from '@meng/domain';
 import type { BuiltPrompt, PromptInput } from '../src/index.ts';
-import { CURRENT, buildPrompt, parseAnswer, promptInputOf } from '../src/index.ts';
+import { CURRENT, SAY_CONTRACTS, buildPrompt, contractOf, parseAnswer, promptInputOf } from '../src/index.ts';
 
 const capture = (text: string, sentence: string): Capture => ({
   id: '0196a3b2-0000-7000-8000-000000000001' as LookupId, text,
@@ -12,11 +12,19 @@ const capture = (text: string, sentence: string): Capture => ({
 });
 const word = capture('ran', 'The dog ran home.');
 const passage = capture('The dog ran home, and then it slept for a long time.', 'The dog ran home, and then it slept for a long time.');
+const typed = (text: string, shape: keyof typeof SAY_URL): Capture =>
+  ({ ...capture(text, ''), context: { sentence: '', paragraph: '', before: '', after: '' }, page: { kind: 'web', url: SAY_URL[shape], title: 'Tra nhanh' } });
+const sources: Record<string, Capture> = {
+  'word@1': word, 'passage@1': passage, 'passage@2': typed('thật thà', 'phrase'), 'passage@3': typed('Sáng mai mình xin nghỉ vì phải đi khám bệnh', 'sentence'),
+};
 const inputOf = (source: Capture): PromptInput => promptInputOf(source, deriveKeys(source));
 
 const reply: Record<string, string> = {
   'word@1': 'Nghĩa: chạy (thì quá khứ)\nTừ gốc: run\nGiải thích: "ran" là quá khứ của "run".\nDịch câu: Con chó chạy về nhà.',
   'passage@1': 'Con chó chạy về nhà, rồi ngủ rất lâu.\n',
+  'passage@2': 'Cách nói: honest\nPhiên âm: /ˈɒnɪst/\nNghĩa: thật thà\nKhi dùng: Nói về người không nói dối.\nVí dụ: She is **honest**.\nDịch ví dụ: Cô ấy thật thà.\n'
+    + 'Cách nói: truthful\nPhiên âm: /ˈtruːθfəl/\nNghĩa: nói thật\nKhi dùng: Nhấn vào lời nói.\nVí dụ: Be **truthful**.\nDịch ví dụ: Nói thật đi.\nLưu ý: Danh từ là honesty.',
+  'passage@3': 'Bản tiếng Anh: I need tomorrow off.\nKhi dùng: Nhắn đồng nghiệp.\n\nBản tiếng Anh: May I take\ntomorrow off?\nKhi dùng: Email cho sếp.\nLưu ý: take … off.',
 };
 const streamed = (built: BuiltPrompt, raw: string, size: number): Map<string, string> => {
   const shown = new Map<string, string>();
@@ -37,8 +45,8 @@ describe('promptInputOf', () => {
 });
 
 describe('buildPrompt and parseAnswer', () => {
-  for (const contract of Object.values(CURRENT)) {
-    const source = contract.startsWith('word@') ? word : passage;
+  for (const contract of [...Object.values(CURRENT), ...Object.values(SAY_CONTRACTS)]) {
+    const source = sources[contract] ?? word;
 
     test(`${contract}: parseAnswer of output in the buildPrompt format returns the typed fields`, () => {
       const built = buildPrompt(contract, inputOf(source));
@@ -54,7 +62,7 @@ describe('buildPrompt and parseAnswer', () => {
         assert.equal(answer.sections[1]?.text, 'Con chó chạy về nhà.');
       } else {
         assert.ok(answer.kind === 'passage', `${contract} gave ${answer.kind}`);
-        assert.equal(answer.translation, 'Con chó chạy về nhà, rồi ngủ rất lâu.');
+        assert.equal(answer.translation, { 'passage@1': 'Con chó chạy về nhà, rồi ngủ rất lâu.', 'passage@2': 'honest', 'passage@3': 'I need tomorrow off.' }[contract as string]);
       }
     });
 
@@ -63,7 +71,8 @@ describe('buildPrompt and parseAnswer', () => {
       const answer = parseAnswer(raw, contract);
       const kept = new Map<string, string>(answer.kind === 'word'
         ? [['meaning', answer.meaning], ['lemma', answer.lemma ?? ''], ...answer.sections.map((section): [string, string] => [section.key, section.text])]
-        : answer.kind === 'passage' ? [['translation', answer.translation]] : []);
+        : answer.kind === 'passage' ? [['translation', answer.translation], ...answer.sections.map((section): [string, string] => [section.key, section.text])] : []);
+      assert.ok(kept.size > 0);
       for (const size of [1, 2, 3, 7, raw.length]) {
         const shown = streamed(buildPrompt(contract, inputOf(source)), raw, size);
         for (const [key, text] of kept) assert.equal(shown.get(key)?.trim(), text, `${contract}, chunks of ${size}, section ${key}`);
@@ -77,6 +86,41 @@ describe('buildPrompt and parseAnswer', () => {
     assert.ok(answer.kind === 'word' && answer.meaning === 'a', JSON.stringify(answer));
     assert.deepEqual(answer.sections, [{ key: 'translation', label: 'Dịch câu', text: 'c' }]);
     for (const size of [1, 4, raw.length]) assert.equal(streamed(buildPrompt('word@1', inputOf(word)), raw, size).get('meaning')?.trim(), 'a', `chunks of ${size}`);
+  });
+
+  test('the page of a lookup of Vietnamese text picks its prompt, and a long text never gets the one for a phrase', () => {
+    const contractFor = (source: Capture) => contractOf(source, deriveKeys(source));
+    assert.equal(contractFor(word), 'word@1');
+    assert.equal(contractFor(passage), 'passage@1');
+    assert.equal(contractFor(typed('thật thà', 'phrase')), 'passage@2');
+    assert.equal(contractFor(typed('thật thà', 'sentence')), 'passage@3');
+    assert.equal(contractFor(typed('a '.repeat(200), 'phrase')), 'passage@3');
+  });
+
+  test('passage@2 and passage@3 read back as ways to say it, each with its own lines', () => {
+    const said = (contract: ContractId, raw = reply[contract] ?? '') => {
+      const answer = parseAnswer(raw, contract);
+      assert.ok(answer.kind === 'passage', JSON.stringify(answer));
+      return saidOf(answer.translation, answer.sections);
+    };
+    const words = said('passage@2');
+    assert.deepEqual(words.ways.map(({ text }) => text), ['honest', 'truthful']);
+    assert.deepEqual(words.ways[1], { text: 'truthful', ipa: '/ˈtruːθfəl/', meaning: 'nói thật', use: 'Nhấn vào lời nói.', example: 'Be **truthful**.', exampleTranslation: 'Nói thật đi.' });
+    assert.equal(words.tip, 'Danh từ là honesty.');
+    const versions = said('passage@3');
+    assert.deepEqual(versions.ways.map(({ text, use }) => [text, use]), [['I need tomorrow off.', 'Nhắn đồng nghiệp.'], ['May I take\ntomorrow off?', 'Email cho sếp.']]);
+    assert.equal(versions.tip, 'take … off.');
+    assert.deepEqual(said('passage@3', 'Casual:\nBản tiếng Anh: A.\nKhi dùng: x\n\nPolite:\nBản tiếng Anh: B.\nKhi dùng: y').ways.map(({ use }) => use), ['x', 'y'], 'a title of the model is no part of the line above it');
+    assert.equal(said('passage@2', Array.from({ length: 5 }, (_, i) => `Cách nói: w${i}\nNghĩa: n${i}`).join('\n')).ways.length, 3);
+    assert.equal(parseAnswer('Khi dùng: x\nLưu ý: y', 'passage@2').kind, 'unparsed');
+    assert.equal(parseAnswer('honest', 'passage@2').kind, 'unparsed');
+  });
+
+  test('passage@3 asks for two versions of a short text and one of a long one', () => {
+    const ask = (text: string) => buildPrompt('passage@3', inputOf(typed(text, 'sentence'))).system;
+    assert.match(ask('Mai mình nghỉ nhé'), /Give two versions/);
+    assert.match(ask('Mai mình nghỉ nhé. '.repeat(20)), /Give one version\./);
+    assert.match(ask('Chào anh,\nEm gửi báo cáo.'), /Give one version\./);
   });
 
   test('word@1 asks for the four headings, in order', () => {
@@ -139,14 +183,14 @@ describe('parseAnswer never throws', () => {
       seed = (seed * 1103515245 + 12345) % 2 ** 31;
       return items[seed % items.length] ?? '';
     };
-    const pieces = ['Nghĩa:', 'Từ gốc:', 'Giải thích:', 'Dịch câu:', '\n', ' ', 'x', 'ă', '**', '#', ':', '\u0000', '\ud800'];
-    const contracts: ContractId[] = ['word@1', 'passage@1', 'word@7'];
+    const pieces = ['Cách nói:', 'Bản tiếng Anh:', 'Khi dùng:', 'Lưu ý:', 'Nghĩa:', 'Từ gốc:', 'Giải thích:', 'Dịch câu:', '\n', ' ', 'x', 'ă', '**', '#', ':', '\u0000', '\ud800'];
+    const contracts: ContractId[] = ['word@1', 'passage@1', 'passage@2', 'passage@3', 'word@7'];
     for (let round = 0; round < 500; round++) {
       const raw = Array.from({ length: 40 }, () => pick(pieces)).join('');
       for (const contract of contracts) {
         const answer = parseAnswer(raw, contract);
         const text = answer.kind === 'word' ? answer.meaning + (answer.lemma ?? '') + answer.sections.map((section) => section.text).join('')
-          : answer.kind === 'passage' ? answer.translation : answer.raw;
+          : answer.kind === 'passage' ? answer.translation + answer.sections.map((section) => section.text).join('') : answer.raw;
         assert.ok(text.length <= raw.length, JSON.stringify(raw));
       }
     }
