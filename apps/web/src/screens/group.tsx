@@ -24,11 +24,10 @@ import { usdText } from './held-key.tsx';
 const DAYS = 30;
 const MEMBERS_SHOWN = 8;
 const DOLLAR = 1_000_000;
-/** Counted with the price of a word lookup, and to the dollar once there is one, as an estimate reads. */
-const costText = (t: Translate, lookupsPerDay: number): string => {
-  const micro = lookupsPerDay * DAYS * HELD_KEY.lookupMicroUsd;
-  return t('web.group.cost.usd', { usd: usdText(t, micro < DOLLAR ? micro : Math.round(micro / DOLLAR) * DOLLAR) });
-};
+/** What a month of these lookups costs, in micro USD, counted with the price of a word lookup. */
+const monthOf = (lookupsPerDay: number): number => lookupsPerDay * DAYS * HELD_KEY.lookupMicroUsd;
+/** To the dollar once there is one, as an estimate reads. */
+const costText = (t: Translate, micro: number): string => t('web.group.cost.usd', { usd: usdText(t, micro < DOLLAR ? micro : Math.round(micro / DOLLAR) * DOLLAR) });
 export const inviteLink = (code: string, origin = window.location.origin): string => `${origin}/${hrefOf({ screen: 'invite', code })}`;
 
 /** The group of this account: the one it leads, the one it is in, or the form that starts one. `welcome`: this person joined a moment ago. */
@@ -128,22 +127,25 @@ function Choice({ label, name, value, from, text, disabled, onPick }: {
 
 function Costs({ limits: { size, perDay }, capMicroUsd }: { limits: Limits; capMicroUsd: number | null }) {
   const t = useT();
+  const usual = monthOf(size * GROUP.usualPerDay);
+  const most = monthOf(size * perDay);
   const costs: Array<{ label: string; value: string; data: string }> = [
     { label: t('web.group.cost.day'), value: t('web.group.cost.dayN', { n: numberText(t, size * perDay) }), data: 'day' },
-    { label: t('web.group.cost.worst'), value: costText(t, size * perDay), data: 'worst' },
-    { label: t('web.group.cost.usual', { n: numberText(t, GROUP.usualPerDay) }), value: costText(t, size * GROUP.usualPerDay), data: 'usual' },
+    { label: t('web.group.cost.usual', { n: numberText(t, GROUP.usualPerDay) }), value: costText(t, usual), data: 'usual' },
+    capMicroUsd !== null && most > capMicroUsd ? { label: t('web.group.cost.capped'), value: usdText(t, capMicroUsd), data: 'worst' }
+      : { label: t('web.group.cost.worst'), value: costText(t, most), data: 'worst' },
   ];
   return (
     <>
-      <dl className="grid gap-3 rounded-lg border border-hair bg-well p-3 sm:grid-cols-3">
+      <dl className="grid border-y border-hair-soft">
         {costs.map(({ label, value, data }) => (
-          <div key={data} className="grid content-start gap-0.5">
-            <dt className="text-xs font-medium text-ink-muted">{label}</dt>
+          <div key={data} className="flex items-baseline justify-between gap-3 border-t border-hair-soft py-2 first:border-t-0">
+            <dt className="text-sm text-ink-soft">{label}</dt>
             <dd className="text-sm leading-5 font-medium tabular-nums" data-meng-group-cost={data}>{value}</dd>
           </div>
         ))}
       </dl>
-      {capMicroUsd !== null && <p className="text-[13px] leading-[19px] text-ink-soft text-pretty">{t('web.group.cost.cap', { cap: usdText(t, capMicroUsd) })}</p>}
+      {capMicroUsd !== null && <p className="text-[13px] leading-[19px] text-ink-soft text-pretty">{t(usual > capMicroUsd ? 'web.group.cost.short' : 'web.group.cost.cap', { cap: usdText(t, capMicroUsd) })}</p>}
     </>
   );
 }

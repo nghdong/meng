@@ -1,7 +1,8 @@
 import type { ClientLookupEvent, MarkView } from '@meng/client';
 import type { Answer, DictionaryEntry, ErrorCode, MengError } from '@meng/domain';
+import { nextDay } from '@meng/domain';
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
-import { DEFAULT_LOCALE, altShortcut, providerText, translator } from '@meng/ui/i18n';
+import { DEFAULT_LOCALE, altShortcut, providerText, timeText, translator } from '@meng/ui/i18n';
 import { AI_SOLID, AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
 import { emphasisOf } from '@meng/ui/lib/emphasis';
 import { quoteOf } from '@meng/ui/lib/quote';
@@ -123,7 +124,7 @@ export function noticeOf(error: MengError, fallbacks: PopupModel['fallbacks'], t
   const found = known ?? (keyFailed ? NOTICES.key_rejected! : { text: 'popup.notice.unknown' as const, buttons: [['again', 'action.retry'], ['report', 'popup.report']] as Array<[PopupAction, MessageKey]> });
   // One key that failed for a reason other than the network: the card asks too before it goes on without the key.
   const asks = keyFailed && (found === NOTICES.key_rejected || error.code === 'provider_unavailable' || error.code === 'provider_refused');
-  return { kind: found.limit === true ? 'limit' : 'error', text: found.text, buttons: asks ? [['use_quota', 'popup.useQuota'], ...found.buttons] : found.buttons };
+  return { kind: found.limit === true ? 'limit' : 'error', text: found.text, ...(found.text === 'popup.notice.quota_exhausted' ? { vars: { time: timeText(t, nextDay(Date.now())) } } : {}), buttons: asks ? [['use_quota', 'popup.useQuota'], ...found.buttons] : found.buttons };
 }
 
 /** The button that goes on without the device's keys names who would pay, when that is not Meng's lookups. */
@@ -221,7 +222,7 @@ const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 /** Page rules still reach `<meng-root>`, and its inherited properties flow in, so `:host { all: initial !important }` resets it, with `direction` and `unicode-bidi`, which `all` skips. */
 export const popupCss = (tokens: PageStyle): string => `
 :host { all: initial !important; direction: ltr !important; unicode-bidi: isolate !important; }
-.card { position: fixed; z-index: 2147483647; box-sizing: border-box; width: 320px; max-height: 420px; display: flex; flex-direction: column; padding: 10px 14px 12px;
+.card { position: fixed; z-index: 2147483647; color-scheme: ${tokens.scheme}; box-sizing: border-box; width: 320px; max-height: 420px; display: flex; flex-direction: column; padding: 10px 14px 12px;
   font: 14px/20px ${tokens.font}; color: ${tokens.foreground}; background: ${tokens.background}; border: 1px solid ${tokens.border};
   border-radius: ${tokens.radius}; box-shadow: ${tokens.shadow}; backdrop-filter: ${tokens.backdrop}; text-align: left; cursor: default; }
 .card * { box-sizing: border-box; }
@@ -351,12 +352,12 @@ svg { display: block; flex: none; }
 .cap { flex: none; margin-top: 8px; color: ${tokens.faintForeground}; font: 12px/16px ${tokens.font}; }
 /* A word read from a picture: a quiet line says so, and a word Meng was not sure of is asked about before anything is looked up. */
 .scan { display: flex; align-items: center; gap: 6px; }
-.ask { display: grid; gap: 10px; flex: none; margin-top: 6px; font-size: 14px; line-height: 20px; color: ${tokens.mutedForeground}; }
-.ask b { font-weight: 650; color: ${tokens.foreground}; }
-.ask form { display: flex; gap: 8px; }
-.ask input { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid ${tokens.border}; border-radius: ${tokens.controlRadius};
+.scanq { display: grid; gap: 10px; flex: none; margin-top: 6px; font-size: 14px; line-height: 20px; color: ${tokens.mutedForeground}; }
+.scanq b { font-weight: 650; color: ${tokens.foreground}; }
+.scanq form { display: flex; gap: 8px; }
+.scanq input { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid ${tokens.border}; border-radius: ${tokens.controlRadius};
   background: ${tokens.background}; color: ${tokens.foreground}; font: 14px/20px ${tokens.font}; cursor: text; }
-.ask input:focus-visible { outline: 2px solid ${tokens.focusRing}; outline-offset: 1px; }
+.scanq input:focus-visible { outline: 2px solid ${tokens.focusRing}; outline-offset: 1px; }
 .foot { flex: none; margin-top: 8px; font-size: 13px; line-height: 18px; color: ${tokens.mutedForeground}; }
 .link { color: ${tokens.link}; font: 550 13px/18px ${tokens.font}; text-decoration: underline; text-underline-offset: 2px; }
 /* The dot and the bloomed M stand at the top left of the box, which hangs under the selection, so the M grows right and down and never covers the selected text. */
@@ -1127,7 +1128,7 @@ export function createPopup(handlers: PopupHandlers) {
   };
   /** The card for a word Meng was not sure it read right: what it read, its guess, and a way to look either up or to type the word. */
   const askPart = (scan: NonNullable<PopupModel['scan']>): HTMLElement => {
-    const part = make('div', 'ask');
+    const part = make('div', 'scanq');
     part.dataset.mengScanAsk = scan.guess ?? '';
     part.append(scan.guess === null ? bolded('popup.scan.unsureRead', { read: scan.read }) : bolded('popup.scan.unsure', { read: scan.read, guess: scan.guess }));
     if (retyping) {

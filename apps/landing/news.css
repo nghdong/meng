@@ -3,9 +3,7 @@
 
 .wn-new { min-height: 22px; padding: 2px 8px; border-width: var(--stroke-sm); background: var(--red-deep); color: var(--on-red); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
 .wn-k { display: inline-block; padding: 0 6px; border: 1.5px solid var(--line); border-bottom-width: 3px; border-radius: 7px; background: var(--surface); color: var(--ink); font: 800 .88em/1.5 var(--font-sans); white-space: nowrap; vertical-align: .04em; }
-.wn-m { display: inline-grid; place-items: center; width: 1.45em; height: 1.45em; border-radius: 6px; background: var(--red-deep); color: var(--on-red); font: 800 .82em/1 var(--font-page); vertical-align: -.1em; }
 .wn-bigkey { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 10px 22px; border: var(--stroke-lg) solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); font: 400 20px/1 var(--font-display); text-transform: uppercase; white-space: nowrap; }
-.wn-bigkey .wn-m { font-size: 18px; text-transform: none; }
 
 /* The nav item and its sticker. */
 .wn-navnew { position: relative; }
@@ -58,7 +56,7 @@
 .wn-show { display: flex; flex-wrap: wrap; align-items: center; gap: 32px 48px; }
 .wn-show > .wn-win { flex: 999 1 520px; min-width: 0; }
 .wn-show__side { flex: 1 1 320px; display: flex; flex-direction: column; align-items: flex-start; gap: 20px; }
-.wn-all { align-self: flex-start; }
+.wn-all { align-self: flex-start; max-width: 100%; height: auto; white-space: normal; }
 @media (prefers-reduced-motion: no-preference) {
   .wn-show:not([hidden]) { animation: wn-in .24s cubic-bezier(.23, 1, .32, 1); }
   @keyframes wn-in { from { opacity: 0; translate: 0 8px; } }

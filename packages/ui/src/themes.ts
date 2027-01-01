@@ -107,6 +107,8 @@ export const PAGE_GREYS = {
 
 /** What the content script draws on someone else's page: the popup, the M button and the underline. */
 export interface PageStyle {
+  /** The scheme of what the browser draws itself, the scrollbar of a long answer. */
+  scheme: 'light' | 'dark';
   /** Generic families only, since a page's `@font-face` can redefine any named family, even in a shadow root. */
   font: string;
   /** The word looked up, at the head of the card. Generic families only, as for `font`. */
@@ -165,6 +167,7 @@ export interface PageStyle {
 export const PAGE_FONT = 'system-ui, sans-serif';
 /** Made in a call marked pure, like `NIGHT_STYLE` and `VIDEO_STYLE`, so a bundle that draws no card (`youtube.js`) carries neither it nor the colours it reads. */
 export const PAGE_STYLE: PageStyle = /* @__PURE__ */ (() => ({
+  scheme: 'light',
   font: PAGE_FONT,
   headwordFont: 'ui-serif, serif',
   radius: '12px',
@@ -206,6 +209,7 @@ export const PAGE_STYLE: PageStyle = /* @__PURE__ */ (() => ({
  *  19/12/2026, canvas "Meng làm khách trên trang": on someone else's page the card is Meng's paper, inside the host's player it is the host's). */
 export const VIDEO_STYLE: PageStyle = /* @__PURE__ */ (() => ({
   ...PAGE_STYLE,
+  scheme: 'dark',
   background: 'rgba(24, 24, 24, .88)',
   foreground: '#fff',
   muted: 'rgba(255, 255, 255, .12)',
@@ -255,6 +259,7 @@ export const NIGHT_GREYS = {
  *  Made in a call marked pure, so a bundle that draws no card (the YouTube script, close to its size budget) does not carry it. */
 export const NIGHT_STYLE: PageStyle = /* @__PURE__ */ (() => ({
   ...PAGE_STYLE,
+  scheme: 'dark',
   background: NIGHT_GREYS.card,
   foreground: NIGHT_GREYS.ink,
   muted: NIGHT_GREYS.sunk,

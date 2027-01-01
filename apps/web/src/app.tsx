@@ -20,11 +20,11 @@ import { SessionsScreen } from './screens/sessions.tsx';
 import { WordScreen } from './screens/word.tsx';
 import { WordsScreen } from './screens/words.tsx';
 import { LocaleContext, LocaleSwitch, useLocale, useT } from './locale.tsx';
-import { ErrorNote, Loading } from './show.tsx';
+import { Loading, Trouble } from './show.tsx';
 import type { Places, Web } from './use.ts';
-import { SUPPORT_URL, WebContext, codeOf, useWeb } from './use.ts';
+import { SESSION_LOST, SUPPORT_URL, WebContext, codeOf, useWeb } from './use.ts';
 
-type Session = { kind: 'loading' } | { kind: 'signed_out'; code: string | null } | { kind: 'signed_in'; email: string | null; admin: boolean };
+type Session = { kind: 'loading' } | { kind: 'failed'; code: string } | { kind: 'signed_out'; code: string | null } | { kind: 'signed_in'; email: string | null; admin: boolean };
 
 /** `popstate` comes before the browser moves the scroll of a Back, so a list can still note where the reader was. */
 const subscribe = (onChange: () => void) => {
@@ -66,12 +66,15 @@ export function App({ meng }: { meng: MengLibrary }) {
   const [places] = useState<Places>(() => new Map());
   const web = useMemo<Web>(() => ({ meng, signedOut, places }), [meng, signedOut, places]);
 
-  useEffect(() => {
+  const openSession = useCallback(() => {
+    setSession({ kind: 'loading' });
     meng.account.me().then(
       ({ principal }) => setSession(principal.kind === 'user' ? { kind: 'signed_in', email: principal.email, admin: principal.admin === true } : { kind: 'signed_out', code: null }),
-      (error: unknown) => setSession({ kind: 'signed_out', code: codeOf(error) }),
+      // Only a lost session asks to sign in again. Any other failure says nothing about the session, so the way out is to try again.
+      (error: unknown) => setSession({ kind: SESSION_LOST.has(codeOf(error)) ? 'signed_out' : 'failed', code: codeOf(error) }),
     );
   }, [meng]);
+  useEffect(openSession, [openSession]);
   const signedIn = session.kind === 'signed_in';
   useEffect(() => {
     if (!signedIn) return;
@@ -95,6 +98,7 @@ export function App({ meng }: { meng: MengLibrary }) {
     <LocaleContext value={t}>
       <div data-meng-web className="isolate flex min-h-svh flex-col">
         {session.kind === 'loading' && <Loading />}
+        {session.kind === 'failed' && <><TopBar onLocale={setLocale} /><main className="flex flex-1 flex-col justify-center pb-24"><Trouble code={session.code} onRetry={openSession} /></main></>}
         {session.kind === 'signed_out' && <SignIn meng={meng} code={session.code} invite={asked.screen === 'invite' ? asked.code : null} onLocale={setLocale} />}
         {session.kind === 'signed_in' && (
           <WebContext value={web}>
@@ -189,24 +193,29 @@ function Header({ route, email, tabs, menu, wide, onLocale, onSignOut }: {
   );
 }
 
+/** The top of a page with nobody signed in. */
+function TopBar({ onLocale }: { onLocale: (locale: Locale) => void }) {
+  return (
+    <div className="mx-auto flex h-15 w-full max-w-[760px] items-center justify-between px-4 sm:px-6">
+      <Logo height={24} />
+      <LocaleSwitch onChange={onLocale} />
+    </div>
+  );
+}
+
 /** `invite`: the code of the invite link that brought the visitor here. */
 function SignIn({ meng, code, invite, onLocale }: { meng: MengLibrary; code: string | null; invite: string | null; onLocale: (locale: Locale) => void }) {
   const t = useT();
   const expired = code === 'session_expired';
-  const shown = code === null || code === 'unauthenticated' || expired ? null : code;
   return (
     <section data-meng-screen="sign-in" className="flex min-h-svh flex-col">
-      <div className="mx-auto flex h-15 w-full max-w-[760px] items-center justify-between px-4 sm:px-6">
-        <Logo height={24} />
-        <LocaleSwitch onChange={onLocale} />
-      </div>
+      <TopBar onLocale={onLocale} />
       <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col items-center justify-center gap-4 px-4 pb-24 text-center">
         {invite !== null ? <InviteWelcome meng={meng} code={invite} /> : (
           <>
             <Mascot pose={expired ? 'think' : 'happy'} size={128} />
             <h1 className="text-2xl leading-8 font-semibold text-balance">{t(expired ? 'web.signIn.expiredTitle' : 'web.signIn.title')}</h1>
             <p className="text-[15px] leading-[22px] text-ink-soft text-pretty" data-meng-error={expired ? code : undefined}>{t(expired ? 'web.signIn.expired' : 'web.signIn.body')}</p>
-            {shown !== null && <div className="w-full text-left"><ErrorNote code={shown} /></div>}
             <Button size="lg" className="mt-2 px-5" onClick={() => void meng.account.signIn()} data-meng-sign-in>{t('action.signInGoogle')}</Button>
             <p className="max-w-[340px] text-[13px] leading-5 text-ink-muted text-pretty">{t('web.signIn.privacy')}</p>
           </>

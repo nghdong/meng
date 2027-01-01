@@ -8,6 +8,11 @@ body { margin: 0; }
   text-underline-offset: 0.24em;
   text-decoration-skip-ink: none;
 }
+/* A lookup not sent to the server yet. */
+.meng-dotted {
+  text-decoration: underline dotted var(--bronze) 2px;
+  text-underline-offset: 0.24em;
+}
 
 /* A lookup that just arrived lights up and fades back. */
 .meng-word[data-flash="true"] { animation: meng-flash 1.6s ease-out; }

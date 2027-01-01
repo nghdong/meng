@@ -46,9 +46,15 @@ test('the invite link opens the invite, whatever the case of its letters', () =>
 
 test('the form that starts a group says what it may cost, and who answers for it', () => {
   const vi = render('vi', createElement(CreateGroup, { held, error: null, onCreate: yes }));
-  for (const text of ['Claude ····Lm4q', '3.000 lượt', 'khoảng 54 USD', 'khoảng 11 USD', 'Trần 10 USD mỗi tháng', MESSAGES.vi['web.group.minors']]) assert.ok(vi.includes(text), text);
+  for (const text of ['Claude ····Lm4q', '3.000 lượt', 'khoảng 11 USD', MESSAGES.vi['web.group.cost.capped'], 'chạm trần 10 USD bạn đặt trước khi hết tháng', MESSAGES.vi['web.group.minors']]) assert.ok(vi.includes(text), text);
   const en = render('en', createElement(CreateGroup, { held, error: null, onCreate: yes }));
-  for (const text of ['3,000 lookups', 'about 54 USD', 'The 10 USD monthly limit']) assert.ok(en.includes(text), text);
+  for (const text of ['3,000 lookups', 'about 11 USD', 'reaches your 10 USD limit before the month ends']) assert.ok(en.includes(text), text);
+  const most = (html: string): string | undefined => /data-meng-group-cost="worst">([^<]*)</.exec(html)?.[1];
+  const capped = (capMicroUsd: number): string => render('vi', createElement(CreateGroup, { held: { ...held, capMicroUsd }, error: null, onCreate: yes }));
+  assert.equal(most(vi), '10 USD', 'the limit stops a month before the members could spend more');
+  assert.equal(most(capped(60_000_000)), 'khoảng 54 USD');
+  const roomy = capped(60_000_000);
+  assert.ok(roomy.includes('Chạm trần 60 USD') && !roomy.includes('trước khi hết tháng') && !roomy.includes(MESSAGES.vi['web.group.cost.capped']));
 });
 
 test('the lead sees the link, the places left and the lookups of each member', () => {

@@ -48,7 +48,7 @@ const PAGE_CSS = `
 #movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
 #movie_player.meng-yt-veiled :is(.meng-yt, .meng-yt-m, .ytp-tooltip) { visibility: hidden !important; }
-#movie_player.meng-yt-panel-shown .ytp-fullscreen-quick-actions { display: none !important; }
+#movie_player.meng-yt-panel-shown :is(.ytp-fullscreen-quick-actions, .ytp-cards-button, .ytp-cards-teaser) { display: none !important; }
 #movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) { pointer-events: none; }
 #movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) > :is(.ytp-suggested-action-badge, [href]:not([href="#"])) { pointer-events: auto; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
@@ -984,6 +984,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const drawPanel = (): void => {
     mButton.setAttribute('aria-expanded', String(panelOpen));
     // Meng's panel sits in the seat of YouTube's menu, and YouTube hides the row of its fullscreen buttons (like, share) under an open menu of its own.
+    // Unless the player is tall, the panel reaches the top right corner too, where YouTube keeps its round info button (and the teaser that slides out of it) above Meng's layer.
     player.classList.toggle('meng-yt-panel-shown', panelOpen);
     if (!panelOpen) return;
     panel?.draw();

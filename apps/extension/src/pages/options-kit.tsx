@@ -4,7 +4,6 @@ import { cn } from '@meng/ui/lib/utils';
 
 const NUMBER_LOCALES: Record<Locale, string> = { vi: 'vi-VN', en: 'en-US' };
 export const numberOf = (t: Translate, n: number): string => n.toLocaleString(NUMBER_LOCALES[t.locale]);
-export const timeOf = (t: Translate, at: number): string => new Date(at).toLocaleTimeString(t.locale === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
 /** An amount Meng counted in micro USD. `cents`: with both decimals, for a sum that goes down as the person looks words up. */
 export const usdOf = (t: Translate, micro: number, cents = false): string =>
   t('web.held.cap.usd', { amount: (micro / 1_000_000).toLocaleString(NUMBER_LOCALES[t.locale], { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 }) });

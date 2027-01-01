@@ -15,6 +15,8 @@ export type ClientId = 'extension' | 'web' | 'mcp';
 export const AGENT_SCOPES = ['vault.read'] as const;
 export type AgentScope = (typeof AGENT_SCOPES)[number];
 export type Timestamp = Brand<number, 'EpochMs'>;
+/** The first moment of the next day on the server, whose day is the UTC day: when the lookups of a day open again. */
+export const nextDay = (now: number): Timestamp => ((Math.floor(now / 86_400_000) + 1) * 86_400_000) as Timestamp;
 export type Rev = Brand<number, 'Rev'>;
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 

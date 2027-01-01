@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { CircleAlert, CircleCheck, EyeOff, Info, LockKeyhole, Pause, Play, Send, Server, ShieldCheck, Trash2, Users, Wallet } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { GroupStatus, HeldKeyChange, HeldKeyStatus, HeldKeyView, Open, ProviderId, Timestamp } from '@meng/domain';
-import { HELD_KEY, heldSecretProblem } from '@meng/domain';
+import { HELD_KEY, heldSecretProblem, nextDay } from '@meng/domain';
 import { Badge } from '@meng/ui/components/badge';
 import { Button } from '@meng/ui/components/button';
 import { CardFooter } from '@meng/ui/components/card';
@@ -12,8 +12,8 @@ import { Input } from '@meng/ui/components/input';
 import { Mascot } from '@meng/ui/components/mascot';
 import { ToggleGroup, ToggleGroupItem } from '@meng/ui/components/toggle-group';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
-import { dayText, numberText, providerText } from '@meng/ui/i18n';
-import { ErrorNote, Lead, Loading, Notice, Said, Sheet, Trouble, timeText, withParts } from '../show.tsx';
+import { dayText, numberText, providerText, timeText } from '@meng/ui/i18n';
+import { ErrorNote, Lead, Loading, Notice, Said, Sheet, Trouble, withParts } from '../show.tsx';
 import { useT } from '../locale.tsx';
 import { hrefOf } from '../route.ts';
 import { useFail, useWeb } from '../use.ts';
@@ -323,7 +323,7 @@ function stateNote(t: Translate, held: HeldKeyView): { title: string; body: stri
       return { title: t('web.held.rest.title'), body: `${why} ${next}` };
     }
     case 'capped': return { title: t('web.held.capped.title'), body: t('web.held.capped.body', { date: dayText(t, nextMonth(Date.now())) }) };
-    case 'day_full': return { title: t('web.held.dayFull.title'), body: t('web.held.dayFull.body', { n: numberText(t, HELD_KEY.lookupsPerDay) }) };
+    case 'day_full': return { title: t('web.held.dayFull.title'), body: t('web.held.dayFull.body', { n: numberText(t, HELD_KEY.lookupsPerDay), time: timeText(t, nextDay(Date.now())) }) };
     case 'paused': return held.pausedBy === 'owner' ? null : { title: t('web.held.operator.title'), body: t('web.held.operator.body') };
     case 'stopped': return { title: t('web.held.stopped.title'), body: t('web.held.stopped.body') };
     default: return null;

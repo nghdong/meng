@@ -45,6 +45,10 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .group { flex: none; display: flex; flex-direction: column; border: 1px solid ${C.hair}; border-radius: 10px; background: ${C.surface}; overflow: hidden; }
 .group > * + * { border-top: 1px solid ${C.hairSoft}; }
 .row { display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 7px 10px; }
+/* A label that does not fit beside its control goes above it, never under it. */
+.row.wrap { flex-wrap: wrap; }
+.row.wrap .label { flex: 1 0 auto; }
+.row.wrap .seg { flex: 0 1 auto; flex-wrap: wrap; }
 .stack { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 9px; }
 .label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .label b { font-weight: 650; }
@@ -54,8 +58,10 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .nav:hover, .pick:hover { background: ${C.cream}; }
 .nav:focus-visible, .pick:focus-visible, .switch:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
 .tile { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: ${C.sunk}; color: ${C.ink}; }
-.nav .text { flex: 1; min-width: 0; }
-.nav .value, .nav .chev { flex: none; color: ${C.inkMuted}; font-size: 13px; display: flex; }
+.nav .text { flex: 1; min-width: min-content; }
+.nav .value { min-width: 0; text-align: right; }
+.nav .chev { flex: none; }
+.nav .value, .nav .chev { color: ${C.inkMuted}; font-size: 13px; display: flex; }
 .switch { all: unset; position: relative; flex: none; width: 40px; height: 24px; border-radius: 999px; background: ${C.fieldLine}; cursor: pointer; transition: background-color .16s ease-out; }
 .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(31,11,5,.3); transition: translate .16s ease-out; }
 .switch[aria-checked="true"] { background: ${C.redDeep}; }
@@ -66,7 +72,7 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .seg.tight button { flex: none; padding: 0 5px; min-width: 32px; }
 .seg button[aria-pressed="true"] { background: rgba(255,255,255,.9); color: #0f0f0f; font-weight: 550; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .seg button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -2px; }
-.btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 8px;
+.btn { all: unset; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 8px;
   font-size: 14px; font-weight: 550; cursor: pointer; transition: background-color .15s ease-out, scale .15s ease-out; }
 .btn:active { scale: .97; }
 .btn:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
@@ -74,7 +80,7 @@ button:focus-visible { outline: 2px solid ${C.ink}; outline-offset: 2px; }
 .btn.secondary { background: ${C.sunk}; color: ${C.ink}; }
 .btn.secondary:hover { background: ${C.sunkHover}; }
 .btn.primary { background: ${C.redDeep}; color: ${C.onRed}; }
-.btn.primary:hover { background: ${C.redPress}; }
+.btn.primary:hover { background: ${MENG_COLORS.redPress}; }
 .btn.ghost { background: transparent; color: ${C.ink}; }
 .btn.ghost:hover { background: ${C.sunkHover}; }
 .btn.destructive { background: transparent; color: ${C.redPress}; }
@@ -395,7 +401,7 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
     const settings = group(
       row(label(t('videoPanel.size'), t(`videoPanel.size.${prefs.size}` as 'videoPanel.size.0')), step(-1), dots, step(1)),
       track === null || !track.translated ? null
-        : row(el('span', 'label tight', el('b', '', t('video.menu.vietnamese'))), segmented(t('video.menu.vietnamese'), MODES.map((mode) => [mode, t(`video.vietnamese.${mode}`)] as const), prefs.vietnamese, (vietnamese) => host.save({ vietnamese }), true)),
+        : el('div', 'row wrap', el('span', 'label tight', el('b', '', t('video.menu.vietnamese'))), segmented(t('video.menu.vietnamese'), MODES.map((mode) => [mode, t(`video.vietnamese.${mode}`)] as const), prefs.vietnamese, (vietnamese) => host.save({ vietnamese }), true)),
       row(label(t('videoPanel.hover'), t(prefs.hoverPause ? 'videoPanel.hover.on' : 'videoPanel.hover.off')), toggle(t('videoPanel.hover'), prefs.hoverPause, () => host.save({ hoverPause: !prefs.hoverPause }))),
     );
     const zones = group(
@@ -432,7 +438,7 @@ export function createPanel(root: ShadowRoot, host: PanelHost): Panel {
     return [
       title(t('videoPanel.zone.controls'), back('main')),
       group(
-        row(label(t('videoPanel.hover'), t('videoPanel.controls.hoverOff')), toggle(t('videoPanel.hover'), prefs.hoverPause, () => host.save({ hoverPause: !prefs.hoverPause }))),
+        row(label(t('videoPanel.hover'), t(prefs.hoverPause ? 'videoPanel.hover.on' : 'videoPanel.hover.off')), toggle(t('videoPanel.hover'), prefs.hoverPause, () => host.save({ hoverPause: !prefs.hoverPause }))),
         row(label(t('videoPanel.replay.title'), t('videoPanel.replay.note')), toggle(t('videoPanel.replay.title'), prefs.replay, () => host.save({ replay: !prefs.replay }))),
       ),
       group(

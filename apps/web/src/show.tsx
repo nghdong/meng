@@ -5,7 +5,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { Answer, ChangeBody, Lookup, LookupId, PageRef, Said as SaidAnswer, Timestamp } from '@meng/domain';
 import { saidOf, sayOf } from '@meng/domain';
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
-import { altShortcut, errorText } from '@meng/ui/i18n';
+import { altShortcut, errorText, timeText } from '@meng/ui/i18n';
 import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
 import { IconButton } from '@meng/ui/components/icon-button';
 import { Badge } from '@meng/ui/components/badge';
@@ -169,7 +169,6 @@ export function agoText(t: Translate, at: Timestamp, now: number = Date.now()): 
   for (const [unit, size] of steps) if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
   return t('admin.user.justNow');
 }
-export const timeText = (t: Translate, at: Timestamp): string => new Date(at).toLocaleTimeString(LOCALE_TAGS[t.locale], { hour: '2-digit', minute: '2-digit' });
 export const dayKey = (at: Timestamp): string => new Date(at).toDateString();
 
 export function httpUrl(url: string | null): string | null {

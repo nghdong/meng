@@ -9,6 +9,7 @@ import { Spinner } from '@meng/ui/components/spinner';
 import { Switch } from '@meng/ui/components/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@meng/ui/components/tooltip';
 import type { Translate } from '@meng/ui/i18n';
+import { cn } from '@meng/ui/lib/utils';
 import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Columns2, FileText, FolderOpen, Globe, ImageOff, Info, Laptop, Link2, LockKeyhole, MessageSquare, Minus, PanelLeft, Plus, RotateCw, Save, ScanText, Search, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import type { PdfTab } from '../../protocol.ts';
 import type { Engine, FindResult } from './engine.ts';
@@ -133,10 +134,10 @@ function ViewMenu({ t, engine, scale, split, onSplit, onJump, scan }: {
 function OtherTabs({ t, tabs, onPick, variant }: { t: Translate; tabs: PdfTab[] | null; onPick: (tab: PdfTab) => void; variant: 'menu' | 'card' }) {
   if (tabs !== null && tabs.length === 0) return null;
   return (
-    <div className="grid gap-1.5 text-left">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-left">
       <Over flush={variant === 'card'}>{t('viewer.tabs')}</Over>
       {tabs === null ? <Spinner className="mx-2" /> : (
-        <ul className={variant === 'card' ? 'grid gap-1.5' : 'grid'} data-meng-pdf-tabs>
+        <ul className={variant === 'card' ? 'grid grid-cols-[minmax(0,1fr)] gap-1.5' : 'grid grid-cols-[minmax(0,1fr)]'} data-meng-pdf-tabs>
           {tabs.map((tab) => (
             <li key={tab.url}>
               {variant === 'menu' ? <MenuItem icon={<FileText />} onClick={() => onPick(tab)}>{tab.title}</MenuItem> : (
@@ -174,9 +175,9 @@ function RecentList({ t, recent, now, onOpen, onForget, variant }: { t: Translat
   if (recent.length === 0) return null;
   const card = variant === 'card';
   return (
-    <div className="grid gap-1.5 text-left">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-left">
       <Over flush={card}><span title={t('viewer.recentHint')}>{t('viewer.recent')}</span></Over>
-      <ul className={card ? 'grid max-h-[min(420px,45svh)] gap-1.5 overflow-y-auto' : 'grid'} data-meng-recent={variant}>
+      <ul className={card ? 'grid max-h-[min(420px,45svh)] grid-cols-[minmax(0,1fr)] gap-1.5 overflow-y-auto' : 'grid grid-cols-[minmax(0,1fr)]'} data-meng-recent={variant}>
         {recent.map((row) => {
           const source = sourceText(t, row.source);
           const ago = agoText(t, row.openedAt, now);
@@ -253,7 +254,7 @@ function FileMenu({ t, title, pages, page, ways, save, scan, onReport }: {
 }) {
   const [pasting, setPasting] = useState(false);
   return (
-    <div className="grid">
+    <div className="grid grid-cols-[minmax(0,1fr)]">
       <div className="px-2.5 pt-1.5 pb-1">
         <b className="block text-sm leading-5 font-medium [overflow-wrap:anywhere]">{title}</b>
         <span className="text-xs font-medium text-ink-muted">{t('viewer.fileNow', { pages, page })}</span>
@@ -464,13 +465,17 @@ export function StatusPill({ t, notice, low, step, inline = false }: { t: Transl
     );
   }
   return (
-    <div className={`${base} rounded-xl bg-red-soft pr-2`} role="alert" data-meng-error>
+    <div className={cn(base, 'w-max max-w-[min(540px,calc(100vw-24px))] flex-wrap items-start rounded-xl bg-red-soft py-2.5 pr-2 whitespace-normal')} role="alert" data-meng-error>
       <CircleAlert className="size-4 shrink-0 text-red-press" />
-      <b className="font-medium text-red-press">{notice.text}</b>
-      {notice.hint !== null && <span className="max-w-[min(560px,60vw)] whitespace-normal">{notice.hint}</span>}
-      {notice.actions.map((action) => <Button key={action.label} size="sm" variant="secondary" onClick={action.run} data-meng-error-action="">{action.label}</Button>)}
-      {notice.onRetry !== null && <Button size="sm" variant="secondary" onClick={notice.onRetry} data-meng-error-retry="">{t('viewer.retry')}</Button>}
-      <IconButton size="icon-sm" label={t('viewer.dismiss')} onClick={notice.onClose}><X /></IconButton>
+      <span className="grid min-w-0 flex-1 basis-48 gap-0.5">
+        <b className="font-medium text-red-press">{notice.text}</b>
+        {notice.hint !== null && <span>{notice.hint}</span>}
+      </span>
+      <span className="ml-auto flex flex-wrap items-center gap-2">
+        {notice.actions.map((action) => <Button key={action.label} size="sm" variant="secondary" onClick={action.run} data-meng-error-action="">{action.label}</Button>)}
+        {notice.onRetry !== null && <Button size="sm" variant="secondary" onClick={notice.onRetry} data-meng-error-retry="">{t('viewer.retry')}</Button>}
+        <IconButton size="icon-sm" label={t('viewer.dismiss')} onClick={notice.onClose}><X /></IconButton>
+      </span>
     </div>
   );
 }

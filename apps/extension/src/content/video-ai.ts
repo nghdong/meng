@@ -1,7 +1,7 @@
 import type { Open, PayerSource } from '@meng/domain';
-import { LIMITS } from '@meng/domain';
+import { LIMITS, nextDay } from '@meng/domain';
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
-import { translator } from '@meng/ui/i18n';
+import { timeText, translator } from '@meng/ui/i18n';
 import { AI_SOLID, AI_WAIT_CSS, AI_WAIT_NODE, aiWait, iconSvg } from '@meng/ui/icons';
 import { PAGE_FONT } from '@meng/ui/themes';
 import type { ContentRequest, VideoTranslation, VideoTranslations } from '../protocol.ts';
@@ -58,8 +58,6 @@ const WAYS: Partial<Record<MessageKey, ReadonlyArray<[Way, MessageKey]>>> = {
   'popup.notice.session_expired': [['sign_in', 'action.signIn']],
   'popup.notice.key_rejected': [['open_keys', 'popup.fixKey']],
 };
-/** When the lookups of the next day open: the server's day is the UTC day. */
-export const nextDay = (now: number): Date => new Date((Math.floor(now / 86_400_000) + 1) * 86_400_000);
 /** An extension reloaded under the page has no id, and answers nothing any more. */
 export const problemOf = (code: string, alive: boolean): MessageKey => (alive ? PROBLEMS[code] ?? 'popup.notice.trouble' : 'popup.notice.reloaded');
 
@@ -149,7 +147,7 @@ export function createVideoAi(host: AiHost, place: AiPlace): VideoAi {
     const mode = one === null ? 'none' : one.waiting ? 'waiting' : one.shown ? 'shown' : 'ask';
     const name = one === null ? '' : t(one.waiting ? 'videoAi.waiting' : one.shown ? (host.track()?.written === true ? 'videoAi.back.video' : 'videoAi.back.youtube')
       : one.ai !== null ? 'videoAi.again' : own ? 'videoAi.ask' : 'videoAi.ask.price');
-    const problem = one === null || one.problem === null ? '' : t(one.problem, { time: nextDay(Date.now()).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) });
+    const problem = one === null || one.problem === null ? '' : t(one.problem, { time: timeText(t, nextDay(Date.now())) });
     const look = [mode, name, problem].join('\n');
     if (look === drawn) return;
     const was = drawn.split('\n')[0];
