@@ -3,7 +3,7 @@
   "documentation": {
     "mimeType": "text/markdown",
     "subject": "Meng lookups are failing: ${log.extracted_label.problem}",
-    "content": "Lookups on Meng's own key get no answer: **${log.extracted_label.problem}**. The dictionary, the sync and people's own keys still work.\n\n- `no_key`: the server started without the key.\n- `key_rejected`: Anthropic refuses the key, for example because it expired.\n- `no_credit`: the Anthropic account has no money or limit left.\n- `provider_refused`: Anthropic refuses the request, for example because the model was retired.\n- `provider_unavailable`: Anthropic has not answered for 5 minutes or more.\n\nWhat to do: https://github.com/nghdong/meng/blob/main/deploy/gcp/README.md#when-lookups-stop-working\n\nIf it goes on, the next email comes in a day."
+    "content": "Lookups on Meng's own key get no answer: **${log.extracted_label.problem}**. The dictionary, the sync and people's own keys still work.\n\n- `no_key`: the server started without the key.\n- `key_rejected`: Anthropic refuses the key, for example because it expired.\n- `no_credit`: the Anthropic account has no money or limit left.\n- `provider_refused`: Anthropic refuses the request, for example because the model was retired.\n- `provider_unavailable`: Anthropic has not answered for 5 minutes or more.\n\nWhat to do: https://github.com/nghdong/meng/blob/main/deploy/gcp/README.md#when-lookups-stop-working\n\nWhile lookups go on failing, the next email comes in a day."
   },
   "combiner": "OR",
   "conditions": [

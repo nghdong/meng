@@ -76,6 +76,21 @@ describe('Test 57: the operator hears when lookups on Meng\'s own key stop worki
     assert.deepEqual(told.at(-1), { problem: 'key_rejected', failures: 4, since: before });
   });
 
+  test('no reminder comes while nobody looks up, since the vendor may be back', async () => {
+    const told: LookupOutage[] = [];
+    let now = T0;
+    const alarm = new LookupAlarm({ clock: { now: () => now as Timestamp }, tell: async (outage) => { told.push(outage); }, hasKey: true });
+    const fail = alarm.watch(async function* () { yield { type: 'failed', code: 'provider_unavailable', sent: false }; });
+    const lookUp = async (): Promise<void> => {
+      for await (const event of fail({ signal: new AbortController().signal } as Parameters<ExplainPort>[0])) assert.equal(event.type, 'failed');
+    };
+    for (let i = 0; i < 3; i++, now += 3 * MINUTE) await lookUp();
+    for (let passed = 0; passed < 73 * HOUR; passed += 5 * MINUTE, now += 5 * MINUTE) await alarm.check();
+    assert.equal(told.length, 1);
+    await lookUp();
+    assert.equal(told.length, 2);
+  });
+
   test('a quota that ran out is not told', async () => {
     const { lane, told } = watched({ MENG_GUEST_UNITS_LIFETIME: '1' });
     const token = await guestToken(lane);

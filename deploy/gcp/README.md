@@ -50,7 +50,7 @@ The server watches the lookups that Meng's own key pays for (`LookupAlarm` in [`
 | `provider_refused` | Anthropic refused the request at least 3 times in a row, for 5 minutes or more | read `MENG_MODEL` against the models Anthropic still serves |
 | `provider_unavailable` | Anthropic gave no answer at least 3 times in a row, for 5 minutes or more | read https://status.claude.com and wait |
 
-One answer from the AI ends the outage. An outage is told once, then once a day while it lasts, and two emails are an hour apart or more. A person's own key that fails, and a quota that ran out, are not told. Two things are not told either: the month's budget of the project running out (`MENG_PROJECT_UNITS_PER_MONTH`), and a server that is down, since it is the one that writes. The server learns of an outage only from lookups, so on a quiet night the email waits for the third one.
+One answer from the AI ends the outage. An outage is told once, then once a day while lookups go on failing, and two emails are an hour apart or more. A person's own key that fails, and a quota that ran out, are not told. Two things are not told either: the month's budget of the project running out (`MENG_PROJECT_UNITS_PER_MONTH`), and a server that is down, since it is the one that writes. The server learns of an outage only from lookups, so on a quiet night the email waits for the third one.
 
 Set the email up once, as the owner of the project. The address goes only into the notification channel, never into this public repository:
 
@@ -60,11 +60,12 @@ gcloud services enable logging.googleapis.com monitoring.googleapis.com --projec
 gcloud beta monitoring channels create --project $P --display-name 'Meng operator' --type email --channel-labels email_address=…
 gcloud beta monitoring channels list --project $P --format 'value(name)'
 gcloud monitoring policies create --project $P --policy-from-file deploy/gcp/alert-policy.json --notification-channels <the name above>
-# the email must arrive within minutes:
-gcloud logging write meng-alert '{"problem":"test"}' --payload-type json --severity ERROR --project $P
+# writes one line as the VM's own service account, as the server does; the email must arrive within minutes:
+gcloud compute ssh meng-server --zone us-west1-a --project $P --command \
+  'gcloud logging write meng-alert "{\"problem\":\"test\"}" --payload-type json --severity ERROR'
 ```
 
-The VM's service account already may write logs. Cloud Monitoring charges nothing for alerting before 1 September 2027 (read on 1 January 2027); after that it may be up to 0.35 USD a month for this one policy, and deleting the policy ends it.
+If that command is refused, the server is too: the service account needs `roles/logging.logWriter`, and the VM the scope `cloud-platform`. Cloud Monitoring charges nothing for alerting before 1 September 2027 (read on 1 January 2027); after that it may be up to 0.35 USD a month for this one policy, and deleting the policy ends it.
 
 `start.sh` tries three times to read `meng-anthropic-api-key`, then starts without it, because the dictionary, the sync and people's own keys do not need it. The free lookups are off until the key is back.
 
@@ -117,7 +118,7 @@ The **store watch** workflow (`.github/workflows/store-watch.yml`) asks the Chro
 
 What follows a live extension, in order: merge the launch PRs that were reviewed (the landing deploys from main by itself), check the landing and the version the store shows, then the server steps that wait for the new extension, if the release needs them: a server release or redeploy, turning on the lookup cap ([below](#turn-on-the-lookup-cap)), and, at least 3 days after it went live and only after a breaking change, raising `MENG_MIN_EXTENSION` on the VM. Đông approves those server steps once, with the extension release itself; a step that was not named then still asks.
 
-GitHub turns off a scheduled workflow after 60 days without a commit in a public repository: if this watch or **server watch** stops, turn it on again in the Actions tab.
+GitHub turns off a scheduled workflow after 60 days without a commit in a public repository: if this watch stops, turn it on again in the Actions tab.
 
 ### When a deploy breaks
 

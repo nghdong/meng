@@ -16,7 +16,7 @@ const PASSING_MS = 5 * 60_000;
 const REMIND_MS = 24 * 3_600_000;
 const APART_MS = 3_600_000;
 
-/** Watches the calls on Meng's own key and tells the operator, once per outage and then once a day, when none of them gets an answer any more.
+/** Watches the calls on Meng's own key and tells the operator, once per outage and then once a day while they go on failing, when none of them gets an answer any more.
  *  A held key has its own lane and a quota that ran out makes no call, so neither counts here. */
 export class LookupAlarm {
   readonly #clock: Clock;
@@ -56,8 +56,10 @@ export class LookupAlarm {
     if (outage === null || !isSure(outage)) return;
     const now = this.#clock.now();
     const before = this.#toldAt;
-    if (before !== null && now - before < (outage.told ? REMIND_MS : APART_MS)) return;
-    const { problem, failures, since, told } = outage;
+    const { problem, failures, since, latest, told } = outage;
+    if (before !== null && now - before < (told ? REMIND_MS : APART_MS)) return;
+    // With nobody looking up since the last message, the vendor may long be back.
+    if (before !== null && problem !== 'no_key' && latest <= before) return;
     outage.told = true;
     this.#toldAt = now;
     try {
