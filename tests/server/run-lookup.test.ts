@@ -145,6 +145,29 @@ describe('runLookup: gate, stream, close', () => {
     assert.equal(used(server, lifetime(visitor)), 0);
   });
 
+  for (const [what, failure] of [['refused', { code: 'key_rejected' }], ['out of credit', { code: 'provider_refused', spent: true }]] as const) {
+    test(`Meng's own key ${what} is an AI that is not there, never a key or a text to change`, async () => {
+      const server = openServer();
+      provider(server, async function* () { yield { type: 'failed', sent: false, ...failure }; });
+      const alice = server.signUp('alice');
+      for (const session of [guest('g4'), alice]) {
+        const source = capture();
+        const done = (await drain(server, session, source)).at(-1);
+        assert.ok(done?.type === 'done' && done.outcome.kind === 'unanswered', JSON.stringify(done));
+        assert.equal(done.outcome.error.code, 'provider_unavailable');
+        assert.equal(entry(server, source.id), null);
+      }
+      assert.deepEqual(contentOf(server, alice).entities.flatMap((entity) => (entity.type === 'lookup' ? [entity.value.aiError] : [])), ['provider_unavailable']);
+    });
+  }
+
+  test('a text the AI refused is still the text that was refused', async () => {
+    const server = openServer();
+    provider(server, async function* () { yield { type: 'failed', code: 'provider_refused', sent: false } as const; });
+    const done = (await drain(server, guest('g5'), capture())).at(-1);
+    assert.ok(done?.type === 'done' && done.outcome.kind === 'unanswered' && done.outcome.error.code === 'provider_refused', JSON.stringify(done));
+  });
+
   test('an erase while the stream runs: done replays the id with its tombstone and carries no answer', async () => {
     const server = openServer();
     const alice = server.signUp('alice');

@@ -162,7 +162,8 @@ The first row of the table is the check by id, separate from `decideRecall`. A s
 | Case | User (the server saves) | Guest (the server keeps no content) |
 |---|---|---|
 | The client disconnects mid-stream | the server reads the rest of the stream and saves it, charging the full units. The result reaches the client through sync | the server cancels the provider call and closes the ledger row `aborted`, charging the full units. The device keeps a draft with no answer |
-| The provider does not accept the request | the lookup is saved without an answer. `release` removes the ledger row and gives back every counter | `release` removes the ledger row and gives back every counter. The client keeps a draft with no answer, and it can send the same id again |
+| The provider does not accept the request | the lookup is saved without an answer, with the code of `failureOf`. `release` removes the ledger row and gives back every counter | `release` removes the ledger row and gives back every counter. The client keeps a draft with no answer, and it can send the same id again |
+| The same, because Meng's own key is refused or out of credit | the same, always with `provider_unavailable`. `failureOf` never sends out `key_rejected`, which to the extension names a key on the device | the same |
 | The provider refuses to answer, or cuts off because the answer is too long | the lookup is saved with what arrived. The ledger row closes `completed`, charged in full | the client keeps a draft with what arrived. Charged in full |
 | The stream runs past 120 seconds | the server cancels the provider call. The lookup is saved without an answer, with the error `provider_unavailable`, and the part already received is dropped. The ledger row closes `aborted`, charged in full | the server cancels the provider call. The ledger row closes `aborted`, charged in full |
 | The client resends the same `capture.id` | if it is saved, `replayed`. If it is running, `409 in_progress` | if it is running or its units are charged, `409`. If the earlier lookup went through `release`, it runs again as a new lookup. The client resends the same id only when it has received no bytes |
@@ -186,7 +187,7 @@ The errors are those of "Quota lookups", as the status of the response: `in_prog
 | The AI translated | `200` | `completed`, in full |
 | The AI refused, answered nothing, or was cut for length | `provider_refused` | `completed`, in full |
 | A held key's vendor refused before it did any work | none yet: the next payer is asked | the row goes, as in a lookup |
-| The call failed on Meng's quota, or ran past `TRANSLATE_DEADLINE_MS`, before the AI wrote anything | `provider_unavailable`, or the code of the failure | the row goes, and every counter gets its units back |
+| The call failed on Meng's quota, or ran past `TRANSLATE_DEADLINE_MS`, before the AI wrote anything | the code of `failureOf` | the row goes, and every counter gets its units back |
 | The same, after the AI had started to answer (`wrote`) | the same | `aborted`, in full |
 | A held key's call failed after it was sent | the same | `aborted`, with the cost it may have had |
 | The caller left | nobody reads it. The call to the AI is cancelled | `aborted`, in full |

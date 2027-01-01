@@ -139,6 +139,9 @@ function usableKey(tx: Tx, { held }: LookupDeps, user: UserId, now: Timestamp): 
 }
 
 export type LookupFailure = Extract<ExplainEvent, { type: 'failed' }>;
+/** What the caller hears of a failed call. To the extension `key_rejected` names a key on the device and `provider_refused` the text that was asked, so a key
+ *  of the server that is refused or out of credit is neither: the AI is not there for now. `LookupAlarm` and the page of a held key see the real cause. */
+export const failureOf = ({ code, spent }: LookupFailure): MengError => errorOf(spent === true || code === 'key_rejected' ? 'provider_unavailable' : code);
 /** The held key's vendor refused before it did any work, so the same call goes on with the next payer, by `takeLane`. A key the vendor calls wrong or out of
  *  money rests, since the next call would only wait for the same answer. Any other failure is this call's alone. */
 export function leaveHeldLane(tx: Tx, { hold, held }: { hold: LedgerEntry; held: HeldKey }, failure: LookupFailure, now: Timestamp): Tried {
@@ -146,8 +149,7 @@ export function leaveHeldLane(tx: Tx, { hold, held }: { hold: LedgerEntry; held:
   const trouble = failure.spent === true ? 'no_credit' : failure.code === 'key_rejected' ? 'key_rejected' : null;
   const current = tx.held.key(held.user);
   if (trouble !== null && current?.id === held.id) tx.held.change(current.id, { ...current, trouble, restUntil: (now + HELD_KEY.restMs) as Timestamp });
-  // To the extension `key_rejected` names a key on the device, which this is not.
-  return { payer: hold.group === undefined ? 'held_key' : 'group_key', failed: errorOf(failure.code === 'key_rejected' ? 'provider_refused' : failure.code) };
+  return { payer: hold.group === undefined ? 'held_key' : 'group_key', failed: failureOf(failure) };
 }
 
 /** Each character takes at most 6 bytes in JSON (`\u` plus four digits) and at most 4 bytes of UTF-8 in the `raw` column. */
@@ -249,7 +251,7 @@ export async function* runLookup(deps: LookupDeps, session: Session, capture: Ca
         });
         continue;
       }
-      yield { type: 'done', outcome: close(lane, end.type === 'end' ? { kind: 'end', event: end } : { kind: 'failed', error: errorOf(end.code), sent: end.sent }) };
+      yield { type: 'done', outcome: close(lane, end.type === 'end' ? { kind: 'end', event: end } : { kind: 'failed', error: failureOf(end), sent: end.sent }) };
       return;
     }
     if (gate.kind === 'refused') throw gate.error;
