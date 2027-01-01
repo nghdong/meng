@@ -70,6 +70,8 @@ const PAGE_CSS = `
 .${PIECE} { padding-inline: 1.2em; }
 .${PIECE} .${NOW}:not(:first-child) .meng-yt-l:first-child::before, .${PIECE} .${NOW}:not(:last-child) .meng-yt-l:last-child::after { content: '…'; position: absolute; }
 .${PIECE} .meng-yt-l::before { margin-left: -1em; }
+.${OPEN} { min-width: min(var(--meng-yt-piece), var(--meng-yt-max, 94%)); }
+.${OPEN} .meng-yt-vi { min-width: 100%; }
 .${OPEN} .meng-yt-u { display: block; }
 .${OPEN} .meng-yt-u:not(.${NOW}) { color: rgba(255, 255, 255, .76); animation: meng-yt-in .16s ease-out; }
 .${OPEN} .meng-yt-u:not(.${NOW}) .meng-yt-l { display: inline; }
@@ -117,7 +119,7 @@ svg { display: block; width: 16px; height: 16px; }
 /** Lucide's grip-vertical: six dots. */
 const GRIP_ICON: Parameters<typeof iconSvg>[0] = [5, 12, 19].flatMap((cy) => [9, 15].map((cx): [string, Record<string, string>] => ['circle', { cx: String(cx), cy: String(cy), r: '1' }]));
 const VIETNAMESE_CSS = `
-.frame { padding: .15em .6em .2em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_FONT}; text-align: center;
+.frame { width: fit-content; margin: auto; padding: .15em .6em .2em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_FONT}; text-align: center;
   text-shadow: var(--meng-yt-shadow, none); cursor: default; user-select: none; }
 .text { text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .whole .text { display: block; }
@@ -460,9 +462,10 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   /** The unit of the word whose card is open, kept on screen while the card is: the card stands on its word, and a subtitle gone from under it would leave the
    *  card open out of sight, where the next Esc would go to it. -1 when no card of a subtitle word is open. */
   let pinned = -1;
-  /** In the short view: the whole sentence is opened up around its piece, and when it was; the word under the pointer at its last move. */
+  /** In the short view: the whole sentence is opened up around its piece, and when it was; where the pointer last moved to, and the word there. */
   let open = false;
   let openedAt = 0;
+  let pointer = { x: 0, y: 0 };
   let aim: Range | null = null;
   let entering: ReturnType<typeof setTimeout> | null = null;
   let leaving: ReturnType<typeof setTimeout> | null = null;
@@ -606,14 +609,20 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   /** The words must stay where they are: a card stands on one, or some are selected or being dragged over. */
   const busy = (): boolean => surface.cardOpen() || selecting() || box.matches('div:active');
-  /** Opens the whole sentence around its piece, in the short view. */
+  /** Opens the whole sentence around its piece, in the short view. The box stays at least as wide as the piece's, so a pointer at the end of a line does not fall
+   *  out of it. The word under the pointer is read again: the subtitle may have changed since the last move. */
   const unfold = (): void => {
+    aim = wordAt(pointer.x, pointer.y);
+    box.style.setProperty('--meng-yt-piece', `${box.offsetWidth}px`);
     open = true;
     openedAt = Date.now();
     CSS.highlights.delete('meng-yt-word');
     reflect();
   };
-  openButton.addEventListener('click', (event) => { if (event.isTrusted) unfold(); });
+  openButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (event.isTrusted) unfold();
+  });
   /** The pointer has rested on the subtitle: the video pauses, and in the short view the whole sentence opens, unless the video plays on past it. `words`: it rests
    *  on the words or the line under them, not on the grip or the tools, which would move away from under it. */
   const rest = (words: boolean): void => {
@@ -680,12 +689,12 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   box.addEventListener('mousemove', (event) => {
     // Chrome sends a mouse move with no movement when the layout changes under a still pointer: a subtitle that grows under it is not a hover.
     if (!event.isTrusted || (event.movementX === 0 && event.movementY === 0)) return;
+    pointer = { x: event.clientX, y: event.clientY };
     if (!pointing) {
       pointing = true;
-      const { clientX, clientY } = event;
       requestAnimationFrame(() => {
         pointing = false;
-        aim = inside ? wordAt(clientX, clientY) : null;
+        aim = inside ? wordAt(pointer.x, pointer.y) : null;
         if (aim === null) CSS.highlights.delete('meng-yt-word');
         else CSS.highlights.set('meng-yt-word', new Highlight(aim));
       });
@@ -712,7 +721,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   box.addEventListener('click', (event) => {
     event.stopPropagation();
     if (!event.isTrusted || event.button !== 0 || event.detail > 1 || selecting()) return;
-    const word = Date.now() - openedAt < OPEN_SETTLE_MS ? aim : english.contains(event.target as Node) ? wordAt(event.clientX, event.clientY) : null;
+    const word = open && Date.now() - openedAt < OPEN_SETTLE_MS ? aim : english.contains(event.target as Node) ? wordAt(event.clientX, event.clientY) : null;
     if (word === null) return;
     // YouTube never hears this click, so its ⚙ menu would stay open over the card.
     closeHostMenu();
@@ -739,8 +748,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   drawTools();
   // A key pressed on one of Meng's buttons is for that button: the player would take Space as play and pause as well.
-  for (const host of [tools.host, vietnamese.host, menu.host]) {
-    host.addEventListener('keydown', (event) => { if (event.key !== 'Escape') event.stopPropagation(); }, { signal });
+  for (const host of [tools.host, vietnamese.host, menu.host]) host.addEventListener('keydown', (event) => { if (event.key !== 'Escape') event.stopPropagation(); }, { signal });
+  for (const host of [tools.host, menu.host]) {
     host.addEventListener('click', (event) => event.stopPropagation(), { signal });
     host.addEventListener('dblclick', (event) => event.stopPropagation(), { signal });
   }
@@ -1110,8 +1119,12 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
         const { card } = given;
         if (card !== undefined && surface.openPlace(card)) {
           delete given.card;
-          const unit = again ? placesInVideo().find((one) => one.lookupId === card)?.unit : undefined;
-          if (unit !== undefined) lookedUp = track!.units[pinned = unit]!.sentence;
+          const unit = placesInVideo().find((one) => one.lookupId === card)?.unit;
+          if (unit !== undefined) {
+            pinned = unit;
+            if (again) lookedUp = track!.units[unit]!.sentence;
+            sync();
+          }
         }
         settle();
       }, 0);
