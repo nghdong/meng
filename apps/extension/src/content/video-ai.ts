@@ -82,7 +82,7 @@ ${AI_WAIT_CSS}
 .text.dim { opacity: .55; }
 .spot { flex: none; margin: -.3em -.4em -.3em -.15em; }
 .spot button { font-size: inherit; display: grid; place-items: center; width: clamp(28px, 1.85em, 40px); height: clamp(28px, 1.85em, 40px); padding: 0; border-radius: .4em; background: none; color: #fff; }
-.spot button:hover { background: linear-gradient(rgba(255, 255, 255, .22) 0 0) rgba(8, 8, 8, .5); }
+.spot button:is(:hover, :focus-visible) { background: linear-gradient(rgba(255, 255, 255, .22) 0 0) rgba(8, 8, 8, .5); }
 .spot button.on { color: #ffe9a8; }
 .spot button[aria-disabled="true"] { cursor: default; background: none; }
 .spot svg { display: block; width: clamp(16px, 1.15em, 24px); height: clamp(16px, 1.15em, 24px); overflow: visible; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000); }
