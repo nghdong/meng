@@ -50,6 +50,20 @@ test('a permission change needs the privacy page and STORE.md in the same PR; ot
   assert.notEqual(permissionSurface(null, releaseText), before, 'a manifest that did not exist before counts as a change');
 });
 
+test('STORE.md holds a box for the description, for each permission and for the hosts, and none is over the limit of the dashboard', () => {
+  const store = readFileSync(join(ROOT, PRIVACY_FILES[1]), 'utf8');
+  const box = (title: string): string => store.split(`\n### ${title}\n`)[1]?.split('\n### ')[0]?.match(/```text\n([^]*?)\n```/)?.[1] ?? '';
+  const { permissions, optional_permissions } = JSON.parse(manifestText) as { permissions: string[]; optional_permissions: string[] };
+  const limits: [string, number][] = [
+    ['Description, Vietnamese', 16_000], ['Description, English', 16_000], ['Single purpose description', 1000],
+    ...[...permissions, ...optional_permissions, 'Host permission'].map((name): [string, number] => [`${name} justification`, 1000]),
+  ];
+  for (const [title, limit] of limits) {
+    assert.ok(box(title).length > 0, `STORE.md has no box "${title}"`);
+    assert.ok(box(title).length <= limit, `"${title}" is over ${limit} characters`);
+  }
+});
+
 test('release notes list only the changes to their own part, and say so when there is none', () => {
   assert.equal(releaseNotes('server', 'server-v0.1.0', ['Fix the quota (#12)'], 'docker.io/nghdong/meng-server:0.1.1@sha256:x'),
     'Image: `docker.io/nghdong/meng-server:0.1.1@sha256:x`\n\n## Changes since server-v0.1.0\n\n- Fix the quota (#12)\n');
