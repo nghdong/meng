@@ -71,9 +71,9 @@ export function PayerLanes({ t, payers, kept, hero, library, keys, faults, editi
   const moneyLeft = held === null ? 0 : Math.max(0, held.capMicroUsd - held.spentMicroUsd);
   const groupLeft = joined === null ? 0 : Math.max(0, joined.perDay - joined.usedToday);
   const again = t('options.lane.again', { time });
-  const aside = ({ id, state }: Lane): string => {
+  const aside = ({ id, state }: Lane): ReactNode => {
     if (state === 'out') return again;
-    if (state === 'off') return t('options.lane.turnOn');
+    if (state === 'off') return <WebLink href={groupPage(library)} hook="group">{t('options.lane.turnOn')}</WebLink>;
     if (state === 'capped') return t('options.lane.nextMonth');
     if (id === 'held' && state === 'resting') return held?.restUntil == null ? t('options.lane.retryNext') : t('options.lane.retry', { time: timeOf(t, held.restUntil) });
     if (state !== 'keep') return '';
