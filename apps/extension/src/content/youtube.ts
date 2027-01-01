@@ -52,7 +52,8 @@ const PAGE_CSS = `
 #movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) { pointer-events: none; }
 #movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) > :is(.ytp-suggested-action-badge, [href]:not([href="#"])) { pointer-events: auto; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
-.meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
+#movie_player.ytp-fullscreen:has(.ytp-fullscreen-quick-actions > *) .meng-yt { --meng-yt-row: 56px; }
+.meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + var(--meng-yt-row, 0px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
   max-width: var(--meng-yt-max, 94%); translate: var(--meng-yt-dx, 0px) var(--meng-yt-dy, 0px); transition: translate .25s cubic-bezier(.2, .8, .2, 1);
   box-sizing: border-box; padding: .2em .6em .28em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #fff; font: 500 1em/1.32 ${PAGE_FONT}; letter-spacing: 0;
   text-align: center; text-shadow: var(--meng-yt-shadow, none); pointer-events: auto; cursor: pointer; user-select: text; -webkit-user-select: text; }
