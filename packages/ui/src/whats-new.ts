@@ -76,7 +76,7 @@ export interface Release {
   date: MessageKey;
   features: FeatureId[];
   also: MessageKey[];
-  cards: Array<{ icon: 'bulb' | 'pointer' | 'mail' | 'image' | 'file' | 'panel' | 'pencil' | 'undo' | 'captions' | 'window' | 'trash'; title: MessageKey; text: MessageKey }>;
+  cards: Array<{ icon: 'bulb' | 'pointer' | 'mail' | 'image' | 'file' | 'panel' | 'pencil' | 'undo' | 'captions' | 'window' | 'trash' | 'again'; title: MessageKey; text: MessageKey }>;
 }
 
 export const RELEASES: readonly Release[] = [
@@ -84,7 +84,7 @@ export const RELEASES: readonly Release[] = [
     version: '0.5.4', date: 'news.r054.date', features: [], also: ['news.r054.also.dot', 'news.r054.also.hyphen'],
     cards: [
       { icon: 'captions', title: 'news.r054.whole', text: 'news.r054.wholeText' },
-      { icon: 'window', title: 'news.r054.update', text: 'news.r054.updateText' },
+      { icon: 'again', title: 'news.r054.update', text: 'news.r054.updateText' },
       { icon: 'bulb', title: 'news.r054.light', text: 'news.r054.lightText' },
     ],
   },
