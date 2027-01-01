@@ -71,7 +71,7 @@ const PAGE_CSS = `
 .${PIECE} .meng-yt-u.${NOW}:not(:first-child) .meng-yt-l:first-child::before, .${PIECE} .meng-yt-u.${NOW}:not(:last-child) .meng-yt-l:last-child::after { content: '…'; position: absolute; }
 .${PIECE} .meng-yt-l::before { margin-left: -1em; }
 .${OPEN} { min-width: min(var(--meng-yt-piece), var(--meng-yt-max, 94%)); }
-.${OPEN} .meng-yt-vi { min-width: 100%; }
+.${OPEN} .meng-yt-vi { min-width: 100%; min-height: 1.9em; }
 .${OPEN} .meng-yt-u { display: block; }
 .${OPEN} .meng-yt-u:not(.${NOW}) { color: rgba(255, 255, 255, .76); animation: meng-yt-in .16s ease-out; }
 .${OPEN} .meng-yt-u:not(.${NOW}) .meng-yt-l { display: inline; }
@@ -498,17 +498,19 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   const reflect = (): void => {
     const unit = shown === -1 ? null : track?.units[shown] ?? null;
-    const slot = track !== null && track.translation !== null && prefs.vietnamese !== 'off';
+    // The short view keeps the line's place on a video with no translation too: the button that opens a sentence stands there.
+    const slot = track !== null && (track.translation !== null || prefs.view === 'short') && prefs.vietnamese !== 'off';
     const part = prefs.view === 'short' && unit !== null && around(shown).length > 1;
     open &&= part;
     const piece = part && !open && video.paused;
-    const visible = slot && unit !== null && unit.vietnamese !== null && (prefs.vietnamese === 'always' || video.paused || open);
+    // An opened sentence with no Vietnamese keeps the empty line, or the pointer that pressed the button there would be off the subtitle.
+    const visible = slot && unit !== null && (piece || open || (unit.vietnamese !== null && (prefs.vietnamese === 'always' || video.paused)));
     box.classList.toggle('meng-yt-held', inside || video.paused);
     box.classList.toggle(WHOLE, prefs.view === 'sentence');
     box.classList.toggle(PIECE, piece);
     box.classList.toggle(OPEN, open);
     box.classList.toggle('meng-yt-vi-shown', visible);
-    vietnameseFrame.hidden = piece;
+    vietnameseFrame.hidden = piece || unit?.vietnamese == null;
     openButton.hidden = !piece;
     const said = shown === -1 ? '' : vietnameseOf(shown);
     if (vietnameseLine.textContent !== said) vietnameseLine.textContent = said;
@@ -544,9 +546,11 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     const before = shown === -1 ? null : track.units[shown]!;
     const next = index === -1 ? null : track.units[index]!;
     before?.element.classList.remove(NOW);
-    if (before !== null && before.sentence !== next?.sentence) {
-      before.element.parentElement?.classList.remove(NOW);
+    if (before?.sentence !== next?.sentence) {
+      before?.element.parentElement?.classList.remove(NOW);
       open = false;
+      // A seek of a paused video brings another sentence under a pointer that rests there already.
+      if (inside && video.paused) wait(true);
     }
     next?.element.classList.add(NOW);
     next?.element.parentElement?.classList.add(NOW);
@@ -632,6 +636,10 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     if (busy()) entering = setTimeout(rest, 500, true);
     else unfold();
   };
+  const wait = (words: boolean): void => {
+    if (entering !== null) clearTimeout(entering);
+    entering = setTimeout(rest, video.paused ? OPEN_REST_MS : HOVER_REST_MS, words);
+  };
   /** Folds an opened sentence and gives the video back once nothing holds them: the pointer has left the subtitle, no card is open and no text of it is selected. After
    *  a lookup the sentence plays again from its start. */
   const settle = (): void => {
@@ -700,8 +708,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       });
     }
     // Each move starts the wait again: only a pointer that rests pauses the video.
-    if (entering !== null) clearTimeout(entering);
-    entering = setTimeout(rest, video.paused ? OPEN_REST_MS : HOVER_REST_MS, event.target !== grip.host && event.target !== tools.host);
+    wait(event.target !== grip.host && event.target !== tools.host);
     if (inside) return;
     inside = true;
     if (leaving !== null) clearTimeout(leaving);
