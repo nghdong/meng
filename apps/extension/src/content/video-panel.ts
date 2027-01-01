@@ -231,7 +231,7 @@ export interface PanelHost {
   pause(): void;
   retry(): void;
   /** Sends a request to the background and waits for its answer. */
-  ask<T>(request: Extract<ContentRequest, { type: 'video_report' | 'video_report_withdraw' | 'video_translate' | 'video_translations' }>): Promise<T>;
+  ask<T>(request: Extract<ContentRequest, { type: 'video_report' | 'video_report_withdraw' | 'video_translate' | 'video_translations' | 'sign_in' | 'open_options' }>): Promise<T>;
   openOptions(): void;
   say(text: string, ms: number): void;
   close(): void;

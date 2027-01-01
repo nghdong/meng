@@ -637,7 +637,10 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   openButton.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (event.isTrusted) unfold();
+    if (!event.isTrusted) return;
+    unfold();
+    // Pressed from the keyboard: the button is gone now, and the focus with it.
+    if (event.detail === 0) tools.root.querySelectorAll('button')[1]?.focus();
   });
   /** The pointer has rested on the subtitle: the video pauses, and in the short view the whole sentence opens, unless the video plays on past it. `words`: it rests
    *  on the words or the line under them, not on the grip or the tools, which would move away from under it. */

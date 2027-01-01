@@ -17,7 +17,7 @@ export interface AiHost {
   track(): { written: boolean } | null;
   /** The sentence on screen, or that sentence by its index. */
   sentence(index?: number): PanelSentence | null;
-  ask<T>(request: Extract<ContentRequest, { type: 'video_translate' | 'video_translations' }>): Promise<T>;
+  ask<T>(request: Extract<ContentRequest, { type: 'video_translate' | 'video_translations' | 'sign_in' | 'open_options' }>): Promise<T>;
 }
 /** Where the button goes: the line's shadow root, its frame, and the line's own text in it. `opened`: when the whole sentence was opened from its piece.
  *  `redraw`: draws the line again, which asks `line` for its words. */
@@ -48,6 +48,18 @@ const PROBLEMS: Partial<Record<string, MessageKey>> = {
   server_too_old: 'popup.notice.server_too_old',
   offline: 'videoAi.offline',
 };
+type Way = 'sign_in' | 'open_keys';
+/** What the reader can do about it, where that is not to press again. */
+const WAYS: Partial<Record<MessageKey, ReadonlyArray<[Way, MessageKey]>>> = {
+  'videoAi.limit': [['open_keys', 'popup.useOwnKey']],
+  'videoAi.trial': [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']],
+  'popup.notice.guest_grant_limited': [['sign_in', 'action.signIn'], ['open_keys', 'popup.useOwnKey']],
+  'popup.notice.project_quota_off': [['open_keys', 'popup.useOwnKey']],
+  'popup.notice.session_expired': [['sign_in', 'action.signIn']],
+  'popup.notice.key_rejected': [['open_keys', 'popup.fixKey']],
+};
+/** When the lookups of the next day open: the server's day is the UTC day. */
+export const nextDay = (now: number): Date => new Date((Math.floor(now / 86_400_000) + 1) * 86_400_000);
 /** An extension reloaded under the page has no id, and answers nothing any more. */
 export const problemOf = (code: string, alive: boolean): MessageKey => (alive ? PROBLEMS[code] ?? 'popup.notice.trouble' : 'popup.notice.reloaded');
 
@@ -80,8 +92,11 @@ ${AI_WAIT_CSS}
   border-radius: 4px; background: rgba(28, 28, 28, .95); color: #fff; font: 500 13px/18px ${PAGE_FONT}; text-align: left; text-shadow: none; pointer-events: none; }
 .spot.beside .tip { right: auto; left: calc(100% + 10px); bottom: auto; top: 50%; translate: 0 -50%; }
 .spot button:hover + .tip, .spot button:focus-visible + .tip { visibility: visible; }
-.say { width: fit-content; margin: .25em auto 0; padding: .2em .7em .25em; border-radius: .35em; background: rgba(8, 8, 8, .78); color: #fff; font: 500 max(12px, .68em)/1.35 ${PAGE_FONT}; text-align: center; text-wrap: balance; cursor: default; }
-.say:empty { margin: 0; padding: 0; }
+.spot.told:not(.beside) .tip { visibility: hidden; }
+.say { width: fit-content; margin: 0 auto .25em; padding: .2em .7em .25em; border-radius: .35em; background: rgba(8, 8, 8, .78); color: #fff; font: 500 max(12px, .68em)/1.35 ${PAGE_FONT}; text-align: center; text-wrap: pretty; cursor: default; }
+.say[hidden] { display: none; }
+.say button { display: inline-block; margin-left: .5em; padding: .05em .7em .1em; background: rgba(255, 255, 255, .2); font: inherit; }
+.say button:hover { background: rgba(255, 255, 255, .34); }
 @media (prefers-reduced-motion: reduce) { .text { transition: none; } }
 `;
 
@@ -105,9 +120,14 @@ export function createVideoAi(host: AiHost, place: AiPlace): VideoAi {
   spot.hidden = true;
   const say = document.createElement('div');
   say.className = 'say';
-  say.setAttribute('role', 'status');
+  say.hidden = true;
+  const words = document.createElement('span');
+  words.setAttribute('role', 'status');
+  const ways = document.createElement('span');
+  say.append(words, ways);
   frame.append(spot);
-  root.append(say);
+  // Over the line, which stands on the bottom of the player: under it, the words would push the button away from the pointer.
+  frame.before(say);
 
   /** By the sentence's English. */
   const known = new Map<string, Known>();
@@ -129,14 +149,25 @@ export function createVideoAi(host: AiHost, place: AiPlace): VideoAi {
     const mode = one === null ? 'none' : one.waiting ? 'waiting' : one.shown ? 'shown' : 'ask';
     const name = one === null ? '' : t(one.waiting ? 'videoAi.waiting' : one.shown ? (host.track()?.written === true ? 'videoAi.back.video' : 'videoAi.back.youtube')
       : one.ai !== null ? 'videoAi.again' : own ? 'videoAi.ask' : 'videoAi.ask.price');
-    const problem = one === null || one.problem === null ? '' : t(one.problem);
+    const problem = one === null || one.problem === null ? '' : t(one.problem, { time: nextDay(Date.now()).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) });
     const look = [mode, name, problem].join('\n');
     if (look === drawn) return;
     const was = drawn.split('\n')[0];
     drawn = look;
     spot.hidden = one === null;
     frame.classList.toggle('ai', one !== null);
-    say.textContent = problem;
+    spot.classList.toggle('told', problem !== '');
+    say.hidden = problem === '';
+    // `youtube.js` keeps at least 2.5em under the English (`--meng-yt-slot`), and a short line leaves some of it free below. The words fill that room, so what was free is added back.
+    frame.style.marginBottom = problem === '' ? '' : `${Math.max(0, 2.38 * parseFloat(getComputedStyle(root.host).fontSize) - frame.offsetHeight)}px`;
+    words.textContent = problem;
+    ways.replaceChildren(...(one === null || one.problem === null ? [] : WAYS[one.problem] ?? []).map(([way, label]) => {
+      const act = document.createElement('button');
+      act.type = 'button';
+      act.textContent = t(label);
+      act.addEventListener('click', (event) => { if (event.isTrusted && one !== null) go(one, way).catch(() => {}); });
+      return act;
+    }));
     if (one === null) return;
     if (mode !== was) button.replaceChildren(mode === 'waiting' ? aiWait(17) : iconSvg(AI_WAIT_NODE, { size: 17 }));
     button.classList.toggle('on', one.shown);
@@ -145,6 +176,17 @@ export function createVideoAi(host: AiHost, place: AiPlace): VideoAi {
     button.setAttribute('aria-label', name);
     tip.textContent = name;
     lean();
+  };
+
+  const go = async (one: Known, way: Way): Promise<void> => {
+    if (way === 'open_keys') {
+      await host.ask<null>({ type: 'open_options', section: 'keys' });
+      return;
+    }
+    const { status } = await host.ask<{ status: string }>({ type: 'sign_in' });
+    if (status !== 'signed_in') return;
+    one.problem = null;
+    if (!signal.aborted) place.redraw();
   };
 
   const press = async (at: PanelSentence): Promise<void> => {
@@ -181,7 +223,7 @@ export function createVideoAi(host: AiHost, place: AiPlace): VideoAi {
   };
   for (const type of ['pointerenter', 'focus']) button.addEventListener(type, lean);
   // A press with the mouse leaves the focus where it was: the keys of the player would not reach it from here, and Space would press again.
-  button.addEventListener('mousedown', (event) => event.preventDefault());
+  for (const one of [button, say]) one.addEventListener('mousedown', (event) => event.preventDefault());
   button.addEventListener('click', (event) => {
     event.stopPropagation();
     if (event.isTrusted && now !== null && Date.now() - place.opened() >= SETTLE_MS) void press(now);

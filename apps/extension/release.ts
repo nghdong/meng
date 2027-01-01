@@ -139,7 +139,7 @@ export const VIDEO_MESSAGES = ['video.button', 'video.notice.none', 'video.notic
 export const VIDEO_PANEL_MESSAGES = ['video.', 'videoPanel.'];
 /** The messages `video-ai.js` ships: the AI button under the subtitles, with what it says when there is no translation. */
 export const VIDEO_AI_MESSAGES = ['videoAi.', 'popup.notice.project_quota_off', 'popup.notice.session_expired', 'popup.notice.key_rejected', 'popup.notice.busy', 'popup.notice.rate_limited',
-  'popup.notice.guest_grant_limited', 'popup.notice.client_too_old', 'popup.notice.server_too_old', 'popup.notice.trouble', 'popup.notice.reloaded'];
+  'popup.notice.guest_grant_limited', 'popup.notice.client_too_old', 'popup.notice.server_too_old', 'popup.notice.trouble', 'popup.notice.reloaded', 'action.signIn', 'popup.useOwnKey', 'popup.fixKey'];
 export const keeps = (keep: readonly string[], key: string): boolean => keep.some((one) => (one.endsWith('.') ? key.startsWith(one) : key === one));
 
 const I18N = fileURLToPath(new URL('../../packages/ui/src/i18n.ts', import.meta.url));

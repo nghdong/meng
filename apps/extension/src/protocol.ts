@@ -138,10 +138,10 @@ export type ContentRequest =
   | { type: 'news_panel' }
   | { type: 'news_used'; feature: FeatureId };
 
-/** The AI's translations this device keeps of a video, by English sentence. `own`: the reader looks up with keys saved on this device, so a press takes none of
- *  Meng's lookups. */
 /** `payer` is null when the device already kept the sentence, translated from another tab: nobody paid again. */
 export interface VideoTranslation { translation: string; payer: Open<PayerSource> | null }
+/** The AI's translations this device keeps of a video, by English sentence. `own`: the reader looks up with keys saved on this device, so a press takes none of
+ *  Meng's lookups. */
 export interface VideoTranslations { lines: Record<string, string>; own: boolean }
 
 /** The line at the foot of a lookup card: a thing new in the latest release ("Mới: …"), or a week on, one never used ("Bạn có biết?"). */
