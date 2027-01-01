@@ -6,7 +6,7 @@ import type { MessageKey } from '@meng/ui/i18n';
 import { numberText } from '@meng/ui/i18n';
 import type { WordsView } from '../route.ts';
 import { hrefOf, replaceRoute } from '../route.ts';
-import { HELD, HowTo, Lead, PagedFooter, Said, Sheet, dayWord } from '../show.tsx';
+import { HELD, HowTo, Lead, PagedFooter, Said, Sheet, Waiting, dayWord } from '../show.tsx';
 import { useT } from '../locale.tsx';
 import { usePaged, useWeb } from '../use.ts';
 import { SEGMENT } from '@meng/ui/lib/segment';
@@ -46,6 +46,7 @@ export function WordsScreen({ view }: { view: WordsView }) {
     cursor, limit, sort, ...(search === '' ? {} : { search }),
   }), { screen: 'words' });
   const settled = !words.loading && words.error === null && words.items.length === 0;
+  const waiting = words.stale && words.items.length > 0;
   const vaultEmpty = settled && search === '';
 
   return (
@@ -55,7 +56,10 @@ export function WordsScreen({ view }: { view: WordsView }) {
         <div className="flex flex-wrap items-center gap-3">
           <label className="relative min-w-56 flex-1">
             <span className="sr-only">{t('words.search')}</span>
-            <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-muted" aria-hidden />
+            <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ink-muted *:col-start-1 *:row-start-1">
+              <Search size={16} className={`transition-opacity duration-150 ${waiting ? 'opacity-0 delay-200' : ''}`} aria-hidden />
+              {waiting && <Waiting />}
+            </span>
             <input ref={box} type="search" placeholder={t('web.words.search')} value={typed} onChange={(event) => setTyped(event.target.value)} data-meng-search
               className="h-9 w-full rounded-lg border border-field-line bg-surface pr-9 pl-9 text-sm transition-[border-color,box-shadow] outline-none pointer-coarse:h-11 pointer-coarse:text-base placeholder:text-ink-muted focus-visible:border-ink focus-visible:ring-3 focus-visible:ring-halo [&::-webkit-search-cancel-button]:hidden" />
             {typed !== '' && (

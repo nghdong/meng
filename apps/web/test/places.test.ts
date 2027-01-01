@@ -3,14 +3,14 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { MengLibrary } from '@meng/client';
-import type { LemmaKey, Page, Timestamp, WordSummary } from '@meng/domain';
+import type { LemmaKey, LookupId, Page, Timestamp, WordSummary } from '@meng/domain';
 import { translator } from '@meng/ui/i18n';
 import { LocaleContext } from '../src/locale.tsx';
 import type { Route, WordsView } from '../src/route.ts';
 import { ALL_WORDS, hrefOf, routeOf } from '../src/route.ts';
 import { WordsScreen } from '../src/screens/words.tsx';
 import type { Places } from '../src/use.ts';
-import { WebContext, readRows } from '../src/use.ts';
+import { WebContext, forgetLookup, readRows } from '../src/use.ts';
 
 const row = (lemma: string): WordSummary => ({
   word: { lemma: lemma as LemmaKey, rev: 0, status: 'learning' } as unknown as WordSummary['word'],
@@ -41,6 +41,22 @@ test('a list the reader comes back to draws its rows at once, and only under the
   assert.match(draw({ search: 'ch', sort: 'recent' }), /value="ch"/);
   assert.doesNotMatch(draw({ search: 'ch', sort: 'alpha' }), /data-meng-word=/);
   assert.doesNotMatch(draw(ALL_WORDS), /data-meng-word=/);
+});
+
+test('an erased lookup leaves the lists the reader may come back to, and a word leaves with its last one', () => {
+  const places: Places = new Map([
+    ['words', { href: '#/words', items: [row('chapter'), row('child')], next: null, scroll: 900, keep: { screen: 'words' } }],
+    ['history', { href: '#/history', items: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], next: null, scroll: 300, keep: { screen: 'history', open: null, hasHidden: false } }],
+  ]);
+  const words = (): unknown[] => (places.get('words')?.items as WordSummary[]).map((one) => [one.word.lemma, one.lookups]);
+  const erase = (id: string, lemma: string | null): void => forgetLookup(places, { id, lemma } as { id: LookupId; lemma: LemmaKey | null });
+  erase('b', 'child');
+  assert.deepEqual(places.get('history')?.items, [{ id: 'a' }, { id: 'c' }]);
+  assert.deepEqual(words(), [['chapter', 2], ['child', 1]]);
+  erase('a', 'child');
+  erase('c', null);
+  assert.deepEqual(places.get('history')?.items, []);
+  assert.deepEqual(words(), [['chapter', 2]]);
 });
 
 test('reading a list again takes as many rows as it had, over as many pages as the server needs', async () => {

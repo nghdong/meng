@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MengLibrary } from '@meng/client';
-import type { LookupId, Page } from '@meng/domain';
+import type { Lookup, LookupId, Page, WordSummary } from '@meng/domain';
 
 export interface Web { meng: MengLibrary; signedOut: (code: string | null) => void; places: Places }
 export const WebContext = createContext<Web | null>(null);
@@ -28,10 +28,19 @@ export function useFail(): (error: unknown) => string {
   }, [signedOut]);
 }
 
-/** What a list had on show when the reader left it. Coming back draws the same rows at the same height, then reads them again. */
+/** What a list had on show when the reader left it, under its address. Coming back draws the same rows at the same height, then reads them again.
+ *  A list left with no row of that address yet keeps none, so coming back reads it from the top. */
 export interface Place { href: string; items: unknown[]; next: string | null; scroll: number; keep: Keep }
 /** The last place of each list, for as long as the page lives. */
 export type Places = Map<Keep['screen'], Place>;
+/** Takes an erased lookup out of the lists the reader may come back to, so it is not seen again even when the next reading fails. */
+export function forgetLookup(places: Places, lookup: Pick<Lookup, 'id' | 'lemma'>): void {
+  const history = places.get('history');
+  if (history !== undefined) history.items = (history.items as Lookup[]).filter((row) => row.id !== lookup.id);
+  const words = places.get('words');
+  if (words === undefined || lookup.lemma === null) return;
+  words.items = (words.items as WordSummary[]).flatMap((row) => (row.word.lemma !== lookup.lemma ? [row] : row.lookups > 1 ? [{ ...row, lookups: row.lookups - 1 }] : []));
+}
 
 /** `stale`: the rows are still those of the key before, kept on show until the new ones land. Only a list with a `keep` has such rows. */
 export interface Paged<T> {
@@ -61,30 +70,30 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
   const fail = useFail();
   const [state, setState] = useState<Rows<T>>(() => {
     const place = keep === undefined ? undefined : places.get(keep.screen);
-    return place?.href === key
+    return place?.href === key && place.items.length > 0
       ? { key, items: place.items as T[], next: place.next, loading: false, error: null }
       : { key, items: [], next: null, loading: true, error: null };
   });
   /** `turn`: the reading from the top that counts. `edits`: how often the rows on show changed, so a quiet reading never undoes a newer change. */
-  const latest = useRef({ load, limit, state, keep, turn: 0, edits: 0, reading: false });
-  Object.assign(latest.current, { load, limit, state, keep });
+  const latest = useRef({ key, load, limit, state, keep, turn: 0, edits: 0, reading: null as 'top' | 'more' | null });
+  Object.assign(latest.current, { key, load, limit, state, keep });
 
   const read = useCallback((from: string, cursor: string | null) => {
     const now = latest.current;
-    if (cursor !== null && now.reading) return;
+    if (cursor !== null && now.reading !== null) return;
     const turn = cursor === null ? ++now.turn : now.turn;
-    now.reading = true;
+    now.reading = cursor === null ? 'top' : 'more';
     now.edits++;
     setState((rows) => ({ ...rows, loading: true, error: null }));
     now.load(cursor, now.limit).then(
       (page) => {
         if (turn !== now.turn) return;
-        now.reading = false;
+        now.reading = null;
         setState((rows) => ({ key: from, items: cursor === null ? page.items : [...rows.items, ...page.items], next: page.next, loading: false, error: null }));
       },
       (error: unknown) => {
         if (turn !== now.turn) return;
-        now.reading = false;
+        now.reading = null;
         const code = fail(error);
         setState((rows) => ({ ...rows, key: from, ...(cursor === null ? { items: [], next: null } : {}), loading: false, error: code }));
       },
@@ -109,8 +118,10 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
   }, [key, read, readAgain]);
 
   useLayoutEffect(() => () => {
-    const { state: rows, keep: kept } = latest.current;
-    if (kept !== undefined && rows.items.length > 0) places.set(kept.screen, { href: rows.key, items: rows.items, next: rows.next, scroll: window.scrollY, keep: kept });
+    const { key: href, state: rows, keep: kept } = latest.current;
+    if (kept === undefined) return;
+    places.set(kept.screen, rows.key === href && rows.items.length > 0
+      ? { href, items: rows.items, next: rows.next, scroll: window.scrollY, keep: kept } : { href, items: [], next: null, scroll: 0, keep: kept });
   }, [places]);
 
   /** The key changes one draw before its reading starts, and that draw is already a loading one. */
@@ -124,10 +135,12 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
     more: () => { if (state.next !== null) read(key, state.next); },
     reload: () => read(key, null),
     edit: (change) => {
-      latest.current.edits++;
+      const now = latest.current;
+      now.edits++;
       const items = change(state.items);
       setState((rows) => ({ ...rows, items: change(rows.items) }));
-      if (items.length === 0 && state.next !== null) read(key, null);
+      // A reading from the top that is under way may carry an answer from before the change, so it starts again.
+      if (now.reading === 'top' || (items.length === 0 && state.next !== null)) read(key, null);
     },
   };
 }

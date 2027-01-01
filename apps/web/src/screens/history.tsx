@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Lookup, LookupId, Timestamp } from '@meng/domain';
 import { Switch } from '@meng/ui/components/switch';
 import { hrefOf, replaceRoute } from '../route.ts';
-import { HELD, HowTo, Lead, Loading, LookupRow, PagedFooter, Said, Sheet, dayKey, dayTitle, focusBeside } from '../show.tsx';
+import { HELD, HowTo, Lead, Loading, LookupRow, PagedFooter, Said, Sheet, Waiting, dayKey, dayTitle, focusBeside } from '../show.tsx';
 import { useT } from '../locale.tsx';
 import { usePaged, useWeb } from '../use.ts';
 
@@ -38,6 +38,7 @@ export function HistoryScreen({ hidden: showHidden }: { hidden: boolean }) {
     <section data-meng-screen="history" className="flex flex-col gap-6">
       <Lead title={t('web.history.title')} aside={(hasHidden || showHidden) && (
         <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft">
+          {lookups.stale && lookups.items.length > 0 && <Waiting className="text-ink-muted" />}
           <Switch checked={showHidden} onCheckedChange={(hidden) => replaceRoute({ screen: 'history', hidden })} data-meng-hidden-switch />
           {t('history.showHidden')}
         </label>

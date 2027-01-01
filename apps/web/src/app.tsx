@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { MouseEvent } from 'react';
 import { ChartColumn, Database, KeyRound, LogOut, MessageSquareHeart, MonitorSmartphone, Sparkles } from 'lucide-react';
 import type { MengLibrary } from '@meng/client';
 import { GROUP_FEATURE, HELD_KEY_FEATURE } from '@meng/domain';
@@ -119,6 +120,9 @@ export function App({ meng }: { meng: MengLibrary }) {
   );
 }
 
+/** A click that opens the link in another tab or window leaves this one as it is. */
+const elsewhere = (event: MouseEvent): boolean => event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+
 function Header({ route, email, tabs, menu, wide, onLocale, onSignOut }: {
   route: Route; email: string | null; tabs: typeof TABS; menu: typeof MENU; wide: boolean; onLocale: (locale: Locale) => void; onSignOut: () => void;
 }) {
@@ -129,7 +133,7 @@ function Header({ route, email, tabs, menu, wide, onLocale, onSignOut }: {
   return (
     <header className="sticky top-0 z-10 border-b border-hair bg-paper/92 backdrop-blur-sm">
       <div className={`mx-auto flex h-15 w-full items-center gap-2 px-4 sm:gap-5 sm:px-6 ${wide ? 'max-w-6xl' : 'max-w-[760px]'}`}>
-        <a href={hrefOf({ screen: 'words', ...ALL_WORDS })} onClick={() => places.delete('words')} className="shrink-0 rounded-md max-[374px]:hidden" aria-label="Meng">
+        <a href={hrefOf({ screen: 'words', ...ALL_WORDS })} onClick={(event) => { if (!elsewhere(event)) places.delete('words'); }} className="shrink-0 rounded-md max-[374px]:hidden" aria-label="Meng">
           <Logo height={24} className="max-sm:hidden" />
           <Logo mark height={28} className="sm:hidden" />
         </a>
@@ -138,7 +142,8 @@ function Header({ route, email, tabs, menu, wide, onLocale, onSignOut }: {
             const here = screens.includes(route.screen);
             return (
               <a key={label} href={hrefOf(target)} aria-current={here ? 'page' : undefined} data-meng-nav={target.screen}
-                onClick={() => {
+                onClick={(event) => {
+                  if (elsewhere(event)) return;
                   if (target.screen === 'words' || target.screen === 'history') places.delete(target.screen);
                   if (target.screen === route.screen) window.scrollTo({ top: 0 });
                 }}
