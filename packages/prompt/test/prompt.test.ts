@@ -119,7 +119,7 @@ describe('buildPrompt and parseAnswer', () => {
     const marked = 'Có dấu: thật thà\n\nCách nói: honest\nKhi dùng: x';
     assert.deepEqual(said('passage@2', marked).ways.map(({ text, use }) => [text, use]), [['honest', 'x']], 'the text written out with its marks is not read back');
     for (const size of [1, 2, 3, 7]) assert.equal([...streamed(buildPrompt('passage@2', inputOf(typed('that tha', 'phrase'))), marked, size)].map(([, text]) => text.trim()).join('|'), 'honest|x', `marks first, chunks of ${size}`);
-    for (const [text, asked] of [['that tha', true], ['thật thà', false], ['thật thà'.normalize('NFD'), false], ['đi', false]] as const) assert.equal(buildPrompt('passage@2', inputOf(typed(text, 'phrase'))).system.includes('"Có dấu:"'), asked, text);
+    for (const [text, asked] of [['that tha', true], ['thật thà', false], ['thật thà'.normalize('NFD'), false], ['đi', false]] as const) assert.equal(buildPrompt('passage@2', inputOf(typed(text, 'phrase'))).system.includes('\nCó dấu:'), asked, text);
     const bold = 'Cách nói: **honest**\nKhi dùng: x\nCách nói:\n**truthful**\nVí dụ: Be **truthful**.';
     assert.deepEqual(said('passage@2', bold).ways.map(({ text, example }) => [text, example]), [['honest', null], ['truthful', 'Be **truthful**.']], 'bold is for the example');
     for (const size of [1, 2, 3, 7]) assert.equal([...streamed(buildPrompt('passage@2', inputOf(typed('thật thà', 'phrase'))), bold, size)].map(([, text]) => text.trim()).join('|'), 'honest|x|truthful|Be **truthful**.', `bold, chunks of ${size}`);
