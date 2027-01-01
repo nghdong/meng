@@ -1,8 +1,7 @@
-import type { ClientLookupEvent } from '@meng/client';
 import type { Capture, MengError } from '@meng/domain';
 import { LIMITS, deriveKeys, newLookupId } from '@meng/domain';
 import type { Translate } from '@meng/ui/i18n';
-import type { PopupModel, PopupUi, PopupView } from '../content/popup.ts';
+import type { CardEvent, PopupModel, PopupUi, PopupView } from '../content/popup.ts';
 import { partsOf, viewOf } from '../content/popup.ts';
 import { contextOf } from '../content/sentence.ts';
 import { looksLikeCode } from '../content/words.ts';
@@ -89,9 +88,10 @@ export function wordCapture(text: string, token: Pick<Token, 'start' | 'end'>, t
 export const startModel = (capture: Capture): PopupModel =>
   ({ text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null });
 /** The popup's `apply`, as a pure step: React draws from the model it returns. */
-export function applyEvent(model: PopupModel, event: ClientLookupEvent): PopupModel {
+export function applyEvent(model: PopupModel, event: CardEvent): PopupModel {
+  if (event.type === 'payer') return { ...model, payer: event };
   if (event.type === 'dictionary') return { ...model, dictionary: event.entry };
-  if (event.type === 'fallback') return { ...model, fallbacks: [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key }] };
+  if (event.type === 'fallback') return { ...model, fallbacks: [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key, ...(event.spent === true ? { spent: true } : {}) }] };
   if (event.type === 'section') {
     const held = model.sections.some((section) => section.key === event.key);
     return {

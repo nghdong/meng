@@ -1,6 +1,229 @@
 # Chrome Web Store submission
 
-What the Chrome Web Store dashboard asks for, with the answers for this build. The Vietnamese listing text lives outside the repo, because it is product copy that the store holds.
+[The boxes](#the-boxes) gives what every box of the dashboard must say, tab by tab, as plain text to copy. [Notes for developers](#notes-for-developers) says how to build and submit, and why the answers are what they are.
+
+This file is the record of those boxes, and its git history says what changed and when. To change a box, change it here first, in the PR that makes it necessary, then paste it into the dashboard before submitting. A box changed by hand in the dashboard is copied back here. Between a merge and the next submission, this file can be ahead of the dashboard.
+
+# The boxes
+
+## Store listing
+
+### Title and summary
+
+Read from the package (`name` in `manifest.json`, `description` in `_locales`), not typed in the dashboard. The summary holds at most 132 characters.
+
+| | Vietnamese (default) | English |
+|---|---|---|
+| Title | Meng | Meng |
+| Summary | Tra từ và đoạn văn tiếng Anh ngay trên trang, rồi giữ lại để học. | Look up English words and passages right on the page, then keep them to study. |
+
+### Description, Vietnamese
+
+At most 16,000 characters. The dashboard has one description for each language of `_locales`: pick the language at the top of the tab first.
+
+```text
+Meng giúp bạn đọc và xem tiếng Anh mà không phải rời trang.
+
+• Bôi đen hoặc nhấp đúp một từ, bấm chấm đỏ nhỏ hiện bên cạnh là thấy nghĩa tiếng Việt ngay tại chỗ. Tra được cả trong khung nhúng, ô nhập (thân thư, trình soạn thảo), hộp thoại và menu của trang.
+• AI giải thích theo đúng câu bạn đang đọc: nghĩa gọn, lời giải thích và bản dịch cả câu. Biểu tượng nhỏ cho biết nghĩa đến từ từ điển hay từ AI.
+• Mới: xem YouTube với phụ đề của Meng. Bật phụ đề của video (nút CC hoặc phím C) là Meng hiện trọn câu tiếng Anh, tiếng Việt hiện khi bạn dừng. Bấm một từ là thấy nghĩa. Nút M trong trình phát mở bảng chỉnh ngay trên video: cỡ chữ, tiếng Việt, rê chuột thì dừng, những từ đã tra trong video, báo phụ đề sai (chỉ gửi khi bạn bấm Gửi). Phụ đề kéo sang chỗ khác được.
+• Mới: tra chữ trong ảnh. Trỏ vào ảnh rồi bấm Alt+M (⌥M trên Mac), hoặc chuột phải chọn "Đọc chữ trong ảnh này". Meng đọc xong thì nhấp đúp vào chữ trong ảnh để tra như chữ thường. Đọc được ảnh chia nhiều cột, ảnh phóng to và cả chữ trên khung hình video. Meng đọc chữ ngay trên máy bạn, ảnh không gửi đi đâu.
+• Mới: tra nhanh ở bất cứ đâu. Bấm Ctrl+Shift+1 (⌘⇧1 trên Mac), gõ hoặc dán từ là xong. Thanh bên cũng có ô tra.
+• Mới: hợp với nền tối. Trang hay máy bạn để nền tối thì thẻ tra, thanh bên và trang tuỳ chọn cũng tối theo.
+• Đọc PDF bằng Meng PDF: mở file trên máy hay trên web, tra từ, tô màu, ghi chú, rồi lưu thẳng vào file PDF.
+• Mọi từ đã tra được lưu lại. Quay lại trang cũ, từ đó có một nét gạch nhạt; rê chuột vào là thấy lại nghĩa. Thanh bên liệt kê mỗi từ một dòng.
+• Gặp lỗi hay có ý tưởng? Bấm "Báo lỗi hoặc góp ý" ngay trong Meng.
+
+Dùng ngay không cần tài khoản: từ đã tra nằm trên máy bạn. Đăng nhập bằng Google nếu muốn đồng bộ giữa các máy và xem kho từ trên web. Mỗi ngày có lượt tra AI miễn phí, hoặc bạn có thể dùng AI riêng của mình (Gemini hoặc Claude, lưu tối đa 5 key). Giao diện tiếng Việt hoặc tiếng Anh.
+
+Meng không có quảng cáo, không theo dõi, không bán dữ liệu. Chính sách quyền riêng tư: https://meng-app.nguyenhuydong.com/privacy.html
+```
+
+### Description, English
+
+```text
+Meng helps you read and watch English without leaving the page. Meanings and explanations are in Vietnamese.
+
+• Select or double-click a word, then press the small red dot next to it, and its Vietnamese meaning shows right there. It also works in embedded frames, text fields (the body of an email, an editor) and dialogs.
+• The AI explains the word in the very sentence you are reading: a short meaning, an explanation and a translation of the whole sentence. A small icon tells you whether the meaning comes from the dictionary or from the AI.
+• New: watch YouTube with Meng's subtitles. Turn on the video's captions (the CC button or the C key) and Meng shows whole English sentences, and the Vietnamese appears when you pause. Click a word to see its meaning. The M button in the player opens the settings right on the video: text size, Vietnamese, pause on hover, the words you looked up in the video, and a report for a wrong subtitle (sent only when you click Send). You can drag the subtitles somewhere else.
+• New: look up the text in images. Point at an image and press Alt+M (⌥M on a Mac), or right-click it and choose "Read the text in this image". Once Meng has read it, double-click a word in the image to look it up like any other text. It reads images with several columns, zoomed images and the text in a video frame. Meng reads the text on your own device, and the image is never sent anywhere.
+• New: quick lookup from anywhere. Press Ctrl+Shift+1 (⌘⇧1 on a Mac), then type or paste a word. The side panel has a lookup box too.
+• New: dark mode. When the page or your computer is dark, the lookup card, the side panel and the options page turn dark too.
+• Read PDFs with Meng PDF: open a file from your computer or the web, look words up, highlight, take notes, then save your highlights and notes right into the PDF file.
+• Every word you look up is kept. Come back to the page and it has a faint underline; hover over it to see the meaning again. The side panel gives each word one row.
+• Found a problem or have an idea? Choose "Report a problem or share an idea" right inside Meng.
+
+No account needed: the words you look up stay on your device. Sign in with Google if you want to sync between devices and see your words on the web. You get some free AI lookups to try, and more every day once you sign in. Or use your own AI (Gemini or Claude, up to 5 keys). The interface is in Vietnamese or English.
+
+Meng has no ads, does not track you and does not sell data. Privacy policy: https://meng-app.nguyenhuydong.com/privacy.html
+```
+
+### Category and language
+
+| Box | Value |
+|---|---|
+| Category | Education |
+| Language | Vietnamese |
+
+### Images
+
+The same for both languages. The files are kept outside the repo.
+
+| Box | Value |
+|---|---|
+| Store icon | `icon-128.png`, 128x128 |
+| Screenshot 1 | `1-tra-tu.png`: the lookup card on a light page and on a dark page |
+| Screenshot 2 | `2-youtube.png`: Meng's subtitles on YouTube, the lookup card and the M panel |
+| Screenshot 3 | `3-chu-trong-anh.png`: looking up the text in an image |
+| Screenshot 4 | `4-tra-nhanh.png`: the quick lookup window and the side panel |
+| Screenshot 5 | `5-pdf.png`: Meng PDF with a highlight, a note and the lookup card |
+| Global promo video | empty |
+| Small promo tile | `promo-440x280.png` |
+| Marquee promo tile | `marquee-1400x560.png` |
+
+### Additional fields
+
+| Box | Value |
+|---|---|
+| Official URL | `https://nguyenhuydong.com` |
+| Homepage URL | `https://meng.nguyenhuydong.com` |
+| Support URL | `https://meng.nguyenhuydong.com/support` |
+| Mature content | off |
+
+## Privacy
+
+Each box of this tab holds at most 1,000 characters.
+
+### Single purpose description
+
+```text
+Meng lets the user look up English words and passages on web pages and PDFs, shows the Vietnamese meaning, and saves the lookups so the user can review them and see saved words underlined on later pages.
+```
+
+### storage justification
+
+```text
+Saves the user's settings and the session secret.
+```
+
+### unlimitedStorage justification
+
+```text
+Keeps the user's saved lookups in IndexedDB on the device, which is the only copy for a user who does not sign in. The browser must not evict it when disk space runs low.
+```
+
+### sidePanel justification
+
+```text
+Shows the full answer and the list of saved words in the side panel.
+```
+
+### identity justification
+
+```text
+Signs the user in with Google through chrome.identity.launchWebAuthFlow, to sync saved words between devices.
+```
+
+### alarms justification
+
+```text
+Wakes the service worker to send queued changes to the server and pull updates, since a Manifest V3 service worker cannot keep timers.
+```
+
+### activeTab justification
+
+```text
+When the user points at an image and presses the Alt+M shortcut, or picks "Read the text in this image" on an image's menu, Meng captures the visible part of that tab once (chrome.tabs.captureVisibleTab) and reads the text of that image on the device, so the user can look up words in images like page text. The capture never leaves the device and is dropped once read.
+```
+
+### contextMenus justification
+
+```text
+The "Read the text in this image" item on an image's right-click menu.
+```
+
+### offscreen justification
+
+```text
+A hidden document that runs the bundled Tesseract text reader (WebAssembly in a worker) on the captured picture, since a service worker cannot run that worker.
+```
+
+### system.display justification
+
+```text
+Opens the quick lookup window (the user's keyboard shortcut) where the user last put it. Meng uses only the sizes and places of the screens, and the signal that they changed: to tell one screen layout from another (a laptop alone, or with an external screen, each has its own place and size), and to check that at least half of the window would still be on a screen, else it opens over Chrome. The layout, the place and the size are stored on the device only; nothing about the screens is synced or sent anywhere.
+```
+
+### scripting justification
+
+```text
+After an update, Chrome leaves the old content scripts in the tabs that are already open, cut off from the extension, so looking a word up there fails until the user reloads. On install and on update Meng runs its own packaged content scripts (the same files, on the same pages, as in the manifest) in those tabs once, so it goes on working with no reload. No other code is run and nothing is read or sent by it.
+```
+
+### clipboardRead justification
+
+An optional permission.
+
+```text
+Requested at run time only when the user turns on "Paste what I copied by itself" in Options. The quick lookup window (opened by its keyboard shortcut) then reads the clipboard once, at the moment the shortcut is pressed, so the copied word or sentence is looked up without a paste. Text that reads like a password, code or a link is neither shown nor sent. Without the permission the user pastes by hand.
+```
+
+### Host permission justification
+
+One box for every host and content script.
+
+```text
+Content script on all http/https/file pages (and their frames): the user looks up words on any page they read, by selecting them, and sees saved words underlined. It sends nothing unless the user looks something up. It checks on the device which fields hold a password, to keep out of them; nothing of that is saved or sent. Host access to the same pages: after an install or update, chrome.scripting puts the same packaged script into tabs already open, so no reload is needed; also a self-hosted Meng server the user sets. www.youtube.com: while the video's captions are on, Meng shows them as whole sentences; they stay on the device, except one sentence in a "wrong subtitle" report the user sends. youtube-page.js runs in the main world only to ask the player for its caption tracks. meng-app.nguyenhuydong.com: Meng server. api.anthropic.com, generativelanguage.googleapis.com: users' own AI keys. translate.googleapis.com, clients5.google.com, api.dictionaryapi.dev: translation, dictionary.
+```
+
+### Are you using remote code?
+
+Pick **No, I am not using Remote code**.
+
+### Data usage
+
+| Box | Ticked |
+|---|---|
+| Personally identifiable information | yes |
+| Health information | no |
+| Financial and payment information | no |
+| Authentication information | yes |
+| Personal communications | no |
+| Location | no |
+| Web history | yes |
+| User activity | no |
+| Website content | yes |
+
+Tick all three statements under it: no sale or transfer to third parties outside the approved use cases, no use unrelated to the single purpose, no use for creditworthiness or lending.
+
+### Privacy policy URL
+
+```text
+https://meng-app.nguyenhuydong.com/privacy.html
+```
+
+## Distribution
+
+| Box | Value |
+|---|---|
+| Payments | Free |
+| Visibility | Public |
+| Distribution | All regions |
+
+## Test instructions
+
+For the reviewers, and optional: Meng needs no account.
+
+| Box | Value |
+|---|---|
+| Username (at most 100 characters) | empty |
+| Password (at most 100 characters) | empty |
+| Additional instructions (at most 500 characters) | empty |
+
+If a test account is ever needed, it goes only into the dashboard, never into this file.
+
+# Notes for developers
 
 ## Build the upload
 
@@ -23,51 +246,32 @@ A PR that changes the extension's permissions, host permissions, content scripts
 
 1. Upload the zip as a new item and save it as a draft. The dashboard now shows the store id.
 2. Add that id to `MENG_EXTENSION_IDS` in `deploy/gcp/compose.yaml`, next to the unpacked id (comma separated), and redeploy. Without it, Google sign-in from the store build fails, and the reviewer sees a broken sign-in.
-3. Fill in the tabs below and submit for review. A content script on every site means an in-depth review, which can take from a few days to a few weeks.
+3. Fill in [the boxes](#the-boxes) and submit for review. A content script on every site means an in-depth review, which can take from a few days to a few weeks.
 
-## Store listing
+## Images and links
 
-- Category: Education. Language: Vietnamese.
 - Icon: `assets/brand/app-icon/icon-128.png`, drawn from `packages/ui/src/assets/logos/app-icon.svg` (128 and 48) and `app-icon-small.svg` (32 and 16).
-- Screenshots: 1 to 5, 1280x800 or 640x400, of the real extension: the lookup popup on an English article, the underline and its hover card, the side panel, the PDF viewer, and the options page in both languages. Since 0.2.0 they are framed in the Landing look of Meng 2 (cream, ink borders, hard shadows, Dela Gothic One titles).
-- Small promo tile: 440x280.
-- Homepage: https://meng.nguyenhuydong.com. Support: https://meng.nguyenhuydong.com/support (`apps/landing/support.html`).
+- Screenshots are 1280x800 and show the real extension, 1 to 5 of them. Since 0.2.0 they are framed in the Landing look of Meng 2 (cream, ink borders, hard shadows, Dela Gothic One titles).
+- The support page is `apps/landing/support.html`, the privacy policy `apps/web/public/privacy.html`.
 
-## Privacy tab
+## Why each host and content script
 
-**Single purpose.** Meng lets the user look up English words and passages on web pages and PDFs, shows the Vietnamese meaning, and saves the lookups so the user can review them and see saved words underlined on later pages.
+The host permission box has room for the short version only. This is the long one.
 
-**Permission justifications.**
-
-| Permission | Justification |
+| Host or script | Why |
 |---|---|
-| storage | Saves the user's settings and the session secret. |
-| unlimitedStorage | Keeps the user's saved lookups in IndexedDB on the device, which is the only copy for a user who does not sign in. The browser must not evict it when disk space runs low. |
-| sidePanel | Shows the full answer and the list of saved words in the side panel. |
-| identity | Signs the user in with Google through chrome.identity.launchWebAuthFlow, to sync saved words between devices. |
-| activeTab | When the user points at an image and presses the Alt+M shortcut, or picks "Read the text in this image" on an image's menu, Meng captures the visible part of that tab once (chrome.tabs.captureVisibleTab) and reads the text of that image on the device, so the user can look up words in images like page text. The capture never leaves the device and is dropped once read. |
-| contextMenus | The "Read the text in this image" item on an image's right-click menu. |
-| offscreen | A hidden document that runs the bundled Tesseract text reader (WebAssembly in a worker) on the captured picture, since a service worker cannot run that worker. |
-| system.display | Opens the quick lookup window (the user's keyboard shortcut) where the user last put it. Meng uses only the sizes and places of the screens, and the signal that they changed: to tell one screen layout from another (a laptop alone, or with an external screen, each has its own place and size), and to check that at least half of the window would still be on a screen, else it opens over Chrome. The layout, the place and the size are stored on the device only; nothing about the screens is synced or sent anywhere. |
-| scripting | After an update, Chrome leaves the old content scripts in the tabs that are already open, cut off from the extension, so looking a word up there fails until the user reloads. On install and on update Meng runs its own packaged content scripts (the same files, on the same pages, as in the manifest) in those tabs once, so it goes on working with no reload. No other code is run and nothing is read or sent by it. |
-| alarms | Wakes the service worker to send queued changes to the server and pull updates, since a Manifest V3 service worker cannot keep timers. |
 | Host permissions api.anthropic.com and generativelanguage.googleapis.com | Users who bring their own Anthropic or Google Gemini API key call the AI directly from the extension. |
 | Host permissions translate.googleapis.com, clients5.google.com and api.dictionaryapi.dev | Fetch the quick Vietnamese translation of the selected word from Google Translate, with a second Google endpoint as the first fallback and the English definition from Free Dictionary API as the last. |
 | Host permission meng-app.nguyenhuydong.com | The Meng server: AI lookups on the free quota, sign-in, and sync. |
 | Host permissions for all http, https and file pages | The same pages the content script already runs on, needed by `chrome.scripting` to put a new version of that script into the tabs that are open when Meng is installed or updated. They also cover a self-hosted Meng server, whose address the user sets in Options. Meng makes no request to a page because of them, and still takes a picture of a tab only on the user's press (`activeTab`). |
 | Content script on all http and https pages | The user can look up a word on any page they read, by double-clicking or selecting it. The script also underlines words the user saved. It sends nothing unless the user looks something up. It also runs in the frames of those pages, including `about:blank` and srcdoc frames that a matching page creates (`match_origin_as_fallback`, no new permission), so a word in an embedded article, a mail body or an editor can be looked up; a frame takes no text until the user selects some in it. In the page and its frames, the script also checks on the device which fields hold a password, to keep out of them; nothing of that check is saved or sent. |
 | Content scripts on www.youtube.com (`youtube.js`, and `youtube-page.js` in the page's main world) | Meng subtitles: while the video's own captions are on (its CC button or the C key), Meng shows them as whole sentences the user can pause on and look words up in. Meng never turns captions on; while they are off it reads nothing of the video. The M button in the player opens Meng's settings panel (`video-panel.js`, loaded on first use). `youtube-page.js` runs in the main world because only there can a script ask the YouTube player which caption tracks the video has; it answers that one question with the list of tracks and does nothing else. The captions and the Vietnamese (the video's own Vietnamese captions, or YouTube's translation) are fetched from www.youtube.com by the page itself (same origin, no host permission) and joined into sentences on the device. They are not sent to the Meng server or to an AI, with one exception the user starts: "Báo phụ đề sai" (report wrong subtitles) in the panel shows, then sends on the user's click, a report with the video's address and time and the sentence on screen in English and Vietnamese. Both scripts ship in the package. |
-| Optional permission clipboardRead | Requested at run time only when the user turns on "Paste what I copied by itself" in Options. The quick lookup window (opened by its keyboard shortcut) then reads the clipboard once, at the moment the shortcut is pressed, so the copied word or sentence is looked up without a paste. Text that reads like a password, code or a link is neither shown nor sent. Without the permission the user pastes by hand. |
 
-**The one box for host permissions.** The dashboard has one field for all of them, of about 1,000 characters:
+## Why no remote code
 
-```
-Content script on all http/https/file pages (and their frames): the user looks up words on any page they read, by selecting them, and sees saved words underlined. It sends nothing unless the user looks something up. It checks on the device which fields hold a password, to keep out of them; nothing of that is saved or sent. Host access to the same pages: after an install or update, chrome.scripting puts the same packaged script into tabs already open, so no reload is needed; also a self-hosted Meng server the user sets. www.youtube.com: while the video's captions are on, Meng shows them as whole sentences; they stay on the device, except one sentence in a "wrong subtitle" report the user sends. youtube-page.js runs in the main world only to ask the player for its caption tracks. meng-app.nguyenhuydong.com: Meng server. api.anthropic.com, generativelanguage.googleapis.com: users' own AI keys. translate.googleapis.com, clients5.google.com, api.dictionaryapi.dev: translation, dictionary.
-```
+Every script ships in the package, the build fails on a remote script (`refuseRemoteCode`), and the extension pages run under `script-src 'self' 'wasm-unsafe-eval'`. `'wasm-unsafe-eval'` lets the offscreen document compile the bundled Tesseract WebAssembly file (`ocr/tesseract-core-simd-lstm.wasm`); the English model ships too (`ocr/eng.traineddata.gz`), and the build rewrites Tesseract's default CDN addresses to the package's own `ocr/` folder and replaces the worker's two unused fallbacks that would build a function from text (`new Function`) with `globalThis` (`localOcr`), so no shipped file evaluates a string. `layers.js` is a web-accessible file of the package, at a per-session address (`use_dynamic_url`), that the content script loads with `import()` the first time the user reads an image. `video-panel.js` is the same on `https://www.youtube.com/*` only: the subtitle script loads it the first time the user opens Meng's settings on a video or moves the subtitle, or when it tells the user that a video has no English captions.
 
-**Remote code.** No. Every script ships in the package, the build fails on a remote script (`refuseRemoteCode`), and the extension pages run under `script-src 'self' 'wasm-unsafe-eval'`. `'wasm-unsafe-eval'` lets the offscreen document compile the bundled Tesseract WebAssembly file (`ocr/tesseract-core-simd-lstm.wasm`); the English model ships too (`ocr/eng.traineddata.gz`), and the build rewrites Tesseract's default CDN addresses to the package's own `ocr/` folder and replaces the worker's two unused fallbacks that would build a function from text (`new Function`) with `globalThis` (`localOcr`), so no shipped file evaluates a string. `layers.js` is a web-accessible file of the package, at a per-session address (`use_dynamic_url`), that the content script loads with `import()` the first time the user reads an image. `video-panel.js` is the same on `https://www.youtube.com/*` only: the subtitle script loads it the first time the user opens Meng's settings on a video.
-
-**Data usage.** Tick these:
+## Why these data boxes
 
 - Personally identifiable information: the email address, after Google sign-in.
 - Authentication information: the Google sign-in token exchange and the session secret.
@@ -83,11 +287,3 @@ The "Report a problem or share an idea" page (`report.html`) sends a report to t
 Meng subtitles on YouTube read the captions of the video the user is watching, and only while the user has the video's captions on. The captions stay on the device; they are not collected data. The one exception is a report of wrong subtitles, which the user writes and sends from the panel: it carries the video's address, the time, the sentence on screen in English and Vietnamese, the tracks used and Meng's version, all shown before the user clicks Send, like any report below. A word the user looks up in the subtitles is website content like any other lookup (the word, its sentence, the video's title), and the video's address, cut down to `https://www.youtube.com/watch?v=<id>`, is web history like the URL of any page with a lookup. No permission is added: the scripts are content scripts on `https://www.youtube.com/*`, which the content script on all sites already covers.
 
 The quick lookup window (`quick.html`) looks up text the user pastes or types, or, with the optional `clipboardRead` permission, the text on the clipboard when its shortcut is pressed. That text is website content like any other lookup; it is saved under one page with no URL, so it adds nothing to web history. The place and size the user gives the window are kept on the device, by screen layout, and never synced or exported; Options › Quick lookup › "Open over Chrome again" forgets them. The shortcut is a global command (`Ctrl+Shift+1`, `Command+Shift+1` on a Mac), which needs no permission; the user changes or removes it on `chrome://extensions/shortcuts`.
-
-Leave the others unticked (health, financial, personal communications, location, user activity). Certify all three statements: no sale to third parties, no use unrelated to the single purpose, no use for credit decisions.
-
-**Privacy policy URL.** https://meng-app.nguyenhuydong.com/privacy.html, served from `apps/web/public/privacy.html`.
-
-## Distribution
-
-Public, all regions, free.

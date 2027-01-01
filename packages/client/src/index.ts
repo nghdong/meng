@@ -24,7 +24,7 @@ export interface MengLibrary extends LibraryReads {
   importEntities(entities: ImportEntity[]): Promise<ImportResult>;
   budget(): Promise<Budget>;
   config(): Promise<RemoteConfig>;
-  /** Webapp only: the AI key this account keeps at Meng. Every method returns how things stand after it. */
+  /** The AI key this account keeps at Meng. Every method returns how things stand after it. The extension has `status` only. */
   heldKey: {
     status(): Promise<HeldKeyStatus>;
     /** Meng asks the vendor about the key before it keeps it, so this can take several seconds. The key goes to Meng once, here, and never comes back. */
@@ -32,7 +32,7 @@ export interface MengLibrary extends LibraryReads {
     change(change: HeldKeyChange): Promise<HeldKeyStatus>;
     delete(): Promise<HeldKeyStatus>;
   };
-  /** Webapp only: the group this account leads or is in. Every method but `invite` returns how things stand after it. */
+  /** The group this account leads or is in. Every method but `invite` returns how things stand after it. The extension has `status` and `leave` only. */
   group: {
     status(): Promise<GroupStatus>;
     create(draft: GroupDraft): Promise<GroupStatus>;
@@ -150,7 +150,7 @@ export interface Meng extends MengLibrary {
 export type ClientLookupEvent =
   | { type: 'dictionary'; entry: Omit<DictionaryEntry, 'rev'> | null }   // always sent, even on reuse: the stored entry, else the dictionary source's
   | { type: 'section'; key: string; label: string; append: string }
-  | { type: 'fallback'; from: ProviderId; to: ProviderId | null; code: Open<ErrorCode> | null; key: string }   // the key of `from` (its id: `key`) failed before any text, and `to` takes over; `to` null: it was the last key and every key failed
+  | { type: 'fallback'; from: ProviderId; to: ProviderId | null; code: Open<ErrorCode> | null; key: string; spent?: true }   // the key of `from` (its id: `key`) failed before any text, and `to` takes over; `to` null: it was the last key and every key failed; `spent`: its account has no money or limit left
   | { type: 'settled'; item: HistoryItem; recalled: 'replay' | 'reuse' | null; error: MengError | null; key?: string };   // `key`: the id of the saved key that answered, when one did
 
 /** `details: false` reads only what places the marks: each mark comes with no `forms`, no `phonetic`, no `senses` and a null `status`, which cost a few more

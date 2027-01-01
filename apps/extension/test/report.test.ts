@@ -89,7 +89,7 @@ test('the page goes as its host, or whole only when asked; the spot only when pi
 
 test('a key is never sent: only the names of the providers', () => {
   const lines = detailsOf(PLAIN_OPENING, { ...FACTS, keys: ['google', 'anthropic'] }, picksOf(PLAIN_OPENING), true, SAY);
-  assert.deepEqual(lines.find((line) => line.key === 'lookup_with')?.value, 'own keys: google, anthropic (keys not sent)');
+  assert.deepEqual(lines.find((line) => line.key === 'lookup_with')?.value, 'personal keys: google, anthropic (keys not sent)');
 });
 
 test('"Meng giải thích chưa đúng" attaches the word and sentence at once', () => {

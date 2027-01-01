@@ -1,7 +1,6 @@
-import type { ClientLookupEvent } from '@meng/client';
 import type { MengError } from '@meng/domain';
 import type { FrameMessage, GuestCall, GuestEvent, GuestRect } from './frames.ts';
-import type { Anchor, Popup, PopupAction, PopupModel, PopupSignIn } from './popup.ts';
+import type { Anchor, CardEvent, Popup, PopupAction, PopupModel, PopupSignIn } from './popup.ts';
 
 /** The calls a lookup makes on its card. A frame too small to hold the card hands them to the top frame (`guestCard`), which shows the card over the page. */
 export type Card = Pick<Popup, 'open' | 'apply' | 'fail' | 'signIn' | 'close' | 'isOpen'>;
@@ -69,7 +68,7 @@ export function guestCard(relay: (message: FrameMessage) => Promise<unknown>, ow
         replay = [];
       }, () => {});
     },
-    apply: (event: ClientLookupEvent) => call({ op: 'apply', event }, (card) => card.apply(event)),
+    apply: (event: CardEvent) => call({ op: 'apply', event }, (card) => card.apply(event)),
     fail: (error: MengError) => call({ op: 'fail', error }, (card) => card.fail(error)),
     signIn: (state: PopupSignIn) => call({ op: 'sign_in', state }, (card) => card.signIn(state)),
     /** How many lookups the card's "Bỏ" erases: the top frame cannot count them in this frame's marks. The frame's own card asks the frame itself. */
@@ -180,7 +179,7 @@ export function guestHost(popup: Popup, elementFor: (token: string) => Promise<F
       if (call.op === 'move') {
         guest.rects = call.rects;
         popup.follow();
-      } else if (call.op === 'apply') popup.apply(call.event as ClientLookupEvent);
+      } else if (call.op === 'apply') popup.apply(call.event as CardEvent);
       else if (call.op === 'fail') popup.fail(call.error as MengError);
       else if (call.op === 'sign_in') popup.signIn(call.state as PopupSignIn);
       else if (call.op === 'discards') guest.discards = call.count;

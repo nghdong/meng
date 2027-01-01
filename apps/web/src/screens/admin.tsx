@@ -77,7 +77,7 @@ function Numbers() {
     );
     return () => { current = false; };
   }, [meng, fail, range, turn]);
-  const people = usePaged(`${range}:${turn}`, (cursor) => meng.admin.users({ range, cursor, limit: 100 }));
+  const people = usePaged(`${range}:${turn}`, 100, (cursor, limit) => meng.admin.users({ range, cursor, limit }));
   const shown = overview?.range === range ? overview : null;
   const now = shown?.now ?? (Date.now() as Timestamp);
 

@@ -11,7 +11,7 @@ import type { MessageKey } from '@meng/ui/i18n';
 import { numberText } from '@meng/ui/i18n';
 import { ErrorNote, Lead, Loading, Notice, Said, Sheet, Trouble } from '../show.tsx';
 import { useT } from '../locale.tsx';
-import { hrefOf } from '../route.ts';
+import { ALL_WORDS, hrefOf } from '../route.ts';
 import { SUPPORT_EMAIL, codeOf, useFail, useWeb } from '../use.ts';
 import { NameField, ReportGroup } from './group.tsx';
 
@@ -177,7 +177,7 @@ export function JoinForm({ invite, email, old, error, onJoin, report }: {
       <div className="flex flex-wrap items-center gap-2">
         {report}
         <div className="ml-auto flex flex-wrap gap-2">
-          <Button variant="ghost" size="lg" nativeButton={false} render={<a href={hrefOf({ screen: old === null ? 'words' : 'group' })} />} data-meng-invite-no>{t(old === null ? 'web.invite.no' : 'web.invite.other.stay')}</Button>
+          <Button variant="ghost" size="lg" nativeButton={false} render={<a href={hrefOf(old === null ? { screen: 'words', ...ALL_WORDS } : { screen: 'group' })} />} data-meng-invite-no>{t(old === null ? 'web.invite.no' : 'web.invite.other.stay')}</Button>
           <Button type="submit" size="lg" busy={busy} disabled={!ready} data-meng-invite-yes>{t(old === null ? 'web.invite.yes' : 'web.invite.other.move')}</Button>
         </div>
       </div>

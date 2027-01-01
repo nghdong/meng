@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BookOpen, Check, ChevronDown, CornerDownLeft, Hourglass, KeyRound, Languages, Lightbulb, RotateCw, Search, Trash, TriangleAlert, X } from 'lucide-react';
-import type { ClientLookupEvent } from '@meng/client';
 import type { Capture, MengError } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
 import { AiWait } from '@meng/ui/components/ai-wait';
@@ -16,8 +15,8 @@ import { providerText } from '@meng/ui/i18n';
 import { AI_WAIT_NODE, ICON } from '@meng/ui/icons';
 import { cn } from '@meng/ui/lib/utils';
 import { LONG_PASSAGE, quoteOf } from '@meng/ui/lib/quote';
-import type { Notice, PopupAction, PopupModel, PopupSignIn } from '../content/popup.ts';
-import { dictionaryRows, signInNotice } from '../content/popup.ts';
+import type { CardEvent, Notice, PopupAction, PopupModel, PopupSignIn } from '../content/popup.ts';
+import { buttonText, dictionaryRows, signInNotice } from '../content/popup.ts';
 import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, PopupTab, QuickWake, Reply } from '../protocol.ts';
 import { call, codeOf, logError, openReport } from './call.ts';
 import type { Token } from './quick-state.ts';
@@ -136,12 +135,11 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
       return fail(INTERRUPTED);
     }
     streaming.current.add(capture.id);
-    port.onMessage.addListener((event: ClientLookupEvent) => {
+    port.onMessage.addListener((event: CardEvent) => {
       change((model) => applyEvent(model, event), event.type === 'settled');
       if (event.type !== 'settled') return;
       if (event.error !== null) noteError(String(event.error.code));
       streaming.current.delete(capture.id);
-      port.disconnect();
       // A discard waits for `settled`, since the lookup is saved only then.
       if (discardOnSettle.current.delete(capture.id)) discard(capture.id);
     });
@@ -429,6 +427,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
   const view = quickView(model, { selected: run.selected, openPin: pinned, confirming: false }, run.bare, t);
   const offered = signing === null || typeof signing === 'string' || view.notice === null ? view.notice : signInNotice(signing, view.notice);
   const openText = view.open === null || view.open === 'dictionary' ? '' : model.sections.find((section) => section.key === view.open)?.text.trim() ?? '';
+  const who = model.payer?.who == null ? [] : [model.payer.who];
   const openBusy = view.tabs.find((one) => one.tab === view.open)?.busy === true;
   const dictionary = (alone: boolean, below = false): ReactNode => {
     if (model.dictionary === 'loading') return <Wait dots>{t('popup.dictionary')}</Wait>;
@@ -466,8 +465,8 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
       {view.meaning === 'waiting' && <span className="meng-skel mt-2 mb-1 block h-3 w-[58%] rounded-md bg-sunk" />}
       {view.meaning !== null && view.meaning !== 'waiting' && (
         <p className={cn('mt-0.5 text-[15px] leading-[22px] text-pretty [overflow-wrap:anywhere]', view.meaning.from === 'dictionary' && 'text-ink-soft')} data-meng-meaning={view.meaning.from}>
-          <span className="mr-1.5 inline-grid align-[-2px]" title={t(view.meaning.from === 'ai' ? 'popup.fromAi' : 'popup.fromDictionary')}>
-            {view.meaning.from === 'ai' ? <Spark label={t('popup.fromAi')} /> : <BookOpen className="size-3.5 text-ink-muted" role="img" aria-label={t('popup.fromDictionary')} />}
+          <span className="mr-1.5 inline-grid align-[-2px]" title={view.meaning.from === 'ai' ? [t('popup.fromAi'), ...who].join('\n') : t('popup.fromDictionary')}>
+            {view.meaning.from === 'ai' ? <Spark label={[t('popup.fromAi'), ...who].join('. ')} /> : <BookOpen className="size-3.5 text-ink-muted" role="img" aria-label={t('popup.fromDictionary')} />}
           </span>
           {view.meaning.lead === null ? view.meaning.text : <><span className="font-[650]">{view.meaning.lead}</span>{view.meaning.text.slice(view.meaning.lead.length)}</>}
         </p>
@@ -523,12 +522,13 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
         <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-jade/30 bg-jade-soft px-2.5 py-2 text-[13px] leading-[18px] font-medium text-jade" role="status" data-meng-sign-in="done"><Check className="mt-px flex-none" aria-hidden />{t('popup.signedIn')}</div>
       ) : signing === 'waiting' && offered !== null ? (
         <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-sunk px-2.5 py-2 text-[13px] leading-[18px]" role="status" data-meng-sign-in="waiting"><span className="meng-dots" aria-hidden><i /><i /><i /></span>{t('popup.signingIn')}</div>
-      ) : offered !== null && <NoticeBox t={t} notice={offered} onAct={onAct} />}
+      ) : offered !== null && <NoticeBox t={t} notice={offered} model={model} onAct={onAct} />}
+      {view.payer !== null && <p className="pt-2 text-xs leading-4 [overflow-wrap:anywhere] text-ink-muted" role="status" data-meng-payer>{view.payer}</p>}
     </section>
   );
 }
 
-function NoticeBox({ t, notice, onAct }: { t: Translate; notice: Notice; onAct(action: PopupAction): void }) {
+function NoticeBox({ t, notice, model, onAct }: { t: Translate; notice: Notice; model: PopupModel; onAct(action: PopupAction): void }) {
   const reportable = notice.buttons.some(([action]) => action === 'report');
   return (
     <div className={cn('mt-2.5 grid gap-2 rounded-lg px-2.5 pt-2 pb-2.5 text-[13px] leading-[18px]', notice.kind === 'limit' ? 'border border-note-line bg-note' : 'border border-red-line bg-red-soft')} role="status" data-meng-notice={notice.kind}>
@@ -540,7 +540,7 @@ function NoticeBox({ t, notice, onAct }: { t: Translate; notice: Notice; onAct(a
         <div className="flex flex-wrap gap-2">
           {notice.buttons.map(([action, label], index) => (
             <Button key={action} type="button" size="sm" variant={action === 'report' ? 'ghost' : index === 0 && !reportable ? 'default' : 'secondary'}
-              className={cn(action !== 'report' && (index > 0 || reportable) && 'bg-surface hover:bg-sunk-hover')} onClick={() => onAct(action)} data-meng-action={action}>{t(label)}</Button>
+              className={cn(action !== 'report' && (index > 0 || reportable) && 'bg-surface hover:bg-sunk-hover')} onClick={() => onAct(action)} data-meng-action={action}>{buttonText(action, label, model, t)}</Button>
           ))}
         </div>
       )}

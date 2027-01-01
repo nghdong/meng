@@ -117,6 +117,8 @@ test('quick lookup: the card follows the stream like the popup, without changing
   assert.equal(settled.state, 'settled');
   assert.equal(settled.dictionary, null, 'a dictionary that never answered stops waiting');
   assert.deepEqual(settled.sections, three.sections, 'a settled lookup with no parsed answer keeps what the stream brought');
+  const payer = { type: 'payer', who: 'Tra bằng lượt Meng', notice: null, next: null } as const;
+  assert.deepEqual(applyEvent(settled, payer), { ...settled, payer }, 'who paid comes after the end, and changes nothing else');
   const failed = failModel(start, { code: 'interrupted', message: 'cut' });
   assert.deepEqual([failed.state, failed.error?.code, failed.dictionary], ['error', 'interrupted', null]);
   assert.equal(startModel(wholeCapture(SENTENCE, 'Tra nhanh', 1)).mode, 'passage');
