@@ -194,7 +194,7 @@ const refs = [
 
 const vectors = {
   about: 'Frozen outputs of the key rules in docs/design.md section 3.1 and of entityStamp. Changing one changes the contract between stores and versions.',
-  keysVersion: 1,
+  keysVersion: 2,
   names: names.map(({ name, text, key }) => ({ name, text, wordKey: key, lemmaKey: key })),
   pages,
   captures: cases.map((c) => ({ name: c.name, capture: c.capture, keys: keysOf(c) })),

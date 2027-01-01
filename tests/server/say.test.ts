@@ -4,6 +4,7 @@ import { runLookup } from '@meng/core';
 import type { Capture, DraftResult, LookupEvent, Session } from '@meng/domain';
 import { SAY_URL } from '@meng/domain';
 import type { ExplainEvent } from '@meng/prompt';
+import { BUSY, deposit, heldServer } from './held-kit.ts';
 import type { Server } from './harness.ts';
 import { QUOTA, USAGE, WORD_RAW, answered, call, capture, contentOf, entry, guest, lifetime, openServer, personal, used, vaultFor } from './harness.ts';
 
@@ -110,6 +111,22 @@ describe('Test 55: a lookup that is only shown', () => {
       yield { type: 'failed', code: 'provider_unavailable', sent: true };
     }, gone.signal);
     assert.equal(aborted, true);
+  });
+
+  test('when the held key fails and the caller has left, nobody else pays, unless the vault keeps the answer', async () => {
+    for (const save of [false, true]) {
+      const server = heldServer();
+      const alice = server.signUp('alice');
+      deposit(server, alice);
+      const gone = new AbortController();
+      server.says = BUSY;
+      server.during = () => gone.abort();
+      const source = capture();
+      const lookup = (async () => { for await (const _ of runLookup(server.deps, alice, source, { force: false, save, signal: gone.signal })); })();
+      await (save ? lookup : assert.rejects(lookup, { code: 'provider_unavailable' }));
+      assert.deepEqual(server.asked, save ? ['held Lm4q', 'pool'] : ['held Lm4q']);
+      assert.equal(used(server, personal(alice)), save ? QUOTA.weights.word : 0);
+    }
   });
 
   test('a deleted account gets nothing', async () => {

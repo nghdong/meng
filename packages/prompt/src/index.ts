@@ -128,21 +128,22 @@ function saidTexts(say: SayShape, lines: string[]): Map<string, { label: string;
   const texts = new Map<string, { label: string; text: string }>();
   const labels = saidLabels(say);
   let ways = 0;
-  let current: { label: string; text: string } | null = null;
+  let current: { label: string; text: string; whole: boolean } | null = null;
   for (const text of lines) {
-    const heading = headingOf(text, labels);
+    const heading = headingOf(text, labels, true);
     if (heading === null) {
-      if (current !== null) current.text += `\n${text}`;
+      if (current === null || (!current.whole && current.text.trim() !== '')) continue;
+      current.text += current.whole ? `\n${text}` : text;
       continue;
     }
     if (heading.field === 'text') ways++;
     const key = saidKey(heading.field, ways - 1);
     current = null;
     if (ways === 0 || (ways > SAID_MAX[say] && heading.field !== 'tip') || texts.has(key)) continue;
-    const opened = { label: heading.label, text: heading.rest };
-    texts.set(key, opened);
-    // Only the English of a longer text runs over several lines. After any other field, a line with no name is the model's own, such as "Polite:".
-    if (say === 'sentence' && heading.field === 'text') current = opened;
+    // Only the English of a longer text runs over several lines. Any other field is one line, its own or the next one when the model breaks after the name:
+    // a line with no name after that is the model's own, such as "Polite:".
+    current = { label: heading.label, text: heading.rest, whole: say === 'sentence' && heading.field === 'text' };
+    texts.set(key, current);
   }
   return texts;
 }
@@ -171,31 +172,34 @@ function wordTexts(lines: string[]): Map<string, { label: string; text: string }
   return texts;
 }
 const bareOf = (line: string): string => line.replace(/^[\s#>*_-]+/, '');
-function headingOf<T extends { label: string }>(line: string, labels: readonly T[]): T & { rest: string } | null {
-  const bare = bareOf(line);
+/** `numbered`: the ways of one answer are a list, and a model may number them against the prompt, as "1. Cách nói:" or "Cách nói 1:". */
+const NUMBER = /^\(?\d{1,2}[.):]?\)?[*_\s]*/;
+function headingOf<T extends { label: string }>(line: string, labels: readonly T[], numbered = false): T & { rest: string } | null {
+  const bare = numbered ? bareOf(line).replace(NUMBER, '') : bareOf(line);
   for (const named of labels) {
-    const match = new RegExp(`^${named.label}[*_\\s]*[:：][*_]*`, 'u').exec(bare);
+    const match = new RegExp(`^${named.label}${numbered ? '(?:[*_\\s]*\\(?\\d{1,2}\\)?)?' : ''}[*_\\s]*[:：][*_]*`, 'u').exec(bare);
     if (match) return { ...named, rest: bare.slice(match[0].length) };
   }
   return null;
 }
-function mayBecomeHeading(partial: string, labels: readonly { label: string }[]): boolean {
-  const bare = bareOf(partial);
-  return headingOf(partial, labels) === null
-    && labels.some(({ label }) => label.startsWith(bare) || (bare.startsWith(label) && /^[*_\s]*$/u.test(bare.slice(label.length))));
+function mayBecomeHeading(partial: string, labels: readonly { label: string }[], numbered: boolean): boolean {
+  const bare = numbered ? bareOf(partial).replace(NUMBER, '') : bareOf(partial);
+  const left = numbered ? /^[*_\s]*\(?\d{0,2}\)?[*_\s]*$/u : /^[*_\s]*$/u;
+  return headingOf(partial, labels, numbered) === null
+    && labels.some(({ label }) => label.startsWith(bare) || (bare.startsWith(label) && left.test(bare.slice(label.length))));
 }
 
-const wordParser = (): BuiltPrompt['parser'] => headingParser(WORD_SECTIONS, wordTexts);
-const saidParser = (say: SayShape): BuiltPrompt['parser'] => headingParser(saidLabels(say), (lines) => saidTexts(say, lines));
+const wordParser = (): BuiltPrompt['parser'] => headingParser(WORD_SECTIONS, false, wordTexts);
+const saidParser = (say: SayShape): BuiltPrompt['parser'] => headingParser(saidLabels(say), true, (lines) => saidTexts(say, lines));
 /** Streams what `read` finds in the lines received so far, once the last one can no longer turn out to be a heading. */
-function headingParser(labels: readonly { label: string }[], read: (lines: string[]) => Map<string, { label: string; text: string }>): BuiltPrompt['parser'] {
+function headingParser(labels: readonly { label: string }[], numbered: boolean, read: (lines: string[]) => Map<string, { label: string; text: string }>): BuiltPrompt['parser'] {
   let received = '';
   const shown = new Map<string, string>();
   return {
     push(text) {
       received += text;
       const lines = received.split('\n');
-      if (mayBecomeHeading(lines.at(-1) ?? '', labels)) lines.pop();
+      if (mayBecomeHeading(lines.at(-1) ?? '', labels, numbered)) lines.pop();
       const out: Array<{ key: string; label: string; append: string }> = [];
       for (const [key, { label, text: now }] of read(lines)) {
         const trimmed = now.trimStart();

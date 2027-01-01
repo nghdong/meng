@@ -238,7 +238,9 @@ export async function* runLookup(deps: LookupDeps, session: Session, capture: Ca
         running = null;
         gate = deps.store.write((tx) => {
           const now = deps.clock.now();
-          return lookupLane(tx, deps, session, capture, lane, leaveHeldLane(tx, { hold: lane.hold, held }, end, now), now);
+          const tried = leaveHeldLane(tx, { hold: lane.hold, held }, end, now);
+          // Nobody is left to read an answer that no vault keeps, so no other payer is charged for one.
+          return lane.saver === null && opts.signal.aborted ? { kind: 'refused', error: tried.failed } : lookupLane(tx, deps, session, capture, lane, tried, now);
         });
         continue;
       }

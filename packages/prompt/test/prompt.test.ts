@@ -111,6 +111,12 @@ describe('buildPrompt and parseAnswer', () => {
     assert.deepEqual(versions.ways.map(({ text, use }) => [text, use]), [['I need tomorrow off.', 'Nhắn đồng nghiệp.'], ['May I take\ntomorrow off?', 'Email cho sếp.']]);
     assert.equal(versions.tip, 'take … off.');
     assert.deepEqual(said('passage@3', 'Casual:\nBản tiếng Anh: A.\nKhi dùng: x\n\nPolite:\nBản tiếng Anh: B.\nKhi dùng: y').ways.map(({ use }) => use), ['x', 'y'], 'a title of the model is no part of the line above it');
+    for (const [named, second] of [['1. Cách nói:', '2. Cách nói:'], ['Cách nói 1:', 'Cách nói 2:'], ['**Cách nói (1)**:', '**Cách nói (2)**:'], ['1) **Cách nói:**', '2) **Cách nói:**'], ['Cách nói:\n', 'Cách nói:\n\n']]) {
+      const raw = `${named} honest\nKhi dùng:\nx\nPolite:\n${second} truthful\nKhi dùng: y`;
+      assert.deepEqual(said('passage@2', raw).ways.map(({ text, use }) => [text, use]), [['honest', 'x'], ['truthful', 'y']], JSON.stringify(named));
+      for (const size of [1, 2, 3, 7]) assert.deepEqual([...streamed(buildPrompt('passage@2', inputOf(typed('thật thà', 'phrase'))), raw, size)].map(([key, text]) => [key, text.trim()]), [['translation', 'honest'], ['use.1', 'x'], ['text.2', 'truthful'], ['use.2', 'y']], `${named}, chunks of ${size}`);
+    }
+    assert.deepEqual(said('passage@3', 'Bản tiếng Anh 1:\nA.\nB.\nKhi dùng: x\nBản tiếng Anh 2: 3 people came.\n2. They left.').ways.map(({ text }) => text), ['A.\nB.', '3 people came.\n2. They left.']);
     assert.equal(said('passage@2', Array.from({ length: 5 }, (_, i) => `Cách nói: w${i}\nNghĩa: n${i}`).join('\n')).ways.length, 3);
     assert.equal(parseAnswer('Khi dùng: x\nLưu ý: y', 'passage@2').kind, 'unparsed');
     assert.equal(parseAnswer('honest', 'passage@2').kind, 'unparsed');
@@ -183,7 +189,7 @@ describe('parseAnswer never throws', () => {
       seed = (seed * 1103515245 + 12345) % 2 ** 31;
       return items[seed % items.length] ?? '';
     };
-    const pieces = ['Cách nói:', 'Bản tiếng Anh:', 'Khi dùng:', 'Lưu ý:', 'Nghĩa:', 'Từ gốc:', 'Giải thích:', 'Dịch câu:', '\n', ' ', 'x', 'ă', '**', '#', ':', '\u0000', '\ud800'];
+    const pieces = ['Cách nói:', 'Cách nói', 'Bản tiếng Anh:', '1. ', ' 2', '(', 'Khi dùng:', 'Lưu ý:', 'Nghĩa:', 'Từ gốc:', 'Giải thích:', 'Dịch câu:', '\n', ' ', 'x', 'ă', '**', '#', ':', '\u0000', '\ud800'];
     const contracts: ContractId[] = ['word@1', 'passage@1', 'passage@2', 'passage@3', 'word@7'];
     for (let round = 0; round < 500; round++) {
       const raw = Array.from({ length: 40 }, () => pick(pieces)).join('');

@@ -1,6 +1,6 @@
 {
   "about": "Frozen outputs of the key rules in docs/design.md section 3.1 and of entityStamp. Changing one changes the contract between stores and versions.",
-  "keysVersion": 1,
+  "keysVersion": 2,
   "names": [
     {
       "name": "plain word",

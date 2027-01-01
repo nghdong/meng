@@ -63,7 +63,7 @@ export type SpotKey = Brand<string, 'SpotKey'>;
 export type LookupKeys =
   | { mode: 'word'; pageKey: PageKey; placeKey: PlaceKey; spotKey: SpotKey; wordKey: WordKey }
   | { mode: 'passage'; pageKey: PageKey; placeKey: PlaceKey; spotKey: SpotKey };
-export const KEYS_VERSION = 1;
+export const KEYS_VERSION = 2;
 export function deriveKeys(capture: Capture): LookupKeys {
   const pageKey = pageKeyOf(capture.page);
   const text = normalizeText(capture.text);
