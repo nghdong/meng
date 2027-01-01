@@ -1,4 +1,4 @@
-import type { ClientLookupEvent, MarkView, PageMarks } from '@meng/client';
+import type { MarkView, PageMarks } from '@meng/client';
 import type { Capture, LookupId } from '@meng/domain';
 import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
@@ -13,7 +13,7 @@ import type { Handover } from './life.ts';
 import { frameTokens, guestCard, guestHost, tooSmall } from './guest.ts';
 import type { Elsewhere, Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
-import type { Anchor, MarkEntry, PopupAction } from './popup.ts';
+import type { Anchor, CardEvent, MarkEntry, PopupAction } from './popup.ts';
 import { createPopup, markDictionary, markModel, wordLookupCount } from './popup.ts';
 import { retyped } from './retype.ts';
 import { snapshotOf } from './snapshot.ts';
@@ -27,8 +27,8 @@ import type { PicturesAt } from './tone.ts';
  *  capture keeps), no hyphens (a word cut at the end of a line is read whole) and no marks around it. */
 const wordOf = (text: string): string => text.toLowerCase().replace(/[\s\u00ad\u2010\u2011-]+/gu, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
 
-/** `onClose`: the background closed the port, or Chrome did because the extension reloaded. Not called after `close`. */
-export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: ClientLookupEvent) => void): void; onClose(listener: () => void): void; close(): void }
+/** `onClose`: the background closed the port, as it does after the last event (`PayerNote`), or Chrome did because the extension reloaded. */
+export interface PortLike { post(message: LookupPortRequest): void; onEvent(listener: (event: CardEvent) => void): void; onClose(listener: () => void): void }
 export interface SurfaceDeps {
   surface: Surface & { index(): TextIndex };
   regions: Regions;
@@ -299,13 +299,12 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     streaming.add(capture.id);
     port.onEvent((event) => {
       if (shown?.lookupId === capture.id) card.apply(event);
+      // A lookup that ended well may end with one line on what is new, unless the card says that the payer changed; the background decides, so tabs share one count.
+      if (event.type === 'payer' && event.notice === null && event.next === null && shown?.lookupId === capture.id && card === popup) {
+        void send({ type: 'news_line' }).then((line) => { if (shown?.lookupId === capture.id && card === popup) popup.news(line as NewsLine | null); }, () => {});
+      }
       if (event.type === 'settled') {
         if (event.error !== null) logError(String(event.error.code));
-        // A lookup that ended well may end with one line on what is new; the background decides, so tabs share one count.
-        else if (shown?.lookupId === capture.id && card === popup) {
-          void send({ type: 'news_line' }).then((line) => { if (shown?.lookupId === capture.id && card === popup) popup.news(line as NewsLine | null); }, () => {});
-        }
-        port.close();
         streaming.delete(capture.id);
         // A lookup answered from the vault keeps the id of the saved one, whose place may be another copy of the sentence.
         marker.made(event.item.id, place);

@@ -17,6 +17,7 @@ import { openIdbStore } from '@meng/store-idb';
 import { FAKE_USAGE, fakeAnswer } from '../fakes/anthropic.ts';
 import { fakeGoogle } from '../fakes/google.ts';
 import { fakeProvider } from '../fakes/provider.ts';
+import { fakeSealer } from '../fakes/sealer.ts';
 
 export interface Steps {
   step<T>(op: string, run: () => Promise<T>, detail?: { subject?: string; faults?: readonly Fault[]; args?: readonly unknown[] }): Promise<T>;
@@ -255,7 +256,7 @@ export function inProcessServer(options: { origin?: string; port?: number; limit
   let keys = 0;
   const build = (): App => createApp({
     config: pinnedServerConfig(origin, port, file, { ...options.env, ...(keys === 0 ? {} : { MENG_SIGNING_KEY: `device-lane-rotated-signing-key-${keys}-not-a-secret-0123` }) }),
-    store, clock, rateLimiter, idp: fakeGoogle(), providers: { anthropic: held },
+    store, clock, rateLimiter, idp: fakeGoogle(), providers: { anthropic: held }, held: options.env?.MENG_KMS_KEY === undefined ? undefined : { sealer: fakeSealer(), providers: {} },
   });
   let inner = build();
   const modes = new Map<string, FrontMode>();

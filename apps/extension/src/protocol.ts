@@ -144,6 +144,12 @@ export interface VideoTranslation { translation: string; payer: Open<PayerSource
  *  Meng's lookups. */
 export interface VideoTranslations { lines: Record<string, string>; own: boolean }
 
+/** The last event on a lookup's port: what its card says about who pays, already in the interface language (`background/payer.ts`). It follows every lookup that
+ *  ended well, and one that failed with every key on this device when something better than Meng's lookups would pay next. Then the port closes.
+ *  `who`: the second line of the tooltip on the AI sign. `notice`: one line on the card, only after Meng changed the payer by itself. `next`: the button that goes
+ *  on without the device's keys, when it is not Meng's lookups that would pay. Each is null when there is nothing to say. */
+export interface PayerNote { type: 'payer'; who: string | null; notice: string | null; next: string | null }
+
 /** The line at the foot of a lookup card: a thing new in the latest release ("Mới: …"), or a week on, one never used ("Bạn có biết?"). */
 export interface NewsLine { kind: 'new' | 'tip'; feature: FeatureId }
 
@@ -200,7 +206,8 @@ export const QUICK_COMMAND = 'quick-lookup';
 export interface QuickWake { type: 'quick_wake' }
 
 export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'heldKey' | 'group' | 'admin'>]: { type: 'call'; method: M; args: Parameters<Meng[M]> } }[Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'heldKey' | 'group' | 'admin'>]
-  | { [M in keyof Meng['account']]: { type: 'call'; method: `account.${M}`; args: Parameters<Meng['account'][M]> } }[keyof Meng['account']];
+  | { [M in keyof Meng['account']]: { type: 'call'; method: `account.${M}`; args: Parameters<Meng['account'][M]> } }[keyof Meng['account']]
+  | { [M in 'heldKey.status' | 'group.status' | 'group.leave']: { type: 'call'; method: M; args: [] } }['heldKey.status' | 'group.status' | 'group.leave'];
 
 /** The panel sees a tab's id, and its URL only on the pages Meng runs on, so it cannot tell which kind of surface the tab holds.
  *  A surface may get a request twice, so every request must be idempotent. 'focus' names an absolute target, never "next". */

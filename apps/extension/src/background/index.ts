@@ -6,11 +6,12 @@ import { openIdbStore } from '@meng/store-idb';
 import { translator } from '@meng/ui/i18n';
 import type { ExtensionPrefs } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
-import { KEYS, appendErrorLog, clearKeyRefused, askNewsView, changeNews, readNews, countMTip, countOcrTip, markKeyRefused, extensionPrefsOf, forgetOcrLayers, forgetTranslations, keepTranslation, pruneOcrPages, putReportOpening, readDevicePrefs, readSigningOut, writeSigningOut, readExtensionPrefs, readTranslations, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
+import { KEYS, appendErrorLog, clearKeyRefused, askNewsView, changeNews, readNews, countMTip, countOcrTip, markKeyRefused, extensionPrefsOf, forgetOcrLayers, forgetTranslations, keepTranslation, pruneOcrPages, putReportOpening, readDevicePrefs, readPayer, readSecrets, writePayer, readSigningOut, writeSigningOut, readExtensionPrefs, readTranslations, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
 import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
 import { createOcr } from './ocr.ts';
+import { createPayer } from './payer.ts';
 import { openQuick, watchQuick } from './quick.ts';
 import { afterInstall } from '../news.ts';
 import { paintDot } from './dot.ts';
@@ -34,8 +35,18 @@ const meng = createMeng({
   config: BUNDLED,
 });
 const ocr = createOcr();
+const payer = createPayer({
+  user: async () => (await readSecrets()).grant?.user ?? null,
+  features: async () => (await meng.config()).api.features,
+  held: async () => (await meng.heldKey.status()).key,
+  group: () => meng.group.status(),
+  read: readPayer,
+  write: writePayer,
+  translate: async () => translator((await readExtensionPrefs()).locale),
+});
 const hub = createHub(meng, {
   ocr,
+  payer,
   keepOcr: writeOcrLayer,
   ocrLayers: readOcrLayers,
   forgetOcr: forgetOcrLayers,
@@ -93,6 +104,7 @@ chrome.runtime.onConnect.addListener((port) => {
     onMessage: (listener) => port.onMessage.addListener(listener),
     onDisconnect: (listener) => port.onDisconnect.addListener(listener),
     post: (event) => port.postMessage(event),
+    close: () => port.disconnect(),
   });
 });
 /** The menu item on images, titled in the interface language. Chrome keeps menu items across restarts, so they are made again only on install and update. */

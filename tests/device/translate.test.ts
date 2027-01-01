@@ -40,7 +40,7 @@ function options(server: TestServer, { prefs = QUOTA_PREFS, as = 'mira', keyAt =
 const refusal = (status: number, code: string) => (path: string): Response | null =>
   (path === '/v1/translations' ? new Response(JSON.stringify({ error: { code, message: code } }), { status, headers: { 'content-type': 'application/json' } }) : null);
 
-describe('Test 55: Meng.translate on the extension', () => {
+describe('Test 56: Meng.translate on the extension', () => {
   test('a guest and a signed-in reader are paid for by the server, and the device keeps no lookup', HANG, async () => {
     const server = inProcessServer();
     const guest = options(server);

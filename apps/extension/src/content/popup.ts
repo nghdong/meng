@@ -7,7 +7,7 @@ import { emphasisOf } from '@meng/ui/lib/emphasis';
 import { quoteOf } from '@meng/ui/lib/quote';
 import type { PageStyle } from '@meng/ui/themes';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
-import type { DotPrefs, NewsLine, PopupTab } from '../protocol.ts';
+import type { DotPrefs, NewsLine, PayerNote, PopupTab } from '../protocol.ts';
 import { DEFAULT_DOT_PREFS, EXTENSION_RELOADED } from '../protocol.ts';
 import { mount, overlayOf } from './float.ts';
 import { ROOT, ours } from './images.ts';
@@ -24,14 +24,17 @@ export interface PopupModel {
   sections: Array<{ key: string; text: string }>;
   state: 'loading' | 'settled' | 'error' | 'mark';
   error: MengError | null;
-  /** Each key that failed, and the key that took over. `to` null: every key failed. */
-  /** The keys that failed, in order: their provider, the provider that took over, and the key's id. */
-  fallbacks?: Array<{ from: string; to: string | null; key?: string }>;
+  /** The keys that failed, in order: their provider, the provider that took over (null: every key failed), the key's id, and whether its account ran out. */
+  fallbacks?: Array<{ from: string; to: string | null; key?: string; spent?: boolean }>;
   recalled?: 'replay' | 'reuse' | null;
   /** A word Meng read in a picture (the scans of Meng PDF): `read` as it was read, `fixed` when the text looked up is another one. `ask`: Meng was not sure it read
    *  the word right, so the card asks first, with `guess`, the word of the file it most likely is, and looks nothing up yet. */
   scan?: { read: string; guess: string | null; ask: boolean; fixed: boolean };
+  /** What the background says about who paid, or would pay next. */
+  payer?: PayerNote;
 }
+/** What a card hears about its lookup: its events, then who paid for it. */
+export type CardEvent = ClientLookupEvent | PayerNote;
 /** What the person does on the card, apart from the model: the tab they moved to, the pin when the card opened, and the two-step discard. */
 export interface PopupUi { selected: PopupTab | null; openPin: PopupTab | null; confirming: boolean }
 
@@ -60,6 +63,8 @@ export interface PopupView {
   icons: boolean;
   /** A word read from a picture: the card asks first about a word Meng was not sure of (`ask`), or says where the word came from (`read`, `fixed`). */
   scan: 'ask' | 'read' | 'fixed' | null;
+  /** The one line after Meng changed the payer by itself. */
+  payer: string | null;
 }
 
 const TAB_ORDER: readonly PopupTab[] = ['explanation', 'translation', 'dictionary'];
@@ -112,10 +117,17 @@ export function noticeOf(error: MengError, fallbacks: PopupModel['fallbacks'], t
   }
   if (error.code === EXTENSION_RELOADED) return { kind: 'error', text: 'popup.notice.reloaded', buttons: [['reload', 'popup.reloadPage']] };
   const known = Object.hasOwn(NOTICES, error.code) ? NOTICES[error.code as ErrorCode] : undefined;
-  const keyFailed = (fallbacks ?? []).some((one) => one.to === null);
+  const last = (fallbacks ?? []).find((one) => one.to === null);
+  const keyFailed = last !== undefined;
+  if (last?.spent === true) return { kind: 'error', text: 'popup.keySpent', vars: { name: providerText(t, last.from) }, buttons: [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']] };
   const found = known ?? (keyFailed ? NOTICES.key_rejected! : { text: 'popup.notice.unknown' as const, buttons: [['again', 'action.retry'], ['report', 'popup.report']] as Array<[PopupAction, MessageKey]> });
-  return { kind: found.limit === true ? 'limit' : 'error', text: found.text, buttons: found.buttons };
+  // One key that failed for a reason other than the network: the card asks too before it goes on without the key.
+  const asks = keyFailed && (found === NOTICES.key_rejected || error.code === 'provider_unavailable' || error.code === 'provider_refused');
+  return { kind: found.limit === true ? 'limit' : 'error', text: found.text, buttons: asks ? [['use_quota', 'popup.useQuota'], ...found.buttons] : found.buttons };
 }
+
+/** The button that goes on without the device's keys names who would pay, when that is not Meng's lookups. */
+export const buttonText = (action: PopupAction, label: MessageKey, model: PopupModel, t: Translate): string => (action === 'use_quota' ? model.payer?.next : null) ?? t(label);
 
 const partOf = (model: PopupModel, key: string): string => model.sections.find((section) => section.key === key)?.text.trim() ?? '';
 const glossOf = (entry: Omit<DictionaryEntry, 'rev'> | null): string | null => {
@@ -142,7 +154,7 @@ export function leadOf(meaning: string): string | null {
 export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView {
   const scan: PopupView['scan'] = model.scan === undefined ? null : model.scan.ask ? 'ask' : model.scan.fixed ? 'fixed' : 'read';
   if (scan === 'ask') {
-    return { passage: false, phonetic: null, lemma: null, meaning: null, wait: null, tabs: [], open: null, body: null, dictionaryOnly: false, notice: null, footer: null, backup: null, icons: false, scan };
+    return { passage: false, phonetic: null, lemma: null, meaning: null, wait: null, tabs: [], open: null, body: null, dictionaryOnly: false, notice: null, footer: null, backup: null, icons: false, scan, payer: null };
   }
   const loading = model.state === 'loading';
   const entry = model.dictionary === 'loading' ? null : model.dictionary;
@@ -152,7 +164,7 @@ export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView 
   const backup = lastFallback !== undefined && lastFallback.to !== null && notice?.text !== 'popup.keysFailed' ? { from: lastFallback.from, to: lastFallback.to } : null;
   // Offline, or with the extension reloaded under the page, the details, again and discard icons can do nothing: only the word and the notice show.
   const offline = model.error?.code === 'offline' || model.error?.code === EXTENSION_RELOADED;
-  const base = { phonetic: entry?.phonetic ?? null, notice, backup, scan };
+  const base = { phonetic: entry?.phonetic ?? null, notice, backup, scan, payer: model.state === 'settled' ? model.payer?.notice ?? null : null };
   if (model.mode === 'passage') {
     const body = partOf(model, 'translation');
     return {
@@ -269,7 +281,9 @@ svg { display: block; flex: none; }
 .src-ai { color: ${tokens.foreground}; }
 .src-ai ${AI_SOLID}
 .src .tip { right: auto; left: -4px; }
+.src .wh { display: block; max-width: 268px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; opacity: .85; }
 .src:hover > .tip { visibility: visible; }
+.mean:hover { position: relative; z-index: 3; }
 .mean.swap { animation: meng-swap ${SWAP_MS}ms ease-out both; }
 @keyframes meng-swap { from { opacity: 0; translate: 0 3px; } }
 @media (prefers-reduced-motion: reduce) { .mean.swap { animation: none; } }
@@ -1254,7 +1268,10 @@ export function createPopup(handlers: PopupHandlers) {
     const label = t(ai ? 'popup.fromAi' : 'popup.fromDictionary');
     const sign = make('span', ai ? 'src src-ai' : 'src');
     sign.dataset.mengSource = meaning.from;
-    sign.append(iconSvg(ai ? PAGE_ICONS.ai : PAGE_ICONS.dictionary, { size: 14, label }), tip(label));
+    const who = ai ? model!.payer?.who ?? null : null;
+    const said = tip(label);
+    if (who !== null) said.append(make('span', 'wh', who));
+    sign.append(iconSvg(ai ? PAGE_ICONS.ai : PAGE_ICONS.dictionary, { size: 14, label: who === null ? label : `${label}. ${who}` }), said);
     line.append(sign);
     if (meaning.lead === null) line.append(document.createTextNode(meaning.text));
     else line.append(make('span', 'lead', meaning.lead), document.createTextNode(meaning.text.slice(meaning.lead.length)));
@@ -1404,7 +1421,7 @@ export function createPopup(handlers: PopupHandlers) {
         const acts = make('div', 'note-acts');
         const reportable = notice.buttons.some(([action]) => action === 'report');
         notice.buttons.forEach(([action, label], index) => {
-          const button = make('button', action === 'report' ? 'btn ghost' : index === 0 && !reportable ? 'btn primary' : 'btn', t(label));
+          const button = make('button', action === 'report' ? 'btn ghost' : index === 0 && !reportable ? 'btn primary' : 'btn', buttonText(action, label, model!, t));
           button.dataset.action = action;
           button.addEventListener('click', trusted(() => handlers.action(action)));
           acts.append(button);
@@ -1412,6 +1429,12 @@ export function createPopup(handlers: PopupHandlers) {
         note.append(acts);
       }
       parts.push(note);
+    }
+    if (view.payer !== null) {
+      const line = make('div', 'cap', view.payer);
+      line.dataset.mengPayer = '';
+      line.setAttribute('role', 'status');
+      parts.push(line);
     }
     if (news !== null && model.state === 'settled' && notice === null && signing === null) parts.push(newsLine(news));
     // Each chunk of the answer draws the card again: the reader who has scrolled into it stays where they were.
@@ -1465,10 +1488,11 @@ export function createPopup(handlers: PopupHandlers) {
       popup.element.dataset.mengPopup = 'open';
       render();
     },
-    apply(event: ClientLookupEvent): void {
+    apply(event: CardEvent): void {
       if (model === null) return;
-      if (event.type === 'dictionary') model.dictionary = event.entry;
-      else if (event.type === 'fallback') model.fallbacks = [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key }];
+      if (event.type === 'payer') model.payer = event;
+      else if (event.type === 'dictionary') model.dictionary = event.entry;
+      else if (event.type === 'fallback') model.fallbacks = [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key, ...(event.spent === true ? { spent: true } : {}) }];
       else if (event.type === 'section') {
         const held = model.sections.find((section) => section.key === event.key);
         if (held === undefined) model.sections.push({ key: event.key, text: event.append });

@@ -11,6 +11,7 @@ import type { ReadBlock } from '../src/pages/ocr-read.ts';
 import { LINE_CONFIDENCE, MAX_ZOOM, SURE_WORD, WORD_CONFIDENCE, TONE_CELLS, cropOf, ocrTextOf, toneGridOf, tonesOf } from '../src/pages/ocr-read.ts';
 import type { OcrBox, OcrTarget, OcrText, Reply } from '../src/protocol.ts';
 import { OCR_DAYS, OCR_GRACE_MS, OCR_LAYERS, OCR_PAGES, OCR_WORDS, cappedText, keepOcrLayer, ocrPagesAfter, pruneOcrLayers } from '../src/storage.ts';
+import { NO_PAYER } from '../src/background/payer.ts';
 import { NO_NEWS } from '../src/news.ts';
 
 const word = (text: string, confidence: number, x0: number, y0 = 10) => ({ text, confidence, bbox: { x0, y0, x1: x0 + 40, y1: y0 + 20 } });
@@ -134,6 +135,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   const captures: boolean[] = [];
   let forgot = 0;
   let linesForgot = 0;
+  let forgotPayer = 0;
   let status = 'leftovers';
   const pruned: Array<PageKey[] | 'all'> = [];
   let change: (notice: { pages: PageKey[] | 'all' }) => void = () => {};
@@ -146,7 +148,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
     tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
     ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async (_sender, click) => { captures.push(click === true); }, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
-    keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; }, translations: async () => ({ lines: {}, own: false }), keepTranslation: async () => {}, forgetTranslations: async () => { linesForgot++; }, signingOut: async () => false, setSigningOut: async () => {},
+    keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; }, translations: async () => ({ lines: {}, own: false }), keepTranslation: async () => {}, forgetTranslations: async () => { linesForgot++; }, signingOut: async () => false, setSigningOut: async () => {}, payer: { paid: async () => NO_PAYER, next: async () => NO_PAYER, forget: async () => { forgotPayer++; } },
     news: async (change) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {},
     pruneOcr: async (pages, alive) => {
       pruned.push(pages);
@@ -175,7 +177,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   status = 'signed_out';
   await send({ type: 'call', method: 'account.signOut', args: [] }, panel);
   assert.equal(linesForgot, 1, 'the AI\'s translations of video sentences go too');
-  assert.equal(forgot, 1);
+  assert.deepEqual([forgot, forgotPayer], [1, 1]);
   change({ pages: ['https://story.example/a.html' as PageKey] });
   await send({ type: 'ocr_layers', page: 'https://story.example/b.html' }, frame);
   assert.deepEqual(pruned, ['all', ['https://story.example/a.html'], ['https://story.example/b.html']], 'on start, on a change of marks, and before a page reads its kept text');

@@ -15,10 +15,12 @@ import { DEFAULT_VIDEO_PREFS, dotChangesOf, videoPrefsOf } from './protocol.ts';
 import type { Bounds } from './background/quick.ts';
 import type { NewsState } from './news.ts';
 import { newsOf } from './news.ts';
+import type { PayerState } from './background/payer.ts';
+import { payerStateOf } from './background/payer.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', videoLines: 'videoLines', signingOut: 'signingOut', news: 'news', newsView: 'newsView' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', videoLines: 'videoLines', signingOut: 'signingOut', news: 'news', newsView: 'newsView', payer: 'payer' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -340,3 +342,6 @@ export const takeNewsView = async (now = Date.now()): Promise<boolean> => {
   await chrome.storage.session.remove(KEYS.newsView);
   return now - at < NEWS_VIEW_MS;
 };
+/** Who paid for the last lookup of the account signed in, and how its own AI and its group stood then (`background/payer.ts`). Only the background writes it. */
+export const readPayer = async (): Promise<PayerState | null> => payerStateOf(await read<unknown>(KEYS.payer));
+export const writePayer = (state: PayerState | null): Promise<void> => (state === null ? chrome.storage.local.remove(KEYS.payer) : chrome.storage.local.set({ [KEYS.payer]: state }));

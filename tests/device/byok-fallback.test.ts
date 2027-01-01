@@ -57,6 +57,14 @@ const settledOf = (events: Array<ClientLookupEvent | { type: 'thrown' }>) => {
 const KEYS = { anthropic: 'sk-ant-a', google: 'g-key' };
 
 describe('BYOK with two keys, tried in the user order', () => {
+  test('a key whose account ran out says so, also as the only key, so the card does not blame the text', async () => {
+    const poor: Script = async function* () { throw new ProviderError('provider_refused', false, 'HTTP 400', true); };
+    const { meng } = lane(['anthropic'], { anthropic: poor }, KEYS);
+    const events = await collect(meng.lookup(capture('ran')));
+    assert.deepEqual(fallbacks(events), [{ type: 'fallback', from: 'anthropic', to: null, code: 'provider_refused', key: 'anthropic', spent: true }]);
+    assert.equal(settledOf(events).error?.code, 'provider_refused');
+  });
+
   test('a key refused before any text hands the lookup to the next key, says so once, and the receipt names the provider that answered', async () => {
     const { meng, calls } = lane(['anthropic', 'google'], { anthropic: rejects, google: answers }, KEYS);
     const events = await collect(meng.lookup(capture('ran')));

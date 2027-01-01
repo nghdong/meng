@@ -291,7 +291,7 @@ test('content.js ships only the messages it keeps, in both languages, and the re
 });
 
 test('the content build stops on a message it does not ship, named whole or built at run time', () => {
-  assert.deepEqual(droppedMessagesIn('t("popup.bubble");t(`error.${c}`)', CONTENT_MESSAGES), []);
+  assert.deepEqual(droppedMessagesIn('t("popup.bubble");t(`provider.${c}`)', CONTENT_MESSAGES), []);
   assert.deepEqual(droppedMessagesIn('t("signIn.intro")', CONTENT_MESSAGES), ['signIn.intro']);
   assert.deepEqual(droppedMessagesIn("t(`viewer.${tab}`)", CONTENT_MESSAGES), ['viewer.*']);
   assert.deepEqual(droppedMessagesIn("t('report.'+kind)", CONTENT_MESSAGES), ['report.*']);

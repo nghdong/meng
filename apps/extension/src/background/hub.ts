@@ -2,10 +2,12 @@ import type { ClientLookupEvent, LemmaForms, Meng, PageMarks } from '@meng/clien
 import type { LemmaKey, LookupId, MengError, PageKey, PageRef, ReportId, Timestamp, WordKey } from '@meng/domain';
 import { LIMITS, REPORT_LIMITS, newLookupId, pageKeyOf } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
-import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrRead, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, VideoTranslation, VideoTranslations, WordLookups, WordLookupsRequest } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrRead, OptionsSection, PageCall, PayerNote, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, VideoTranslation, VideoTranslations, WordLookups, WordLookupsRequest } from '../protocol.ts';
 import { OCR_TARGETS, wordEraseKey } from '../protocol.ts';
 import { pageAddress } from '../content/address.ts';
 import type { OcrPort } from './ocr.ts';
+import type { PayerPort } from './payer.ts';
+import { NO_PAYER } from './payer.ts';
 import type { NewsState } from '../news.ts';
 import { lineFor, panelOpened, quiet, seen, used } from '../news.ts';
 import type { FeatureId } from '@meng/ui/whats-new';
@@ -60,6 +62,8 @@ export interface HubChrome {
   panelOpen(windowId: number | null): Promise<boolean>;
   /** Asks the side panel to show "Có gì mới", open now or about to open. */
   showNews(): Promise<void>;
+  /** What a card says about who pays (`payer.ts`). */
+  payer: PayerPort;
 }
 /** `frameId`, `windowId` and `tab` come from a content script. `tab` is the tab's URL and title, which Chrome shows Meng on the pages its content script matches. */
 export interface Sender { tabId: number | null; page: boolean; frameId?: number | null; windowId?: number | null; tab?: { url: string; title: string } | null }
@@ -71,7 +75,9 @@ export const senderOf = (sender: { id?: string; url?: string; frameId?: number; 
 export interface LookupPort {
   onMessage(listener: (message: unknown) => void): void;
   onDisconnect(listener: () => void): void;
-  post(event: ClientLookupEvent): void;
+  post(event: ClientLookupEvent | PayerNote): void;
+  /** Ends the lookup's port, once nothing more is to come. */
+  close(): void;
 }
 export interface Hub {
   /** Returns true when `respond` will be called later. */
@@ -135,10 +141,10 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   const signedOut = async (): Promise<void> => {
     signOuts++;
     translating.clear();
-    await Promise.all([chrome.forgetOcr(), chrome.forgetTranslations()]);
+    await Promise.all([chrome.forgetOcr(), chrome.forgetTranslations(), chrome.payer.forget()]);
     await chrome.setSigningOut(false);
   };
-  /** Finishes a sign-out that the last worker was stopped in: the session had ended, and the text of images and the translations were still there. */
+  /** Finishes a sign-out that the last worker was stopped in: the session had ended, and what `signedOut` erases was still there. */
   let finishing: Promise<void> | null = null;
   const finished = (): Promise<void> => (finishing ??= (async () => {
     if (!await chrome.signingOut()) return;
@@ -364,6 +370,12 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         }, respond);
     }
   };
+  /** Who paid for a lookup that ended well, or who would go on with one whose keys on this device all failed. Nobody pays for an answer from the vault or from
+   *  the dictionary alone. */
+  const payerNote = async ({ error, recalled, item }: Extract<ClientLookupEvent, { type: 'settled' }>, keysFailed: boolean): Promise<PayerNote> => {
+    if (error !== null) return keysFailed ? chrome.payer.next() : NO_PAYER;
+    return recalled !== null || item.receipt === null ? NO_PAYER : chrome.payer.paid(item.receipt.payer);
+  };
   const call = ({ method, args }: PageCall, respond: (reply: Reply<unknown>) => void): boolean => {
     if (method === 'account.signIn') return answer(signIn, respond);
     if (method === 'account.signOut') {
@@ -380,7 +392,8 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         return result;
       }, respond);
     }
-    const [owner, name] = method.startsWith('account.') ? [meng.account, method.slice('account.'.length)] : [meng, method];
+    const [group, inner] = method.split('.');
+    const [owner, name] = inner === undefined ? [meng, method] : [meng[group as 'account' | 'heldKey' | 'group'], inner];
     const target = (owner as unknown as Record<string, (...given: unknown[]) => Promise<unknown>>)[name];
     if (typeof target !== 'function') {
       respond({ ok: false, error: { code: 'invalid_request', message: `no method ${method}` } });
@@ -416,11 +429,20 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
         started = true;
         const { capture, force, quota } = message as LookupPortRequest;
         void (async () => {
+          let keysFailed = false;
+          let ended: Extract<ClientLookupEvent, { type: 'settled' }> | null = null;
           for await (const event of meng.lookup(capture, { force, ...(quota === true ? { payer: 'quota' as const } : {}) })) {
             if (event.type === 'fallback' && event.code === 'key_rejected') void chrome.keyRefused?.(event.key).catch(() => {});
+            if (event.type === 'fallback') keysFailed = event.to === null;
+            if (event.type === 'settled') ended = event;
             if (event.type === 'settled' && event.key !== undefined) void chrome.keyAnswered?.(event.key).catch(() => {});
             if (open) port.post(event);
           }
+          // A lookup whose tab is gone tells nobody that the payer changed, so the next one still can.
+          if (!open || ended === null) return;
+          const note = await payerNote(ended, keysFailed).catch(() => NO_PAYER);
+          if (open && (ended.error === null || note.next !== null)) port.post(note);
+          if (open) port.close();
         })().catch(() => {});
       });
     },
