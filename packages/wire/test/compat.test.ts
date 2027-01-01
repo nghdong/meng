@@ -110,6 +110,7 @@ const requests = {
   'GET /v1/admin/reports': { cursor: '1766066400000:M-7K2Q9X', limit: 50 },
   'GET /v1/admin/reports/{id}': { id: 'M-7K2Q9X' as ReportId },
   'GET /v1/admin/reports/{id}/images/{index}': { id: 'M-7K2Q9X' as ReportId, index: 2 },
+  'POST /v1/translations': { id: id(7), text: 'People say, "You sound more confident."', before: 'So it works.', after: '', title: 'How to speak' },
   'POST /oauth/token': { grant_type: 'authorization_code', code: 'c', code_verifier: 'v' },
   'POST /oauth/revoke': null,
 } satisfies { [R in RouteName]: Routes[R]['request'] };
@@ -165,6 +166,12 @@ describe('strict requests', () => {
       rejects('invalid_request', () => parseRequest('POST /v1/lookups', { params: {}, query: new URLSearchParams(query), body: { capture, force: false } }));
       rejects('invalid_request', () => get('GET /v1/sync', `limit=10&${query}`));
     }
+  });
+  test('a sentence to translate is refused when it is blank, too long, or comes with an address', () => {
+    const sentence = requests['POST /v1/translations'];
+    rejects('invalid_request', () => post('POST /v1/translations', { ...sentence, text: ' \n' }));
+    rejects('too_large', () => post('POST /v1/translations', { ...sentence, text: 'a'.repeat(601) }));
+    rejects('invalid_request', () => post('POST /v1/translations', { ...sentence, url: 'https://www.youtube.com/watch?v=x' }));
   });
   test('a missing field, a wrong type, or an unknown tag is refused', () => {
     const { capturedAt, ...noTime } = capture;
