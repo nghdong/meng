@@ -20,7 +20,7 @@ export function heldLane(config: HeldConfig, parts: HeldParts): HeldLane | null 
   if (config.mode === 'paused') return null;
   return {
     takes: ({ provider, model }) => adapterOf(parts, provider)?.models.includes(model) === true,
-    async *explain({ key, capture, keys, signal }) {
+    async *explain({ key, ...call }) {
       const adapter = adapterOf(parts, key.provider);
       let apiKey: string;
       try {
@@ -31,7 +31,7 @@ export function heldLane(config: HeldConfig, parts: HeldParts): HeldLane | null 
         yield { type: 'failed', code: 'provider_unavailable', sent: false };
         return;
       }
-      yield* explain({ adapter, apiKey, model: key.model, capture, keys, signal });
+      yield* explain({ adapter, apiKey, model: key.model, ...call });
     },
   };
 }

@@ -86,14 +86,14 @@ export function GroupScreen({ welcome }: { welcome: boolean }) {
   );
 }
 
-function RemovedNote({ removed, onClose }: { removed: { name: string; lead: string }; onClose: () => Promise<boolean> }) {
+function RemovedNote({ removed, onClose }: { removed: { name: string }; onClose: () => Promise<boolean> }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   return (
     <Notice tone="note" icon={CircleAlert} data="removed">
       <div className="grid gap-0.5">
         <p className="font-medium">{t('web.group.removed.title', { name: removed.name })}</p>
-        <p className="text-ink-soft text-pretty">{t('web.group.removed.body', { lead: removed.lead })}</p>
+        <p className="text-ink-soft text-pretty">{t('web.group.removed.body')}</p>
       </div>
       <Button variant="secondary" size="sm" className="w-fit" busy={busy} onClick={() => { setBusy(true); void onClose().finally(() => setBusy(false)); }} data-meng-group-removed-ok>{t('web.group.removed.ok')}</Button>
     </Notice>

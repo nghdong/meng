@@ -49,7 +49,7 @@ A line marked "Proposal" may be kept, changed or replaced, with the reason recor
 
 ## Three rules (design.md section 1)
 
-1. Application code talks only to `Meng` or `MengLibrary` (client), or to `Vault` and `runLookup` (server).
+1. Application code talks only to `Meng` or `MengLibrary` (client), or to `Vault`, `runLookup` and `translateSentence` (server).
    Server routes also read through `Store.read` and `pullPage`.
    Five groups of routes write directly with one `Store.write`, because they do not touch the vault: accounts and sessions (`Tx.accounts`), the held key routes (`Tx.held`), the group routes (`Tx.groups`), `POST /v1/usage` (`recordGuestUsage`), and the report routes (`fileReport`, `withdrawReport`). Outside the routes, `serve` writes the active people counts the same way (`App.flushActivity`).
    Every write rule of the vault runs on the server, inside `Store.write`. The function passed to `Store.write` is synchronous code. It has no `await` and returns no Promise.
