@@ -53,8 +53,8 @@ export function Lead({ title, children, aside }: { title: string; children?: Rea
 /** On a list with `aria-busy` while its old rows wait for the new ones: they dim, but only when the wait is long enough to notice. */
 export const HELD = 'transition-opacity duration-150 aria-busy:opacity-60 aria-busy:delay-200';
 
-/** The sign of that wait, beside what the reader just changed: the rows under it may be many screens long. It comes as late as the dimming. */
-export const Waiting = ({ className }: { className?: string }) => <Spinner className={cn('transition-opacity delay-200 duration-150 starting:opacity-0', className)} data-meng-waiting />;
+/** The sign of that wait, beside what the reader just changed: the rows under it may be many screens long. It comes as late as the dimming. Inside a label, so it stays out of the name; `aria-busy` on the rows says it. */
+export const Waiting = ({ className }: { className?: string }) => <Spinner aria-hidden className={cn('transition-opacity delay-200 duration-150 starting:opacity-0', className)} data-meng-waiting />;
 
 /** Erasing a row takes the focus with it. The row that moves into its place gets it, or the one above, so the keyboard goes on from there. */
 export function focusBeside(rows: Lookup[], gone: LookupId): void {

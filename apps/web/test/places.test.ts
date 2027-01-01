@@ -49,10 +49,12 @@ test('an erased lookup leaves the lists the reader may come back to, and a word 
     ['history', { href: '#/history', items: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], next: null, scroll: 300, keep: { screen: 'history', open: null, hasHidden: false } }],
   ]);
   const words = (): unknown[] => (places.get('words')?.items as WordSummary[]).map((one) => [one.word.lemma, one.lookups]);
-  const erase = (id: string, lemma: string | null): void => forgetLookup(places, { id, lemma } as { id: LookupId; lemma: LemmaKey | null });
+  const erase = (id: string, lemma: string | null, hidden = false): void => forgetLookup(places, { id, lemma, hidden } as { id: LookupId; lemma: LemmaKey | null; hidden: boolean });
   erase('b', 'child');
   assert.deepEqual(places.get('history')?.items, [{ id: 'a' }, { id: 'c' }]);
   assert.deepEqual(words(), [['chapter', 2], ['child', 1]]);
+  erase('hidden', 'child', true);
+  assert.deepEqual(words(), [['chapter', 2], ['child', 1]], 'a word never counted its hidden lookups');
   erase('a', 'child');
   erase('c', null);
   assert.deepEqual(places.get('history')?.items, []);

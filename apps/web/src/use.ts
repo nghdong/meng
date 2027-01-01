@@ -34,11 +34,12 @@ export interface Place { href: string; items: unknown[]; next: string | null; sc
 /** The last place of each list, for as long as the page lives. */
 export type Places = Map<Keep['screen'], Place>;
 /** Takes an erased lookup out of the lists the reader may come back to, so it is not seen again even when the next reading fails. */
-export function forgetLookup(places: Places, lookup: Pick<Lookup, 'id' | 'lemma'>): void {
+export function forgetLookup(places: Places, lookup: Pick<Lookup, 'id' | 'lemma' | 'hidden'>): void {
   const history = places.get('history');
   if (history !== undefined) history.items = (history.items as Lookup[]).filter((row) => row.id !== lookup.id);
   const words = places.get('words');
-  if (words === undefined || lookup.lemma === null) return;
+  // A word counts only the lookups that are not hidden.
+  if (words === undefined || lookup.lemma === null || lookup.hidden) return;
   words.items = (words.items as WordSummary[]).flatMap((row) => (row.word.lemma !== lookup.lemma ? [row] : row.lookups > 1 ? [{ ...row, lookups: row.lookups - 1 }] : []));
 }
 
@@ -134,13 +135,14 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
     error: stale ? null : state.error,
     more: () => { if (state.next !== null) read(key, state.next); },
     reload: () => read(key, null),
+    // The change was asked for in an earlier render, and the address may have changed since: what counts is the list on show now.
     edit: (change) => {
       const now = latest.current;
       now.edits++;
-      const items = change(state.items);
+      const items = change(now.state.items);
       setState((rows) => ({ ...rows, items: change(rows.items) }));
       // A reading from the top that is under way may carry an answer from before the change, so it starts again.
-      if (now.reading === 'top' || (items.length === 0 && state.next !== null)) read(key, null);
+      if (now.reading === 'top' || (items.length === 0 && now.state.next !== null)) read(now.key, null);
     },
   };
 }
