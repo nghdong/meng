@@ -5,7 +5,9 @@ import type { Reading } from './drawn.ts';
 import { readPage } from './drawn.ts';
 import { onEnd } from './life.ts';
 import { PART, contextOf, sentenceAt } from './sentence.ts';
-import { pattern, pick } from './words.ts';
+import type { Steps } from './turns.ts';
+import { finish } from './turns.ts';
+import { masked, pick } from './words.ts';
 
 /** `captureSelection` clips every field to `LIMITS`. It returns null for a selection that is longer than `LIMITS.text`, in a password field, or that `pick` drops. */
 export interface Surface {
@@ -30,9 +32,13 @@ export function bringsText(record: MutationRecord): boolean {
   };
   return record.type === 'characterData' ? hasLetters(record.target) : [...record.addedNodes, ...record.removedNodes].some(hasLetters);
 }
-/** Linear in the size of the page: the pieces are joined once at the end. Reading the end of a string that grows by `+=` flattens it each time, which made long pages
- *  quadratic. `shadow` names the closed shadow roots of Meng's own that hold text to index, such as the text read in images: the page cannot reach them. */
-export function indexText(root: Node, shadow?: (element: Element) => ShadowRoot | null): TextIndex {
+/** How many nodes of the page, or words of its text, are read between two places to stop at. */
+const STEP = 256;
+/** The text of `root`, read in steps. Linear in the size of the page: the pieces are joined once at the end. Reading the end of a string that grows by `+=` flattens
+ *  it each time, which made long pages quadratic. `shadow` names the closed shadow roots of Meng's own that hold text to index, such as the text read in images:
+ *  the page cannot reach them. The page may change between two steps. Null when it moved or removed the very element being read, after which the walk would go
+ *  on from the wrong place; any other change is for the next read. */
+export function* readText(root: Node, shadow?: (element: Element) => ShadowRoot | null): Steps<TextIndex | null> {
   const nodes: Text[] = [];
   const starts: number[] = [];
   const parts: string[] = [];
@@ -48,8 +54,21 @@ export function indexText(root: Node, shadow?: (element: Element) => ShadowRoot 
   const brk = (): void => {
     if (!endsInBreak) add('\n');
   };
-  const visit = (node: Node, block: Node): void => {
-    for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+  /** The elements the walk is in, each with the block and the parent it stands in. */
+  const open: Array<{ element: Node; block: Node; parent: Node }> = [];
+  let parent = root;
+  let block = root;
+  let child = root.firstChild as Node | null;
+  /** Reads the next `STEP` nodes, and says whether the walk is over. A plain function, which V8 makes fast after a few calls, as it does not the body of a generator. */
+  const step = (): boolean => {
+    for (let left = STEP; left > 0; left--) {
+      while (child === null) {
+        const out = open.pop();
+        if (out === undefined) return true;
+        ({ block, parent } = out);
+        child = out.element.nextSibling;
+      }
+      let inside: Node | null = null;
       if (child.nodeType === 3) {
         if (lastBlock !== null && lastBlock !== block) brk();
         lastBlock = block;
@@ -58,19 +77,28 @@ export function indexText(root: Node, shadow?: (element: Element) => ShadowRoot 
         add((child as Text).data);
       } else if (child.nodeType === 1) {
         const tag = (child as Element).tagName.toUpperCase();
-        if (SKIP.has(tag)) continue;
-        if (tag === 'BR') {
-          brk();
-          continue;
+        if (tag === 'BR') brk();
+        else if (!SKIP.has(tag)) {
+          const within: Node = shadow?.(child as Element) ?? child;
+          inside = within.firstChild;
+          if (inside !== null) {
+            open.push({ element: child, block, parent });
+            parent = within;
+            if (BREAKS.test(tag)) block = child;
+          }
         }
-        const own = shadow?.(child as Element) ?? null;
-        visit(own ?? child, BREAKS.test(tag) ? child : block);
       }
+      child = inside ?? child.nextSibling;
     }
+    return false;
   };
-  visit(root, root);
+  while (!step()) {
+    yield;
+    if ((child !== null && child.parentNode !== parent) || open.some((out) => out.element.parentNode !== out.parent)) return null;
+  }
   return { root, text: parts.join(''), nodes, starts };
 }
+export const indexText = (root: Node, shadow?: (element: Element) => ShadowRoot | null): TextIndex => finish(readText(root, shadow))!;
 /** The caret under a point, as a boundary point a `Range` accepts. Over an input or a textarea, Chrome answers the field with an offset into its value, which
  *  is not a boundary point of the field, and `isPointInRange` throws on it. Such a caret, and one on a doctype, is null. */
 export function caretAt(x: number, y: number): { node: Node; offset: number } | null {
@@ -232,7 +260,7 @@ export function textSurface(
   root: () => Element,
   page: () => PageRef,
   options: { snapToWord: () => boolean; changed?: (records: MutationRecord[]) => void; version?: () => number; shadow?: (element: Element) => ShadowRoot | null; read?: (range: Range) => Reading | null },
-): Surface & { index(): TextIndex; dirty(): void } {
+): Surface & { index(): TextIndex; reading(): Steps<TextIndex>; dirty(): void } {
   let cached: { root: Element; index: TextIndex; version: number } | null = null;
   let version = 0;
   const current = options.version ?? (() => version);
@@ -244,14 +272,24 @@ export function textSurface(
     onEnd(() => observer.disconnect());
     observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   }
-  const index = (): TextIndex => {
-    const at = root();
-    if (cached === null || cached.root !== at || cached.version !== current()) cached = { root: at, index: indexText(at, options.shadow), version: current() };
-    return cached.index;
-  };
+  /** The index, read in steps. A text that changed meanwhile is not kept for the next read. A page that takes the walk's place away again and again is read in one go. */
+  function* reading(): Steps<TextIndex> {
+    for (let tries = 0; ; tries++) {
+      const at = root();
+      const version = current();
+      if (cached?.root === at && cached.version === version) return cached.index;
+      const steps = readText(at, options.shadow);
+      const index = tries < 3 ? yield* steps : finish(steps);
+      if (index === null) continue;
+      cached = { root: at, index, version };
+      return index;
+    }
+  }
+  const index = (): TextIndex => finish(reading());
   return {
     pageRef: page,
     index,
+    reading,
     dirty: () => { version++; },
     captureSelection(range) {
       const field = document.activeElement;
@@ -303,7 +341,8 @@ export function textSurface(
 export interface Spot { anchor: TextQuoteAnchor; sentence: string; forms: readonly string[] }
 
 const fold = (text: string): string => text.replace(/\s+/g, ' ').toLowerCase();
-const LETTER_AT_EDGE = pattern('[\\p{L}\\p{M}]', 'u');
+/** Whether a character is a letter or a mark set on one. */
+const isLetter = (char: string): boolean => /[A-Za-z\x10-\x16]/.test(masked(char));
 /** The code point that ends just before `at`, or '' at the start. */
 const pointBefore = (text: string, at: number): string => {
   if (at <= 0) return '';
@@ -317,34 +356,54 @@ const pointAt = (text: string, at: number): string => {
 /** The letters whose lower case and whose case-insensitive match disagree (ſ matches s, µ matches μ, ϐ matches β, a final ς matches σ, İ grows when lowered),
  *  and Σ, which lowers to ς or σ by its place in a word. Found by testing every code point against `toLowerCase` and the `iu` flags. */
 const FOLDS_APART = (): RegExp => /[\u00b5\u0130\u017f\u0345\u03a3\u03c2\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u1c80-\u1c88\u1e9b\u1fbe]/u;
-const LETTERS = (): RegExp => /[\p{L}\p{M}]+/gu;
-const LEAD = (): RegExp => /^[\p{L}\p{M}]+/u;
 /** After this many quotes searched in one text, the text gets an index of its words: a page draws all its lookups in one text. */
 const INDEX_AFTER = 16;
+/** How much of a text is `masked` in one step: a long page in Vietnamese or Chinese takes 10 to 16 ms whole. */
+const PIECE = 8192;
 /** The text searched last: in lower case, or null when it holds a letter of `FOLDS_APART`; how many quotes were searched in it; and, after `INDEX_AFTER`,
  *  where each run of letters (a word) starts, by its lower case. */
 let searched: { text: string; lower: string | null; count: number; words: Map<string, number[]> | null } | null = null;
-const searchIn = (text: string): NonNullable<typeof searched> => {
+/** Whether `quotes` more searches in `text` have all they need. */
+export const isReady = (text: string, quotes: number): boolean =>
+  searched?.text === text && (searched.count + quotes <= INDEX_AFTER || searched.words !== null || searched.lower === null);
+/** Makes `searched` ready for `quotes` more searches in `text`, in steps. */
+export function* readyFor(text: string, quotes: number): Steps {
   if (searched?.text !== text) {
     const lower = text.toLowerCase();
     searched = { text, lower: lower.length === text.length && !FOLDS_APART().test(text) ? lower : null, count: 0, words: null };
+    yield;
   }
-  if (++searched.count > INDEX_AFTER && searched.words === null && searched.lower !== null) {
-    const words = new Map<string, number[]>();
-    for (const run of searched.lower.matchAll(LETTERS())) {
-      const starts = words.get(run[0]);
-      if (starts === undefined) words.set(run[0], [run.index]);
-      else starts.push(run.index);
-    }
-    searched.words = words;
+  if (isReady(text, quotes) || searched?.lower == null) return;
+  const words = new Map<string, number[]>();
+  const seen = searched;
+  const { lower } = searched;
+  let plain = '';
+  for (let to = 0; to < lower.length; yield) {
+    const from = to;
+    to += PIECE;
+    if (lower.codePointAt(to - 1)! > 0xffff) to++;
+    plain += masked(lower.slice(from, to));
   }
-  return searched;
+  let read = 0;
+  for (const { 0: { length }, index } of plain.matchAll(/[A-Za-z\x10-\x16\x19]+/g)) {
+    const word = lower.slice(index, index + length);
+    const starts = words.get(word);
+    if (starts === undefined) words.set(word, [index]);
+    else starts.push(index);
+    if (++read % STEP === 0) yield;
+  }
+  seen.words = words;
+}
+const searchIn = (text: string): NonNullable<typeof searched> => {
+  if (!isReady(text, 1)) finish(readyFor(text, 1));
+  searched!.count++;
+  return searched!;
 };
 /** Where a match of a quote whose first word is `first` (lower case) can start, from `from` on, in order. A match that may not start inside a word starts
  *  where a run of letters does, and that run is the letters `first` starts with: all of `first` when the quote goes on after it or may not end inside a word.
  *  Otherwise every place `first` stands. */
 function* startsOf(seen: NonNullable<typeof searched>, lower: string, first: string, open: [boolean, boolean], more: boolean): Generator<number, void, number> {
-  const lead = LEAD().exec(first)?.[0] ?? '';
+  const lead = first.slice(0, masked(first).search(/[^A-Za-z\x10-\x16\x19]|$/));
   const whole = lead.length < first.length || more || !open[1];
   if (seen.words !== null && !open[0] && lead !== '' && whole) {
     const starts = seen.words.get(lead) ?? [];
@@ -360,13 +419,14 @@ function* startsOf(seen: NonNullable<typeof searched>, lower: string, first: str
  *  500 lookups compiled a thousand of them each time it drew. A start refused at an edge is tried again one code point later, as the look-behind did.
  *  The pattern runs only where the quote's first word stands in the lower-case text (`indexOf`): scanning a 70,000-word page with a case-insensitive Unicode
  *  pattern for each of 500 lookups took about 100 ms in one task. A match always starts with the first word, so the matches are the same, in the same order.
+ *  A quote of one word, as most are, needs no pattern there: V8 would build one for each.
  *  A text or a quote with a letter of `FOLDS_APART` is scanned with the pattern alone. */
 function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): Generator<[number, number]> {
   const words = quote.trim().split(/\s+/).filter((part) => part !== '');
   if (words.length === 0) return;
   const source = words.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
   const edges = (start: number, end: number): boolean =>
-    (open[0] || !LETTER_AT_EDGE().test(pointBefore(text, start))) && (open[1] || !LETTER_AT_EDGE().test(pointAt(text, end)));
+    (open[0] || !isLetter(pointBefore(text, start))) && (open[1] || !isLetter(pointAt(text, end)));
   const seen = searchIn(text);
   const { lower } = seen;
   if (lower === null || FOLDS_APART().test(quote)) {
@@ -379,18 +439,21 @@ function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): G
     }
     return;
   }
-  const starts = startsOf(seen, lower, words[0]!.toLowerCase(), open, words.length > 1);
+  const first = words[0]!.toLowerCase();
+  const starts = startsOf(seen, lower, first, open, words.length > 1);
   let pattern: RegExp | null = null;
   for (let next = starts.next(0); !next.done; ) {
     const start = next.value;
-    pattern ??= new RegExp(source, 'yiu');
-    pattern.lastIndex = start;
-    const found = pattern.exec(text);
-    const end = found === null ? -1 : start + found[0].length;
-    if (found !== null && edges(start, end)) {
+    let end = start + first.length;
+    if (words.length > 1) {
+      pattern ??= new RegExp(source, 'yiu');
+      pattern.lastIndex = start;
+      end = pattern.test(text) ? pattern.lastIndex : -1;
+    } else if (!lower.startsWith(first, start)) end = -1;
+    if (end !== -1 && edges(start, end)) {
       yield [start, end];
       next = starts.next(end);
-    } else next = starts.next(start + (found === null ? 1 : pointAt(text, start).length));
+    } else next = starts.next(start + (end === -1 ? 1 : pointAt(text, start).length));
   }
 }
 /** 1 for equal strings, 0 for strings with nothing in common, from the edit distance. */
@@ -421,7 +484,8 @@ export function likenessAtMost(a: string, b: string): number {
   }
   return 1 - Math.max(more, fewer) / Math.max(a.length, b.length);
 }
-const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{M}\p{N}'’]+/gu) ?? [];
+const WORDS = (): RegExp => /[\p{L}\p{M}\p{N}'’]+/gu;
+const wordsOf = (text: string): string[] => text.toLowerCase().match(WORDS()) ?? [];
 /** The share of the words of the sentence (`words`, of a sentence `length` long) found in the text around the candidate. */
 const sentenceScore = (text: string, start: number, end: number, length: number, words: readonly string[]): number => {
   if (words.length === 0) return 0;
@@ -464,8 +528,16 @@ const edgeMatch = (text: string, from: number, step: 1 | -1, folded: string): nu
 export function findQuote(text: string, spot: Spot): [number, number] | null {
   return placeQuote(text, spot).at;
 }
-/** The words of a text, for `formsMayPlace`. */
-export const wordSet = (text: string): Set<string> => new Set(wordsOf(text));
+/** The words of a text, for `formsMayPlace`, read in steps. */
+export function* wordSet(text: string): Steps<Set<string>> {
+  const words = new Set<string>();
+  let read = 0;
+  for (const [word] of text.toLowerCase().matchAll(WORDS())) {
+    words.add(word);
+    if (++read % STEP === 0) yield;
+  }
+  return words;
+}
 /** Whether another form of the lemma could still place a lookup on a text whose words are `words`. A form's candidate scores at most `FORM_PENALTY` times
  *  0.6 for its prefix and suffix plus 0.4 for the share of the sentence's words near it, and no more of them can be near it than are in the whole text: with
  *  too few of them anywhere, no candidate reaches `QUOTE_THRESHOLD`, as in a frame that holds none of the page's sentences. */
@@ -481,7 +553,7 @@ export function formsMayPlace(words: ReadonlySet<string>, sentence: string): boo
 export function placeQuote(text: string, spot: Spot): { at: [number, number] | null; exact: boolean } {
   const { anchor, sentence } = spot;
   const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
-    { quote: anchor.exact, open: [LETTER_AT_EDGE().test(anchor.prefix.slice(-1)), LETTER_AT_EDGE().test(anchor.suffix.slice(0, 1))], weight: 1 },
+    { quote: anchor.exact, open: [isLetter(anchor.prefix.slice(-1)), isLetter(anchor.suffix.slice(0, 1))], weight: 1 },
   ];
   const seen = new Set([fold(anchor.exact).trim()]);
   for (const form of spot.forms) {

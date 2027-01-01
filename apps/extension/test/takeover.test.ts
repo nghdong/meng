@@ -153,13 +153,13 @@ test('one run ends whole: every listener on the window and the document, whateve
 });
 
 test('a run takes its underlines and its style sheet with it, so a page that made it leave early is entered', () => {
-  const marker = createMarker({ all: () => [], regionOf: () => 0, reveal: () => {} });
+  const marker = createMarker({ all: function* () { return []; }, regionOf: () => 0, reveal: () => {} });
   marker.setStyle(PAGE_STYLE);
-  marker.draw({ marks: [], ignoredBy: [] } as unknown as PageMarks);
+  marker.draw({ marks: [], ignoredBy: [] } as unknown as PageMarks, () => {});
   assert.equal(highlights.has('meng-focus'), true);
   assert.equal(page.adoptedStyleSheets.length, 2);
   life().over.abort();
-  marker.draw({ marks: [], ignoredBy: [] } as unknown as PageMarks);
+  marker.draw({ marks: [], ignoredBy: [] } as unknown as PageMarks, () => {});
   assert.deepEqual([...highlights.keys()], ['page-own']);
   assert.deepEqual(page.adoptedStyleSheets, [ownSheet]);
   // The new version has a world of its own.
