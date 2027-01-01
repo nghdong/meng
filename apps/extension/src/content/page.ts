@@ -491,17 +491,20 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
 
   const view = {
     page: () => surface.pageRef(),
-    draw: (marks: Parameters<typeof marker.draw>[0], next: ExtensionPrefs) => {
+    draw: (marks: PageMarks, next: ExtensionPrefs, done: () => void) => {
       if (prefs === null) marker.setStyle(PAGE_STYLE);
       popup.setPrefs(next.locale, next.pinned, next.mTipsLeft, next.hoverLookup, dotOf(next));
       host?.setPrefs(next.locale, next.pinned);
       prefs = next;
       if (marks !== drawn) dictionaries.clear();
       drawn = marks;
-      marker.draw(marks);
       tellDiscards();
-      popup.mark(marker.placed().length, marker.underlined(), marks.ignoredBy.length > 0);
+      marker.draw(marks, () => {
+        popup.mark(marker.placed().length, marks.ignoredBy.length > 0);
+        done();
+      });
     },
+    settled: (run: () => void) => marker.settled(run),
     unsure: () => marker.unsure(),
     state: () => (deps.images === undefined ? marker.state(surface.pageRef()) : { ...marker.state(surface.pageRef()), images: deps.images.lookups() }),
     altM: (blind?: boolean) => altM(blind === true && !document.hasFocus() ? null : document.activeElement, blind === true),

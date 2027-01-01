@@ -146,7 +146,8 @@ export function callsOf(profile: CpuProfile, url: (frameUrl: string) => boolean,
   return calls;
 }
 /** `ms`: time with a frame of `url` on the stack. `blockMs`: the most of that time inside one stretch of busy samples, the nearest a profile gets to "one task".
- *  A stretch ends at an idle sample. */
+ *  A stretch ends where no script runs: at an idle sample, or at one in the browser's own code between two tasks, so that turns that follow each other closely
+ *  (`nextTurn`) count one by one. */
 export function profileTime(profile: CpuProfile, url: (frameUrl: string) => boolean): { ms: number; blockMs: number } {
   const byId = new Map(profile.nodes.map((node) => [node.id, node]));
   const parentOf = new Map<number, number>();
@@ -168,7 +169,7 @@ export function profileTime(profile: CpuProfile, url: (frameUrl: string) => bool
     const id = profile.samples[i]!;
     const delta = (profile.timeDeltas[i + 1] ?? 0) / 1000;
     const name = byId.get(id)?.callFrame.functionName;
-    if (name === '(idle)') {
+    if (name === '(idle)' || name === '(program)') {
       block = 0;
       continue;
     }

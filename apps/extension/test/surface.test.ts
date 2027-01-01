@@ -5,14 +5,15 @@ import type { Spot } from '../src/content/surface.ts';
 import { EDIT_QUIET_MS, caretAt, editableAt, selectedRange, editingQuiet, findQuote, indexText, likeness, likenessAtMost, movesSelection, nodeAt, onSelection, quietAt } from '../src/content/surface.ts';
 import { looksLikeCode, pick, stray } from '../src/content/words.ts';
 
-interface Fake { nodeType: number; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
+interface Fake { nodeType: number; parentNode: Fake | null; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
 const build = (tree: Tree): Fake => {
-  if (typeof tree === 'string') return { nodeType: 3, data: tree, firstChild: null, nextSibling: null };
+  if (typeof tree === 'string') return { nodeType: 3, data: tree, parentNode: null, firstChild: null, nextSibling: null };
   const [tag, ...children] = tree;
   const built = children.map(build);
-  built.forEach((child, i) => { child.nextSibling = built[i + 1] ?? null; });
-  return { nodeType: 1, tagName: tag, firstChild: built[0] ?? null, nextSibling: null };
+  const made: Fake = { nodeType: 1, tagName: tag, parentNode: null, firstChild: built[0] ?? null, nextSibling: null };
+  built.forEach((child, i) => Object.assign(child, { parentNode: made, nextSibling: built[i + 1] ?? null }));
+  return made;
 };
 const textOf = (tree: Tree): string => indexText(build(tree) as unknown as Node).text;
 const wordAt = (text: string, word: string, occurrence = 0): string => {

@@ -16,7 +16,10 @@ export interface Link {
 }
 export interface View {
   page(): PageRef;
-  draw(marks: PageMarks, prefs: ExtensionPrefs): void;
+  /** Draws the marks, a few at a time on a long page, and calls `done` once every place is found. A later draw may take its place: then only that one's is called. */
+  draw(marks: PageMarks, prefs: ExtensionPrefs, done: () => void): void;
+  /** Runs `run` once no draw is under way. */
+  settled(run: () => void): void;
   /** The lemmas of the last draw's marks that came with no surface forms and whose quote was not found as saved. */
   unsure(): readonly LemmaKey[];
   state(): PageState;
@@ -60,13 +63,17 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
   };
   /** The lemmas whose forms were asked for since the marks were last read. */
   let asked = new Set<LemmaKey>();
-  /** Draws the marks held, and tells the side panel or the top frame when that moved a place. */
-  const drawAgain = (): void => {
+  /** The places last told of. */
+  let told = '';
+  /** Draws the marks held, and tells the side panel or the top frame when that moved a place, or always when the marks were just read (`fresh`). */
+  const draw = (fresh = false): void => {
     if (marks === null || prefs === null) return;
-    const before = JSON.stringify(view.state().places);
-    view.draw(marks, prefs);
-    if ((around.top || relay !== undefined) && JSON.stringify(view.state().places) !== before) notify();
-    withForms();
+    view.draw(marks, prefs, () => {
+      const places = around.top || relay !== undefined ? JSON.stringify(view.state().places) : told;
+      if (fresh || places !== told) notify();
+      told = places;
+      withForms();
+    });
   };
   /** After a draw: the surface forms of the quotes not found as saved, asked for once, then the marks drawn again with them. On a page that kept its text,
    *  every quote is found as saved and nothing is asked. */
@@ -84,7 +91,7 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
         const forms = mark.lemma === null || mark.forms.length > 0 ? undefined : byLemma.get(mark.lemma);
         return forms === undefined ? mark : { ...mark, forms };
       }) };
-      drawAgain();
+      draw();
     }, () => {});
   };
   const refresh = async (): Promise<void> => {
@@ -93,14 +100,12 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
     if (mine !== turn) return;
     marks = read;
     asked = new Set();
-    if (prefs !== null) view.draw(read, prefs);
-    notify();
-    withForms();
+    draw(true);
   };
   const hasMarks = (): boolean => marks !== null && marks.marks.length > 0 && marks.ignoredBy.length === 0;
   const redraw = (): void => {
     if (marks === null || prefs === null || !hasMarks() || around.pageKey(view.page()) !== marks.pageKey) return;
-    drawAgain();
+    draw();
   };
   link.listen((message, respond) => {
     const typed = message as BackgroundNotice | PanelRequest | ShortcutNotice | { type?: unknown };
@@ -112,23 +117,22 @@ export async function openChannel(link: Link, view: View, around: Surroundings):
       }
       case 'prefs_changed':
         prefs = (typed as Extract<BackgroundNotice, { type: 'prefs_changed' }>).prefs;
-        if (marks !== null) {
-          view.draw(marks, prefs);
-          withForms();
-        }
+        draw();
         return false;
       case 'page_state':
       case 'focus': {
         const request = typed as PanelRequest;
         if (!around.top || (around.tabId !== null && around.tabId !== request.tabId)) return false;
-        if (frames?.has() === true) {
-          const answer = request.type === 'focus' ? frames.focus(local, request.lookupId) : frames.state(local);
-          answer.then(respond, () => respond(view.state()));
-          return true;
-        }
-        if (request.type === 'focus') view.focus(request.lookupId);
-        respond(view.state());
-        return false;
+        view.settled(() => {
+          if (frames?.has() === true) {
+            const answer = request.type === 'focus' ? frames.focus(local, request.lookupId) : frames.state(local);
+            answer.then(respond, () => respond(view.state()));
+            return;
+          }
+          if (request.type === 'focus') view.focus(request.lookupId);
+          respond(view.state());
+        });
+        return true;
       }
       case 'last_lookup': {
         const request = typed as Extract<PanelRequest, { type: 'last_lookup' }>;

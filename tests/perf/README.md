@@ -42,7 +42,7 @@ With `--ref`, only the extension comes from that commit. The server, the pages a
 | `pdf.*` | open the 150-page PDF until page 1 renders, the 5 s after, then 80 wheel steps | long tasks, script time, frames per second |
 | `memory.*` | the heap Meng adds to a page, and the service worker's heap | after a garbage collection |
 
-`meng_cpu_ms` and `meng_block_ms` count only time with `content.js` on the stack, so they are Meng's own share of the page's main thread. `meng_block_ms` is the closest a CPU profile gets to "the longest task Meng caused": the aim is none over 100 ms, the point where a click or a scroll starts to feel stuck.
+`meng_cpu_ms` and `meng_block_ms` count only time with `content.js` on the stack, so they are Meng's own share of the page's main thread. A stretch of `meng_block_ms` ends where no script runs, so the turns in which Meng draws its underlines (`TURN_MS`) count one by one; runs from before 01/01/2027 added up what stood between two idle moments, so measure both sides with the same tree. It is the closest a CPU profile gets to "the longest task Meng caused": the aim is none over 100 ms, the point where a click or a scroll starts to feel stuck.
 
 ## Options
 
