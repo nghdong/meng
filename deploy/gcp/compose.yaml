@@ -20,6 +20,11 @@ services:
       # Raised for the public trial from the defaults of 30 a day and 10 for a guest.
       MENG_PERSONAL_UNITS_PER_DAY: "1000"
       MENG_GUEST_UNITS_LIFETIME: "30"
+      # A day for all guests together. Every guest lookup also counts toward the month of the project, so keep this times 31
+      # well below MENG_PROJECT_UNITS_PER_MONTH: the rest is what people with an account always have.
+      MENG_GUEST_POOL_UNITS_PER_DAY: "2000"
+      # The guests behind one address may take this percent of what other networks left of that pool today.
+      MENG_GUEST_NETWORK_PERCENT: "20"
       # How many lookups each account keeps; past it a new one erases the oldest, on the server and every device
       # (design.md, "Storage"). 0 keeps all. Raising it later is easy; what was erased comes back only from a backup.
       # Planned: 200. Turn it on only on a date announced to users, after a backup (deploy/gcp/README.md).
