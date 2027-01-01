@@ -13,7 +13,7 @@ import type { Store, Tx } from './store.ts';
 import type { Clock, VaultRules } from './vault.ts';
 import { commitDraft, lookupEntity } from './vault.ts';
 
-export type ExplainPort = (request: { capture: Capture; keys: LookupKeys; signal: AbortSignal }) => AsyncIterable<ExplainEvent>;
+export type ExplainPort = (request: { capture: Capture; keys: LookupKeys; signal: AbortSignal; maxTokens?: number }) => AsyncIterable<ExplainEvent>;
 export interface LookupDeps extends VaultRules {
   store: Store; clock: Clock;
   explain: ExplainPort | null;

@@ -92,7 +92,7 @@ describe('Test 54: translating a sentence of the subtitles', () => {
   });
 
   for (const sent of [false, true]) {
-    test(`a call the AI failed ${sent ? 'midway' : 'before any work'} takes no lookup, and can be pressed again`, async () => {
+    test(`a call that failed ${sent ? 'once sent' : 'before it was sent'}, with nothing written, takes no lookup, and can be pressed again`, async () => {
       const server = openServer({ quota: ROOMY });
       says(server, () => [{ type: 'failed', code: 'provider_unavailable', sent }]);
       for (const session of [server.signUp('alice'), guest('g1')]) {
@@ -103,6 +103,16 @@ describe('Test 54: translating a sentence of the subtitles', () => {
       assert.deepEqual(live(funds(server)), {});
     });
   }
+
+  test('a call that failed after the AI had started to answer keeps its units', async () => {
+    const server = openServer({ quota: ROOMY });
+    const asked = says(server, () => [{ type: 'section', key: 'translation', label: 'Dịch', append: 'Mọi' }, { type: 'failed', code: 'provider_unavailable', sent: true, wrote: true }]);
+    const alice = server.signUp('alice');
+    const draft = sentence();
+    assert.equal(await codeOf(ask(server, alice, draft)), 'provider_unavailable');
+    assert.deepEqual([entry(server, draft.id)?.outcome, used(server, personal(alice)), used(server, project())], ['aborted', 3, 3]);
+    assert.equal(asked[0].maxTokens, 1024);
+  });
 
   for (const [what, event] of [['refuses', end('', 'refused')], ['answers nothing', end('  ')], ['is cut for length', end(VIETNAMESE, 'max_tokens')]] as const) {
     test(`an AI that ${what} did its work: no translation, and the units stay`, async () => {

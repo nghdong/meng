@@ -64,6 +64,21 @@ describe('Test 54: translating a sentence of the subtitles, over HTTP', () => {
     assert.equal(await codeOf(translate(lane, token, body)), 'ok');
   });
 
+  test('an answer cut after its first words, blank ones too, keeps its units', async () => {
+    const lane = openLane();
+    const token = await guestToken(lane);
+    for (const text of ['Mọi người', '\n\n']) {
+      lane.script = async function* () {
+        yield { type: 'text', text };
+        throw new ProviderError('provider_unavailable', true, 'fake: cut');
+      };
+      const body = sentence(lane);
+      assert.equal(await codeOf(translate(lane, token, body)), 'provider_unavailable');
+      const row = rowOf(lane, body.id);
+      assert.deepEqual([row?.outcome, row?.units], ['aborted', 3]);
+    }
+  });
+
   test('the drain waits for one that runs, and a reader who leaves cancels it', async () => {
     const lane = openLane();
     let asked = (): void => {};

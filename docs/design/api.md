@@ -175,7 +175,7 @@ The reader of Meng's subtitles on YouTube may ask the AI for a better translatio
 
 - **What comes in.** The sentence, at most `LIMITS.sentence` characters, the sentences around it, the title of the video, and a new id. The address of the video is not a field, so a body that carries it gets `422 invalid_request`.
 - **What is kept.** Nothing but the ledger row. The server saves no lookup, and the device keeps the translation itself.
-- **What it costs.** The prompt, the payers and their order, the counters and the weight are those of a passage lookup, 3 units by default, also for a sentence of one or two words. A lookup of the admin page is a ledger row, so a translated sentence counts there as one.
+- **What it costs.** The prompt, the payers and their order, the counters and the weight are those of a passage lookup, 3 units by default, also for a sentence of one or two words. The answer has a lower cap than a passage's, `TRANSLATE_MAX_TOKENS`, since a sentence is short. A lookup of the admin page is a ledger row, so a translated sentence counts there as one.
 
 The errors are those of "Quota lookups", as the status of the response: `in_progress` and `already_processed` for an id that ran, `project_quota_off`, and the codes of a full counter. After the AI was asked:
 
@@ -184,7 +184,8 @@ The errors are those of "Quota lookups", as the status of the response: `in_prog
 | The AI translated | `200` | `completed`, in full |
 | The AI refused, answered nothing, or was cut for length | `provider_refused` | `completed`, in full |
 | A held key's vendor refused before it did any work | none yet: the next payer is asked | the row goes, as in a lookup |
-| The AI failed on Meng's quota, or ran past `TRANSLATE_DEADLINE_MS` | `provider_unavailable`, or the code of the failure | the row goes, and every counter gets its units back |
+| The call failed on Meng's quota, or ran past `TRANSLATE_DEADLINE_MS`, before the AI wrote anything | `provider_unavailable`, or the code of the failure | the row goes, and every counter gets its units back |
+| The same, after the AI had started to answer (`wrote`) | the same | `aborted`, in full |
 | A held key's call failed after it was sent | the same | `aborted`, with the cost it may have had |
 | The caller left | nobody reads it. The call to the AI is cancelled | `aborted`, in full |
 | The server is stopping | `503 shutting_down`. A translation that runs has the same 30 seconds as a lookup | unchanged |

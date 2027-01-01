@@ -749,7 +749,7 @@ function lookupDepsOf({ config, store, clock, providers, held }: ServerDeps): Lo
     price: ({ provider, model, usage }) => priced(provider)?.costMicroUsd(model, usage) ?? null,
     knownModels: new Set(Object.values(providers).flatMap((one) => one?.models ?? [])),
     explain: project === null || adapter === undefined ? null
-      : ({ capture, keys, signal }) => explain({ adapter, apiKey: project.apiKey, model: project.model, capture, keys, signal }),
+      : (call) => explain({ adapter, apiKey: project.apiKey, model: project.model, ...call }),
     model: { provider: project?.provider ?? 'anthropic', model: project?.model ?? '' },
     held: config.held === null || held === undefined ? null : heldLane(config.held, held),
   };

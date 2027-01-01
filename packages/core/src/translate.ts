@@ -8,10 +8,12 @@ import { alreadyRan, clearTrouble, errorOf, leaveHeldLane, takeLane } from './lo
 
 /** The whole call, every payer it tries included. The reader waits with the video stopped, and the extension gives up a little later than this. */
 export const TRANSLATE_DEADLINE_MS = 25_000;
+/** A sentence of `LIMITS.sentence` characters takes a few hundred. */
+const TRANSLATE_MAX_TOKENS = 1024;
 
 /** Translates a sentence of a video's subtitles as a passage, with the payers, the price and the ledger of a passage lookup, and saves none of it. It throws a
- *  `MengError` when there is no translation. A call the AI failed gives its units back; one the caller left, or the AI answered without a translation, keeps
- *  them, as the AI did its work. A held key keeps whatever it may have cost, so that it never spends past its cap. */
+ *  `MengError` when there is no translation. A call that failed before the AI wrote anything gives its units back; one it had started to answer, one the
+ *  caller left and one answered without a translation keep them, as the AI did its work. A held key keeps whatever it may have cost, so that it never spends past its cap. */
 export async function translateSentence(deps: LookupDeps, session: Session, draft: SentenceDraft, leaving: AbortSignal): Promise<SentenceTranslation> {
   const { store, clock } = deps;
   const { principal } = session;
@@ -26,10 +28,11 @@ export async function translateSentence(deps: LookupDeps, session: Session, draf
   });
   while (lane.kind === 'reserved') {
     const { hold, held } = lane;
+    const request = { capture, keys, signal, maxTokens: TRANSLATE_MAX_TOKENS };
     const abort = (): void => store.write((tx) => { settle(tx.ledger, hold.lookupId, { ...hold.receipt, outcome: 'aborted' }); });
     let end: Awaited<ReturnType<typeof lastOf>>;
     try {
-      end = await lastOf(held === null ? deps.explain?.({ capture, keys, signal }) : deps.held?.explain({ key: held, capture, keys, signal }));
+      end = await lastOf(held === null ? deps.explain?.(request) : deps.held?.explain({ key: held, ...request }));
     } catch (error) {
       abort();
       throw error;
@@ -46,7 +49,7 @@ export async function translateSentence(deps: LookupDeps, session: Session, draf
       return { translation: answer.translation, payer };
     }
     if (end.sent || held === null) {
-      if (end.sent && (held !== null || leaving.aborted)) abort();
+      if (end.sent && (held !== null || leaving.aborted || end.wrote)) abort();
       else store.write((tx) => release(tx.ledger, hold.lookupId));
       throw errorOf(end.code);
     }
