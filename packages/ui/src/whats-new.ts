@@ -6,8 +6,8 @@ import type { MessageKey } from './i18n.ts';
 
 /** A place Meng looks things up, or a way to do it. `web` and `pdf` are older; the others came with 0.4.0. */
 export type FeatureId = 'web' | 'image' | 'youtube' | 'quick' | 'pdf' | 'fields';
-/** How a feature is started: a command of the extension's manifest, whose key the reader may have changed, or the red M in YouTube's player. */
-export type FeatureKey = { command: 'look-up' | 'quick-lookup' } | 'm' | null;
+/** How a feature is started: a command of the extension's manifest, whose key the reader may have changed. */
+export type FeatureKey = { command: 'look-up' | 'quick-lookup' } | null;
 /** Where "Thử ngay" goes: a page (the practice image on the landing, a video with English captions), the quick lookup window, or Meng PDF. */
 export type FeatureTry = { url: string } | 'quick' | 'pdf' | null;
 
@@ -52,7 +52,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
   },
   youtube: {
     id: 'youtube', label: 'news.youtube.label', title: 'news.youtube.title', how: 'news.youtube.how', note: 'news.youtube.note', hint: 'news.youtube.hint',
-    say: 'news.youtube.say', tip: 'news.youtube.tip', bar: 'news.youtube.bar', key: 'm', keyLabel: 'news.key.m', try: { url: PRACTICE_VIDEO },
+    say: 'news.youtube.say', tip: 'news.youtube.tip', bar: 'news.youtube.bar', key: null, keyLabel: 'news.youtube.key', try: { url: PRACTICE_VIDEO },
   },
   quick: {
     id: 'quick', label: 'news.quick.label', title: 'news.quick.title', how: 'news.quick.how', note: 'news.quick.note', hint: 'news.quick.hint', say: 'news.quick.say',

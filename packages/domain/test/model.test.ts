@@ -4,7 +4,7 @@ import type {
   Answer, Capture, Digest, Entity, LemmaKey, LoggedChange, Lookup, LookupDraft, LookupId, Receipt, Rev, Timestamp, WordKey,
 } from '../src/index.ts';
 import {
-  DIGEST_MODULUS, ERRORS, actionsFor, captureOf, deriveKeys, draftToImportEntity, entityBytes, entityStamp, moveDigest, newChangeId, newLookupId, refOf,
+  DIGEST_MODULUS, ERRORS, actionsFor, captureOf, deriveKeys, draftToImportEntity, entityBytes, entityStamp, moveDigest, newChangeId, newLookupId, nextDay, refOf,
   revOf, toImportEntity,
 } from '../src/index.ts';
 
@@ -107,6 +107,11 @@ test('without an answer, draftToImportEntity takes the mode that deriveKeys give
     const draft = draftToImportEntity({ capture: { ...capture, text }, result: { kind: 'none', aiError: null } });
     assert.equal(draft.type === 'lookup' && draft.value.mode, deriveKeys({ ...capture, text }).mode, JSON.stringify(text));
   }
+});
+
+test('the lookups of the next day open at the next midnight UTC', () => {
+  assert.equal(nextDay(Date.UTC(2027, 0, 1, 23, 59)), Date.UTC(2027, 0, 2));
+  assert.equal(nextDay(Date.UTC(2027, 0, 1)), Date.UTC(2027, 0, 2));
 });
 
 test('actionsFor reads ERRORS, and an unknown code asks for a retry', () => {

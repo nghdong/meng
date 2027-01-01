@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CloudOff, Ellipsis, FileText, Flag, Image as ImageIcon, Languages, Lightbulb, Trash, TriangleAlert, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -108,6 +109,11 @@ function Panel() {
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
   }, []);
+  const beside = useRef<HTMLDivElement>(null);
+  const closeNews = (): void => {
+    flushSync(() => setNewsOpen(false));
+    beside.current?.querySelector<HTMLElement>('[data-meng-quick-box]')?.focus();
+  };
   useEffect(() => { if (newsOpen && news?.unseen === true) sendNews({ type: 'news_seen' }); }, [newsOpen, news?.unseen]);
   const rows = useRef(new Map<string, HTMLElement>());
   const arrived = useRef<Map<string, number> | null>(null);
@@ -398,16 +404,12 @@ function Panel() {
   const title = state?.page.title ?? pdfTab?.title ?? (hidden ? t('panel.hiddenTab') : null);
   const signInNow = signIn.state;
   const birdFree = signInNow.kind === 'idle' || signInNow.kind === 'refused' || (signInNow.kind === 'failed' && signInNow.code === 'extension_not_allowed');
-  if (newsOpen) {
-    return (
-      <main data-meng-panel className="isolate flex h-full flex-col overflow-hidden bg-paper text-ink">
-        <NewsView t={t} news={news} onBack={() => setNewsOpen(false)} />
-      </main>
-    );
-  }
   return (
     <TooltipProvider>
       <main data-meng-panel className="isolate flex h-full flex-col overflow-hidden bg-paper text-ink">
+        {newsOpen && <NewsView t={t} news={news} onBack={closeNews} />}
+        {/* Hidden, not taken away: the quick lookup and the open row are still there when the reader comes back from the news. */}
+        <div ref={beside} className={newsOpen ? 'hidden' : 'contents'}>
         <header className="relative z-20 flex items-start gap-3 border-b border-hair px-4 pt-3.5 pb-3">
           <div className="min-w-0 flex-1">
             <h1 className="flex items-center gap-2 text-base leading-6 font-semibold whitespace-nowrap">
@@ -432,7 +434,7 @@ function Panel() {
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-5 *:flex-none" data-meng-panel-body>
           <QuickLookup t={t} prefs={prefs} surface="panel" onActive={setAsking} />
-          {!asking && showPdfHint && <PdfHint t={t} bird={birdFree} quiet={guestFoot} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
+          {!asking && showPdfHint && !newsOpen && <PdfHint t={t} bird={birdFree} quiet={guestFoot} onShown={countPdfHint} onTry={() => openViewer()} onDismiss={endPdfHint} />}
           <SignInCard t={t} state={signIn.state} library={library} onRetry={signIn.start} onProceed={signIn.proceed} onExport={openOptions('advanced')} onDismiss={signIn.dismiss} onChangeServer={openOptions('advanced')} onOpenOptions={openOptions('account')} />
           {!asking && (
             <>
@@ -475,7 +477,6 @@ function Panel() {
               {placed.length === 0 && missing.length === 0 && (
                 <Empty pose={birdFree && !showPdfHint ? 'normal' : null} title={t('panel.emptyTitle')} data="empty">
                   <p className="max-w-[270px] text-ink-soft">{withParts(t('panel.empty'), {
-                    m: <span className="mx-0.5 inline-flex size-5 items-center justify-center rounded-[6px] bg-red-deep align-middle font-page text-[11px] leading-none font-semibold text-white shadow-[0_0_0_1.5px_#fff,var(--bubble)]" data-meng-hint-m>M</span>,
                     keys: <Kbd>{altShortcut('M')}</Kbd>,
                   })}</p>
                 </Empty>
@@ -506,6 +507,7 @@ function Panel() {
               : <Button onClick={signIn.start} data-meng-sign-in>{t('panel.signIn')}</Button>}
           </footer>
         )}
+        </div>
       </main>
     </TooltipProvider>
   );

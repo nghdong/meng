@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import type { MarkView } from '@meng/client';
-import { translator } from '@meng/ui/i18n';
+import { nextDay } from '@meng/domain';
+import { timeText, translator } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi } from '../src/content/popup.ts';
 import { EXTENSION_RELOADED } from '../src/protocol.ts';
 import { buttonText, bubbleSpot, cardSize, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf, wordLookupCount } from '../src/content/popup.ts';
@@ -257,7 +258,7 @@ test('only the dictionary answered: it opens with no tab row, and the notice wit
   assert.deepEqual(view.tabs, []);
   assert.equal(view.dictionaryOnly, true);
   assert.deepEqual(view.meaning, { text: 'không ngừng', from: 'dictionary', lead: null });
-  assert.deepEqual(view.notice, { kind: 'limit', text: 'popup.notice.quota_exhausted', buttons: [['open_keys', 'popup.useOwnKey']] });
+  assert.deepEqual(view.notice, { kind: 'limit', text: 'popup.notice.quota_exhausted', vars: { time: timeText(t, nextDay(Date.now())) }, buttons: [['open_keys', 'popup.useOwnKey']] });
   const rows = dictionaryRows(ENTRY, true);
   assert.equal(rows.gloss, null, 'the gloss is already the meaning line');
   assert.equal(rows.rows.length, 3, 'at most three rows');

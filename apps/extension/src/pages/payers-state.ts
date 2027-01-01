@@ -68,6 +68,3 @@ export function payersOf({ hero, keys, held, group }: { hero: Hero; keys: readon
     }
   }
 }
-
-/** The first moment of the next UTC day: when a day's lookups open again. */
-export const nextDay = (now: number): number => (Math.floor(now / 86_400_000) + 1) * 86_400_000;

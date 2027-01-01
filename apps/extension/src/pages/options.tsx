@@ -18,7 +18,7 @@ import { Slider } from '@meng/ui/components/slider';
 import { Spinner } from '@meng/ui/components/spinner';
 import { Switch } from '@meng/ui/components/switch';
 import type { Locale, Translate } from '@meng/ui/i18n';
-import { LOCALES, LOCALE_NAMES, errorText, providerText } from '@meng/ui/i18n';
+import { LOCALES, LOCALE_NAMES, errorText, providerText, timeText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
 import type { ContentRequest, DotPrefs, ExtensionPrefs, OptionsSection, VideoPrefs } from '../protocol.ts';
 import { DOT_RANGES, QUICK_COMMAND, VIDEO_SIZES, dotChangesOf, dotOf } from '../protocol.ts';
@@ -28,7 +28,7 @@ import { pasteShortcut } from './quick-state.ts';
 import { SUPPORT_URL } from './report-state.ts';
 import { SignInCard, useSignIn } from './sign-in.tsx';
 import { lostAtSignIn } from './sign-in-state.ts';
-import { Count, Left, ROW_BUTTON, RowIcon, RowText, numberOf, timeOf } from './options-kit.tsx';
+import { Count, Left, ROW_BUTTON, RowIcon, RowText, numberOf } from './options-kit.tsx';
 import type { Hero, KeyProvider, SavedKey } from './options-state.ts';
 import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, duplicateRow, heroOf, maskOf, moveFirst, newKeyId, savedKeysOf, showsKeyTile, unsentOf } from './options-state.ts';
 import type { Kept } from './payers.tsx';
@@ -379,7 +379,7 @@ function HeroCard(props: HeroProps) {
   const name = hero.fault === null ? '' : providerText(t, hero.fault);
   const n = numberOf(t, hero.left ?? 0);
   const limit = numberOf(t, hero.fund?.limit ?? 0);
-  const time = hero.fund?.resetsAt == null ? '' : timeOf(t, hero.fund.resetsAt);
+  const time = hero.fund?.resetsAt == null ? '' : timeText(t, hero.fund.resetsAt);
   const payers = loading ? null : payersOf({ hero, keys, ...kept });
   /** An AI that pays before Meng's lookups once the keys of this device are gone. */
   const another = payers?.lanes.some((lane) => (lane.id === 'held' || lane.id === 'group') && lane.state === 'keep') === true;
@@ -434,7 +434,7 @@ function Tiles({ t, hero, loading, limited, keys, faults, open, onOpenKeys }: He
   const left = hero.left ?? 0;
   const guest = fund?.owner === 'guest';
   const limit = fund?.limit ?? 0;
-  const time = fund?.resetsAt == null ? '' : timeOf(t, fund.resetsAt);
+  const time = fund?.resetsAt == null ? '' : timeText(t, fund.resetsAt);
   const expired = hero.kind === 'expired';
   const badge = own ? t('options.tile.standby') : expired ? t('options.tile.paused') : fund === null ? t('options.tile.none') : left === 0 ? t('options.tile.usedUp') : t('options.tile.inUse');
   const caption = own ? t('options.tile.capStandby') : expired ? t('options.tile.capExpired')
@@ -831,7 +831,7 @@ function AccountBody({ t, pending, email, quota, kept, offerSignIn, library, onS
     );
   }
   const status = sync === 'busy' ? t('options.account.syncing') : sync === 'done' ? t('options.account.syncedNow') : sync === 'offline' ? t('options.account.syncOffline')
-    : pending.syncedAt === null ? t('options.account.notSynced') : t('options.account.syncedAt', { time: timeOf(t, pending.syncedAt) });
+    : pending.syncedAt === null ? t('options.account.notSynced') : t('options.account.syncedAt', { time: timeText(t, pending.syncedAt) });
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">

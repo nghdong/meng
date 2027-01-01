@@ -17,7 +17,8 @@ export const SUPPORT_EMAIL = 'nguyenhuydong1998@gmail.com';
 export function codeOf(error: unknown): string {
   return typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : 'internal';
 }
-const SESSION_LOST = new Set(['unauthenticated', 'session_expired']);
+/** The errors that mean the session is gone, so the way on is to sign in again. */
+export const SESSION_LOST = new Set(['unauthenticated', 'session_expired']);
 
 export function useFail(): (error: unknown) => string {
   const { signedOut } = useWeb();

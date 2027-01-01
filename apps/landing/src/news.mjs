@@ -96,7 +96,6 @@ export function newsParts(manifest) {
     return `<span data-i18n="${key}">${html(texts('vi'))}</span>`;
   };
   const keyCap = (feature, big = false) => {
-    if (feature.key === 'm') return '<b class="wn-m" aria-label="M">M</b>';
     if (feature.key === null) return null;
     const key = keys[feature.key.command];
     if (!key) throw new Error(`the manifest has no key for ${feature.key.command}`);
@@ -104,8 +103,8 @@ export function newsParts(manifest) {
   };
   const how = (feature) => say(feature.how, (t) => esc(t(feature.how, { key: '\u0000' })).replace('\u0000', keyCap(feature) ?? ''));
   const bigKey = (feature) => {
-    if (feature.key !== null && feature.key !== 'm') return keyCap(feature, true);
-    return `<span class="wn-bigkey">${feature.key === 'm' ? '<b class="wn-m">M</b>' : ''}${say(feature.keyLabel)}</span>`;
+    if (feature.key !== null) return keyCap(feature, true);
+    return `<span class="wn-bigkey">${say(feature.keyLabel)}</span>`;
   };
   const isNew = new Set(latestRelease().features);
   const sticker = (cls = '') => `<span class="m-badge wn-new ${cls}">${say('news.newBadge')}</span>`;

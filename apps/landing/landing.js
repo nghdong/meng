@@ -113,6 +113,7 @@
     'q6.q': 'What does Meng\'s server store?',
     'q6.a1': 'Signed out: none of the text you look up (the server only passes it to the AI), just a random guest id and a usage counter.',
     'q6.a2': 'Signed in: your lookups, so they can sync. You can export a file or delete the whole account at any time from the Data page of the web app. After deletion the server keeps only a hash of the Google identity and a count of deletions, so the free quota cannot be reset.',
+    'q6.a3': 'If you choose to keep a Claude key at Meng, the server stores it encrypted. A key pasted in Options never leaves your computer.',
     'q7.q': 'Which browsers and devices does it work on?',
     'q7.a': 'Chrome 120 or newer, on a computer. There is no version for phones, Firefox or Safari yet.',
     'q8.q': 'Can the AI get it wrong?',
@@ -184,8 +185,8 @@
   if (heroCta && 'IntersectionObserver' in window) {
     new IntersectionObserver(function (entries) {
       var e = entries[0];
-      body.classList.toggle('past-hero', !e.isIntersecting && e.boundingClientRect.top < 0);
-    }, { rootMargin: '-72px 0px 0px 0px' }).observe(heroCta);
+      body.classList.toggle('past-hero', e.intersectionRatio < 1);
+    }, { rootMargin: '-72px 0px 0px 0px', threshold: 1 }).observe(heroCta);
   }
   var toggle = $('.l-menu-toggle'), menu = $('#l-menu');
   function setMenu(open) {

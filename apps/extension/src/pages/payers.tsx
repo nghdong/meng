@@ -1,17 +1,16 @@
 import type { ReactNode } from 'react';
 import { ChevronRight, CircleAlert, SquareArrowOutUpRight, Users } from 'lucide-react';
 import type { GroupStatus, HeldKeyView } from '@meng/domain';
-import { HELD_KEY } from '@meng/domain';
+import { HELD_KEY, nextDay } from '@meng/domain';
 import { Badge } from '@meng/ui/components/badge';
 import { Button } from '@meng/ui/components/button';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
-import { providerText } from '@meng/ui/i18n';
+import { providerText, timeText } from '@meng/ui/i18n';
 import { cn } from '@meng/ui/lib/utils';
-import { Count, Left, ROW_BUTTON, RowIcon, RowText, numberOf, timeOf, usdOf } from './options-kit.tsx';
+import { Count, Left, ROW_BUTTON, RowIcon, RowText, numberOf, usdOf } from './options-kit.tsx';
 import type { Hero, KeyProvider, SavedKey } from './options-state.ts';
 import { maskOf } from './options-state.ts';
 import type { Lane, LaneState, Payers } from './payers-state.ts';
-import { nextDay } from './payers-state.ts';
 
 /** How the account's own AI at Meng and its group stand. Null when the server could not say, or keeps neither. */
 export interface Kept { held: HeldKeyView | null; group: GroupStatus | null }
@@ -20,7 +19,7 @@ interface PayersProps { t: Translate; payers: Payers; kept: Kept; hero: Hero; li
 
 const heldPage = (library: string): string => `${library}/#/nhom/ai`;
 const groupPage = (library: string): string => `${library}/#/nhom`;
-const resetOf = (t: Translate, hero: Hero): string => timeOf(t, hero.fund?.resetsAt ?? nextDay(Date.now()));
+const resetOf = (t: Translate, hero: Hero): string => timeText(t, hero.fund?.resetsAt ?? nextDay(Date.now()));
 
 /** What the status card says over the lanes: null leaves it what it says to everyone. `fix`: a link to the key on the web. `ownKey`: the button that opens the key form. */
 export function storyOf({ t, payers, kept: { held, group }, hero, library }: PayersProps): { h: string; p: string; fix: { label: string; href: string } | null; ownKey: boolean } | null {
@@ -75,7 +74,7 @@ export function PayerLanes({ t, payers, kept, hero, library, keys, faults, editi
     if (state === 'out') return again;
     if (state === 'off') return <WebLink href={groupPage(library)} hook="group">{t('options.lane.turnOn')}</WebLink>;
     if (state === 'capped') return t('options.lane.nextMonth');
-    if (id === 'held' && state === 'resting') return held?.restUntil == null ? t('options.lane.retryNext') : t('options.lane.retry', { time: timeOf(t, held.restUntil) });
+    if (id === 'held' && state === 'resting') return held?.restUntil == null ? t('options.lane.retryNext') : t('options.lane.retry', { time: timeText(t, held.restUntil) });
     if (state !== 'keep') return '';
     return id === 'held' ? t('options.lane.leftMoney', { usd: usdOf(t, moneyLeft, true) }) : t('options.lane.left', { n: numberOf(t, id === 'group' ? groupLeft : hero.left ?? 0) });
   };

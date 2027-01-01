@@ -42,10 +42,7 @@ function useKeys(): Record<'look-up' | 'quick-lookup', string> {
   return keys;
 }
 
-function KeyCap({ feature, keys, t }: { feature: Feature; keys: Record<'look-up' | 'quick-lookup', string>; t: Translate }) {
-  if (feature.key === 'm') {
-    return <span className="inline-grid size-[22px] place-items-center rounded-[6px] bg-red-deep font-page text-xs leading-none font-extrabold text-white" aria-label={t('news.key.m')}>M</span>;
-  }
+function KeyCap({ feature, keys }: { feature: Feature; keys: Record<'look-up' | 'quick-lookup', string> }) {
   if (feature.key === null) return null;
   const key = keys[feature.key.command];
   // A key the reader took away is not shown: the sentence still says how.
@@ -69,7 +66,7 @@ function tryFeature(feature: Feature): void {
 
 function FeatureCard({ t, feature, keys, tried }: { t: Translate; feature: Feature; keys: Record<'look-up' | 'quick-lookup', string>; tried: boolean }) {
   const demo = DEMO_HTML[feature.id as Exclude<FeatureId, 'fields'>];
-  const cap = <KeyCap feature={feature} keys={keys} t={t} />;
+  const cap = <KeyCap feature={feature} keys={keys} />;
   return (
     <button type="button" onClick={() => tryFeature(feature)} data-meng-news-feature={feature.id}
       className="group block w-full cursor-pointer overflow-hidden rounded-xl border border-hair bg-surface text-left transition-[border-color,scale] duration-150 ease-out hover:border-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.99]">
