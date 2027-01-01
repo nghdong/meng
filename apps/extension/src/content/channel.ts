@@ -18,7 +18,7 @@ export interface View {
   page(): PageRef;
   /** Draws the marks, a few at a time on a long page, and calls `done` once every place is found. A later draw may take its place: then only that one's is called. */
   draw(marks: PageMarks, prefs: ExtensionPrefs, done: () => void): void;
-  /** Runs `run` once no draw is under way. */
+  /** Runs `run` once every place is found: at once, or when the draw under way ends. */
   settled(run: () => void): void;
   /** The lemmas of the last draw's marks that came with no surface forms and whose quote was not found as saved. */
   unsure(): readonly LemmaKey[];

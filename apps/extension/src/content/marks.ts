@@ -123,9 +123,14 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
       }
       yield;
     }
-    for (const id of placed.keys()) if (!found.has(id)) placed.delete(id);
+    // In the order of the marks, newest first: of two places over each other, the pointer gets the newer.
+    placed = new Map(shown.flatMap(({ lookupId: id }) => (found.has(id) ? [[id, placed.get(id)!]] : [])));
     unsure = [...wanting];
   }
+  const later = (): void => {
+    const mine = drawing;
+    nextTurn(() => { if (drawing === mine) turn(performance.now() + TURN_MS); });
+  };
   /** Goes on with the draw under way until `until`, shows what it found, and leaves the rest for another turn. */
   const turn = (until: number): void => {
     const mine = drawing;
@@ -134,7 +139,7 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
     do over = mine.steps.next().done; while (over !== true && performance.now() < until);
     if (over !== true) {
       if (stale) paint();
-      nextTurn(() => { if (drawing === mine) turn(performance.now() + TURN_MS); });
+      later();
       return;
     }
     drawing = null;
@@ -145,9 +150,13 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
       show(target);
     }
     mine.done();
+    // Before the redraw that waits: on a page that always asks for one more, they would wait for ever.
+    for (const run of waiting.splice(0)) run();
     // `done` may have begun a draw of newer marks.
-    if (mine.again !== null && drawing === null) draw(mine.marks, mine.again);
-    if (drawing === null) for (const run of waiting.splice(0)) run();
+    if (mine.again !== null && drawing === null) {
+      drawing = { marks: mine.marks, steps: place(mine.marks), done: mine.again, again: null };
+      later();
+    }
   };
   /** Draws `marks` in turns of `TURN_MS`, the first one at once, and calls `done` when every place is found. Newer marks take the place of a draw under way, which
    *  then never ends; the same marks again, for a page that changed, wait for it, so a page that keeps changing still gets all its underlines. */
@@ -170,7 +179,7 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
       }
     },
     draw,
-    /** Runs `run` once no draw is under way. */
+    /** Runs `run` once every place is found: at once, or when the draw under way ends. */
     settled(run: () => void): void {
       if (drawing === null) run();
       else waiting.push(run);

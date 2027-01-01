@@ -122,9 +122,9 @@ test('a redraw asked for during a draw waits for its end, and newer marks take i
   on.draw(marks, () => ends.push('again'));
   on.draw(marks, () => ends.push('and again'));
   while (ends.length === 0) turn();
-  assert.deepEqual([ends, on.world.reads], [['first'], 2], 'the page is read again, once for all that changed meanwhile');
+  assert.deepEqual([ends, on.world.reads, tasks.length], [['first'], 1, 1], 'the redraw begins in a turn of its own');
   while (tasks.length > 0) turn();
-  assert.deepEqual(ends, ['first', 'and again']);
+  assert.deepEqual([ends, on.world.reads], [['first', 'and again'], 2], 'the page is read again, once for all that changed meanwhile');
 
   on.draw({ ...marks }, () => ends.push('older'));
   on.draw(some(3), () => ends.push('newer'));
@@ -162,6 +162,30 @@ test('an answer that needs every place ends the draw at once, and `settled` wait
   assert.deepEqual([heard.length, tasks.length], [2, 0], 'the turn that waited finds nothing to do');
   on.settled(() => heard.push('at once'));
   assert.equal(heard.length, 3);
+});
+
+test('an answer comes at the end of the draw under way, even when the page asks for a redraw in every one', () => {
+  const on = marker(body(40));
+  const marks = some(40);
+  let ends = 0;
+  let answered: number | null = null;
+  on.draw(marks, () => { ends++; });
+  on.settled(() => { answered = ends; });
+  for (let i = 0; i < 40; i++) {
+    on.draw(marks, () => { ends++; });
+    turn();
+  }
+  assert.ok(ends > 1);
+  assert.equal(answered, 1);
+});
+
+test('the places keep the order of the marks, newest first, whatever was placed before: a newer lookup over an older one gets the pointer', () => {
+  const on = marker(body(5));
+  const older = mark(3);
+  const newer = mark(9, { anchor: { exact: 'Line 3', prefix: '', suffix: ' ends.' }, sentence: 'Line 3 ends.' });
+  on.draw(marksOf(older), () => {});
+  on.draw(marksOf(newer, older), () => {});
+  assert.deepEqual(on.placed().map((one) => one.mark.lookupId), ['l9', 'l3']);
 });
 
 test('a draw ends with the run of Meng that began it', () => {
