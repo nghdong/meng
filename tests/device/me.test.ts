@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import type { Capture, PageRef, Timestamp } from '@meng/domain';
 import { newLookupId } from '@meng/domain';
 import { fakeAuthDriver } from '../fakes/auth-driver.ts';
+import { FAKE_KMS_KEY } from '../fakes/sealer.ts';
 import type { TestServer } from './steps.ts';
 import { QUOTA_PREFS, collect, device, fakeDictionary, freeRun, inProcessAdapter, inProcessServer, newFactory } from './steps.ts';
 
@@ -80,6 +81,24 @@ describe('Meng.account.me on the extension', () => {
     sent.length = 0;
     await assert.rejects(meng.account.me(), { code: 'session_expired' });
     assert.deepEqual(sent, []);
+    server.close();
+  });
+});
+
+describe('Meng.heldKey and Meng.group on the extension', () => {
+  test('a guest is refused on the device, so no guest token is asked for; an account reads both with its session, and leaves a group', HANG, async () => {
+    const server = inProcessServer({ env: { MENG_KMS_KEY: FAKE_KMS_KEY } });
+    const { meng, sent } = options(server, { offline: false }, 'hoa');
+    for (const ask of [meng.heldKey.status, meng.group.status, meng.group.leave]) await assert.rejects(ask(), { code: 'unauthenticated' });
+    assert.deepEqual(sent, []);
+    assert.deepEqual(await meng.account.signIn(), { status: 'signed_in' });
+    sent.length = 0;
+    const none = { led: null, joined: null, removed: null };
+    assert.deepEqual(await meng.group.status(), none);
+    assert.deepEqual(await meng.group.leave(), none);
+    assert.equal((await meng.heldKey.status()).key, null);
+    assert.deepEqual(sent, ['GET /v1/group', 'POST /v1/group/leave', 'GET /v1/held-key']);
+    await assert.rejects(meng.heldKey.delete(), /not implemented/);
     server.close();
   });
 });

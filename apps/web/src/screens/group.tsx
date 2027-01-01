@@ -66,7 +66,7 @@ export function GroupScreen({ welcome }: { welcome: boolean }) {
   const { group: { led, joined, removed }, held: { key } } = now;
   return (
     <section data-meng-screen="group" className="flex flex-col gap-6 wrap-anywhere">
-      {removed !== null && <RemovedNote removed={removed} onClose={() => act(() => meng.group.leave())} />}
+      {removed !== null && <RemovedNote removed={removed} own={key?.state === 'ready'} onClose={() => act(() => meng.group.leave())} />}
       {welcome && joined !== null && <Notice tone="good" icon={CircleCheck} data="joined">{t('web.group.joined', { name: joined.name })}</Notice>}
       {done !== null && <Notice tone="good" icon={CircleCheck} data="done">{t(done)}</Notice>}
       {led !== null ? (
@@ -86,14 +86,15 @@ export function GroupScreen({ welcome }: { welcome: boolean }) {
   );
 }
 
-function RemovedNote({ removed, onClose }: { removed: { name: string }; onClose: () => Promise<boolean> }) {
+/** `own`: this person's own AI at Meng pays for their lookups, as it did before the group's. */
+function RemovedNote({ removed, own, onClose }: { removed: { name: string }; own: boolean; onClose: () => Promise<boolean> }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   return (
     <Notice tone="note" icon={CircleAlert} data="removed">
       <div className="grid gap-0.5">
         <p className="font-medium">{t('web.group.removed.title', { name: removed.name })}</p>
-        <p className="text-ink-soft text-pretty">{t('web.group.removed.body')}</p>
+        <p className="text-ink-soft text-pretty">{t(own ? 'web.group.removed.bodyOwn' : 'web.group.removed.body')}</p>
       </div>
       <Button variant="secondary" size="sm" className="w-fit" busy={busy} onClick={() => { setBusy(true); void onClose().finally(() => setBusy(false)); }} data-meng-group-removed-ok>{t('web.group.removed.ok')}</Button>
     </Notice>

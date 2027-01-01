@@ -24,7 +24,7 @@ export interface MengLibrary extends LibraryReads {
   importEntities(entities: ImportEntity[]): Promise<ImportResult>;
   budget(): Promise<Budget>;
   config(): Promise<RemoteConfig>;
-  /** Webapp only: the AI key this account keeps at Meng. Every method returns how things stand after it. */
+  /** The AI key this account keeps at Meng. Every method returns how things stand after it. The extension has `status` only. */
   heldKey: {
     status(): Promise<HeldKeyStatus>;
     /** Meng asks the vendor about the key before it keeps it, so this can take several seconds. The key goes to Meng once, here, and never comes back. */
@@ -32,7 +32,7 @@ export interface MengLibrary extends LibraryReads {
     change(change: HeldKeyChange): Promise<HeldKeyStatus>;
     delete(): Promise<HeldKeyStatus>;
   };
-  /** Webapp only: the group this account leads or is in. Every method but `invite` returns how things stand after it. */
+  /** The group this account leads or is in. Every method but `invite` returns how things stand after it. The extension has `status` and `leave` only. */
   group: {
     status(): Promise<GroupStatus>;
     create(draft: GroupDraft): Promise<GroupStatus>;

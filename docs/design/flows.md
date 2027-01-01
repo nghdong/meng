@@ -23,7 +23,7 @@ The steps of `Meng.lookup`, for every combination:
 4. `drafts.open(capture)` writes the `open` draft and assigns its owner, in one transaction. From here on, the lookup is on disk.
 5. Explain, as `DevicePrefs` says:
    - If the AI is not used for this lookup (a word lookup while `aiForWords` is off, or no BYOK on a server without quota), finish the draft with `none`.
-   - With BYOK, call `explain` from `@meng/providers` with the user's keys, in the order of `DevicePrefs.byok`, skipping a provider with no saved key. Emit each `section`. When the stream finishes, finish the draft with `explained`. A key that fails before the provider streamed any text hands the lookup to the next key, and the device emits `fallback`, which the popup shows as a key icon with a dot on its first line. A key that fails after text arrived, or the last key, finishes the draft with `none` and its error code, and emits `fallback` with `to` null, for which the popup names the keys in one sentence and offers to look up again with a Meng lookup (`payer: 'quota'`) or to fix a key.
+   - With BYOK, call `explain` from `@meng/providers` with the user's keys, in the order of `DevicePrefs.byok`, skipping a provider with no saved key. Emit each `section`. When the stream finishes, finish the draft with `explained`. A key that fails before the provider streamed any text hands the lookup to the next key, and the device emits `fallback`, which the popup shows as a key icon with a dot on its first line. A key that fails after text arrived, or the last key, finishes the draft with `none` and its error code, and emits `fallback` with `to` null, for which the popup names the keys in one sentence and offers to look up again without the device's keys (`payer: 'quota'`, a button that names who would pay) or to fix a key.
    - With quota, call `POST /v1/lookups`. Emit each `section`. Handle `done` as the table below says. If the device session carries the `expired` flag, the device does not call the server, and the draft finishes with `none` and the error `session_expired`.
 6. If the user is signed in and the draft is still on the device, send that draft alone through `POST /v1/drafts` at once. If the send fails, the next sync sends it again.
 7. If the user is a guest, the lookup used BYOK, and `reportUsage` is on, queue a `UsageReport`.
@@ -39,6 +39,7 @@ The steps of `Meng.lookup`, for every combination:
 
 The first row finishes the draft before the copy. If the device session changed during the wait (the user just signed out), the store refuses the copy and the draft stays with the full answer, instead of becoming an empty draft. A crash between the two transactions also leaves a draft with the full answer, and the next sync deletes it when the lookup arrives.
 
+After the last event the background posts one `PayerNote` on the same port and closes it: who paid, and a line when the server changed the payer since the account's last lookup.
 Closing the popup does not cancel the lookup. The background keeps reading the stream and writes the result.
 
 ## A. Signed in, quota lookup

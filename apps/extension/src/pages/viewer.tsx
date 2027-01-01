@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { IconProvider } from '@meng/ui/components/icon-provider';
-import type { ClientLookupEvent, PageMarks } from '@meng/client';
+import type { PageMarks } from '@meng/client';
 import { Button } from '@meng/ui/components/button';
 import { IconButton } from '@meng/ui/components/icon-button';
 import type { Translate } from '@meng/ui/i18n';
@@ -12,6 +12,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Surfaced } from '../content/page.ts';
 import { runSurface } from '../content/page.ts';
+import type { CardEvent } from '../content/popup.ts';
 import { endRect } from '../content/popup.ts';
 import { movesSelection, onSelection } from '../content/surface.ts';
 import type { ContentRequest, ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
@@ -92,9 +93,8 @@ const start = async (engine: Engine, cards: Cards, pictures: PictureHost): Promi
       const port = chrome.runtime.connect({ name: 'lookup' });
       return {
         post: (message) => port.postMessage(message),
-        onEvent: (listener) => port.onMessage.addListener((event: ClientLookupEvent) => listener(event)),
+        onEvent: (listener) => port.onMessage.addListener((event: CardEvent) => listener(event)),
         onClose: (listener) => port.onDisconnect.addListener(() => listener()),
-        close: () => port.disconnect(),
       };
     },
     alive: () => chrome.runtime?.id !== undefined,

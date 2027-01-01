@@ -7,7 +7,7 @@ import type { MarkView } from '@meng/client';
 import { translator } from '@meng/ui/i18n';
 import type { PopupModel, PopupUi } from '../src/content/popup.ts';
 import { EXTENSION_RELOADED } from '../src/protocol.ts';
-import { bubbleSpot, cardSize, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf, wordLookupCount } from '../src/content/popup.ts';
+import { buttonText, bubbleSpot, cardSize, cardSpot, clipping, endRect, pointerIn, dictionaryRows, leadOf, markModel, noticeOf, popupCss, signInNotice, viewOf, wordLookupCount } from '../src/content/popup.ts';
 
 const GENERIC = new Set(['system-ui', 'sans-serif', 'ui-serif', 'serif']);
 
@@ -314,7 +314,10 @@ test('keys: a backup key that worked is only a key icon; when every key failed, 
   assert.deepEqual(gemini.buttons.map(([action]) => action), ['use_quota', 'open_keys'], 'three Gemini keys are three keys: the Meng quota is offered');
   assert.equal(t(gemini.text, gemini.vars), 'Cả 3 key Gemini đều không dùng được.');
   assert.equal(translator('en')(gemini.text, gemini.vars), 'None of your 3 Gemini keys worked.');
-  assert.deepEqual(one, { kind: 'error', text: 'popup.notice.key_rejected', buttons: [['open_keys', 'popup.fixKey']] });
+  assert.deepEqual(one, { kind: 'error', text: 'popup.notice.key_rejected', buttons: [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']] }, 'one key that failed asks too');
+  const busy = noticeOf({ code: 'provider_unavailable', message: '' }, [{ from: 'anthropic', to: null }], t);
+  assert.equal(busy.buttons[0]?.[0], 'use_quota');
+  assert.ok(!noticeOf({ code: 'provider_unavailable', message: '' }, [], t).buttons.some(([action]) => action === 'use_quota'), 'no key of this device failed: nothing to go on without');
   const en = translator('en');
   const allEn = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'anthropic', to: 'google' }, { from: 'google', to: null }], en);
   assert.equal(en(allEn.text, allEn.vars), 'Neither your Claude nor your Gemini key worked.');
@@ -416,4 +419,17 @@ test('no content script asks for a bare `:hover` or `:active`, which matches onl
   assert.match("button.matches(':focus-visible, :hover')", bare);
   assert.doesNotMatch("button.matches('.m:hover')", bare);
   assert.deepEqual(readdirSync(dir).filter((name) => bare.test(readFileSync(join(dir, name), 'utf8'))), []);
+});
+
+test('who paid: one line only after Meng changed the payer by itself, and the button after a failed key names who would pay', () => {
+  const settled = fresh({ dictionary: ENTRY, state: 'settled', sections: [{ key: 'meaning', text: 'dồn dập' }] });
+  const payer = { type: 'payer', who: 'Tra bằng lượt Meng', notice: null, next: null } as const;
+  assert.equal(viewOf(settled, PINNED, t).payer, null);
+  assert.equal(viewOf({ ...settled, payer }, PINNED, t).payer, null, 'who paid stays in the tooltip');
+  const notice = 'Nhóm đã hết lượt hôm nay, giờ dùng lượt Meng.';
+  assert.equal(viewOf({ ...settled, payer: { ...payer, notice } }, PINNED, t).payer, notice);
+  assert.equal(viewOf({ ...settled, state: 'loading', payer: { ...payer, notice } }, PINNED, t).payer, null);
+  assert.equal(buttonText('use_quota', 'popup.useQuota', settled, t), 'Tra bằng lượt Meng');
+  assert.equal(buttonText('use_quota', 'popup.useQuota', { ...settled, payer: { ...payer, next: 'Tra bằng AI của nhóm' } }, t), 'Tra bằng AI của nhóm');
+  assert.equal(buttonText('open_keys', 'popup.fixKey', { ...settled, payer: { ...payer, next: 'Tra bằng AI của nhóm' } }, t), t('popup.fixKey'));
 });
