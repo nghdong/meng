@@ -60,9 +60,10 @@ export function arrive(): boolean {
   const secret = ({ target }: Event): void => { if (target instanceof Element) secrets.push(target); };
   const left = (event: Event): void => {
     try {
-      const { card, video, offer, captions } = JSON.parse(String((event as CustomEvent<unknown>).detail)) as Record<string, unknown>;
+      const { card, video, again, offer, captions } = JSON.parse(String((event as CustomEvent<unknown>).detail)) as Record<string, unknown>;
       if (typeof card === 'string') given.card = card;
       given.video = video === true;
+      if (typeof again === 'boolean') given.again = again;
       given.offer = offer === true;
       if (Array.isArray(captions)) given.captions = captions.flatMap((one: unknown) => (Array.isArray(one) && typeof one[0] === 'string' && typeof one[1] === 'string' ? [[one[0], one[1]]] : []));
     } catch {}

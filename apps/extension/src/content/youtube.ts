@@ -439,7 +439,11 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const ad = (): boolean => player.classList.contains('ad-showing');
   /** The pointer is on the subtitle; Meng paused the video for it; the reader took the video back while still on it, so the hover does not pause again until the pointer has left. */
   let inside = false;
-  let held = false;
+  // The version before may have paused it, and left that for this one to end (`Handover`).
+  const { given } = life();
+  const { again } = given;
+  delete given.again;
+  let held = again !== undefined && video.paused;
   let released = false;
   /** The play or pause Meng itself just asked for, so the video's event is not read as the reader's. */
   let expecting: 'play' | 'pause' | null = null;
@@ -1061,9 +1065,14 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       setTimeout(() => {
         if (!live()) return;
         surface.redraw();
-        // The card that was open on a word of these subtitles when an update came.
-        const { given } = life();
-        if (given.card !== undefined && surface.openPlace(given.card)) delete given.card;
+        // The card that was open on a word of these subtitles when an update came. Once it closes, the video goes on as after any lookup.
+        const { card } = given;
+        if (card !== undefined && surface.openPlace(card)) {
+          delete given.card;
+          const unit = again ? placesInVideo().find((one) => one.lookupId === card)?.unit : undefined;
+          if (unit !== undefined) lookedUp = track!.units[pinned = unit]!.sentence;
+        }
+        settle();
       }, 0);
     } catch {
       if (live()) setState('failed');
@@ -1184,8 +1193,10 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     close: () => {
       closePanel();
       turn++;
-      // A video paused for a card that opens again in the newer version stays paused.
-      if (held && life().handing.card === undefined) play();
+      // A video paused for a card that opens again in the newer version stays paused, until that card closes.
+      const { handing } = life();
+      if (held && handing.card === undefined) play();
+      else if (held) handing.again = lookedUp !== null;
       stop.abort();
       sized.disconnect();
       fitted.disconnect();

@@ -498,7 +498,7 @@ The other message flows:
 
 **Updating without a reload.** Chrome runs the content scripts of a new version only in pages that load after it, and cuts off the old ones in the pages already open. So on an install and on every update the background puts the new version into the open tabs itself (`takeOver`): the tabs on show first, then from the one used last, one after the other. In each tab:
 
-1. `arrive` runs in every frame and sends one DOM event. A content script that Chrome cut off answers it: it ends its `Life`, which stops every listener, observer and timer and takes away what it drew, and hands over a `Handover` (the open card, the M dot, the addresses of the video's captions) and the fields it knew to hold a secret. All of it happens in one task, so the page never shows two Mengs.
+1. `arrive` runs in every frame and sends one DOM event. A content script that Chrome cut off answers it: it ends its `Life`, which stops every listener, observer and timer and takes away what it drew, and hands over a `Handover` (the open card, whether Meng paused the video for it, the M dot, the addresses of the video's captions) and the fields it knew to hold a secret. All of it happens in one task, so the page never shows two Mengs.
 2. The content scripts of the manifest run, the same files with the same matches. A page that was still loading may get them twice, and the second run finds the place taken (`Life.page`).
 3. `resume` opens the same card or offers the M dot again. A lookup cut short comes back as the M dot, for the reader to press. The card on a subtitle waits for `youtube.js`, which draws the subtitles first.
 

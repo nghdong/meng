@@ -83,13 +83,13 @@ const oldVersion = (detail: string, secrets: EventTarget[] = []): void => page.a
 
 test('the version before hands over what was open and the fields it knew', () => {
   const field = new FakeElement();
-  oldVersion(JSON.stringify({ card: 'one', offer: true, captions: [['video', 'https://www.youtube.com/api/timedtext?v=video']] }), [field]);
+  oldVersion(JSON.stringify({ card: 'one', again: false, offer: true, captions: [['video', 'https://www.youtube.com/api/timedtext?v=video']] }), [field]);
   assert.equal(arriveInPage(), true);
-  assert.deepEqual(world.__mengGiven, { given: { card: 'one', video: false, offer: true, captions: [['video', 'https://www.youtube.com/api/timedtext?v=video']] }, secrets: [field] as unknown as Element[] });
+  assert.deepEqual(world.__mengGiven, { given: { card: 'one', video: false, again: false, offer: true, captions: [['video', 'https://www.youtube.com/api/timedtext?v=video']] }, secrets: [field] as unknown as Element[] });
 });
 
 test('a page that writes the handover itself gets nothing of another shape through', () => {
-  oldVersion(JSON.stringify({ card: { toString: 1 }, video: 'yes', offer: 'yes', act: 'lookup', captions: [['a', 'b'], ['a'], 'x', [1, 2]], more: 1 }));
+  oldVersion(JSON.stringify({ card: { toString: 1 }, video: 'yes', again: 'yes', offer: 'yes', act: 'lookup', captions: [['a', 'b'], ['a'], 'x', [1, 2]], more: 1 }));
   assert.equal(arriveInPage(), true);
   assert.deepEqual(world.__mengGiven?.given, { video: false, offer: false, captions: [['a', 'b']] });
   delete world.__mengGiven;

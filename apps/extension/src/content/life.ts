@@ -1,8 +1,9 @@
 /** What a run of Meng that leaves a page hands to the run of a newer version that takes its place: the looked-up place whose card was open and whether it stood on
- *  the subtitles of a video, whether the selection was offered the M dot or was being looked up, and the addresses the video player asked its captions from, by
+ *  the subtitles of a video; `again`, there only for a video that Meng paused for the card: once the card closes, the video plays the sentence again, or goes on
+ *  from where it stands; whether the selection was offered the M dot or was being looked up; and the addresses the video player asked its captions from, by
  *  video. It crosses the page as a string, which the page could write itself, so it holds only what does no harm when made up, and `arrive` of the background
  *  checks its shape. Nothing in it starts a lookup: a lookup cut short is offered again, for the reader to press. */
-export interface Handover { card?: string; video?: boolean; offer?: boolean; captions?: Array<[string, string]> }
+export interface Handover { card?: string; video?: boolean; again?: boolean; offer?: boolean; captions?: Array<[string, string]> }
 /** One run of Meng's content scripts on a page, from their start until a newer version takes over. It lives on the global object of the extension's isolated
  *  world, as the stage does, so `content.js`, `layers.js` and `youtube.js` end together. Chrome gives each version a world of its own.
  *  `given` and `secrets` come from the version before: `secrets` are the fields it knew to hold a secret (`holdsSecret`), which this one cannot tell by looking.
