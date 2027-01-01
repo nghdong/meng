@@ -104,7 +104,7 @@ const GROUPS = new Set(['account', 'errors', 'selected', 'page', 'word']);
 /** How the preview names a field: the label of the interface language, or `null` to show the key as it travels. */
 export interface PreviewWords { label(key: string): string | null; kind(kind: ReportKind): string; empty: string }
 
-/** The text of "Xem đúng những gì sẽ gửi", the same that "Chép nội dung" copies: every field of the draft under its label, the images by name and size.
+/** The text of "Xem đúng những gì sẽ gửi", the same that "Copy nội dung" copies: every field of the draft under its label, the images by name and size.
  *  The values are what the server keeps; only the labels are translated. */
 export function previewOf(draft: ReportDraft, shots: Shot[], words: PreviewWords): string {
   const rows: Array<[string, string]> = [['kind', words.kind(draft.kind)], ['message', draft.message === '' ? words.empty : draft.message]];

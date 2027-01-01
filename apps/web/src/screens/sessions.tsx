@@ -41,10 +41,7 @@ export function SessionsScreen() {
 
   return (
     <section data-meng-screen="sessions" className="flex flex-col gap-6">
-      <Lead title={t('sessions.title')}
-        aside={<Button variant="secondary" disabled={busy} onClick={() => void act(() => meng.account.signOut(), true)} data-meng-sign-out><LogOut />{t('action.signOut')}</Button>}>
-        {t('web.sessions.lead')}
-      </Lead>
+      <Lead title={t('sessions.title')}>{t('web.sessions.lead')}</Lead>
       {error !== null && <ErrorNote code={error} />}
       {sorted === null && error === null && <Loading />}
       {sorted !== null && sorted.length > 0 && (
@@ -59,14 +56,14 @@ export function SessionsScreen() {
                     {grant.agent !== null ? t('sessions.agent', { name: grant.agent.name }) : Object.hasOwn(CLIENTS, grant.client) ? t(CLIENTS[grant.client]!) : grant.client}
                     {grant.current && <Badge variant="live">{t('sessions.current')}</Badge>}
                   </p>
-                  <p className="truncate text-[13px] leading-5 text-ink-muted">
+                  <p className="text-[13px] leading-5 text-ink-muted">
                     {grant.agent !== null && <>{t('sessions.agentHost', { host: grant.agent.host })} · </>}
                     {t('web.sessions.when', { used: dayWord(t, grant.lastUsedAt), created: dayWord(t, grant.createdAt) })}
                   </p>
                 </div>
-                <Button variant="destructive-quiet" size="sm" disabled={busy} onClick={() => void act(() => meng.account.revokeGrant(grant.id), grant.current)} data-meng-revoke={grant.id}>
-                  {t('sessions.revoke')}
-                </Button>
+                {grant.current
+                  ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => void act(() => meng.account.signOut(), true)} data-meng-sign-out><LogOut data-icon="inline-start" />{t('action.signOut')}</Button>
+                  : <Button variant="destructive-quiet" size="sm" disabled={busy} onClick={() => void act(() => meng.account.revokeGrant(grant.id), false)} data-meng-revoke={grant.id}>{t('sessions.revoke')}</Button>}
               </div>
             );
           })}

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Mascot } from '@meng/ui/components/mascot';
 import { createRoot } from 'react-dom/client';
 import { IconProvider } from '@meng/ui/components/icon-provider';
 import { startPage, usePrefs, useTranslate } from './call.ts';
@@ -15,7 +14,7 @@ function Quick() {
   const placed = usePlaced();
   const hint = placed === false && (
     <p className="flex flex-none items-center gap-2 border-t border-hair px-3.5 py-2 text-[13px] leading-[18px] text-ink-soft" data-meng-quick-place-hint>
-      <Mascot pose="normal" size={28} />{t('quick.placeHint')}
+      {t('quick.placeHint')}
     </p>
   );
   return <QuickLookup t={t} prefs={prefs} surface="window" footer={hint} />;

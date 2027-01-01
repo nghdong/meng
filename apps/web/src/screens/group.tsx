@@ -291,7 +291,7 @@ export function LedView({ led, held, error, onChange, onRenew, onRemove, onDelet
       )}
       <div className="flex flex-wrap justify-end gap-2">
         <ConfirmPopover confirm={t('web.group.delete')} cancel={t('action.cancel')} side="top" align="start" onConfirm={() => run('delete', onDelete)} data-meng-group-delete-ask=""
-          trigger={<Button variant="destructive" className="mr-auto" disabled={busy !== null} data-meng-group-delete><Trash2 data-icon="inline-start" />{t('web.group.delete')}</Button>}>
+          trigger={<Button variant="destructive-quiet" className="mr-auto" disabled={busy !== null} data-meng-group-delete><Trash2 data-icon="inline-start" />{t('web.group.delete')}</Button>}>
           <p>{t('web.group.deleteAsk')}</p>
         </ConfirmPopover>
         {!byOperator && (
@@ -423,7 +423,7 @@ export function JoinedView({ joined, ownFirst, error, onUse, onLeave }: {
         </div>
         <CardFooter className="justify-between">
           <ConfirmPopover confirm={t('web.group.leave')} cancel={t('action.cancel')} side="top" align="start" onConfirm={onLeave} data-meng-group-leave-ask=""
-            trigger={<Button variant="destructive" data-meng-group-leave><LogOut data-icon="inline-start" />{t('web.group.leave')}</Button>}>
+            trigger={<Button variant="destructive-quiet" data-meng-group-leave><LogOut data-icon="inline-start" />{t('web.group.leave')}</Button>}>
             <p>{t('web.group.leaveAsk')}</p>
           </ConfirmPopover>
           <ReportGroup id={joined.id} name={joined.name} />

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ChevronRight, CircleAlert, SquareArrowOutUpRight, Users } from 'lucide-react';
 import type { GroupStatus, HeldKeyView } from '@meng/domain';
-import { HELD_KEY, nextDay } from '@meng/domain';
+import { HELD_KEY, heldLeft, nextDay } from '@meng/domain';
 import { Badge } from '@meng/ui/components/badge';
 import { Button } from '@meng/ui/components/button';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
@@ -10,7 +10,7 @@ import { cn } from '@meng/ui/lib/utils';
 import { Count, Left, ROW_BUTTON, RowIcon, RowText, numberOf, usdOf } from './options-kit.tsx';
 import type { Hero, KeyProvider, SavedKey } from './options-state.ts';
 import { maskOf } from './options-state.ts';
-import type { Lane, LaneState, Payers } from './payers-state.ts';
+import type { Lane, LaneState, Payers, PayersStory } from './payers-state.ts';
 
 /** How the account's own AI at Meng and its group stand. Null when the server could not say, or keeps neither. */
 export interface Kept { held: HeldKeyView | null; group: GroupStatus | null }
@@ -36,7 +36,7 @@ export function storyOf({ t, payers, kept: { held, group }, hero, library }: Pay
     case 'device': return say('options.hero.device', t(held === null ? 'options.hero.deviceBody.group' : 'options.hero.deviceBody.held'));
     case 'held': return say('options.hero.held', t('options.hero.heldBody', { name: providerText(t, held?.provider ?? '') }));
     case 'held_first': return say('options.hero.held', t('options.hero.heldFirstBody'));
-    case 'group': return say('options.hero.group', t('options.hero.groupBody', { lead: joined?.lead ?? '', group: joined?.name ?? '' }));
+    case 'group': return say('options.hero.group', t('options.hero.groupBody', { lead: joined?.lead ?? '' }));
     case 'group_for_held': return say('options.hero.group', t('options.hero.groupForHeldBody', { why: about }), { fix });
     case 'held_down': return say(down?.title ?? 'options.held.resting', group?.led == null ? t('options.held.meFree', { why }) : t('options.held.allFree', { why, group: group.led.name }), { fix });
     case 'group_out': return say('options.hero.groupOut', t('options.hero.groupOutBody', { time }));
@@ -47,8 +47,11 @@ export function storyOf({ t, payers, kept: { held, group }, hero, library }: Pay
   }
 }
 
+/** The titles that already say which AI is in use. */
+const TELLS_USE: ReadonlySet<PayersStory> = new Set(['device', 'held', 'held_first', 'group', 'group_for_held']);
 /** The badge of a lane. An AI of one's own that rests, and a day with nothing left, are the two that stand out. */
-function LaneBadge({ t, lane, blocked }: { t: Translate; lane: Lane; blocked: boolean }) {
+function LaneBadge({ t, lane, blocked, told = false }: { t: Translate; lane: Lane; blocked: boolean; told?: boolean }) {
+  if (told && lane.state === 'use') return null;
   const label: Record<LaneState, MessageKey> = {
     use: 'options.tile.inUse', keep: 'options.tile.standby', out: 'options.tile.usedUp', paused: 'options.tile.paused', resting: 'options.lane.resting',
     capped: 'options.lane.capped', off: 'options.lane.off', fix: 'options.tile.needFix',
@@ -67,7 +70,7 @@ export function PayerLanes({ t, payers, kept, hero, library, keys, faults, editi
   const names: Record<Lane['id'], string> = {
     device: t('options.lane.device'), held: t('options.lane.held'), group: t('options.lane.group', { name: joined?.name ?? '' }), meng: t('options.tile.free'),
   };
-  const moneyLeft = held === null ? 0 : Math.max(0, held.capMicroUsd - held.spentMicroUsd);
+  const moneyLeft = held === null ? 0 : heldLeft(held);
   const groupLeft = joined === null ? 0 : Math.max(0, joined.perDay - joined.usedToday);
   const again = t('options.lane.again', { time });
   const aside = ({ id, state }: Lane): ReactNode => {
@@ -78,6 +81,8 @@ export function PayerLanes({ t, payers, kept, hero, library, keys, faults, editi
     if (state !== 'keep') return '';
     return id === 'held' ? t('options.lane.leftMoney', { usd: usdOf(t, moneyLeft, true) }) : t('options.lane.left', { n: numberOf(t, id === 'group' ? groupLeft : hero.left ?? 0) });
   };
+  /** The card's title is the number of lookups left. */
+  const counted = payers.story === 'hero' && hero.kind === 'user';
   const caption = 'text-[13px] leading-[18px] text-ink-soft';
   const body = (id: Lane['id']): ReactNode => {
     switch (id) {
@@ -111,9 +116,9 @@ export function PayerLanes({ t, payers, kept, hero, library, keys, faults, editi
       );
       case 'meng': return hero.fund === null ? null : (
         <>
-          <Left n={hero.left ?? 0} max={hero.fund.limit} value={numberOf(t, hero.left ?? 0)} of={t('options.tile.ofDay', { limit: numberOf(t, hero.fund.limit) })}
+          <Left n={hero.left ?? 0} quiet={counted} max={hero.fund.limit} value={numberOf(t, hero.left ?? 0)} of={t('options.tile.ofDay', { limit: numberOf(t, hero.fund.limit) })}
             label={t('options.tile.meter', { n: numberOf(t, hero.left ?? 0), limit: numberOf(t, hero.fund.limit) })} />
-          <p className={caption}>{t('options.tile.capUser', { time })}</p>
+          <p className={caption}>{counted ? t('options.tile.capDay', { limit: numberOf(t, hero.fund.limit), time }) : t('options.tile.capUser', { time })}</p>
         </>
       );
     }
@@ -125,7 +130,7 @@ export function PayerLanes({ t, payers, kept, hero, library, keys, faults, editi
     <div className="-mx-5 -mb-5 wrap-anywhere max-sm:-mx-4 max-sm:-mb-4" data-meng-lanes={paying ?? ''}>
       {payers.lanes.map((lane) => (lane.open ? (
         <div key={lane.id} className={cn('grid gap-2.5 border-t border-hair py-4', side)} data-meng-lane={lane.id} data-meng-lane-state={lane.state}>
-          <div className="flex items-center justify-between gap-3"><b className="min-w-0 text-[13px] font-medium text-ink-muted">{names[lane.id]}</b><LaneBadge t={t} lane={lane} blocked={false} /></div>
+          <div className="flex items-center justify-between gap-3"><b className="min-w-0 text-[13px] font-medium text-ink-muted">{names[lane.id]}</b><LaneBadge t={t} lane={lane} blocked={false} told={TELLS_USE.has(payers.story)} /></div>
           {body(lane.id)}
         </div>
       ) : (

@@ -20,7 +20,7 @@ import { payerStateOf } from './background/payer.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', videoLines: 'videoLines', signingOut: 'signingOut', news: 'news', newsView: 'newsView', payer: 'payer' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', videoLines: 'videoLines', signingOut: 'signingOut', news: 'news', newsView: 'newsView', payer: 'payer', optionsCard: 'optionsCard' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -106,6 +106,15 @@ export const clearKeyRefused = async (id: string): Promise<void> => {
   const held = await readRefusedKeys();
   if (held.includes(id)) await chrome.storage.local.set({ [KEYS.byokRefused]: held.filter((one) => one !== id) });
 };
+/** How tall the status card of Options last was in a window `width` wide, so what stands under it stays where it is while the card waits for the server.
+ *  `closed`: with the key form away. `open`: the part above the form, which hides a button and a line. Null: not seen yet at this width. */
+export interface CardSize { width: number; closed: number | null; open: number | null }
+export const readOptionsCard = async (): Promise<CardSize | null> => {
+  const held = await read<Partial<CardSize>>(KEYS.optionsCard);
+  const tall = (value: unknown): number | null => (typeof value === 'number' ? value : null);
+  return typeof held?.width === 'number' ? { width: held.width, closed: tall(held.closed), open: tall(held.open) } : null;
+};
+export const writeOptionsCard = (size: CardSize): Promise<void> => chrome.storage.local.set({ [KEYS.optionsCard]: size });
 export const readConfig = async (): Promise<RemoteConfig | null> => (await read<RemoteConfig>(KEYS.config)) ?? null;
 export const readSecrets = async (): Promise<DeviceSecrets> => ({ ...NO_SECRETS, ...(await read<Partial<DeviceSecrets>>(KEYS.secrets)) });
 

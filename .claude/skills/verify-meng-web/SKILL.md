@@ -71,7 +71,7 @@ Pick the screen by `data-meng-screen` and controls by their `data-meng-*` hooks:
 | `[data-meng-unhide="<id>"]`, `[data-meng-hidden="true\|false"]` | word, history | "Hiện lại" at the foot of an open row, only on a lookup an older version hid; each row carries `data-meng-hidden` |
 | `[data-meng-hidden-switch]` | history | "Hiện mục đã ẩn", shown only while the account holds a hidden lookup; read it with `get attr … aria-checked` |
 | `[data-meng-grant="<id>"][data-meng-current="true\|false"]` | sessions | one session row |
-| `[data-meng-revoke="<id>"]`, `[data-meng-sign-out]` | sessions | "Thu hồi" on a row, "Đăng xuất" |
+| `[data-meng-revoke="<id>"]`, `[data-meng-sign-out]` | sessions | "Thu hồi" on every other row, "Đăng xuất" on the row of this session |
 | `[data-meng-export]`, `[data-meng-export-done="<file name>"]` | data | "Tải về", and the note naming the downloaded file |
 | `[data-meng-import-file]` | data | the hidden file field behind "Chọn file"; `upload` sets it, and choosing a file imports it at once |
 | `[data-meng-import-result]` with `data-meng-sent`, `data-meng-added`, `data-meng-rejected` | data | the counts `importFile` returned |
