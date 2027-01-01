@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RemoteConfig, WordKey } from '@meng/domain';
 import type { DictionarySource } from '../src/background/dictionary.ts';
-import { dictionaryPort, dictionarySources, sourceUrlsAt } from '../src/background/dictionary.ts';
+import { GOOGLE_GLOSS_URLS, dictionaryPort, dictionarySources, glossSources, glossUrlsAt, sourceUrlsAt } from '../src/background/dictionary.ts';
 
 const configWith = (dictionary: Record<string, { enabled: boolean; order: number }>): (() => Promise<RemoteConfig>) =>
   async () => ({ dictionary } as unknown as RemoteConfig);
@@ -55,4 +55,27 @@ test('the three readers parse their source formats', async () => {
   assert.deepEqual((await read.free_dictionary(WORD, undefined))?.definitions, [{ pos: 'verb', gloss: 'past of run', example: 'She ran home.' }]);
   const blocked = dictionarySources(sourceUrlsAt('http://dict.test'), (async () => new Response('', { status: 429 })) as typeof fetch);
   await assert.rejects(blocked.google_gtx(WORD, undefined), /429/, 'a refusal is a blocked source, not an empty answer');
+});
+
+test('the English of Vietnamese text: a word gives a few choices, a sentence its translation, from the sources the config turns on', async () => {
+  const asked: string[] = [];
+  const bodies: Record<string, unknown> = {
+    'thật thà': [[['honest', 'thật thà', null, null]], [['tính từ', ['honest', 'truthful', 'sincere', 'frank']]]],
+    'Mai em nghỉ.': [[["I'm off tomorrow.", 'Mai em nghỉ.', null, null]], null],
+    'ừ': [[], null],
+  };
+  const fetcher = (async (url: string) => {
+    const { pathname, searchParams } = new URL(url);
+    asked.push(`${pathname} ${searchParams.get('sl')}`);
+    return pathname === '/google_gtx' ? new Response(JSON.stringify(bodies[searchParams.get('q')!])) : new Response('', { status: 429 });
+  }) as typeof fetch;
+  const port = dictionaryPort(configWith({ google_dict: { enabled: true, order: 0 }, google_gtx: { enabled: true, order: 1 }, free_dictionary: { enabled: true, order: 2 } }), {}, glossSources(glossUrlsAt('http://dict.test'), fetcher));
+  assert.equal(await port.gloss!('thật thà'), 'honest, truthful, sincere');
+  assert.deepEqual(asked, ['/google_dict vi', '/google_gtx vi']);
+  assert.equal(await port.gloss!('Mai em nghỉ.'), "I'm off tomorrow.");
+  assert.equal(await port.gloss!('ừ'), null);
+  for (const url of [GOOGLE_GLOSS_URLS.google_gtx('thật thà'), GOOGLE_GLOSS_URLS.google_dict('thật thà')]) {
+    const { searchParams } = new URL(url);
+    assert.deepEqual([searchParams.get('sl'), searchParams.get('tl'), searchParams.get('q')], ['vi', 'en', 'thật thà']);
+  }
 });

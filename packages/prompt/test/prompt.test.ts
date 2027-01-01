@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import type { Capture, ContractId, LookupId, Timestamp } from '@meng/domain';
 import { SAY_URL, deriveKeys, saidOf } from '@meng/domain';
 import type { BuiltPrompt, PromptInput } from '../src/index.ts';
-import { CURRENT, SAY_CONTRACTS, buildPrompt, contractOf, parseAnswer, promptInputOf } from '../src/index.ts';
+import { CURRENT, SAY_CONTRACTS, answerOfWay, buildPrompt, contractOf, parseAnswer, promptInputOf } from '../src/index.ts';
 
 const capture = (text: string, sentence: string): Capture => ({
   id: '0196a3b2-0000-7000-8000-000000000001' as LookupId, text,
@@ -120,6 +120,15 @@ describe('buildPrompt and parseAnswer', () => {
     assert.equal(said('passage@2', Array.from({ length: 5 }, (_, i) => `Cách nói: w${i}\nNghĩa: n${i}`).join('\n')).ways.length, 3);
     assert.equal(parseAnswer('Khi dùng: x\nLưu ý: y', 'passage@2').kind, 'unparsed');
     assert.equal(parseAnswer('honest', 'passage@2').kind, 'unparsed');
+  });
+
+  test('a way that is kept reads as the answer about its word', () => {
+    const way = { text: 'honest', ipa: '/ˈɒnɪst/', meaning: 'thật thà', use: 'Nói về người.', example: "She's **honest**.", exampleTranslation: 'Cô ấy thật thà.' };
+    assert.deepEqual(answerOfWay(way), {
+      kind: 'word', contract: 'word@1', meaning: 'thật thà', lemma: null, sections: [{ key: 'explanation', label: 'Giải thích', text: 'Nói về người.' }, { key: 'translation', label: 'Dịch câu', text: 'Cô ấy thật thà.' }],
+    });
+    const bare = answerOfWay({ ...way, meaning: null, use: null, exampleTranslation: null });
+    assert.deepEqual([bare.kind === 'word' && bare.meaning, bare.kind === 'word' && bare.sections], ['honest', []]);
   });
 
   test('passage@3 asks for two versions of a short text and one of a long one', () => {

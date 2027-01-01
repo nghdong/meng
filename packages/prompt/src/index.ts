@@ -1,4 +1,4 @@
-import type { Answer, AnswerSection, Capture, ContractId, LookupKeys, SaidField, SayShape, TokenUsage } from '@meng/domain';
+import type { Answer, AnswerSection, Capture, ContractId, LookupKeys, SaidField, SaidWay, SayShape, TokenUsage } from '@meng/domain';
 import { SAID_MAX, lemmaKey, saidKey, sayOf } from '@meng/domain';
 import { PASSAGE_LABEL, SAID_LABELS, WORD_LABELS } from './labels.ts';
 
@@ -80,6 +80,12 @@ export function parseAnswer(raw: string, contract: ContractId): Answer {
     return { kind: 'passage', contract, translation, sections: read.filter(({ key, text }) => key !== SAID_FIRST && text !== '') };
   }
   return { kind: 'unparsed', contract, raw };
+}
+
+/** One way to say something, as the answer about its word in its own example: what is kept when the person keeps that way. */
+export function answerOfWay({ text, meaning, use, exampleTranslation }: SaidWay): Answer {
+  const section = (key: 'explanation' | 'translation', said: string | null): AnswerSection[] => (said === null ? [] : [{ key, label: WORD_LABELS[key], text: said }]);
+  return { kind: 'word', contract: CURRENT.word, meaning: meaning ?? use ?? text, lemma: null, sections: [...section('explanation', use), ...section('translation', exampleTranslation)] };
 }
 
 const shapeOf = (contract: ContractId): SayShape | null => (contract === SAY_CONTRACTS.phrase ? 'phrase' : contract === SAY_CONTRACTS.sentence ? 'sentence' : null);
