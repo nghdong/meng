@@ -13,7 +13,7 @@ import { LIMITS, REPORT_LIMITS } from '@meng/domain';
 import type { NewsState } from '../src/news.ts';
 import { NO_NEWS } from '../src/news.ts';
 
-const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {}, translations: async () => ({ lines: {}, own: false }), keepTranslation: async () => {}, forgetTranslations: async () => {}, news: async (change: (state: NewsState, now: number) => NewsState) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {} };
+const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {}, translations: async () => ({ lines: {}, own: false }), keepTranslation: async () => {}, forgetTranslations: async () => {}, signingOut: async () => false, setSigningOut: async () => {}, news: async (change: (state: NewsState, now: number) => NewsState) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {} };
 
 type Listener = (message: unknown, sender: Sender, respond: (reply: unknown) => void) => boolean;
 function world() {
@@ -362,6 +362,71 @@ test('the AI button\'s sentence goes out cut to the limits and is kept on the de
   assert.deepEqual(await answered(ask), { ok: false, error: { code: 'quota_exhausted', message: 'none left' } });
   assert.equal(kept.length, 1, 'nothing is kept of a call that failed');
   assert.deepEqual(await answered({ type: 'video_translations', video: 'abc' }), { ok: true, value: { lines: { abc: 'x' }, own: true } });
+});
+
+test('a sentence kept or being translated is not paid again, and a sign-out cut short is finished by the next worker', async () => {
+  let session = 'active';
+  let marked = false;
+  let asked = 0;
+  let forgot = 0;
+  let fails = false;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const lines: Record<string, string> = {};
+  let signOut = async (): Promise<unknown> => { session = 'none'; return new Promise(() => {}); };
+  const meng = { ...fakeMeng().meng, pending: async () => ({ session }), account: { signOut: () => signOut() }, translate: async () => {
+    asked++;
+    await held;
+    return { translation: 'Chó chạy về nhà.', payer: 'held_key' };
+  } } as unknown as Meng;
+  const worker = () => createHub(meng, {
+    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
+    logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
+    translations: async () => ({ lines: { ...lines }, own: false }), keepTranslation: async (_video, text, translation) => { lines[text] = translation; },
+    forgetTranslations: async () => {
+      if (fails) throw new Error('the storage is busy');
+      forgot++;
+      for (const text of Object.keys(lines)) delete lines[text];
+    },
+    signingOut: async () => marked, setSigningOut: async (on) => { marked = on; },
+  }, async () => FIRST);
+  const url = 'https://www.youtube.com/watch?v=abc';
+  const ours = { id: 'meng', root: 'chrome-extension://meng/' };
+  const answered = (hub: ReturnType<typeof worker>, message: unknown, from = url) => new Promise<Reply<unknown>>((resolve) => {
+    hub.message(message, senderOf({ id: 'meng', ...(from === url ? { tab: { id: 3, url } } : {}), url: from }, ours), resolve);
+  });
+  const leave = { type: 'call', method: 'account.signOut', args: [] };
+  const options = 'chrome-extension://meng/options.html';
+  const ask = { type: 'video_translate', video: 'abc', text: 'constructor', before: '', after: '', title: '' };
+  const first = worker();
+  const both = [answered(first, ask), answered(first, ask)];
+  release();
+  assert.deepEqual(await Promise.all(both), Array.from({ length: 2 }, () => ({ ok: true, value: { translation: 'Chó chạy về nhà.', payer: 'held_key' } })));
+  assert.deepEqual(await answered(first, ask), { ok: true, value: { translation: 'Chó chạy về nhà.', payer: null } });
+  assert.equal(asked, 1, 'two presses at once and a third later are one call');
+
+  void answered(first, leave, options);
+  await settle();
+  assert.deepEqual([session, marked, Object.keys(lines)], ['none', true, ['constructor']], 'the worker stops here, the session gone and the sentence still kept');
+  fails = true;
+  const second = worker();
+  await settle();
+  assert.equal(marked, true, 'what could not be erased is still marked');
+  fails = false;
+  assert.deepEqual(await answered(second, { type: 'video_translations', video: 'abc' }), { ok: true, value: { lines: {}, own: false } }, 'nobody reads what the last reader left');
+  assert.deepEqual([marked, forgot], [false, 1]);
+
+  session = 'active';
+  lines.a = 'b';
+  marked = true;
+  const third = worker();
+  assert.deepEqual(await answered(third, { type: 'video_translations', video: 'abc' }), { ok: true, value: { lines: { a: 'b' }, own: false } }, 'a sign-out that did not end the session erases nothing');
+  signOut = async () => ({ status: 'leftovers', drafts: 1, changes: 0 });
+  await answered(third, leave, options);
+  assert.deepEqual([marked, forgot], [false, 1]);
+  signOut = async () => { session = 'none'; throw new Error('cut'); };
+  assert.equal((await answered(third, leave, options)).ok, false);
+  assert.deepEqual([marked, forgot, lines], [false, 2, {}], 'a sign-out that fails after the session ended erases too');
 });
 
 test('Test 31: a surface logs its errors through the background, and opens the report page next to its own tab', async () => {

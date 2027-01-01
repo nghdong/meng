@@ -18,7 +18,7 @@ import { newsOf } from './news.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', videoLines: 'videoLines', news: 'news', newsView: 'newsView' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', videoLines: 'videoLines', signingOut: 'signingOut', news: 'news', newsView: 'newsView' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -272,6 +272,10 @@ export const forgetOcrLayers = (): Promise<void> => ocrQueue(async () => {
   // Said even when nothing was kept: a Meng PDF tab still open may be about to save the first page it read (`onPdfScansForgotten`).
   await chrome.storage.local.set({ [KEYS.ocrForgotten]: Date.now() });
 });
+
+/** A sign-out that began, until the texts it erases are gone. */
+export const readSigningOut = async (): Promise<boolean> => await read<unknown>(KEYS.signingOut) === true;
+export const writeSigningOut = (on: boolean): Promise<void> => (on ? chrome.storage.local.set({ [KEYS.signingOut]: true }) : chrome.storage.local.remove(KEYS.signingOut));
 
 /** The sentences of videos the AI translated when the reader asked, newest last: on this device only, never synced nor exported. Each cost lookups, so they
  *  are kept until `VIDEO_LINES` newer ones came, or sign-out. */

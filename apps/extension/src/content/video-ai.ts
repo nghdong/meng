@@ -1,10 +1,10 @@
-import type { Open, PayerSource, SentenceTranslation } from '@meng/domain';
+import type { Open, PayerSource } from '@meng/domain';
 import { LIMITS } from '@meng/domain';
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { translator } from '@meng/ui/i18n';
 import { AI_SOLID, AI_WAIT_CSS, AI_WAIT_NODE, aiWait, iconSvg } from '@meng/ui/icons';
 import { PAGE_FONT } from '@meng/ui/themes';
-import type { ContentRequest, VideoTranslations } from '../protocol.ts';
+import type { ContentRequest, VideoTranslation, VideoTranslations } from '../protocol.ts';
 import type { PanelSentence } from './video-panel.ts';
 
 /** The AI button at the end of the Vietnamese line under Meng's subtitles: on a press it asks the AI for a better translation of the whole sentence, and its words
@@ -46,12 +46,10 @@ const PROBLEMS: Partial<Record<string, MessageKey>> = {
   guest_grant_limited: 'popup.notice.guest_grant_limited',
   client_too_old: 'popup.notice.client_too_old',
   server_too_old: 'popup.notice.server_too_old',
-  provider_unavailable: 'popup.notice.trouble',
-  internal: 'popup.notice.trouble',
-  shutting_down: 'popup.notice.trouble',
+  offline: 'videoAi.offline',
 };
 /** An extension reloaded under the page has no id, and answers nothing any more. */
-export const problemOf = (code: string, alive: boolean): MessageKey => (alive ? PROBLEMS[code] ?? 'videoAi.offline' : 'popup.notice.reloaded');
+export const problemOf = (code: string, alive: boolean): MessageKey => (alive ? PROBLEMS[code] ?? 'popup.notice.trouble' : 'popup.notice.reloaded');
 
 /** The sentences of a video around the sentence `index`, as one text on each side. */
 export function aroundOf(sentence: (index: number) => PanelSentence | null, index: number): { before: string; after: string } {
@@ -70,10 +68,11 @@ ${AI_WAIT_CSS}
 .text { transition: opacity .12s linear; }
 .text.dim { opacity: .55; }
 .spot { position: relative; flex: none; margin: -.25em -.2em -.25em 0; }
-.spot button { font-size: inherit; display: grid; place-items: center; width: clamp(24px, 1.75em, 40px); height: clamp(24px, 1.75em, 40px); padding: 0; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff; }
-.spot button:hover { background: rgba(255, 255, 255, .3); }
-.spot button.on { background: rgba(255, 255, 255, .24); color: #ffe9a8; }
-.spot button.on:hover { background: rgba(255, 255, 255, .36); }
+.spot button { font-size: inherit; display: grid; place-items: center; width: clamp(24px, 1.75em, 40px); height: clamp(24px, 1.75em, 40px); padding: 0; border-radius: 50%; --tint: rgba(255, 255, 255, .16);
+  background: linear-gradient(var(--tint), var(--tint)) rgba(8, 8, 8, .6); color: #fff; }
+.spot button:hover { --tint: rgba(255, 255, 255, .3); }
+.spot button.on { --tint: rgba(255, 255, 255, .24); color: #ffe9a8; }
+.spot button.on:hover { --tint: rgba(255, 255, 255, .36); }
 .spot button[aria-disabled="true"] { cursor: default; }
 .spot svg { display: block; width: clamp(15px, 1.05em, 24px); height: clamp(15px, 1.05em, 24px); overflow: visible; }
 .on ${AI_SOLID}
@@ -165,10 +164,10 @@ export function createVideoAi(host: AiHost, place: AiPlace): VideoAi {
     one.waiting = true;
     place.redraw();
     try {
-      const given = await host.ask<SentenceTranslation>({ type: 'video_translate', video: host.videoId, text: at.english, ...aroundOf((index) => host.sentence(index), at.index), title: videoTitle(document.title) });
+      const given = await host.ask<VideoTranslation>({ type: 'video_translate', video: host.videoId, text: at.english, ...aroundOf((index) => host.sentence(index), at.index), title: videoTitle(document.title) });
       one.ai = given.translation;
       one.shown = true;
-      own = !MENG_PAYS.includes(given.payer);
+      if (given.payer !== null) own = !MENG_PAYS.includes(given.payer);
     } catch (error) {
       one.problem = problemOf(error instanceof Error ? error.message : '', (chrome.runtime as typeof chrome.runtime | undefined)?.id !== undefined);
     }
@@ -181,6 +180,8 @@ export function createVideoAi(host: AiHost, place: AiPlace): VideoAi {
     spot.classList.toggle('beside', button.getBoundingClientRect().right + 10 + tip.offsetWidth <= edge - 4);
   };
   for (const type of ['pointerenter', 'focus']) button.addEventListener(type, lean);
+  // A press with the mouse leaves the focus where it was: the keys of the player would not reach it from here, and Space would press again.
+  button.addEventListener('mousedown', (event) => event.preventDefault());
   button.addEventListener('click', (event) => {
     event.stopPropagation();
     if (event.isTrusted && now !== null && Date.now() - place.opened() >= SETTLE_MS) void press(now);

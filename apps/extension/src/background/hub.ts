@@ -2,7 +2,7 @@ import type { ClientLookupEvent, LemmaForms, Meng, PageMarks } from '@meng/clien
 import type { LemmaKey, LookupId, MengError, PageKey, PageRef, ReportId, Timestamp, WordKey } from '@meng/domain';
 import { LIMITS, REPORT_LIMITS, newLookupId, pageKeyOf } from '@meng/domain';
 import { lostAtSignIn } from '../pages/sign-in-state.ts';
-import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrRead, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, VideoTranslations, WordLookups, WordLookupsRequest } from '../protocol.ts';
+import type { BackgroundNotice, ContentRequest, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupPortRequest, OcrLayers, OcrRead, OptionsSection, PageCall, PopupTab, Relayed, ReportOpening, ReportSurface, Reply, VideoPrefs, VideoTranslation, VideoTranslations, WordLookups, WordLookupsRequest } from '../protocol.ts';
 import { OCR_TARGETS, wordEraseKey } from '../protocol.ts';
 import { pageAddress } from '../content/address.ts';
 import type { OcrPort } from './ocr.ts';
@@ -51,6 +51,9 @@ export interface HubChrome {
   translations(video: string): Promise<VideoTranslations>;
   keepTranslation(video: string, text: string, translation: string): Promise<void>;
   forgetTranslations(): Promise<void>;
+  /** Whether a sign-out began and its texts are not erased yet. It is kept on the device, since the worker can stop in between. */
+  signingOut(): Promise<boolean>;
+  setSigningOut(on: boolean): Promise<void>;
   /** One change to what Meng told the reader is new (`changeNews`). */
   news(change: (state: NewsState, now: number) => NewsState): Promise<NewsState>;
   /** Whether the side panel is open in the window. */
@@ -129,6 +132,38 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
   const marks = sharedMarks((page) => meng.pageMarks(page, { details: false }));
   const forms = keptForms((lemmas) => meng.formsOf(lemmas));
   let signOuts = 0;
+  const signedOut = async (): Promise<void> => {
+    signOuts++;
+    translating.clear();
+    await Promise.all([chrome.forgetOcr(), chrome.forgetTranslations()]);
+    await chrome.setSigningOut(false);
+  };
+  /** Finishes a sign-out that the last worker was stopped in: the session had ended, and the text of images and the translations were still there. */
+  let finishing: Promise<void> | null = null;
+  const finished = (): Promise<void> => (finishing ??= (async () => {
+    if (!await chrome.signingOut()) return;
+    if ((await meng.pending()).session === 'none') await signedOut();
+    else await chrome.setSigningOut(false);
+  })().catch((error: unknown) => {
+    finishing = null;
+    throw error;
+  }));
+  void finished().catch(() => {});
+  /** The sentences the AI is translating: a second press, in another tab or after a reload, waits for the same answer. */
+  const translating = new Map<string, Promise<VideoTranslation>>();
+  const translated = async ({ video, text, before, after, title }: Extract<ContentRequest, { type: 'video_translate' }>): Promise<VideoTranslation> => {
+    await finished();
+    const since = signOuts;
+    const { lines } = await chrome.translations(video);
+    if (Object.hasOwn(lines, text)) return { translation: lines[text]!, payer: null };
+    const given = await meng.translate({
+      id: newLookupId(Date.now() as Timestamp), text, title: [...title].slice(0, LIMITS.title).join(''),
+      before: [...before].slice(-LIMITS.neighbor).join(''), after: [...after].slice(0, LIMITS.neighbor).join(''),
+    });
+    // One asked for before a sign-out would stay on the device for whoever comes next.
+    if (since === signOuts) await chrome.keepTranslation(video, text, given.translation).catch(() => {});
+    return given;
+  };
   const broadcast = (notice: BackgroundNotice): void => {
     chrome.toPages(notice);
     void chrome.tabIds().then((ids) => { for (const id of ids) chrome.toTab(id, notice); }, () => {});
@@ -264,17 +299,15 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
       case 'video_report_withdraw': return answer(() => meng.withdrawReport(String(request.id) as ReportId), respond);
       case 'video_translate': {
         if (!fromYoutube(sender)) return refused(respond, 'only Meng\'s subtitles on YouTube ask for this');
-        const { video, text, before, after, title } = request;
-        return answer(async () => {
-          const at = Date.now() as Timestamp;
-          const since = signOuts;
-          const given = await meng.translate({ id: newLookupId(at), text, before: [...before].slice(-LIMITS.neighbor).join(''), after: [...after].slice(0, LIMITS.neighbor).join(''), title: [...title].slice(0, LIMITS.title).join('') });
-          // One asked for before a sign-out would stay on the device for whoever comes next.
-          if (since === signOuts) await chrome.keepTranslation(video, text, given.translation).catch(() => {});
-          return given;
-        }, respond);
+        const key = JSON.stringify([request.video, request.text]);
+        const running = translating.get(key) ?? translated(request).finally(() => { if (translating.get(key) === running) translating.delete(key); });
+        translating.set(key, running);
+        return answer(() => running, respond);
       }
-      case 'video_translations': return answer(() => chrome.translations(request.video), respond);
+      case 'video_translations': return answer(async () => {
+        await finished();
+        return chrome.translations(request.video);
+      }, respond);
       case 'frame_start': return answer(() => frameStart(sender), respond);
       case 'relay': {
         const { tabId, frameId } = sender;
@@ -335,11 +368,15 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
     if (method === 'account.signIn') return answer(signIn, respond);
     if (method === 'account.signOut') {
       return answer(async () => {
-        const result = await meng.account.signOut(...(args as Parameters<Meng['account']['signOut']>));
-        if (result.status === 'signed_out') {
-          signOuts++;
-          await Promise.all([chrome.forgetOcr(), chrome.forgetTranslations()]);
-        }
+        await finished();
+        await chrome.setSigningOut(true);
+        const result = await meng.account.signOut(...(args as Parameters<Meng['account']['signOut']>)).catch(async (error: unknown) => {
+          finishing = null;
+          await finished();
+          throw error;
+        });
+        if (result.status === 'signed_out') await signedOut();
+        else await chrome.setSigningOut(false);
         return result;
       }, respond);
     }

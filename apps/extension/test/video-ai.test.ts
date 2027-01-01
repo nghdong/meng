@@ -28,6 +28,7 @@ test('every reason there is no translation has words, which the file ships in bo
     assert.ok(MESSAGES.vi[key] !== '' && MESSAGES.en[key] !== '');
   }
   assert.equal(problemOf('offline', true), 'videoAi.offline');
+  for (const code of ['invalid_request', 'conflict', 'provider_unavailable', 'a code of a later version']) assert.equal(problemOf(code, true), 'popup.notice.trouble', 'the connection is not to blame');
   assert.equal(problemOf('offline', false), 'popup.notice.reloaded', 'after the extension was reloaded under the page');
 });
 

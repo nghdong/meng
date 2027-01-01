@@ -146,7 +146,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
     tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
     ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async (_sender, click) => { captures.push(click === true); }, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
-    keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; }, translations: async () => ({ lines: {}, own: false }), keepTranslation: async () => {}, forgetTranslations: async () => { linesForgot++; },
+    keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; }, translations: async () => ({ lines: {}, own: false }), keepTranslation: async () => {}, forgetTranslations: async () => { linesForgot++; }, signingOut: async () => false, setSigningOut: async () => {},
     news: async (change) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {},
     pruneOcr: async (pages, alive) => {
       pruned.push(pages);

@@ -1,4 +1,4 @@
-import type { Capture, LemmaKey, LookupId, MengError, PageKey, PageRef, ReportDetail, ReportId, ReportKind, TextQuoteAnchor } from '@meng/domain';
+import type { Capture, LemmaKey, LookupId, MengError, Open, PageKey, PageRef, PayerSource, ReportDetail, ReportId, ReportKind, TextQuoteAnchor } from '@meng/domain';
 import type { Meng, PageMarks } from '@meng/client';
 import type { Locale } from '@meng/ui/i18n';
 import type { FeatureId } from '@meng/ui/whats-new';
@@ -140,6 +140,8 @@ export type ContentRequest =
 
 /** The AI's translations this device keeps of a video, by English sentence. `own`: the reader looks up with keys saved on this device, so a press takes none of
  *  Meng's lookups. */
+/** `payer` is null when the device already kept the sentence, translated from another tab: nobody paid again. */
+export interface VideoTranslation { translation: string; payer: Open<PayerSource> | null }
 export interface VideoTranslations { lines: Record<string, string>; own: boolean }
 
 /** The line at the foot of a lookup card: a thing new in the latest release ("Mới: …"), or a week on, one never used ("Bạn có biết?"). */
