@@ -130,9 +130,6 @@ describe('buildPrompt and parseAnswer', () => {
       assert.equal(said('passage@2', `${line}\nKhi dùng: x`).ways[0]?.text, text, line);
       for (const size of [1, 2, 3, 7]) assert.equal([...streamed(buildPrompt('passage@2', inputOf(typed('chém gió', 'phrase'))), `${line}\nKhi dùng: x`, size)].map(([, one]) => one.trim()).join('|'), `${text}|x`, `${line}, chunks of ${size}`);
     }
-    const apart = 'Bản tiếng Anh: A.\nBản tiếng Anh: B.\nKhi dùng: x\nKhi dùng: y';
-    assert.deepEqual(said('passage@3', apart).ways.map(({ text, use }) => [text, use]), [['A.', 'x'], ['B.', 'y']], 'both versions first, then both uses');
-    for (const size of [1, 2, 3, 7]) assert.deepEqual([...streamed(buildPrompt('passage@3', inputOf(typed('thật thà', 'sentence'))), apart, size)].map(([key, text]) => [key, text.trim()]), [['translation', 'A.'], ['text.2', 'B.'], ['use.1', 'x'], ['use.2', 'y']], `uses apart, chunks of ${size}`);
     assert.deepEqual(said('passage@3', 'Bản tiếng Anh 1:\nA.\nB.\nKhi dùng: x\nBản tiếng Anh 2: 3 people came.\n2. They left.').ways.map(({ text }) => text), ['A.\nB.', '3 people came.\n2. They left.']);
     assert.equal(said('passage@2', Array.from({ length: 5 }, (_, i) => `Cách nói: w${i}\nNghĩa: n${i}`).join('\n')).ways.length, 3);
     assert.equal(parseAnswer('Khi dùng: x\nLưu ý: y', 'passage@2').kind, 'unparsed');

@@ -162,9 +162,7 @@ function saidTexts(say: SayShape, lines: string[]): Map<string, { label: string;
       continue;
     }
     if (heading.field === 'text') ways++;
-    // Both versions first and then both uses, in the same order, is a slip of the model: a use belongs to the first version that has none.
-    const late = say === 'sentence' && heading.field === 'use' ? Array.from({ length: ways }, (_, at) => at).find((at) => !texts.has(saidKey('use', at))) : undefined;
-    const key = saidKey(heading.field, late ?? ways - 1);
+    const key = saidKey(heading.field, ways - 1);
     current = null;
     if (ways === 0 || (ways > SAID_MAX[say] && heading.field !== 'tip') || texts.has(key)) continue;
     // Only the English of a longer text runs over several lines. Any other field is one line, its own or the next one when the model breaks after the name:
