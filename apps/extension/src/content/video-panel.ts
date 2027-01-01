@@ -7,13 +7,13 @@ import { MENG_COLORS, PAGE_STYLE } from '@meng/ui/themes';
 import type { VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
 import { VIDEO_SIZES } from '../protocol.ts';
 import type { Offer } from './captions.ts';
-import { languageName } from './captions.ts';
+import { NUDGE, languageName } from './captions.ts';
 import { mascotOf } from './mascot.ts';
 
 /** The settings panel that Meng's M button opens on a YouTube player: Apple-style zones, the most changed settings on the first page and the rest one step in,
  *  back with the arrow at the top (Đông, 18/12/2026). Drawn as plain DOM in a closed shadow root, in the calm colours of the Meng 2 product.
- *  Built as its own file (`video-panel.js`), which `youtube.js` loads on the first press of the M button, or when the pointer first reaches the subtitle's
- *  grip, since the drag of the subtitle lives here too: a video that is only watched never pays for either. */
+ *  Built as its own file (`video-panel.js`), which `youtube.js` loads on the first press of the M button, or when the pointer or a key first reaches the subtitle's
+ *  grip, since moving the subtitle lives here too, and so does the notice of a video with no English captions: a video that is only watched pays for none of them. */
 
 /** The panel sits in the seat of YouTube's ⚙ menu and wears its clothes: dark, frosted, a 12 px radius, white text (Đông, 19/12/2026, canvas "Meng làm khách
  *  trên trang"). Meng keeps its red: the M badge, the switches that are on, the primary button and the wavy mark of a looked-up word. */
@@ -292,6 +292,40 @@ export function dragSubtitle(press: PointerEvent, host: SubtitleDrag): void {
   }, listen);
   for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (up) => { if (up.pointerId === press.pointerId) end(); }, listen);
   host.signal.addEventListener('abort', () => host.done(), { once: true, signal: over.signal });
+}
+
+/** A key on the grip: an arrow moves the subtitle a step from where it stands, Home puts it back. */
+export function nudgeSubtitle(key: string, host: SubtitleDrag): void {
+  const from = host.begin();
+  if (from !== null) {
+    const [x, y] = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] }[key] ?? [-from.x, -from.y];
+    // A key moves it at once: a held arrow repeats faster than the slide, which would trail behind the hand.
+    host.box.style.transition = 'none';
+    host.move(from.x + x!, from.y + y!);
+    host.drop();
+    void getComputedStyle(host.box).translate;
+    host.box.style.transition = '';
+  }
+  host.done();
+}
+
+const NOTE_CSS = `.note { display: flex; gap: 10px; padding: 10px 14px; border-radius: 12px; background: rgba(28, 28, 28, .92); text-align: left; font-size: 14px; line-height: 20px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.note svg { flex: none; width: 22px; height: 22px; }
+.meng-yt-f { fill: ${MENG_COLORS.redDeep}; stroke: ${MENG_COLORS.redDeep}; }
+.meng-yt-g { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+p { margin: 0; }
+b { display: block; font-weight: 650; }
+.note span { color: rgba(255, 255, 255, .78); font-weight: 400; }`;
+/** The notice of a video Meng has nothing to join for, to draw in `root`: a title and a line under it, beside the M (`glyph`). */
+export function noteOf(root: ShadowRoot, glyph: SVGElement, locale: Locale, kind: 'none' | 'empty' | 'live'): HTMLElement {
+  const t = translator(locale);
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(NOTE_CSS);
+  root.adoptedStyleSheets = [root.adoptedStyleSheets[0]!, sheet];
+  const words = el('p', '', el('b', '', t(`video.notice.${kind}`)), el('span', '', t(`video.notice.${kind}.body`)));
+  const note = el('div', 'note', glyph.cloneNode(true), words);
+  note.setAttribute('role', 'status');
+  return note;
 }
 
 /** Draws the panel into `root`, from its first page. `draw` again whenever what it shows may have changed; `reset` takes it back to its first page. */
