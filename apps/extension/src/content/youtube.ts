@@ -43,14 +43,14 @@ const EDGE = 12;
 const PANEL_ROOM = 316 + EDGE;
 const ASIDE_MIN = 200;
 /** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size.
- *  YouTube lays its "View products" and "Includes paid promotion" badges in boxes as wide as the player, over the subtitle, which take the pointer where nothing shows: only the badges keep it. */
+ *  YouTube lays its "View products" and "Includes paid promotion" badges in boxes as wide as the player, over the subtitle, which take the pointer where nothing shows: only the badges keep it, and not a label with no link, which YouTube turns off itself. */
 const PAGE_CSS = `
 #movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
 #movie_player.meng-yt-veiled :is(.meng-yt, .meng-yt-m, .ytp-tooltip) { visibility: hidden !important; }
 #movie_player.meng-yt-panel-shown .ytp-fullscreen-quick-actions { display: none !important; }
 #movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) { pointer-events: none; }
-#movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) > * { pointer-events: auto; }
+#movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) > :is(.ytp-suggested-action-badge, [href]:not([href="#"])) { pointer-events: auto; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
 .meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
   max-width: var(--meng-yt-max, 94%); translate: var(--meng-yt-dx, 0px) var(--meng-yt-dy, 0px); transition: translate .25s cubic-bezier(.2, .8, .2, 1);
