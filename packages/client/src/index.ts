@@ -1,7 +1,7 @@
 import type {
   AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportsQuery, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView, GroupChange, GroupDraft, GroupInvite, GroupJoin, GroupStatus, HeldKeyChange, HeldKeyDeposit, HeldKeyStatus,
   IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MemberId, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig,
-  ReportDraft, ReportId, ReportReceipt, TextQuoteAnchor, Timestamp, WordKey, WordStatus,
+  ReportDraft, ReportId, ReportReceipt, SentenceDraft, SentenceTranslation, TextQuoteAnchor, Timestamp, WordKey, WordStatus,
 } from '@meng/domain';
 import type { KeyCheck } from '@meng/providers';
 import { BATCH, chunk, decodeExport, encodeExportHeader, encodeExportLines } from '@meng/wire';
@@ -139,6 +139,10 @@ export interface Meng extends MengLibrary {
   /** Asks the vendor whether it takes `apiKey`, with a request that costs nothing. Saves nothing. */
   checkKey(provider: ProviderId, apiKey: string): Promise<KeyCheck>;
   switchBackend(): Promise<void>;
+  /** Translates a sentence of a video's subtitles with the AI, paid like a passage lookup: the saved keys in their order, or Meng's quota on a device with none.
+   *  It never goes from a saved key to the quota. Nothing is saved, here or on the server. It throws a `MengError` when there is no translation; a server that
+   *  does not translate sentences yet gives 'server_too_old'. */
+  translate(draft: SentenceDraft): Promise<SentenceTranslation>;
   /** Sends a report from the report page, with the session's token, or with the guest token on a device with no session.
    *  A server that does not take reports yet gives 'server_too_old'. */
   report(draft: ReportDraft): Promise<ReportReceipt>;

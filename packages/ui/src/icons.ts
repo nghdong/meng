@@ -1,5 +1,5 @@
 import type { IconNode } from 'lucide';
-import { BookOpen, Check, ChevronRight, Hourglass, Languages, Lightbulb, PanelRight, Pin, RotateCcw, RotateCw, SkipBack, SkipForward, Trash, TriangleAlert, X } from 'lucide';
+import { BookOpen, Check, ChevronRight, Hourglass, Languages, Lightbulb, PanelRight, Pin, RotateCcw, RotateCw, SkipBack, SkipForward, Sparkles, Trash, TriangleAlert, X } from 'lucide';
 
 /** Every Lucide icon in Meng's product: 2px strokes, 16px inside a control, 20px on its own, in the colour of the text beside it. */
 export const ICON = { stroke: 2, size: 16, large: 20 } as const;
@@ -29,20 +29,19 @@ export function iconSvg(node: IconNode, options: { size?: number; label?: string
   return svg;
 }
 
-/** Lucide's sparkles, split so the big star and the two small ones can move on their own. */
-export const AI_WAIT_NODE: ReadonlyArray<{ className: 'big' | 'tw1' | 'tw2'; d: string }> = [
-  { className: 'big', d: 'M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z' },
-  { className: 'tw1', d: 'M20 3v4M22 5h-4' },
-  { className: 'tw2', d: 'M4 17v2M5 18H3' },
-];
+/** The one AI icon of Meng, Lucide's sparkles, always in the colour of the text beside it: an outline asks the AI, a solid star marks what the AI wrote. Its
+ *  parts are named so that the big star, the plus and the small circle can move on their own. */
+export const AI_WAIT_NODE: IconNode = /* @__PURE__ */ Sparkles.map(([tag, attrs], at) => [tag, { ...attrs, class: at === 0 ? 'big' : at === 3 ? 'tw2' : 'tw1' }]);
+/** What makes its star solid, after the selector of its holder. The line is thinner than an icon's, so that the points stay sharp. */
+export const AI_SOLID = ':is(.big, .tw2) { fill: currentColor; stroke-width: 1.2; }';
 
-/** The one sign for "the AI is answering", on the popup, the side panel and the PDF viewer: the big yellow star grows and shrinks,
- *  the two small ones bloom in turn, 1.6 s a round. It stands still when the person asks for reduced motion. */
+/** The one sign for "the AI is answering", on the popup, the side panel, the PDF viewer and under a video's subtitles: the big star grows and shrinks, the two
+ *  small parts bloom in turn, 1.6 s a round. It stands still when the person asks for reduced motion. */
 export const AI_WAIT_CSS = `
 .meng-ai { display: inline-grid; flex: none; vertical-align: -3px; color: inherit; }
 .meng-ai svg { overflow: visible; }
-.meng-ai .big { fill: #ffd23f; }
-.meng-ai .big, .meng-ai .tw1, .meng-ai .tw2 { transform-box: fill-box; transform-origin: center; }
+.meng-ai :is(.big, .tw1, .tw2) { transform-box: fill-box; transform-origin: center; }
+.meng-ai ${AI_SOLID}
 @keyframes meng-ai-grow { 0%, 100% { scale: .6; } 55% { scale: 1; } }
 @keyframes meng-ai-pop { 0%, 100% { scale: 0; opacity: 0; } 45% { scale: 1.15; opacity: 1; } 60% { scale: 1; opacity: 1; } 85% { scale: 0; opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {
@@ -57,7 +56,7 @@ export function aiWait(size: number = ICON.size): HTMLElement {
   const holder = document.createElement('span');
   holder.className = 'meng-ai';
   holder.dataset.mengAi = '';
-  holder.append(iconSvg(AI_WAIT_NODE.map(({ className, d }) => ['path', { d, class: className }] as IconNode[number]), { size }));
+  holder.append(iconSvg(AI_WAIT_NODE, { size }));
   return holder;
 }
 
@@ -70,7 +69,7 @@ const KEY: IconNode = [
 /** The Lucide icons the content script draws on a page: the sign of the AI's meaning, the popup's tabs, its three actions, the pin, the backup key and the two kinds of notice.
  *  Made in a call marked pure, so a bundle that draws none of them (`youtube.js`) does not carry them. */
 export const PAGE_ICONS = /* @__PURE__ */ (() => ({
-  ai: AI_WAIT_NODE.map(({ d }) => ['path', { d }] as IconNode[number]),
+  ai: AI_WAIT_NODE,
   explanation: Lightbulb, translation: Languages, dictionary: BookOpen, pin: Pin,
   details: PanelRight, again: RotateCw, discard: Trash, key: KEY, limit: Hourglass, error: TriangleAlert, check: Check,
   next: ChevronRight, close: X,

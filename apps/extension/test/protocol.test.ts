@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ChangeNotice, MarkView, Meng, PageMarks } from '@meng/client';
-import type { LemmaKey, LookupId, PageRef, WordKey } from '@meng/domain';
+import type { LemmaKey, LookupId, PageRef, SentenceDraft, WordKey } from '@meng/domain';
 import { pageKeyOf } from '@meng/domain';
 import type { Sender } from '../src/background/hub.ts';
 import { MARKS_FRESH_MS, createHub, keptForms, senderOf, sharedMarks } from '../src/background/hub.ts';
@@ -9,11 +9,11 @@ import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
 import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
 import { wordEraseKey } from '../src/protocol.ts';
-import { REPORT_LIMITS } from '@meng/domain';
+import { LIMITS, REPORT_LIMITS } from '@meng/domain';
 import type { NewsState } from '../src/news.ts';
 import { NO_NEWS } from '../src/news.ts';
 
-const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {}, news: async (change: (state: NewsState, now: number) => NewsState) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {} };
+const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {}, translations: async () => ({ lines: {}, own: false }), keepTranslation: async () => {}, forgetTranslations: async () => {}, news: async (change: (state: NewsState, now: number) => NewsState) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {} };
 
 type Listener = (message: unknown, sender: Sender, respond: (reply: unknown) => void) => boolean;
 function world() {
@@ -321,6 +321,47 @@ test('a subtitle report reaches the report flow as a bug, capped, and only from 
   assert.equal(sent.length, 1);
   assert.deepEqual(await answered({ type: 'video_report_withdraw', id: 'r1' }, 'https://www.youtube.com/watch?v=abc'), { ok: true, value: null });
   assert.deepEqual(withdrawn, ['r1']);
+});
+
+test('the AI button\'s sentence goes out cut to the limits and is kept on the device, and only from a YouTube tab', async () => {
+  const sent: SentenceDraft[] = [];
+  const kept: unknown[] = [];
+  let fails = false;
+  let held: Promise<void> | undefined;
+  const meng = { ...fakeMeng().meng, account: { signOut: async () => ({ status: 'signed_out' }) }, translate: async (draft: SentenceDraft) => {
+    sent.push(draft);
+    await held;
+    if (fails) throw { code: 'quota_exhausted', message: 'none left' };
+    return { translation: 'Chó chạy về nhà.', payer: 'personal_quota' };
+  } } as unknown as Meng;
+  const hub = createHub(meng, {
+    ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
+    logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
+    translations: async (video) => ({ lines: { [video]: 'x' }, own: true }), keepTranslation: async (...line) => { kept.push(line); },
+  }, async () => FIRST);
+  const answered = (message: unknown, url = 'https://www.youtube.com/watch?v=abc') => new Promise<Reply<unknown>>((resolve) => {
+    hub.message(message, senderOf({ id: 'meng', tab: { id: 3, url }, url }, { id: 'meng', root: 'chrome-extension://meng/' }), resolve);
+  });
+  const ask = { type: 'video_translate', video: 'abc', text: 'The dog ran home.', before: `${'x'.repeat(900)}end`, after: `start${'y'.repeat(900)}`, title: 't'.repeat(400) };
+  assert.deepEqual(await answered(ask), { ok: true, value: { translation: 'Chó chạy về nhà.', payer: 'personal_quota' } });
+  const [draft] = sent;
+  assert.deepEqual([draft?.before.length, draft?.before.endsWith('end'), draft?.after.length, draft?.after.startsWith('start'), draft?.title.length], [LIMITS.neighbor, true, LIMITS.neighbor, true, LIMITS.title], 'what lies next to the sentence stays');
+  assert.deepEqual(Object.keys(draft!).sort(), ['after', 'before', 'id', 'text', 'title'], 'no address of the video');
+  assert.deepEqual(kept, [['abc', 'The dog ran home.', 'Chó chạy về nhà.']]);
+  assert.equal((await answered(ask, 'https://example.com/story')).ok, false);
+  assert.equal(sent.length, 1);
+  let release = () => {};
+  held = new Promise((resolve) => { release = resolve; });
+  const late = answered(ask);
+  await new Promise<void>((resolve) => { hub.message({ type: 'call', method: 'account.signOut', args: [] }, senderOf({ id: 'meng', url: 'chrome-extension://meng/options.html' }, { id: 'meng', root: 'chrome-extension://meng/' }), () => resolve()); });
+  release();
+  assert.equal((await late).ok, true);
+  assert.equal(kept.length, 1, 'an answer that comes after a sign-out is not kept for whoever comes next');
+  held = undefined;
+  fails = true;
+  assert.deepEqual(await answered(ask), { ok: false, error: { code: 'quota_exhausted', message: 'none left' } });
+  assert.equal(kept.length, 1, 'nothing is kept of a call that failed');
+  assert.deepEqual(await answered({ type: 'video_translations', video: 'abc' }), { ok: true, value: { lines: { abc: 'x' }, own: true } });
 });
 
 test('Test 31: a surface logs its errors through the background, and opens the report page next to its own tab', async () => {

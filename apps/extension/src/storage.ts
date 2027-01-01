@@ -18,7 +18,7 @@ import { newsOf } from './news.ts';
 
 export { DEFAULT_VIDEO_PREFS, videoPrefsOf };
 
-export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', news: 'news', newsView: 'newsView' } as const;
+export const KEYS = { extension: 'extensionPrefs', device: 'devicePrefs', byok: 'byokKey', byokKeys: 'byokKeys', byokRefused: 'byokRefused', config: 'remoteConfig', secrets: 'secrets', signInStep: 'signInStep', errorLog: 'errorLog', ocrPages: 'ocrPages', ocrSwept: 'ocrSwept', ocrForgotten: 'ocrForgotten', quickPlaces: 'quickPlaces', videoLines: 'videoLines', news: 'news', newsView: 'newsView' } as const;
 
 /** The tooltip beside the bloomed M teaches the shortcut the first few times, then stays out of the way (Đông, 14/12/2026). */
 export const M_TIPS = 5;
@@ -272,6 +272,26 @@ export const forgetOcrLayers = (): Promise<void> => ocrQueue(async () => {
   // Said even when nothing was kept: a Meng PDF tab still open may be about to save the first page it read (`onPdfScansForgotten`).
   await chrome.storage.local.set({ [KEYS.ocrForgotten]: Date.now() });
 });
+
+/** The sentences of videos the AI translated when the reader asked, newest last: on this device only, never synced nor exported. Each cost lookups, so they
+ *  are kept until `VIDEO_LINES` newer ones came, or sign-out. */
+export const VIDEO_LINES = 1_000;
+type VideoLine = [video: string, text: string, translation: string];
+export const videoLinesOf = (stored: unknown): VideoLine[] => (Array.isArray(stored) ? stored as unknown[] : [])
+  .filter((one): one is VideoLine => Array.isArray(one) && one.length === 3 && one.every((part) => typeof part === 'string')).slice(-VIDEO_LINES);
+export const readTranslations = async (video: string): Promise<Record<string, string>> =>
+  Object.fromEntries(videoLinesOf(await read<unknown>(KEYS.videoLines)).filter(([of]) => of === video).map(([, text, translation]) => [text, translation]));
+let linesWriting: Promise<void> = Promise.resolve();
+const inLine = (work: () => Promise<void>): Promise<void> => {
+  const done = linesWriting.then(work);
+  linesWriting = done.catch(() => {});
+  return done;
+};
+export const keepTranslation = (video: string, text: string, translation: string): Promise<void> => inLine(async () => {
+  const others = videoLinesOf(await read<unknown>(KEYS.videoLines)).filter(([of, one]) => of !== video || one !== text);
+  await chrome.storage.local.set({ [KEYS.videoLines]: videoLinesOf([...others, [video, text, translation]]) });
+});
+export const forgetTranslations = (): Promise<void> => inLine(() => chrome.storage.local.remove(KEYS.videoLines));
 
 /** Where the reader left the quick lookup window, by screen layout (`layoutKey`): kept on this device only, never synced nor exported. */
 export type QuickPlaces = Record<string, Bounds>;

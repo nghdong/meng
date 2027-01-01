@@ -4,7 +4,7 @@ import { BookOpen, Check, ChevronDown, CornerDownLeft, Hourglass, KeyRound, Lang
 import type { ClientLookupEvent } from '@meng/client';
 import type { Capture, MengError } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
-import { AiWait } from '@meng/ui/components/ai-wait';
+import { AiMark, AiWait } from '@meng/ui/components/ai-wait';
 import { Button } from '@meng/ui/components/button';
 import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
 import { IconButton } from '@meng/ui/components/icon-button';
@@ -13,7 +13,6 @@ import type { MascotPose } from '@meng/ui/components/mascot';
 import { Mascot } from '@meng/ui/components/mascot';
 import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { providerText } from '@meng/ui/i18n';
-import { AI_WAIT_NODE, ICON } from '@meng/ui/icons';
 import { cn } from '@meng/ui/lib/utils';
 import { LONG_PASSAGE, quoteOf } from '@meng/ui/lib/quote';
 import type { Notice, PopupAction, PopupModel, PopupSignIn } from '../content/popup.ts';
@@ -467,7 +466,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
       {view.meaning !== null && view.meaning !== 'waiting' && (
         <p className={cn('mt-0.5 text-[15px] leading-[22px] text-pretty [overflow-wrap:anywhere]', view.meaning.from === 'dictionary' && 'text-ink-soft')} data-meng-meaning={view.meaning.from}>
           <span className="mr-1.5 inline-grid align-[-2px]" title={t(view.meaning.from === 'ai' ? 'popup.fromAi' : 'popup.fromDictionary')}>
-            {view.meaning.from === 'ai' ? <Spark label={t('popup.fromAi')} /> : <BookOpen className="size-3.5 text-ink-muted" role="img" aria-label={t('popup.fromDictionary')} />}
+            {view.meaning.from === 'ai' ? <AiMark label={t('popup.fromAi')} /> : <BookOpen className="size-3.5 text-ink-muted" role="img" aria-label={t('popup.fromDictionary')} />}
           </span>
           {view.meaning.lead === null ? view.meaning.text : <><span className="font-[650]">{view.meaning.lead}</span>{view.meaning.text.slice(view.meaning.lead.length)}</>}
         </p>
@@ -554,15 +553,6 @@ function Wait({ dots = false, hook, children }: { dots?: boolean; hook?: string;
     <div className="flex min-h-[26px] items-center gap-2 pt-2.5 text-[13px] text-ink-soft" data-meng-wait={hook}>
       {dots ? <span className="meng-dots" aria-hidden><i /><i /><i /></span> : <AiWait />}{children}
     </div>
-  );
-}
-
-/** The mark of a meaning written by the AI: the sparkle of `AiWait`, standing still. */
-function Spark({ label }: { label: string }) {
-  return (
-    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={ICON.stroke} strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={label}>
-      {AI_WAIT_NODE.map(({ className, d }) => <path key={className} d={d} fill={className === 'big' ? '#ffd23f' : undefined} />)}
-    </svg>
   );
 }
 

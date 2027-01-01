@@ -1,5 +1,5 @@
-import type { Capture, LookupKeys, SentenceDraft, SentenceTranslation, Session, Timestamp } from '@meng/domain';
-import { deriveKeys } from '@meng/domain';
+import type { LookupKeys, SentenceDraft, SentenceTranslation, Session } from '@meng/domain';
+import { captureOfSentence, deriveKeys } from '@meng/domain';
 import type { ExplainEvent } from '@meng/prompt';
 import { parseAnswer } from '@meng/prompt';
 import { release, settle } from './billing.ts';
@@ -17,7 +17,7 @@ const TRANSLATE_MAX_TOKENS = 1024;
 export async function translateSentence(deps: LookupDeps, session: Session, draft: SentenceDraft, leaving: AbortSignal): Promise<SentenceTranslation> {
   const { store, clock } = deps;
   const { principal } = session;
-  const capture = passageOf(draft, clock.now());
+  const capture = captureOfSentence(draft, clock.now());
   const keys: LookupKeys = { ...deriveKeys(capture), mode: 'passage' };
   const call = { id: draft.id, mode: keys.mode };
   const signal = AbortSignal.any([leaving, AbortSignal.timeout(TRANSLATE_DEADLINE_MS)]);
@@ -66,6 +66,3 @@ async function lastOf(events: AsyncIterable<ExplainEvent> | undefined): Promise<
   for await (const event of events ?? []) if (event.type !== 'section') return event;
   return { type: 'failed', code: 'provider_unavailable', sent: events !== undefined };
 }
-/** What the prompt reads of a passage. It is never saved, so it names no page and no place. */
-const passageOf = ({ id, text, before, after, title }: SentenceDraft, now: Timestamp): Capture =>
-  ({ id, text, context: { sentence: text, paragraph: text, before, after }, page: { kind: 'web', url: '', title }, anchor: null, capturedAt: now });

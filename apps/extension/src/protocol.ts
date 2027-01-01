@@ -112,6 +112,10 @@ export type ContentRequest =
   /** "Báo phụ đề sai" in the settings panel on a video: the lines the panel showed before sending, sent as a report of kind `bug`. */
   | { type: 'video_report'; message: string; details: ReportDetail[] }
   | { type: 'video_report_withdraw'; id: ReportId }
+  /** The AI button under Meng's subtitles: one sentence of a video, with the sentences around it and the video's title, never its address. `video`: its id, under
+   *  which the answer is kept on this device. */
+  | { type: 'video_translate'; video: string; text: string; before: string; after: string; title: string }
+  | { type: 'video_translations'; video: string }
   | { type: 'update' }
   | { type: 'log_error'; code: string; surface: ReportSurface }
   | { type: 'open_report'; opening: ReportOpening }
@@ -133,6 +137,10 @@ export type ContentRequest =
   | { type: 'news_seen' }
   | { type: 'news_panel' }
   | { type: 'news_used'; feature: FeatureId };
+
+/** The AI's translations this device keeps of a video, by English sentence. `own`: the reader looks up with keys saved on this device, so a press takes none of
+ *  Meng's lookups. */
+export interface VideoTranslations { lines: Record<string, string>; own: boolean }
 
 /** The line at the foot of a lookup card: a thing new in the latest release ("Mới: …"), or a week on, one never used ("Bạn có biết?"). */
 export interface NewsLine { kind: 'new' | 'tip'; feature: FeatureId }

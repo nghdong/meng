@@ -571,7 +571,7 @@ button.ib:hover { background: var(--sunk); }
 .m-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .ai { display: inline-grid; flex: none; }
 .ai svg { overflow: visible; }
-.ai .big { fill: var(--yellow); }
+.ai .big, .ai .tw2 { fill: currentColor; stroke-width: 1.5; }
 .ai .big, .ai .tw1, .ai .tw2 { transform-box: fill-box; transform-origin: center; }
 @keyframes ai-grow { 0%, 100% { scale: .6; } 55% { scale: 1; } }
 @keyframes ai-pop { 0%, 100% { scale: 0; opacity: 0; } 45% { scale: 1.15; opacity: 1; } 60% { scale: 1; opacity: 1; } 85% { scale: 0; opacity: 0; } }

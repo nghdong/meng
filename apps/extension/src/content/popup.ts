@@ -2,7 +2,7 @@ import type { ClientLookupEvent, MarkView } from '@meng/client';
 import type { Answer, DictionaryEntry, ErrorCode, MengError } from '@meng/domain';
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { DEFAULT_LOCALE, altShortcut, providerText, translator } from '@meng/ui/i18n';
-import { AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
+import { AI_SOLID, AI_WAIT_CSS, PAGE_ICONS, aiWait, iconSvg } from '@meng/ui/icons';
 import { emphasisOf } from '@meng/ui/lib/emphasis';
 import { quoteOf } from '@meng/ui/lib/quote';
 import type { PageStyle } from '@meng/ui/themes';
@@ -267,7 +267,7 @@ svg { display: block; flex: none; }
 /* A small sign says where the meaning line comes from: the book for the dictionary, which knows nothing of the sentence, the sparkle for the AI's meaning in it. */
 .src { position: relative; display: inline-grid; margin-right: 6px; vertical-align: -1px; color: ${tokens.faintForeground}; }
 .src-ai { color: ${tokens.foreground}; }
-.src-ai path:first-child { fill: #ffd23f; }
+.src-ai ${AI_SOLID}
 .src .tip { right: auto; left: -4px; }
 .src:hover > .tip { visibility: visible; }
 .mean.swap { animation: meng-swap ${SWAP_MS}ms ease-out both; }

@@ -12,11 +12,13 @@ import { adopt, life, onEnd } from './life.ts';
 import type { Surfaced } from './page.ts';
 import { TRACKS_ANSWER, TRACKS_WANTED } from './tracks.ts';
 import { pageStage } from './stage.ts';
+import type { VideoAi } from './video-ai.ts';
 import type { Panel, PanelHost, PanelSentence, SubtitleDrag } from './video-panel.ts';
 
 /** Meng's subtitles on a YouTube watch page: the video's own captions joined back into sentences (`captions.ts`), drawn as real text inside the player, so the
  *  page's surface looks a word up, underlines it and lists it in the side panel like any other text of the page. This script is loaded on YouTube only, and does
- *  nothing outside a watch page but wait for one. It sends nothing to Meng: the captions and their translation are read from YouTube, by the page itself. */
+ *  nothing outside a watch page but wait for one. The captions and their translation are read from YouTube, by the page
+ *  itself, and a sentence leaves the page only when the reader presses the AI button (`video-ai.ts`) or sends a report of it. */
 
 /** A pointer that rests this long on the subtitle pauses the video; one that crosses it on its way elsewhere does not (Đông, 18/12/2026). */
 const HOVER_REST_MS = 300;
@@ -144,15 +146,19 @@ const BACKGROUNDS: Record<VideoBackground, { fill: string; shadow: string }> = {
   none: { fill: 'transparent', shadow: '0 0 4px #000, 0 1px 3px #000, 0 0 1px #000' },
 };
 
-type PanelModule = typeof import('./video-panel.ts');
-let panelLoading: Promise<PanelModule> | null = null;
-/** `video-panel.js`, the settings panel and the subtitle's drag, loaded the first time either is wanted. A load that failed, as after the extension was
- *  reloaded under the page, is tried again the next time. */
-const panelModule = (): Promise<PanelModule> => (panelLoading ??= (import(/* @vite-ignore */ chrome.runtime.getURL('video-panel.js')) as Promise<PanelModule>)
-  .catch((error: unknown) => {
-    panelLoading = null;
+/** Loads a file of the extension the first time it is wanted. A load that failed, as after the extension was reloaded under the page, is tried again the next
+ *  time. */
+const lazy = <T>(load: () => Promise<T>): (() => Promise<T>) => {
+  let loading: Promise<T> | null = null;
+  return () => (loading ??= load().catch((error: unknown) => {
+    loading = null;
     throw error;
   }));
+};
+/** The settings panel and the subtitle's drag. */
+const panelModule = lazy(async () => import(/* @vite-ignore */ chrome.runtime.getURL('video-panel.js')) as Promise<typeof import('./video-panel.ts')>);
+/** The AI button at the end of the Vietnamese line. */
+const aiModule = lazy(async () => import(/* @vite-ignore */ chrome.runtime.getURL('video-ai.js')) as Promise<typeof import('./video-ai.ts')>);
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
 /** Reads until there is a value or `ms` have passed. */
@@ -465,6 +471,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   /** In the short view: the whole sentence is opened up around its piece, and when it was; where the pointer last moved to, and the word there. */
   let open = false;
   let openedAt = 0;
+  /** Null while its file loads, or when the load failed. */
+  let ai: VideoAi | null | undefined;
   let pointer = { x: 0, y: 0 };
   let aim: Range | null = null;
   let entering: ReturnType<typeof setTimeout> | null = null;
@@ -510,11 +518,19 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     box.classList.toggle('meng-yt-vi-shown', visible);
     vietnameseFrame.hidden = piece;
     openButton.hidden = !piece;
-    const said = shown === -1 ? '' : vietnameseOf(shown);
+    const whole = visible && (video.paused || open);
+    if (visible && ai === undefined) {
+      ai = null;
+      void aiModule().then((module) => {
+        ai = module.createVideoAi(panelHost, { root: vietnamese.root, frame: vietnameseFrame, text: vietnameseLine, signal, opened: () => openedAt, redraw: reflect });
+        reflect();
+      }, () => {});
+    }
+    const plain = shown === -1 ? '' : vietnameseOf(shown);
+    const said = ai?.line(plain, whole || inside) ?? plain;
     if (vietnameseLine.textContent !== said) vietnameseLine.textContent = said;
     // A Vietnamese line longer than two lines is cut while the video plays, so the subtitle keeps its height. Paused, it shows whole, and the subtitle moves up
     // by what it needs over the two lines kept for it, so it never runs under the player's controls.
-    const whole = visible && (video.paused || open);
     vietnameseFrame.classList.toggle('whole', whole);
     layer.style.setProperty('--meng-yt-slot', !slot ? '0em' : whole ? `max(2.5em, ${vietnamese.host.offsetHeight}px - .1em)` : '2.5em');
     // The subtitle may have moved under a still pointer: an open card follows its word.

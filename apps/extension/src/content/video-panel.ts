@@ -4,7 +4,7 @@ import type { Locale, Translate } from '@meng/ui/i18n';
 import { altShortcut, translator } from '@meng/ui/i18n';
 import { iconSvg } from '@meng/ui/icons';
 import { MENG_COLORS, PAGE_STYLE } from '@meng/ui/themes';
-import type { VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
+import type { ContentRequest, VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
 import { VIDEO_SIZES } from '../protocol.ts';
 import type { Offer } from './captions.ts';
 import { NUDGE, languageName } from './captions.ts';
@@ -231,7 +231,7 @@ export interface PanelHost {
   pause(): void;
   retry(): void;
   /** Sends a request to the background and waits for its answer. */
-  ask<T>(request: { type: 'video_report'; message: string; details: Array<{ key: string; value: string }> } | { type: 'video_report_withdraw'; id: ReportReceipt['id'] }): Promise<T>;
+  ask<T>(request: Extract<ContentRequest, { type: 'video_report' | 'video_report_withdraw' | 'video_translate' | 'video_translations' }>): Promise<T>;
   openOptions(): void;
   say(text: string, ms: number): void;
   close(): void;
