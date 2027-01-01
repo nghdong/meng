@@ -7,7 +7,7 @@ import { onEnd } from './life.ts';
 import { PART, contextOf, sentenceAt } from './sentence.ts';
 import type { Steps } from './turns.ts';
 import { finish } from './turns.ts';
-import { pattern, pick } from './words.ts';
+import { masked, pick } from './words.ts';
 
 /** `captureSelection` clips every field to `LIMITS`. It returns null for a selection that is longer than `LIMITS.text`, in a password field, or that `pick` drops. */
 export interface Surface {
@@ -341,7 +341,8 @@ export function textSurface(
 export interface Spot { anchor: TextQuoteAnchor; sentence: string; forms: readonly string[] }
 
 const fold = (text: string): string => text.replace(/\s+/g, ' ').toLowerCase();
-const LETTER_AT_EDGE = pattern('[\\p{L}\\p{M}]', 'u');
+/** Whether a character is a letter or a mark set on one. */
+const isLetter = (char: string): boolean => /[A-Za-z\x10-\x16]/.test(masked(char));
 /** The code point that ends just before `at`, or '' at the start. */
 const pointBefore = (text: string, at: number): string => {
   if (at <= 0) return '';
@@ -355,10 +356,10 @@ const pointAt = (text: string, at: number): string => {
 /** The letters whose lower case and whose case-insensitive match disagree (ſ matches s, µ matches μ, ϐ matches β, a final ς matches σ, İ grows when lowered),
  *  and Σ, which lowers to ς or σ by its place in a word. Found by testing every code point against `toLowerCase` and the `iu` flags. */
 const FOLDS_APART = (): RegExp => /[\u00b5\u0130\u017f\u0345\u03a3\u03c2\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u1c80-\u1c88\u1e9b\u1fbe]/u;
-const LETTERS = (): RegExp => /[\p{L}\p{M}]+/gu;
-const LEAD = (): RegExp => /^[\p{L}\p{M}]+/u;
 /** After this many quotes searched in one text, the text gets an index of its words: a page draws all its lookups in one text. */
 const INDEX_AFTER = 16;
+/** How much of a text is `masked` in one step: a long page in Vietnamese or Chinese takes 10 to 16 ms whole. */
+const PIECE = 8192;
 /** The text searched last: in lower case, or null when it holds a letter of `FOLDS_APART`; how many quotes were searched in it; and, after `INDEX_AFTER`,
  *  where each run of letters (a word) starts, by its lower case. */
 let searched: { text: string; lower: string | null; count: number; words: Map<string, number[]> | null } | null = null;
@@ -375,11 +376,20 @@ export function* readyFor(text: string, quotes: number): Steps {
   if (isReady(text, quotes) || searched?.lower == null) return;
   const words = new Map<string, number[]>();
   const seen = searched;
+  const { lower } = searched;
+  let plain = '';
+  for (let to = 0; to < lower.length; yield) {
+    const from = to;
+    to += PIECE;
+    if (lower.codePointAt(to - 1)! > 0xffff) to++;
+    plain += masked(lower.slice(from, to));
+  }
   let read = 0;
-  for (const run of searched.lower.matchAll(LETTERS())) {
-    const starts = words.get(run[0]);
-    if (starts === undefined) words.set(run[0], [run.index]);
-    else starts.push(run.index);
+  for (const { 0: { length }, index } of plain.matchAll(/[A-Za-z\x10-\x16\x19]+/g)) {
+    const word = lower.slice(index, index + length);
+    const starts = words.get(word);
+    if (starts === undefined) words.set(word, [index]);
+    else starts.push(index);
     if (++read % STEP === 0) yield;
   }
   seen.words = words;
@@ -393,7 +403,7 @@ const searchIn = (text: string): NonNullable<typeof searched> => {
  *  where a run of letters does, and that run is the letters `first` starts with: all of `first` when the quote goes on after it or may not end inside a word.
  *  Otherwise every place `first` stands. */
 function* startsOf(seen: NonNullable<typeof searched>, lower: string, first: string, open: [boolean, boolean], more: boolean): Generator<number, void, number> {
-  const lead = LEAD().exec(first)?.[0] ?? '';
+  const lead = first.slice(0, masked(first).search(/[^A-Za-z\x10-\x16\x19]|$/));
   const whole = lead.length < first.length || more || !open[1];
   if (seen.words !== null && !open[0] && lead !== '' && whole) {
     const starts = seen.words.get(lead) ?? [];
@@ -409,13 +419,14 @@ function* startsOf(seen: NonNullable<typeof searched>, lower: string, first: str
  *  500 lookups compiled a thousand of them each time it drew. A start refused at an edge is tried again one code point later, as the look-behind did.
  *  The pattern runs only where the quote's first word stands in the lower-case text (`indexOf`): scanning a 70,000-word page with a case-insensitive Unicode
  *  pattern for each of 500 lookups took about 100 ms in one task. A match always starts with the first word, so the matches are the same, in the same order.
+ *  A quote of one word, as most are, needs no pattern there: V8 would build one for each.
  *  A text or a quote with a letter of `FOLDS_APART` is scanned with the pattern alone. */
 function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): Generator<[number, number]> {
   const words = quote.trim().split(/\s+/).filter((part) => part !== '');
   if (words.length === 0) return;
   const source = words.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
   const edges = (start: number, end: number): boolean =>
-    (open[0] || !LETTER_AT_EDGE().test(pointBefore(text, start))) && (open[1] || !LETTER_AT_EDGE().test(pointAt(text, end)));
+    (open[0] || !isLetter(pointBefore(text, start))) && (open[1] || !isLetter(pointAt(text, end)));
   const seen = searchIn(text);
   const { lower } = seen;
   if (lower === null || FOLDS_APART().test(quote)) {
@@ -428,18 +439,21 @@ function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): G
     }
     return;
   }
-  const starts = startsOf(seen, lower, words[0]!.toLowerCase(), open, words.length > 1);
+  const first = words[0]!.toLowerCase();
+  const starts = startsOf(seen, lower, first, open, words.length > 1);
   let pattern: RegExp | null = null;
   for (let next = starts.next(0); !next.done; ) {
     const start = next.value;
-    pattern ??= new RegExp(source, 'yiu');
-    pattern.lastIndex = start;
-    const found = pattern.exec(text);
-    const end = found === null ? -1 : start + found[0].length;
-    if (found !== null && edges(start, end)) {
+    let end = start + first.length;
+    if (words.length > 1) {
+      pattern ??= new RegExp(source, 'yiu');
+      pattern.lastIndex = start;
+      end = pattern.test(text) ? pattern.lastIndex : -1;
+    } else if (!lower.startsWith(first, start)) end = -1;
+    if (end !== -1 && edges(start, end)) {
       yield [start, end];
       next = starts.next(end);
-    } else next = starts.next(start + (found === null ? 1 : pointAt(text, start).length));
+    } else next = starts.next(start + (end === -1 ? 1 : pointAt(text, start).length));
   }
 }
 /** 1 for equal strings, 0 for strings with nothing in common, from the edit distance. */
@@ -539,7 +553,7 @@ export function formsMayPlace(words: ReadonlySet<string>, sentence: string): boo
 export function placeQuote(text: string, spot: Spot): { at: [number, number] | null; exact: boolean } {
   const { anchor, sentence } = spot;
   const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
-    { quote: anchor.exact, open: [LETTER_AT_EDGE().test(anchor.prefix.slice(-1)), LETTER_AT_EDGE().test(anchor.suffix.slice(0, 1))], weight: 1 },
+    { quote: anchor.exact, open: [isLetter(anchor.prefix.slice(-1)), isLetter(anchor.suffix.slice(0, 1))], weight: 1 },
   ];
   const seen = new Set([fold(anchor.exact).trim()]);
   for (const form of spot.forms) {

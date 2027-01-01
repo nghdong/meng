@@ -139,6 +139,19 @@ test('on a page where many lookups are drawn, each finds its place as it would a
   assert.deepEqual(spots.map((spot) => findQuote(folded, spot)), alone.map((at) => (at === null ? null : [at[0] + 2, at[1] + 2])));
 });
 
+test('on a long page, whose letters are told apart piece by piece, a word keeps its place wherever a piece ends in it', () => {
+  // U+1D44E, a letter of formulas, takes two places in a string, and the words stand at every distance from the end of a piece.
+  const word = (i: number): string => `${'đ'.repeat(i % 3)}${'\u{1d44e}'.repeat(4)}${i}`;
+  const spots: Spot[] = [];
+  let page = '';
+  for (let i = 0; i < 40; i++) {
+    page = page.padEnd(8192 * (i + 1) - (i % 10), 'of ');
+    page += ` ${word(i)} `;
+    spots.push({ anchor: { exact: word(i), prefix: 'of ', suffix: ' of' }, sentence: '', forms: [] });
+  }
+  assert.deepEqual(spots.map((spot) => findQuote(page, spot)?.[0]), spots.map(({ anchor }) => page.indexOf(anchor.exact)));
+});
+
 test('a quote saved from inside a word may still match inside a word', () => {
   const text = 'Press undo to go back.';
   const spot: Spot = { anchor: { exact: 'un', prefix: 'Press ', suffix: 'do to go back.' }, sentence: '', forms: [] };
