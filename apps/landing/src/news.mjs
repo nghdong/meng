@@ -163,7 +163,7 @@ export function newsParts(manifest) {
     </div>`;
   en['wn.practiceAlt'] = LANDING.en['wn.practiceAlt'];
   const also = (one) => (one.also.length === 0 ? '' : `<div class="wn-also"><h3>${say('news.alsoNew')}</h3><ul>${one.also.map((key) => `<li class="wn-chip">${ic('check')}${say(key)}</li>`).join('')}</ul></div>`);
-  const CARD_ICONS = { bulb: 'bulb', pointer: 'pointer', mail: 'note', image: 'sparkles', file: 'file-text', panel: 'panel', pencil: 'pencil', undo: 'undo', captions: 'captions', window: 'search', trash: 'trash' };
+  const CARD_ICONS = { bulb: 'bulb', pointer: 'pointer', mail: 'note', image: 'sparkles', file: 'file-text', panel: 'panel', pencil: 'pencil', undo: 'undo', captions: 'captions', window: 'search', trash: 'trash', again: 'again' };
   const idOf = (one) => `ban-${one.version.replace(/\./g, '-')}`;
   const heading = (one) => {
     const newest = one === RELEASES[0];
