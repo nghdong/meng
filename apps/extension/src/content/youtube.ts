@@ -5,7 +5,7 @@ import { MENG_COLORS, PAGE_FONT } from '@meng/ui/themes';
 import type { BackgroundNotice, ContentRequest, ExtensionPrefs, Reply, VideoBackground, VideoPrefs, VideoView, VietnameseMode } from '../protocol.ts';
 import { VIDEO_SIZES, videoPrefsOf } from '../protocol.ts';
 import type { CaptionEvent, Offer, Sentence, Timed, TrackList, Unit } from './captions.ts';
-import { NUDGE, captionsUrl, dropAt, holds, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
+import { captionsUrl, dropAt, holds, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
 import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
 import { adopt, life, onEnd } from './life.ts';
@@ -21,12 +21,20 @@ import type { Panel, PanelHost, PanelSentence, SubtitleDrag } from './video-pane
 /** A pointer that rests this long on the subtitle pauses the video; one that crosses it on its way elsewhere does not (Đông, 18/12/2026). */
 const HOVER_REST_MS = 300;
 const HOVER_RESUME_MS = 280;
+/** In the short view a pointer that rests this long on a paused subtitle opens the whole sentence. Longer than an underlined word waits for its hover card (200 ms),
+ *  so on such a word the card comes first and the words stay where they are. */
+const OPEN_REST_MS = 250;
+/** The opened sentence moves the words: a click this soon after takes the word the pointer was on before it opened. */
+const OPEN_SETTLE_MS = 400;
 const NOW = 'meng-yt-now';
 /** In the view of whole sentences: the box shows a whole sentence; a part already said; a part on another page of a long sentence; the last part of a page that is not the last. */
 const WHOLE = 'meng-yt-whole';
 const SAID = 'meng-yt-said';
 const AWAY = 'meng-yt-away';
 const MORE = 'meng-yt-more';
+/** In the short view: the box shows one piece of a longer sentence of a paused video; the whole sentence opened around its piece. */
+const PIECE = 'meng-yt-piece';
+const OPEN = 'meng-yt-open';
 const DARK = 'rgba(8, 8, 8, .78)';
 /** The gap kept between the subtitle and the player's edge or an open panel; the width Meng's panel takes with its margin; the least room a subtitle steps aside into. */
 const EDGE = 12;
@@ -50,7 +58,7 @@ const PAGE_CSS = `
 .meng-yt-s, .meng-yt-u { display: none; margin: 0; padding: 0; }
 .meng-yt-s.${NOW}, .meng-yt-u.${NOW}, .meng-yt-l { display: block; }
 .meng-yt-l { overflow-wrap: anywhere; text-wrap: balance; }
-.meng-yt-box.${WHOLE} { font-size: .9em; max-width: min(var(--meng-yt-max, 86%), 38em); }
+.meng-yt-box:is(.${WHOLE}, .${OPEN}) { font-size: .9em; max-width: min(var(--meng-yt-max, 86%), 38em); }
 .${WHOLE} .meng-yt-s.${NOW} { overflow-wrap: anywhere; text-wrap: pretty; }
 .${WHOLE} .meng-yt-u.${NOW}, .${WHOLE} .meng-yt-u, .${WHOLE} .meng-yt-l { display: inline; }
 .${WHOLE} .meng-yt-u { color: rgba(255, 255, 255, .56); transition: color .12s linear; }
@@ -59,7 +67,16 @@ const PAGE_CSS = `
 .${WHOLE} .meng-yt-u.${AWAY} { display: none; }
 .${WHOLE}.meng-yt-held .meng-yt-u.${AWAY} { display: inline; }
 .${WHOLE}:not(.meng-yt-held) .meng-yt-u.${MORE}::after { content: '…'; }
-@media (prefers-reduced-motion: reduce) { .${WHOLE} .meng-yt-u, .meng-yt-box, .meng-yt-grip { transition: none; } }
+.${PIECE} { padding-inline: 1.2em; }
+.${PIECE} .meng-yt-u.${NOW}:not(:first-child) .meng-yt-l:first-child::before, .${PIECE} .meng-yt-u.${NOW}:not(:last-child) .meng-yt-l:last-child::after { content: '…'; position: absolute; }
+.${PIECE} .meng-yt-l::before { margin-left: -1em; }
+.${OPEN} { min-width: min(var(--meng-yt-piece), var(--meng-yt-max, 94%)); }
+.${OPEN} .meng-yt-vi { min-width: 100%; min-height: 1.9em; }
+.${OPEN} .meng-yt-u { display: block; }
+.${OPEN} .meng-yt-u:not(.${NOW}) { color: rgba(255, 255, 255, .76); animation: meng-yt-in .16s ease-out; }
+.${OPEN} .meng-yt-u:not(.${NOW}) .meng-yt-l { display: inline; }
+@keyframes meng-yt-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .${WHOLE} .meng-yt-u, .meng-yt-box, .meng-yt-grip { transition: none; } .meng-yt-u { animation: none !important; } }
 .meng-yt-en ::selection { background: rgba(255, 210, 63, .55); color: #fff; }
 .meng-yt-en::highlight(meng-yt-word), .meng-yt-en *::highlight(meng-yt-word) { background-color: rgba(255, 255, 255, .22); }
 .meng-yt-en::highlight(meng-mark), .meng-yt-en *::highlight(meng-mark) { text-decoration: underline wavy #ff8f7d 1.5px; text-underline-offset: .2em; }
@@ -102,19 +119,16 @@ svg { display: block; width: 16px; height: 16px; }
 /** Lucide's grip-vertical: six dots. */
 const GRIP_ICON: Parameters<typeof iconSvg>[0] = [5, 12, 19].flatMap((cy) => [9, 15].map((cx): [string, Record<string, string>] => ['circle', { cx: String(cx), cy: String(cy), r: '1' }]));
 const VIETNAMESE_CSS = `
-.frame { padding: .15em .6em .2em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_FONT}; text-align: center;
+.frame { width: fit-content; margin: auto; padding: .15em .6em .2em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #ffe9a8; font: 500 .8em/1.3 ${PAGE_FONT}; text-align: center;
   text-shadow: var(--meng-yt-shadow, none); cursor: default; user-select: none; }
 .text { text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .whole .text { display: block; }
+button { all: unset; padding: .2em .9em .26em; border-radius: 999px; background: ${DARK}; color: #fff; font: 500 .8em/1.34 ${PAGE_FONT}; cursor: pointer; }
+button:hover { background: rgba(40, 40, 40, .92); }
+button:focus-visible { outline: 2px solid #fff; }
+[hidden] { display: none; }
 `;
-const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba(8, 8, 8, .85); color: #fff; font: 500 13px/1.4 ${PAGE_FONT}; text-align: center; text-wrap: balance; }
-.note { display: flex; gap: 10px; padding: 10px 14px; border-radius: 12px; background: rgba(28, 28, 28, .92); text-align: left; font-size: 14px; line-height: 20px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
-.note svg { flex: none; width: 22px; height: 22px; }
-.meng-yt-f { fill: ${MENG_COLORS.redDeep}; stroke: ${MENG_COLORS.redDeep}; }
-.meng-yt-g { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-p { margin: 0; }
-b { display: block; font-weight: 650; }
-.note span { color: rgba(255, 255, 255, .78); font-weight: 400; }`;
+const PILL_CSS = `div { padding: 6px 12px; border-radius: 14px; background: rgba(8, 8, 8, .85); color: #fff; font: 500 13px/1.4 ${PAGE_FONT}; text-align: center; text-wrap: balance; }`;
 /** Meng's tooltip on its M button, drawn as YouTube draws its own: at once, dark, above the controls. */
 const TIP_CSS = `div { padding: 5px 9px; border-radius: 4px; background: rgba(28, 28, 28, .9); color: #fff; font: 500 13px/18px ${PAGE_FONT}; white-space: nowrap; }`;
 /** The videos whose "no English captions" notice the reader has seen in this tab: it shows once a video. */
@@ -252,7 +266,10 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const vietnameseLine = make('div', 'text');
   vietnameseLine.lang = 'vi';
   vietnameseFrame.append(vietnameseLine);
-  vietnamese.root.append(vietnameseFrame);
+  /** Stands where the Vietnamese does under a piece of a sentence: half a sentence is not translated. */
+  const openButton = make('button', '');
+  openButton.type = 'button';
+  vietnamese.root.append(vietnameseFrame, openButton);
   const pill = shadowed('meng-yt-pill', PILL_CSS);
   const tip = shadowed('meng-yt-tip', TIP_CSS);
   const menu = shadowed('meng-yt-menu', '');
@@ -391,7 +408,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     Object.assign(offset, dropAt(x, y));
     place();
   };
-  /** The drag itself is in `video-panel.js`, loaded once the pointer reaches the grip, so a video that is only watched never pays for it. `pressed` is the
+  /** The drag itself is in `video-panel.js`, loaded once the pointer or a key reaches the grip, so a video that is only watched never pays for it. `pressed` is the
    *  pointer of a press on the grip until its drag ends. */
   let pressed: number | null = null;
   let dragRoom: Room | null = null;
@@ -422,16 +439,9 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   gripButton.addEventListener('dblclick', () => moveTo(0, 0));
   // From the keyboard: the arrows move it a step from where it stands, Home puts it back.
   gripButton.addEventListener('keydown', (event) => {
-    const step = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] }[event.key];
-    if (step === undefined && event.key !== 'Home') return;
+    if (!/^(Arrow|Home$)/.test(event.key)) return;
     event.preventDefault();
-    const from = standing();
-    // A key moves it at once: a held arrow repeats faster than the slide, which would trail behind the hand.
-    box.style.transition = 'none';
-    if (step === undefined) moveTo(0, 0);
-    else moveTo(from.x + step[0]!, from.y + step[1]!);
-    void getComputedStyle(box).translate;
-    box.style.transition = '';
+    void panelModule().then((module) => module.nudgeSubtitle(event.key, subtitleDrag), () => {});
   });
   // A press on the grip is not a lookup, nor the player's play or pause.
   for (const type of ['click', 'dblclick', 'mousedown', 'keydown']) grip.host.addEventListener(type, (event) => { if (type !== 'keydown' || (event as KeyboardEvent).key !== 'Escape') event.stopPropagation(); });
@@ -439,6 +449,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const ad = (): boolean => player.classList.contains('ad-showing');
   /** The pointer is on the subtitle; Meng paused the video for it; the reader took the video back while still on it, so the hover does not pause again until the pointer has left. */
   let inside = false;
+  /** The pointer last moved on the subtitle itself, not on its grip or its tools, where a rest opens nothing: the box grows over them. */
+  let onWords = false;
   // The version before may have paused it, and left that for this one to end (`Handover`).
   const { given } = life();
   const { again } = given;
@@ -452,6 +464,11 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   /** The unit of the word whose card is open, kept on screen while the card is: the card stands on its word, and a subtitle gone from under it would leave the
    *  card open out of sight, where the next Esc would go to it. -1 when no card of a subtitle word is open. */
   let pinned = -1;
+  /** In the short view: the whole sentence is opened up around its piece, and when it was; where the pointer last moved to, and the word there. */
+  let open = false;
+  let openedAt = 0;
+  let pointer = { x: 0, y: 0 };
+  let aim: Range | null = null;
   let entering: ReturnType<typeof setTimeout> | null = null;
   let leaving: ReturnType<typeof setTimeout> | null = null;
   let pillTimer: ReturnType<typeof setTimeout> | null = null;
@@ -471,27 +488,37 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     while (to < units.length && units[to]!.sentence === sentence) to++;
     return units.slice(from, to);
   };
-  /** The translation under unit `index`: its own part in the short view; in the view of whole sentences, the whole sentence's, or its page's while a long one plays.
+  /** The translation under unit `index`: its own part in the short view; once the sentence is opened there, and in the view of whole sentences, the whole sentence's,
+   *  or its page's while a long one plays.
    *  A sentence's units hold either the same whole translation or each its own part of it (`withVietnamese`), so the distinct ones, in order, make up the text. */
   const vietnameseOf = (index: number): string => {
     const unit = track?.units[index];
     if (unit === undefined || unit.vietnamese === null) return '';
-    if (prefs.view !== 'sentence') return unit.vietnamese;
-    const whole = inside || video.paused;
+    if (prefs.view !== 'sentence' && !open) return unit.vietnamese;
+    const whole = open || inside || video.paused;
     return [...new Set(around(index).filter((one) => whole || one.page === unit.page).map((one) => one.vietnamese ?? ''))].join(' ').trim();
   };
   const reflect = (): void => {
     const unit = shown === -1 ? null : track?.units[shown] ?? null;
-    const slot = track !== null && track.translation !== null && prefs.vietnamese !== 'off';
-    const visible = slot && unit !== null && unit.vietnamese !== null && (prefs.vietnamese === 'always' || video.paused);
+    // The short view keeps the line's place on a video with no translation too: the button that opens a sentence stands there.
+    const slot = track !== null && (track.translation !== null || prefs.view === 'short') && prefs.vietnamese !== 'off';
+    const part = prefs.view === 'short' && unit !== null && around(shown).length > 1;
+    open &&= part;
+    const piece = part && !open && video.paused;
+    // An opened sentence with no Vietnamese keeps the empty line, or the pointer that pressed the button there would be off the subtitle.
+    const visible = slot && unit !== null && (piece || open || (unit.vietnamese !== null && (prefs.vietnamese === 'always' || video.paused)));
     box.classList.toggle('meng-yt-held', inside || video.paused);
     box.classList.toggle(WHOLE, prefs.view === 'sentence');
+    box.classList.toggle(PIECE, piece);
+    box.classList.toggle(OPEN, open);
     box.classList.toggle('meng-yt-vi-shown', visible);
+    vietnameseFrame.hidden = piece || unit?.vietnamese == null;
+    openButton.hidden = !piece;
     const said = shown === -1 ? '' : vietnameseOf(shown);
     if (vietnameseLine.textContent !== said) vietnameseLine.textContent = said;
     // A Vietnamese line longer than two lines is cut while the video plays, so the subtitle keeps its height. Paused, it shows whole, and the subtitle moves up
     // by what it needs over the two lines kept for it, so it never runs under the player's controls.
-    const whole = visible && video.paused;
+    const whole = visible && (video.paused || open);
     vietnameseFrame.classList.toggle('whole', whole);
     layer.style.setProperty('--meng-yt-slot', !slot ? '0em' : whole ? `max(2.5em, ${vietnamese.host.offsetHeight}px - .1em)` : '2.5em');
     // The subtitle may have moved under a still pointer: an open card follows its word.
@@ -521,7 +548,12 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     const before = shown === -1 ? null : track.units[shown]!;
     const next = index === -1 ? null : track.units[index]!;
     before?.element.classList.remove(NOW);
-    if (before !== null && before.sentence !== next?.sentence) before.element.parentElement?.classList.remove(NOW);
+    if (before?.sentence !== next?.sentence) {
+      before?.element.parentElement?.classList.remove(NOW);
+      open = false;
+      // A seek of a paused video brings another sentence under a pointer that rests there already.
+      if (inside && video.paused) wait();
+    }
     next?.element.classList.add(NOW);
     next?.element.parentElement?.classList.add(NOW);
     // The parts already said dim less than the parts to come; the other pages of a long sentence wait until the video stops.
@@ -581,11 +613,46 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     const selection = document.getSelection();
     return selection !== null && !selection.isCollapsed && english.contains(selection.anchorNode);
   };
-  /** Gives the video back once nothing holds it: the pointer has left the subtitle, no card is open and no text of it is selected. After a lookup the sentence plays again from its start. */
+  /** The words must stay where they are: a card stands on one, or some are selected or being dragged over. */
+  const busy = (): boolean => surface.cardOpen() || selecting() || box.matches('div:active');
+  /** Opens the whole sentence around its piece, in the short view. The box stays at least as wide as the piece's, so a pointer at the end of a line does not fall
+   *  out of it. The word under the pointer is read again: the subtitle may have changed since the last move. */
+  const unfold = (): void => {
+    aim = wordAt(pointer.x, pointer.y);
+    box.style.setProperty('--meng-yt-piece', `${box.offsetWidth}px`);
+    open = true;
+    openedAt = Date.now();
+    CSS.highlights.delete('meng-yt-word');
+    reflect();
+  };
+  openButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (event.isTrusted) unfold();
+  });
+  /** The pointer has rested on the subtitle: the video pauses, and in the short view the whole sentence opens, unless the video plays on past it. `words`: it rests
+   *  on the words or the line under them, not on the grip or the tools, which would move away from under it. */
+  const rest = (): void => {
+    if (!inside) return;
+    if (prefs.hoverPause && !released && !ad()) pause();
+    if (!onWords || open || prefs.view !== 'short' || (prefs.hoverPause && !video.paused)) return;
+    if (busy()) entering = setTimeout(rest, 500);
+    else unfold();
+  };
+  const wait = (): void => {
+    if (entering !== null) clearTimeout(entering);
+    entering = setTimeout(rest, video.paused ? OPEN_REST_MS : HOVER_REST_MS);
+  };
+  /** Folds an opened sentence and gives the video back once nothing holds them: the pointer has left the subtitle, no card is open and no text of it is selected. After
+   *  a lookup the sentence plays again from its start. */
   const settle = (): void => {
-    if (signal.aborted || inside || !held) return;
-    if (surface.cardOpen() || selecting()) {
+    if (signal.aborted || inside || !(held || open)) return;
+    if (busy()) {
       leaving = setTimeout(settle, 500);
+      return;
+    }
+    open = false;
+    if (!held) {
+      reflect();
       return;
     }
     if (prefs.replay && lookedUp !== null && track?.sentences[lookedUp] !== undefined) video.currentTime = track.sentences[lookedUp]!.from / 1000;
@@ -632,20 +699,19 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   box.addEventListener('mousemove', (event) => {
     // Chrome sends a mouse move with no movement when the layout changes under a still pointer: a subtitle that grows under it is not a hover.
     if (!event.isTrusted || (event.movementX === 0 && event.movementY === 0)) return;
+    pointer = { x: event.clientX, y: event.clientY };
     if (!pointing) {
       pointing = true;
-      const { clientX, clientY } = event;
       requestAnimationFrame(() => {
         pointing = false;
-        const word = inside ? wordAt(clientX, clientY) : null;
-        if (word === null) CSS.highlights.delete('meng-yt-word');
-        else CSS.highlights.set('meng-yt-word', new Highlight(word));
+        aim = inside ? wordAt(pointer.x, pointer.y) : null;
+        if (aim === null) CSS.highlights.delete('meng-yt-word');
+        else CSS.highlights.set('meng-yt-word', new Highlight(aim));
       });
     }
     // Each move starts the wait again: only a pointer that rests pauses the video.
-    if (entering !== null) clearTimeout(entering);
-    entering = null;
-    if (prefs.hoverPause && !released && !video.paused && !ad()) entering = setTimeout(() => { if (inside) pause(); }, HOVER_REST_MS);
+    onWords = event.target !== grip.host && event.target !== tools.host;
+    wait();
     if (inside) return;
     inside = true;
     if (leaving !== null) clearTimeout(leaving);
@@ -664,8 +730,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   // The player takes a click as play or pause and a double click as fullscreen. On the subtitle a click is a lookup, and a drag selects a phrase for the M dot.
   box.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (!event.isTrusted || event.button !== 0 || event.detail > 1 || !english.contains(event.target as Node) || selecting()) return;
-    const word = wordAt(event.clientX, event.clientY);
+    if (!event.isTrusted || event.button !== 0 || event.detail > 1 || selecting()) return;
+    const word = open && Date.now() - openedAt < OPEN_SETTLE_MS ? aim : english.contains(event.target as Node) ? wordAt(event.clientX, event.clientY) : null;
     if (word === null) return;
     // YouTube never hears this click, so its ⚙ menu would stay open over the card.
     closeHostMenu();
@@ -686,13 +752,14 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       row.append(one);
     }
     tools.root.replaceChildren(row);
+    openButton.textContent = t('video.whole');
     gripButton.title = t('video.grip');
     gripButton.setAttribute('aria-label', gripButton.title);
   };
   drawTools();
   // A key pressed on one of Meng's buttons is for that button: the player would take Space as play and pause as well.
+  for (const host of [tools.host, vietnamese.host, menu.host]) host.addEventListener('keydown', (event) => { if (event.key !== 'Escape') event.stopPropagation(); }, { signal });
   for (const host of [tools.host, menu.host]) {
-    host.addEventListener('keydown', (event) => { if (event.key !== 'Escape') event.stopPropagation(); }, { signal });
     host.addEventListener('click', (event) => event.stopPropagation(), { signal });
     host.addEventListener('dblclick', (event) => event.stopPropagation(), { signal });
   }
@@ -728,6 +795,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       lookedUp = null;
       if (inside) released = true;
     }
+    open = false;
     follow();
     reflect();
   }, { signal });
@@ -740,24 +808,15 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   video.addEventListener('seeked', sync, { signal });
   video.addEventListener('timeupdate', () => { if (video.paused) sync(); }, { signal });
 
-  /** `body`: a notice with a title (`text`) and a line under it, beside the M. */
-  const say = (text: string | null, ms: number | null, body?: string): void => {
+  const say = (what: string | HTMLElement | null, ms: number | null): void => {
     if (pillTimer !== null) clearTimeout(pillTimer);
     pillTimer = null;
-    if (text === null) {
+    if (what === null) {
       pill.host.remove();
       return;
     }
     stage.saying('pill');
-    if (body === undefined) pill.root.replaceChildren(make('div', '', text));
-    else {
-      const words = make('p', '');
-      words.append(make('b', '', text), make('span', '', body));
-      const note = make('div', 'note');
-      note.setAttribute('role', 'status');
-      note.append(glyph.cloneNode(true), words);
-      pill.root.replaceChildren(note);
-    }
+    pill.root.replaceChildren(typeof what === 'string' ? make('div', '', what) : what);
     layer.append(pill.host);
     if (ms !== null) pillTimer = setTimeout(() => pill.host.remove(), ms);
   };
@@ -802,7 +861,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   const notice = (): void => {
     if (offer === null || offer.kind === 'english' || !prefs.meng || noticed.has(id)) return;
     noticed.add(id);
-    say(t(`video.notice.${offer.kind}`), 5000, t(`video.notice.${offer.kind}.body`));
+    const { kind } = offer;
+    void panelModule().then((module) => { if (!signal.aborted) say(module.noteOf(pill.root, glyph, locale, kind), 5000); }, () => say(t(`video.notice.${kind}`), 5000));
   };
   /** The player's track list for this video, asked again while the player still answers for the video before. Read once, when the video opens. */
   let listing: Promise<TrackList | null> | null = null;
@@ -1069,8 +1129,12 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
         const { card } = given;
         if (card !== undefined && surface.openPlace(card)) {
           delete given.card;
-          const unit = again ? placesInVideo().find((one) => one.lookupId === card)?.unit : undefined;
-          if (unit !== undefined) lookedUp = track!.units[pinned = unit]!.sentence;
+          const unit = placesInVideo().find((one) => one.lookupId === card)?.unit;
+          if (unit !== undefined) {
+            pinned = unit;
+            if (again) lookedUp = track!.units[unit]!.sentence;
+            sync();
+          }
         }
         settle();
       }, 0);
@@ -1162,7 +1226,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
         // A word looked up in Meng's subtitle is what "Có gì mới" counts as having tried them.
         send({ type: 'news_used', feature: 'youtube' });
         const at = unitOf(anchor.commonAncestorContainer);
-        pinned = at === -1 ? shown : at;
+        // In an opened sentence the piece stays the one said, whichever part the word is in: another one would lay the lines out again under the card.
+        pinned = at === -1 || open ? shown : at;
         lookedUp = pinned === -1 ? null : track.units[pinned]!.sentence;
         if (entering !== null) clearTimeout(entering);
         if (!ad()) pause();
