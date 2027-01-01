@@ -10,7 +10,8 @@ export interface ServerConfig {
   port: number;
   signingKey: string;
   idp: { kind: 'google'; clientId: string; clientSecret: string };
-  project: { provider: ProviderId; apiKey: string; model: string; baseUrl: string; quota: QuotaConfig } | null;
+  /** `guestNetworkPercent`: see `guestNetworks`. It is not in `quota`, which `/v1/config` shows to everyone. */
+  project: { provider: ProviderId; apiKey: string; model: string; baseUrl: string; quota: QuotaConfig; guestNetworkPercent: number } | null;
   vaultBytes: number;
   lookupsKept: number;
   trustedProxyHops: number;
@@ -50,6 +51,7 @@ export const ENV = {
   MENG_PERSONAL_UNITS_PER_DAY: { required: false, default: '30' },
   MENG_GUEST_UNITS_LIFETIME: { required: false, default: '10' },
   MENG_GUEST_POOL_UNITS_PER_DAY: { required: false, default: '1000' },
+  MENG_GUEST_NETWORK_PERCENT: { required: false, default: '20' },
   MENG_UNITS_PER_WORD: { required: false, default: '1' },
   MENG_UNITS_PER_PASSAGE: { required: false, default: '3' },
   MENG_VAULT_BYTES: { required: false, default: '268435456' },
@@ -111,7 +113,7 @@ export function parseConfig(env: Record<string, string | undefined>): ServerConf
     };
     const baseUrl = required('ANTHROPIC_BASE_URL').replace(/\/+$/, '');
     if (!/^https?:\/\/[^/?#]+(\/[^?#]*)?$/.test(baseUrl)) throw new Error(`ANTHROPIC_BASE_URL must be an http or https URL, got ${baseUrl}`);
-    project = { provider: 'anthropic', apiKey, model: required('MENG_MODEL'), baseUrl, quota };
+    project = { provider: 'anthropic', apiKey, model: required('MENG_MODEL'), baseUrl, quota, guestNetworkPercent: whole('MENG_GUEST_NETWORK_PERCENT', 1, 100) };
   }
   const kmsKey = value('MENG_KMS_KEY');
   if (kmsKey !== null && !KMS_KEY_NAME.test(kmsKey)) throw new Error(`MENG_KMS_KEY must be projects/…/locations/…/keyRings/…/cryptoKeys/…, got ${kmsKey}`);

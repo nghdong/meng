@@ -29,6 +29,7 @@ import type { ServerConfig } from './config.ts';
 import { ENV, parseConfig } from './config.ts';
 import type { GroupRoutes } from './group.ts';
 import { groupRoutes } from './group.ts';
+import { guestNetworks } from './guests.ts';
 import type { HeldParts, HeldRoutes } from './held.ts';
 import { checkSealer, heldLane, heldRoutes } from './held.ts';
 import { kmsSealer } from './kms.ts';
@@ -120,13 +121,15 @@ type RouteSpec = { method: 'GET' | 'POST' | 'DELETE'; path: string; bucket: (que
   | { access: 'session' | 'session_by_address'; takes: 'user' | 'guest' | 'both'; admin?: true; live?: true; alsoByAddress?: RateBucket; serve: ((call: Call) => Promise<Response>) | null }
 );
 interface PublicCall { request: Request; query: URLSearchParams; body: unknown }
-interface Call extends PublicCall { session: Session }
+/** `address`: see `clientAddress`. */
+interface Call extends PublicCall { session: Session; address: string }
 const read = () => 'read' as const;
 const readOrSearch = (query: URLSearchParams): RateBucket => (query.has('search') ? 'search' : 'read');
 
 export function createApp(deps: ServerDeps): App {
   const { config, store, clock } = deps;
   const lookups = lookupDepsOf(deps);
+  const networkOf = guestNetworks(clock, config.project?.guestNetworkPercent ?? 100);
   const held = config.held === null || deps.held === undefined ? null : heldRoutes(config.held, deps.held, store, clock, config.signingKey);
   const heldKeys = (): HeldRoutes => {
     if (held === null) throw error('not_found', 'this server holds no keys');
@@ -158,14 +161,14 @@ export function createApp(deps: ServerDeps): App {
     void finished.then(() => running.delete(finished));
     return finish;
   };
-  async function streamLookup({ session, request, body }: Call): Promise<Response> {
+  async function streamLookup({ session, request, body, address }: Call): Promise<Response> {
     if (draining) throw error('shutting_down', 'the server is stopping');
     const { capture, force } = body as Routes['POST /v1/lookups']['request'];
     let opened = () => {};
     const gateOpen = new Promise<void>((resolve) => { opened = resolve; });
     const { explain: port, held: lane } = lookups;
     const deps: LookupDeps = {
-      ...lookups, explain: port === null ? null : (call) => { opened(); return port(call); },
+      ...lookups, network: networkOf(address), explain: port === null ? null : (call) => { opened(); return port(call); },
       held: lane === null || lane === undefined ? null : { ...lane, explain: (call) => { opened(); return lane.explain(call); } },
     };
     const finish = busy();
@@ -226,11 +229,11 @@ export function createApp(deps: ServerDeps): App {
     'POST /v1/lookups': { method: 'POST', path: '/v1/lookups', access: 'session', takes: 'both', bucket: () => 'lookup', serve: streamLookup },
     'POST /v1/translations': {
       method: 'POST', path: '/v1/translations', access: 'session', takes: 'both', bucket: () => 'lookup',
-      async serve({ session, request, body }) {
+      async serve({ session, request, body, address }) {
         if (draining) throw error('shutting_down', 'the server is stopping');
         const finish = busy();
         try {
-          return json('POST /v1/translations', await translateSentence(lookups, session, body as Routes['POST /v1/translations']['request'], request.signal));
+          return json('POST /v1/translations', await translateSentence({ ...lookups, network: networkOf(address) }, session, body as Routes['POST /v1/translations']['request'], request.signal));
         } finally {
           finish();
         }
@@ -552,7 +555,7 @@ export function createApp(deps: ServerDeps): App {
       if (!known) limit('report_bytes', key, size);
       const body = parseRequest('POST /v1/reports', { params: {}, query: new URLSearchParams(), body: read });
       if (spec.access === 'public' || spec.serve === null) throw error('not_found', 'POST /v1/reports is not served');
-      const response = await spec.serve({ session, request, query: new URLSearchParams(), body });
+      const response = await spec.serve({ session, request, query: new URLSearchParams(), body, address: key });
       deps.rateLimiter.check('report', key);
       return response;
     } finally {
@@ -584,7 +587,7 @@ export function createApp(deps: ServerDeps): App {
       if (spec.live === true) stillLive(session);
       const parsed = parseRequest(name, { params: c.req.param() as Record<string, string>, query, body });
       if (spec.serve === null) throw error('not_found', `${name} is not served yet`);
-      const response = await spec.serve({ session, request, query, body: parsed });
+      const response = await spec.serve({ session, request, query, body: parsed, address: address(c) });
       if (spec.admin === true) response.headers.set('cache-control', 'no-store');
       if (response.ok && LOOKUP_ROUTES.has(name)) activity().see(principalKey(session), 'lookup', clock.now());
       const secret = session.client === 'web' ? cookieOf(request, SESSION_COOKIE) : null;

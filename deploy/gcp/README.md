@@ -80,7 +80,7 @@ gcloud secrets add-iam-policy-binding meng-anthropic-api-key --project gen-lang-
 
 To run without the key on purpose, take `MENG_ALERT_LOG` out of `compose.yaml` too, or the server reminds you every day.
 
-The settings that are not secret (`MENG_PUBLIC_URL`, `MENG_TRUSTED_PROXY_HOPS`, `MENG_EXTENSION_IDS` and the quotas `MENG_PROJECT_UNITS_PER_MONTH`, `MENG_PERSONAL_UNITS_PER_DAY`, `MENG_GUEST_UNITS_LIFETIME`, the number of lookups an account keeps, `MENG_LOOKUPS_KEPT`, and the emails that may open the admin page of the webapp, `MENG_ADMIN_EMAILS`) are in [`compose.yaml`](compose.yaml). A change there needs no new image: copy the file to `/opt/meng/compose.yaml` on the VM and restart `meng`. `MENG_TRUSTED_PROXY_HOPS` is 1 because Cloudflare appends the client address to `X-Forwarded-For` and cloudflared adds no hop of its own.
+The settings that are not secret (`MENG_PUBLIC_URL`, `MENG_TRUSTED_PROXY_HOPS`, `MENG_EXTENSION_IDS` and the quotas `MENG_PROJECT_UNITS_PER_MONTH`, `MENG_PERSONAL_UNITS_PER_DAY`, `MENG_GUEST_UNITS_LIFETIME`, `MENG_GUEST_POOL_UNITS_PER_DAY`, `MENG_GUEST_NETWORK_PERCENT`, the number of lookups an account keeps, `MENG_LOOKUPS_KEPT`, and the emails that may open the admin page of the webapp, `MENG_ADMIN_EMAILS`) are in [`compose.yaml`](compose.yaml). A change there needs no new image: copy the file to `/opt/meng/compose.yaml` on the VM and restart `meng`. `MENG_TRUSTED_PROXY_HOPS` is 1 because Cloudflare appends the client address to `X-Forwarded-For` and cloudflared adds no hop of its own.
 
 ## Release and deploy
 
