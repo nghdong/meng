@@ -5,7 +5,8 @@ import { dayOf } from '@meng/core/billing';
 const WIDE = 1.5;
 
 /** Holds the guests behind one address to `percent` of the units of the day that other networks have not used. So a class has plenty on a quiet day, and the
- *  more the pool is used, the less each network may take of what is left for newcomers. The counts live in memory: no address is ever written down, and a
+ *  more the pool is used, the less each network may take of what is left for newcomers. It makes the pool slow to drain, not impossible: someone with enough
+ *  networks still drains it. The counts live in memory: no address is ever written down, and a
  *  restart forgets them. Only a lookup that goes to the AI adds to them, so the pool of the day bounds how many addresses there are. */
 export function guestNetworks(clock: Clock, percent: number): (address: string) => GuestAllowance {
   let day = '';
@@ -26,9 +27,14 @@ export function guestNetworks(clock: Clock, percent: number): (address: string) 
         const own = today().get(key) ?? 0;
         return (own + units) * 100 <= (own + left) * share;
       }),
-      add(units) {
+      add(units, of) {
         const counts = today();
-        for (const [key] of shares) counts.set(key, Math.max(0, (counts.get(key) ?? 0) + units));
+        if (of !== day) return;
+        for (const [key] of shares) {
+          const own = (counts.get(key) ?? 0) + units;
+          if (own > 0) counts.set(key, own);
+          else counts.delete(key);
+        }
       },
     };
   };

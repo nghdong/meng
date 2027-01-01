@@ -24,8 +24,9 @@ export interface LookupDeps extends VaultRules {
   network?: GuestAllowance;
 }
 /** It is asked and moved inside `Store.write`, next to the counters of the ledger, so two lookups never share the last unit. `left`: what the pool of all
- *  guests still holds today. */
-export interface GuestAllowance { fits(units: number, left: number): boolean; add(units: number): void }
+ *  guests still holds today. `day`: that of the ledger row, so units given back after midnight do not come off the new day. A write that fails to commit does not
+ *  undo `add`, which leaves the network with a little less until midnight, never with more. */
+export interface GuestAllowance { fits(units: number, left: number): boolean; add(units: number, day: string): void }
 
 export type Gate =
   | { kind: 'settled'; outcome: Exclude<LookupOutcome, { kind: 'answered' }> }
@@ -101,7 +102,7 @@ export function takeLane(tx: Tx, deps: LookupDeps, { principal }: Session, { id,
   if (network?.fits(hold.units, deps.quota.anonymousPoolPerDay - tx.ledger.used(pool)) === false) return { kind: 'unpaid', error: exhaustedError(pool, now) };
   const reserved = reserve(tx.ledger, hold, poolLimits(deps.quota));
   if (reserved === 'reserved') {
-    network?.add(hold.units);
+    network?.add(hold.units, hold.day);
     return { kind: 'reserved', hold, held: null };
   }
   return reserved === 'exists' ? refused('in_progress') : { kind: 'unpaid', error: exhaustedError(reserved.exhausted, now) };
@@ -204,8 +205,8 @@ export function closeGate(tx: Tx, deps: LookupDeps, session: Session, capture: C
 }
 
 /** The AI did no work for this call, so its units go back to every counter they came from. */
-export function giveBack(tx: Tx, deps: LookupDeps, { lookupId, principal, units }: LedgerEntry): void {
-  if (release(tx.ledger, lookupId) === 'released' && principal.kind === 'guest') deps.network?.add(-units);
+export function giveBack(tx: Tx, deps: LookupDeps, { lookupId, principal, units, day }: LedgerEntry): void {
+  if (release(tx.ledger, lookupId) === 'released' && principal.kind === 'guest') deps.network?.add(-units, day);
 }
 
 /** The key that just answered works, so whatever made it rest is over. */

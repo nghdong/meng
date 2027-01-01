@@ -86,6 +86,29 @@ describe('Test 59: the free lookups of one network', () => {
     assert.equal(await newcomer(lane), 'anonymous_limit_reached');
   });
 
+  test('units given back after midnight do not come off the new day', async () => {
+    const lane = pool(30, 10);
+    lane.now = TOMORROW - 1_000;
+    let fail = (): void => {};
+    const failed = new Promise<void>((resolve) => { fail = resolve; });
+    let asked = 0;
+    let allAsked = (): void => {};
+    const waiting = new Promise<void>((resolve) => { allAsked = resolve; });
+    lane.script = async function* () {
+      if (++asked === 3) allAsked();
+      await failed;
+      throw new ProviderError('provider_unavailable', false, 'fake: no connection');
+    };
+    const late = [newcomer(lane), newcomer(lane), newcomer(lane)];
+    await waiting;
+    lane.now = TOMORROW;
+    lane.script = answer;
+    assert.equal(await takeAll(lane, PEER), 3);
+    fail();
+    assert.deepEqual(await Promise.all(late), ['provider_unavailable', 'provider_unavailable', 'provider_unavailable']);
+    assert.equal(await takeAll(lane, PEER), 0);
+  });
+
   test('lookups sent together never share the last unit', async () => {
     const lane = pool(10, 10);
     assert.deepEqual((await Promise.all([newcomer(lane), newcomer(lane), newcomer(lane)])).sort(), ['anonymous_limit_reached', 'anonymous_limit_reached', 'answered']);
