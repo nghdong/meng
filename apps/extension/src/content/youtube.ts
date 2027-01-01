@@ -8,6 +8,7 @@ import type { CaptionEvent, Offer, Sentence, Timed, TrackList, Unit } from './ca
 import { NUDGE, captionsUrl, dropAt, holds, offerOf, pagesOf, pickTracks, punctuated, sentencesOf, timedSentences, trackListOf, unitAt, watchId, withVietnamese, wordsOf } from './captions.ts';
 import type { Guest } from './host.ts';
 import { surfaceHost } from './host.ts';
+import { adopt, life, onEnd } from './life.ts';
 import type { Surfaced } from './page.ts';
 import { TRACKS_ANSWER, TRACKS_WANTED } from './tracks.ts';
 import { pageStage } from './stage.ts';
@@ -193,8 +194,11 @@ function watchRequests(): void {
       if (id !== null) requests.set(id, address);
     } catch {}
   };
+  for (const [, address] of life().given.captions ?? []) note(address);
   // The buffer of past requests is often full on YouTube, so the observer's `buffered` entries are only a head start.
-  new PerformanceObserver((list) => { for (const entry of list.getEntries()) note(entry.name); }).observe({ type: 'resource', buffered: true });
+  const observer = new PerformanceObserver((list) => { for (const entry of list.getEntries()) note(entry.name); });
+  observer.observe({ type: 'resource', buffered: true });
+  onEnd(() => observer.disconnect());
 }
 const askTracks = (): Promise<TrackList | null> => new Promise((done) => {
   const finish = (list: TrackList | null): void => {
@@ -1054,7 +1058,13 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
       if (guide !== null) applyVietnamese(guide);
       else wantVietnamese();
       // After the surface has seen the new text: the words looked up in this video before get their underline back.
-      setTimeout(() => { if (live()) surface.redraw(); }, 0);
+      setTimeout(() => {
+        if (!live()) return;
+        surface.redraw();
+        // The card that was open on a word of these subtitles when an update came.
+        const { given } = life();
+        if (given.card !== undefined && surface.openPlace(given.card)) delete given.card;
+      }, 0);
     } catch {
       if (live()) setState('failed');
     }
@@ -1174,7 +1184,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     close: () => {
       closePanel();
       turn++;
-      if (held) play();
+      // A video paused for a card that opens again in the newer version stays paused.
+      if (held && life().handing.card === undefined) play();
       stop.abort();
       sized.disconnect();
       fitted.disconnect();
@@ -1216,7 +1227,7 @@ async function arrive(): Promise<void> {
     listening = true;
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(PAGE_CSS);
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    adopt(sheet);
     chrome.runtime.onMessage.addListener((message: BackgroundNotice | { type?: unknown }) => {
       if (message.type === 'prefs_changed') current?.prefs((message as Extract<BackgroundNotice, { type: 'prefs_changed' }>).prefs);
       return false;
@@ -1227,7 +1238,14 @@ async function arrive(): Promise<void> {
   host.guest = opened.guest;
 }
 
-if (window.top === window) {
-  document.addEventListener('yt-navigate-finish', () => { void arrive(); });
+if (window.top === window && life().video !== true) {
+  life().video = true;
+  // With the signal: the takeover may run this file before `content.js` sees to every listener (`endListeners`).
+  document.addEventListener('yt-navigate-finish', () => { void arrive(); }, { signal: life().over.signal });
+  onEnd(() => {
+    arrivals++;
+    life().handing.captions = [...requests];
+    current?.close();
+  });
   void arrive();
 }

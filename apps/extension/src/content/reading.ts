@@ -2,6 +2,7 @@ import type { PageStyle } from '@meng/ui/themes';
 import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import { floatOf, mount } from './float.ts';
 import { inPlayer, ours } from './images.ts';
+import { onEnd } from './life.ts';
 import type { PicturesAt, ToneBox } from './tone.ts';
 import { toneBehind } from './tone.ts';
 
@@ -380,6 +381,10 @@ export function createReadingUi(host: ReadingHost): ReadingUi {
   };
   /** Dots run out and bars close on time, and the page may cover an image with no event Meng hears: checked twice a second, only while something shows. */
   let ticking: ReturnType<typeof setInterval> | null = null;
+  onEnd(() => {
+    holder.remove();
+    if (ticking !== null) clearInterval(ticking);
+  });
   const tick = (): void => {
     if (items.size > 0 || chip !== null) {
       ticking ??= setInterval(later, 500);

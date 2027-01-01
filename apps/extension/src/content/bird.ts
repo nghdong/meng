@@ -5,6 +5,7 @@ import { NIGHT_STYLE, PAGE_STYLE, VIDEO_STYLE } from '@meng/ui/themes';
 import { mount } from './float.ts';
 import { mascotOf } from './mascot.ts';
 import { inPlayer } from './images.ts';
+import { onEnd } from './life.ts';
 import { wear } from './reading.ts';
 import type { PicturesAt } from './tone.ts';
 import { toneBehind } from './tone.ts';
@@ -97,6 +98,7 @@ export function createBird(pictures: PicturesAt): Bird {
       holder.setAttribute('aria-hidden', 'true');
       holder.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483647; display: block;';
       root = holder.attachShadow({ mode: 'closed' });
+      onEnd(() => holder?.remove());
       for (const mood of Object.keys(POSE) as BirdMood[]) pose(mood);
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(`${[...new Set([...poses.values()].map((one) => one.css))].join('\n')}\n${SHEET}`);

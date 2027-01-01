@@ -2,6 +2,7 @@ import type { MarkView, PageMarks } from '@meng/client';
 import type { LemmaKey, LookupId } from '@meng/domain';
 import type { PageStyle } from '@meng/ui/themes';
 import type { PageState } from '../protocol.ts';
+import { adopt, ended, onEnd } from './life.ts';
 import type { TextIndex } from './surface.ts';
 import { caretAt, formsMayPlace, offsetOf, placeQuote, rangeOf, wordSet } from './surface.ts';
 
@@ -74,7 +75,10 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
   const find = (lookupId: LookupId): Placed | null => placed.find((one) => one.mark.lookupId === lookupId) ?? null;
   const show = (target: Placed): void => { target.range?.startContainer.parentElement?.scrollIntoView({ block: 'center' }); };
 
+  onEnd(() => { for (const name of Object.values(NAMES)) CSS.highlights.delete(name); });
   const paint = (): void => {
+    // Once a newer version took over, the names are its own.
+    if (ended()) return;
     const sets = { mark: new Highlight(), pending: new Highlight(), markHot: new Highlight(), pendingHot: new Highlight(), focus: new Highlight() };
     const outside: Elsewhere = Object.fromEntries(Object.values(NAMES).map((name) => [name, []]));
     const add = (name: keyof typeof sets, one: Range): void => {
@@ -95,7 +99,7 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
     setStyle(tokens: PageStyle): void {
       sheet.replaceSync(highlightCss(tokens));
       if (!adopted) {
-        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        adopt(sheet);
         adopted = true;
       }
     },

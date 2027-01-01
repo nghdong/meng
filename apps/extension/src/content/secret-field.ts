@@ -1,3 +1,5 @@
+import { life, onEnd } from './life.ts';
+
 /** A text field whose selection Meng can look up. Its text lives in `value`, outside the DOM, so the page's selection never holds it. */
 export type Field = HTMLInputElement | HTMLTextAreaElement;
 
@@ -74,11 +76,15 @@ export function holdsSecret(field: Field): boolean {
   return secret;
 }
 /** Remembers the fields that hold a secret before the page shows them. It runs in every frame from the start of the content script, also in a frame that does
- *  nothing else yet: a password shown before Meng looked can no longer be told from other text. The observer hears only of a `type` that changes. */
+ *  nothing else yet: a password shown before Meng looked can no longer be told from other text. The observer hears only of a `type` that changes.
+ *  At its end it names those fields to the newer version that takes over, with an event on each: that version sees only a text field where the page showed
+ *  a password before it came. */
 export function watchSecrets(): void {
-  new MutationObserver((records) => {
+  for (const field of life().secrets) secrets.add(field);
+  const observer = new MutationObserver((records) => {
     for (const { oldValue, target } of records) if (oldValue?.toLowerCase() === 'password') secrets.add(target as Element);
-  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true });
+  });
+  observer.observe(document, { subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true });
   // A press on a button may show a password: the page's fields are looked at before the page hears of it.
   const look = (): void => {
     const fields = document.querySelectorAll('input');
@@ -90,4 +96,9 @@ export function watchSecrets(): void {
   window.addEventListener('pointerdown', look, true);
   window.addEventListener('focusin', look, true);
   window.addEventListener('input', ({ target }) => { if (isPassword(target)) keep(target); }, true);
+  onEnd(() => {
+    observer.disconnect();
+    look();
+    for (const field of document.querySelectorAll('input, textarea')) if (secrets.has(field)) field.dispatchEvent(new Event('meng-secret', { bubbles: true }));
+  });
 }

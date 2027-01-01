@@ -192,7 +192,7 @@ export interface QuickWake { type: 'quick_wake' }
 export type PageCall = { [M in Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'heldKey' | 'group' | 'admin'>]: { type: 'call'; method: M; args: Parameters<Meng[M]> } }[Exclude<keyof Meng, 'lookup' | 'onChange' | 'account' | 'heldKey' | 'group' | 'admin'>]
   | { [M in keyof Meng['account']]: { type: 'call'; method: `account.${M}`; args: Parameters<Meng['account'][M]> } }[keyof Meng['account']];
 
-/** Without the `tabs` permission the panel sees a tab's id but not its URL, so it cannot tell which kind of surface the tab holds.
+/** The panel sees a tab's id, and its URL only on the pages Meng runs on, so it cannot tell which kind of surface the tab holds.
  *  A surface may get a request twice, so every request must be idempotent. 'focus' names an absolute target, never "next". */
 export type PanelRequest =
   | { type: 'page_state'; tabId: number }

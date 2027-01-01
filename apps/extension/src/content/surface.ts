@@ -3,6 +3,7 @@ import { LIMITS, newLookupId } from '@meng/domain';
 import { controlAt, lineAround } from './control.ts';
 import type { Reading } from './drawn.ts';
 import { readPage } from './drawn.ts';
+import { onEnd } from './life.ts';
 import { PART, contextOf, sentenceAt } from './sentence.ts';
 import { pattern, pick } from './words.ts';
 
@@ -236,10 +237,12 @@ export function textSurface(
   let version = 0;
   const current = options.version ?? (() => version);
   if (options.version === undefined) {
-    new MutationObserver((records) => {
+    const observer = new MutationObserver((records) => {
       if (!records.every(isOwn)) version++;
       options.changed?.(records);
-    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    });
+    onEnd(() => observer.disconnect());
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   }
   const index = (): TextIndex => {
     const at = root();

@@ -9,6 +9,7 @@ import type { FrameMessage } from './frames.ts';
 import { surfaceHost } from './host.ts';
 import { ROOT, imageAt, moving } from './images.ts';
 import type { Layers } from './layers.ts';
+import { endListeners, ended, life, onEnd } from './life.ts';
 import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
 import { createPacer } from './redraw.ts';
@@ -16,7 +17,8 @@ import { watchSecrets } from './secret-field.ts';
 import { bringsText, movesSelection, pageShadowOf, selectedRange, textSurface } from './surface.ts';
 
 /** Chrome cuts an old content script off when the extension is updated or reloaded: `chrome.runtime.id` goes away and every call throws "Extension context
- *  invalidated". The script stays on the page until it reloads, so its calls fail with `EXTENSION_RELOADED`, which the card turns into "reload the page". */
+ *  invalidated". The new version takes its place a moment later (`watchPage`). Until then its calls fail with `EXTENSION_RELOADED`, which the card turns into
+ *  "reload the page". */
 const alive = (): boolean => chrome.runtime?.id !== undefined;
 const RELOADED = { code: EXTENSION_RELOADED, message: 'the extension was reloaded' };
 const ask = async <T>(request: ContentRequest): Promise<T> => {
@@ -29,7 +31,6 @@ const ask = async <T>(request: ContentRequest): Promise<T> => {
   return reply.value;
 };
 let lastEdit: number | null = null;
-window.addEventListener('input', (event) => { if (event.isTrusted) lastEdit = Date.now(); }, true);
 const relay = (to: number | 'top' | 'all', message: FrameMessage): Promise<unknown> => ask({ type: 'relay', to, message });
 /** The page of a frame Chrome does not show Meng the tab of: its own URL, or its parent's for an `about:blank` or `srcdoc` frame, whose base URL is its parent's. */
 const ownPage = (): PageRef => ({ kind: 'web', url: /^(https?|file):/.test(location.href) ? pageAddress(location.href) : document.baseURI, title: document.title });
@@ -163,7 +164,7 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
     onCardClosed: () => host.guest?.onCardClosed(),
     onFocus: (range) => host.guest?.onFocus(range),
   }).then((channel) => {
-    if (top) host.surface = channel;
+    host.surface = channel;
     const pacer = createPacer(() => channel.redraw(), () => document.hidden);
     layersChanged = () => { if (channel.hasMarks()) pacer.changed(); };
     changed = (records) => {
@@ -192,7 +193,9 @@ let restoreLayers = (): void => {};
 
 /** The top frame starts at once, and tells the frames below it when its URL changes, since their lookups belong to its page. */
 function startTop(): void {
-  void start(0, ownPage, null).then((channel) => {
+  const started = start(0, ownPage, null);
+  surfaceHost().begin = () => started;
+  void started.then((channel) => {
     let href = location.href;
     const moved = (): void => {
       if (location.href === href) return;
@@ -202,7 +205,8 @@ function startTop(): void {
       if (document.querySelector('iframe, frame') !== null) void relay('all', { kind: 'page', page: ownPage() }).catch(() => {});
     };
     window.addEventListener('popstate', moved);
-    setInterval(moved, 1000);
+    const watch = setInterval(moved, 1000);
+    onEnd(() => clearInterval(watch));
   }, () => {});
 }
 
@@ -223,7 +227,7 @@ async function startFrame(): Promise<void> {
   let running: Promise<Surfaced> | null = null;
   // Once running, the frame's own channel answers `alt_m`.
   let ready = false;
-  const run = (): Promise<Surfaced> => (running ??= start(told.frameId, pageOf, { marks: told.marks, prefs: told.prefs }).then((channel) => {
+  const run = (): Promise<Surfaced> => (ended() ? Promise.reject(RELOADED) : running ??= start(told.frameId, pageOf, { marks: told.marks, prefs: told.prefs }).then((channel) => {
     ready = true;
     return channel;
   }));
@@ -249,6 +253,10 @@ async function startFrame(): Promise<void> {
     window.removeEventListener('mouseup', mouseup, true);
     window.removeEventListener('keyup', keyup, true);
     window.removeEventListener('keydown', keydown, true);
+  };
+  surfaceHost().begin = () => {
+    stop();
+    return run();
   };
   const wake = (then: (channel: Surfaced) => void): void => {
     stop();
@@ -281,10 +289,25 @@ async function startFrame(): Promise<void> {
   if ((told.marks?.marks.length ?? 0) > 0) requestIdleCallback(() => wake(() => {}), { timeout: FRAME_DRAW_WAIT_MS });
 }
 
-if (document.body !== null && document.contentType.startsWith('text/html')) {
-  watchSecrets();
-  if (window.top === window) startTop();
-  else void startFrame();
+function watchPage(): void {
+  endListeners();
+  // A newer version came to take over the page (`arrive` of the background). Only a script that Chrome cut off answers, so a page that makes the event up
+  // moves nothing. This run goes at once and whole: what it had under way is in `Handover`.
+  document.addEventListener('meng-arrive', (event) => {
+    if (alive()) return;
+    event.preventDefault();
+    const { handing, over } = life();
+    Object.assign(handing, surfaceHost().surface?.handing());
+    over.abort();
+    document.dispatchEvent(new CustomEvent('meng-left', { detail: JSON.stringify(handing) }));
+  });
+  if (document.body !== null && document.contentType.startsWith('text/html')) {
+    watchSecrets();
+    window.addEventListener('input', (event) => { if (event.isTrusted) lastEdit = Date.now(); }, true);
+    if (window.top === window) startTop();
+    else void startFrame();
+  }
+  if (document.contentType === 'application/pdf' && window.top === window && /^(?:http|file)/.test(location.protocol)) answerForPdf();
 }
 
 const base64Of = (bytes: Uint8Array): string => {
@@ -292,8 +315,8 @@ const base64Of = (bytes: Uint8Array): string => {
   for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(text);
 };
-// A tab that shows a PDF names its file, on the web or on this computer. Only a web file is read here: a content script's `fetch` fails on a `file://` URL, so the viewer reads that one itself.
-if (document.contentType === 'application/pdf' && window.top === window && (location.protocol.startsWith('http') || location.protocol === 'file:')) {
+/** A tab that shows a PDF names its file, on the web or on this computer. Only a web file is read here: a content script's `fetch` fails on a `file://` URL, so the viewer reads that one itself. */
+function answerForPdf(): void {
   const web = location.protocol.startsWith('http');
   let file: Promise<Uint8Array> | null = null;
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
@@ -315,4 +338,9 @@ if (document.contentType === 'application/pdf' && window.top === window && (loca
     });
     return true;
   });
+}
+
+if (life().page !== true) {
+  life().page = true;
+  watchPage();
 }

@@ -11,6 +11,7 @@ import type { DotPrefs, NewsLine, PopupTab } from '../protocol.ts';
 import { DEFAULT_DOT_PREFS, EXTENSION_RELOADED } from '../protocol.ts';
 import { mount, overlayOf } from './float.ts';
 import { ROOT, ours } from './images.ts';
+import { ended, onEnd } from './life.ts';
 import type { PicturesAt, ToneBox, ToneReading } from './tone.ts';
 import { toneBehind, watchTone } from './tone.ts';
 
@@ -955,6 +956,7 @@ export function createPopup(handlers: PopupHandlers) {
     bubble.element.remove();
   };
   const attach = (element: HTMLElement, anchor: Anchor | null): void => {
+    if (ended()) return;
     const near = anchor === null ? null : nearOf(anchor);
     const overlay = near === null || !near.isConnected ? null : overlayOf(near);
     if (overlay !== null) {
@@ -965,6 +967,11 @@ export function createPopup(handlers: PopupHandlers) {
     if (element.hasAttribute('popover')) element.removeAttribute('popover');
     if (element.parentNode !== home()) home().append(element);
   };
+  onEnd(() => {
+    shut();
+    unbubble();
+    popup.element.remove();
+  });
   const placeCard = (): void => {
     if (card === null || at === null) return;
     const rect = at.anchor.getBoundingClientRect();

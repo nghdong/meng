@@ -170,9 +170,18 @@ export function refuseDroppedMessages(js: string, keep: readonly string[], file 
   if (found.length > 0) throw new Error(`${file} uses messages it does not ship: ${found.join(', ')}. Add them to ${list} in apps/extension/release.ts`);
 }
 
+/** The CSS a content script ships as text, a template that opens a line of its own in a constant or a function named for it. Its interpolations stay as they are. */
+const SHIPPED_CSS = /((?:SHEET|CSS|Css)\b[^`\n]*`)(\n[^`]*)`/g;
+/** Drops the comments of that CSS and the whitespace it does not need, which every page would load. A `}` that ends an interpolation keeps the space after it:
+ *  `${width} solid` is two values. */
+export const squashedCss = (source: string): string => source.replace(SHIPPED_CSS, (_, before: string, css: string) =>
+  `${before}${css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\$\{[^{}]*\}|;?\s*(\})\s*|\s*([{;])\s*|([:,])\s+|\s+/g, (found, close?: string, open?: string, after?: string) =>
+    (found.startsWith('${') ? found : close ?? open ?? after ?? ' ')).trim()}\``);
+const shippedCss: Plugin = { name: 'meng-shipped-css', enforce: 'pre', transform: (code) => squashedCss(code) };
+
 /** `keep`: for a content script, the messages of `@meng/ui/i18n` it ships (`CONTENT_MESSAGES`, `VIDEO_MESSAGES`). */
 export const scriptBuild = ({ out, define }: Settings, entry: string, name: string, format: 'iife' | 'es', keep?: readonly string[]): InlineConfig => ({
-  configFile: false, logLevel: 'warn', define, publicDir: false, plugins: keep === undefined ? [] : [contentCatalog(keep)],
+  configFile: false, logLevel: 'warn', define, publicDir: false, plugins: [shippedCss, ...(keep === undefined ? [] : [contentCatalog(keep)])],
   build: { outDir: out, emptyOutDir: false, minify: true, sourcemap: false, lib: { entry, formats: [format], name: 'meng', fileName: () => name } },
 });
 
