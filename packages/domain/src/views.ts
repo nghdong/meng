@@ -1,5 +1,5 @@
 import type {
-  ChangeResult, ClientId, ContractId, DictionaryEntry, DictionarySourceId, Digest, DraftResult, Entity, EntityFamily, ErrorCode, GrantId, IgnoreRule,
+  Capture, ChangeResult, ClientId, ContractId, DictionaryEntry, DictionarySourceId, Digest, DraftResult, Entity, EntityFamily, ErrorCode, GrantId, IgnoreRule,
   ImportEntity, LemmaKey, Lookup, LookupId, MengError, Open, PayerSource, ProviderId, QuotaConfig, Rev, Timestamp, TokenUsage, UserId, Word, WordKey, WordStatus,
 } from './model.ts';
 import type { HeldKeyCounts } from './held.ts';
@@ -83,6 +83,9 @@ export const TRANSLATION_FEATURE = 'translations';
 /** A whole sentence to translate for a reader who asked, as the subtitles of a video say it. It is no lookup: the server saves none of it, and `id` names its
  *  ledger row alone. `before` and `after`: the sentences around it. `title`: the video's. Its address is not sent. */
 export interface SentenceDraft { id: LookupId; text: string; before: string; after: string; title: string }
+/** What the prompt reads of such a sentence. It is never saved, so it names no page and no place. */
+export const captureOfSentence = ({ id, text, before, after, title }: SentenceDraft, at: Timestamp): Capture =>
+  ({ id, text, context: { sentence: text, paragraph: text, before, after }, page: { kind: 'web', url: '', title }, anchor: null, capturedAt: at });
 export interface SentenceTranslation { translation: string; payer: Open<PayerSource> }
 
 /** `complete` is false when the source is a replica not fully pulled. */

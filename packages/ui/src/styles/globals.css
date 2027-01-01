@@ -327,10 +327,10 @@ svg.lucide {
   stroke-width: 2px;
 }
 
-/* The AI wait sign: the same rules as AI_WAIT_CSS of @meng/ui/icons, for the React pages. */
+/* The AI wait sign, and the star of what the AI wrote: the same rules as AI_WAIT_CSS and AI_SOLID of @meng/ui/icons, for the React pages. */
 .meng-ai { display: inline-grid; flex: none; vertical-align: -3px; color: inherit; }
 .meng-ai svg { overflow: visible; }
-.meng-ai .big { fill: var(--yellow); }
+:is(.meng-ai, .meng-ai-solid) :is(.big, .tw2) { fill: currentColor; stroke-width: 1.2; }
 .meng-ai .big, .meng-ai .tw1, .meng-ai .tw2 { transform-box: fill-box; transform-origin: center; }
 @keyframes meng-ai-grow { 0%, 100% { scale: 0.6; } 55% { scale: 1; } }
 @keyframes meng-ai-pop { 0%, 100% { scale: 0; opacity: 0; } 45% { scale: 1.15; opacity: 1; } 60% { scale: 1; opacity: 1; } 85% { scale: 0; opacity: 0; } }

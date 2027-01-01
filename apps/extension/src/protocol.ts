@@ -1,4 +1,4 @@
-import type { Capture, LemmaKey, LookupId, MengError, PageKey, PageRef, ReportDetail, ReportId, ReportKind, TextQuoteAnchor } from '@meng/domain';
+import type { Capture, LemmaKey, LookupId, MengError, Open, PageKey, PageRef, PayerSource, ReportDetail, ReportId, ReportKind, TextQuoteAnchor } from '@meng/domain';
 import type { Meng, PageMarks } from '@meng/client';
 import type { Locale } from '@meng/ui/i18n';
 import type { FeatureId } from '@meng/ui/whats-new';
@@ -113,6 +113,10 @@ export type ContentRequest =
   /** "Báo phụ đề sai" in the settings panel on a video: the lines the panel showed before sending, sent as a report of kind `bug`. */
   | { type: 'video_report'; message: string; details: ReportDetail[] }
   | { type: 'video_report_withdraw'; id: ReportId }
+  /** The AI button under Meng's subtitles: one sentence of a video, with the sentences around it and the video's title, never its address. `video`: its id, under
+   *  which the answer is kept on this device. */
+  | { type: 'video_translate'; video: string; text: string; before: string; after: string; title: string }
+  | { type: 'video_translations'; video: string }
   | { type: 'update' }
   | { type: 'log_error'; code: string; surface: ReportSurface }
   | { type: 'open_report'; opening: ReportOpening }
@@ -134,6 +138,12 @@ export type ContentRequest =
   | { type: 'news_seen' }
   | { type: 'news_panel' }
   | { type: 'news_used'; feature: FeatureId };
+
+/** `payer` is null when the device already kept the sentence, translated from another tab: nobody paid again. */
+export interface VideoTranslation { translation: string; payer: Open<PayerSource> | null }
+/** The AI's translations this device keeps of a video, by English sentence. `own`: the reader looks up with keys saved on this device, so a press takes none of
+ *  Meng's lookups. */
+export interface VideoTranslations { lines: Record<string, string>; own: boolean }
 
 /** The last event on a lookup's port: what its card says about who pays, already in the interface language (`background/payer.ts`). It follows every lookup that
  *  ended well, and one that failed with every key on this device when something better than Meng's lookups would pay next. Then the port closes.

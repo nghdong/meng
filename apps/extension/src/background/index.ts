@@ -6,7 +6,7 @@ import { openIdbStore } from '@meng/store-idb';
 import { translator } from '@meng/ui/i18n';
 import type { ExtensionPrefs } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
-import { KEYS, appendErrorLog, clearKeyRefused, askNewsView, changeNews, readNews, readPayer, readSecrets, writePayer, countMTip, countOcrTip, markKeyRefused, extensionPrefsOf, forgetOcrLayers, pruneOcrPages, putReportOpening, readExtensionPrefs, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
+import { KEYS, appendErrorLog, clearKeyRefused, askNewsView, changeNews, readNews, countMTip, countOcrTip, markKeyRefused, extensionPrefsOf, forgetOcrLayers, forgetTranslations, keepTranslation, pruneOcrPages, putReportOpening, readDevicePrefs, readPayer, readSecrets, writePayer, readSigningOut, writeSigningOut, readExtensionPrefs, readTranslations, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
 import { GOOGLE_GLOSS_URLS, GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, glossSources, glossUrlsAt, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
@@ -53,6 +53,11 @@ const hub = createHub(meng, {
   ocrLayers: readOcrLayers,
   forgetOcr: forgetOcrLayers,
   pruneOcr: pruneOcrPages,
+  translations: async (video) => ({ lines: await readTranslations(video), own: (await readDevicePrefs()).byok.length > 0 }),
+  keepTranslation,
+  forgetTranslations,
+  signingOut: readSigningOut,
+  setSigningOut: writeSigningOut,
   tabIds: async () => (await chrome.tabs.query({})).flatMap((tab) => (tab.id === undefined ? [] : [tab.id])),
   toTab: (tabId, notice) => { chrome.tabs.sendMessage(tabId, notice).catch(() => {}); },
   toPages: (notice) => { chrome.runtime.sendMessage(notice).catch(() => {}); },

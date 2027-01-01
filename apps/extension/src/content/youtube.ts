@@ -12,11 +12,13 @@ import { adopt, life, onEnd } from './life.ts';
 import type { Surfaced } from './page.ts';
 import { TRACKS_ANSWER, TRACKS_WANTED } from './tracks.ts';
 import { pageStage } from './stage.ts';
+import type { VideoAi } from './video-ai.ts';
 import type { Panel, PanelHost, PanelSentence, SubtitleDrag } from './video-panel.ts';
 
 /** Meng's subtitles on a YouTube watch page: the video's own captions joined back into sentences (`captions.ts`), drawn as real text inside the player, so the
  *  page's surface looks a word up, underlines it and lists it in the side panel like any other text of the page. This script is loaded on YouTube only, and does
- *  nothing outside a watch page but wait for one. It sends nothing to Meng: the captions and their translation are read from YouTube, by the page itself. */
+ *  nothing outside a watch page but wait for one. The captions and their translation are read from YouTube, by the page
+ *  itself, and a sentence leaves the page only when the reader presses the AI button (`video-ai.ts`) or sends a report of it. */
 
 /** A pointer that rests this long on the subtitle pauses the video; one that crosses it on its way elsewhere does not (Đông, 18/12/2026). */
 const HOVER_REST_MS = 300;
@@ -40,14 +42,18 @@ const DARK = 'rgba(8, 8, 8, .78)';
 const EDGE = 12;
 const PANEL_ROOM = 316 + EDGE;
 const ASIDE_MIN = 200;
-/** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size. */
+/** The page's part of the look: what must be in the page's own tree, where the subtitle's text is. Sizes are in `em` of the subtitle's font, which follows the player's size.
+ *  YouTube lays its "View products" and "Includes paid promotion" badges in boxes as wide as the player, over the subtitle, which take the pointer where nothing shows: only the badges keep it, and not a label with no link, which YouTube turns off itself. */
 const PAGE_CSS = `
 #movie_player.meng-yt-on .ytp-caption-window-container, #movie_player.meng-yt-quiet .ytp-caption-window-container { display: none !important; }
 #movie_player.ad-showing .meng-yt { display: none !important; }
 #movie_player.meng-yt-veiled :is(.meng-yt, .meng-yt-m, .ytp-tooltip) { visibility: hidden !important; }
 #movie_player.meng-yt-panel-shown .ytp-fullscreen-quick-actions { display: none !important; }
+#movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) { pointer-events: none; }
+#movie_player.meng-yt-on :is(.ytp-suggested-action, .ytp-paid-content-overlay) > :is(.ytp-suggested-action-badge, [href]:not([href="#"])) { pointer-events: auto; }
 .meng-yt { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-size: var(--meng-yt-size, 20px); }
-.meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
+#movie_player.ytp-fullscreen:has(.ytp-fullscreen-quick-actions > *) .meng-yt { --meng-yt-row: 56px; padding-bottom: 56px; }
+.meng-yt-box { position: absolute; left: var(--meng-yt-left, 50%); bottom: calc(var(--meng-yt-bar, 60px) + var(--meng-yt-row, 0px) + .5em + var(--meng-yt-slot, 0em)); transform: translateX(-50%); width: max-content;
   max-width: var(--meng-yt-max, 94%); translate: var(--meng-yt-dx, 0px) var(--meng-yt-dy, 0px); transition: translate .25s cubic-bezier(.2, .8, .2, 1);
   box-sizing: border-box; padding: .2em .6em .28em; border-radius: .35em; background: var(--meng-yt-bg, ${DARK}); color: #fff; font: 500 1em/1.32 ${PAGE_FONT}; letter-spacing: 0;
   text-align: center; text-shadow: var(--meng-yt-shadow, none); pointer-events: auto; cursor: pointer; user-select: text; -webkit-user-select: text; }
@@ -141,18 +147,22 @@ const VIEWS: readonly VideoView[] = ['sentence', 'short'];
 const BACKGROUNDS: Record<VideoBackground, { fill: string; shadow: string }> = {
   dark: { fill: DARK, shadow: 'none' },
   soft: { fill: 'rgba(8, 8, 8, .42)', shadow: '0 0 3px rgba(0, 0, 0, .6)' },
-  none: { fill: 'transparent', shadow: '0 0 4px #000, 0 1px 3px #000, 0 0 1px #000' },
+  none: { fill: 'transparent', shadow: '0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 5px #000, 0 1px 4px #000' },
 };
 
-type PanelModule = typeof import('./video-panel.ts');
-let panelLoading: Promise<PanelModule> | null = null;
-/** `video-panel.js`, the settings panel and the subtitle's drag, loaded the first time either is wanted. A load that failed, as after the extension was
- *  reloaded under the page, is tried again the next time. */
-const panelModule = (): Promise<PanelModule> => (panelLoading ??= (import(/* @vite-ignore */ chrome.runtime.getURL('video-panel.js')) as Promise<PanelModule>)
-  .catch((error: unknown) => {
-    panelLoading = null;
+/** Loads a file of the extension the first time it is wanted. A load that failed, as after the extension was reloaded under the page, is tried again the next
+ *  time. */
+const lazy = <T>(load: () => Promise<T>): (() => Promise<T>) => {
+  let loading: Promise<T> | null = null;
+  return () => (loading ??= load().catch((error: unknown) => {
+    loading = null;
     throw error;
   }));
+};
+/** The settings panel and the subtitle's drag. */
+const panelModule = lazy(async () => import(/* @vite-ignore */ chrome.runtime.getURL('video-panel.js')) as Promise<typeof import('./video-panel.ts')>);
+/** The AI button at the end of the Vietnamese line. */
+const aiModule = lazy(async () => import(/* @vite-ignore */ chrome.runtime.getURL('video-ai.js')) as Promise<typeof import('./video-ai.ts')>);
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
 /** Reads until there is a value or `ms` have passed. */
@@ -467,6 +477,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   /** In the short view: the whole sentence is opened up around its piece, and when it was; where the pointer last moved to, and the word there. */
   let open = false;
   let openedAt = 0;
+  /** Null while its file loads, or when the load failed. */
+  let ai: VideoAi | null | undefined;
   let pointer = { x: 0, y: 0 };
   let aim: Range | null = null;
   let entering: ReturnType<typeof setTimeout> | null = null;
@@ -514,11 +526,19 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
     box.classList.toggle('meng-yt-vi-shown', visible);
     vietnameseFrame.hidden = piece || unit?.vietnamese == null;
     openButton.hidden = !piece;
-    const said = shown === -1 ? '' : vietnameseOf(shown);
+    const whole = visible && (video.paused || open);
+    const plain = shown === -1 ? '' : vietnameseOf(shown);
+    if (visible && plain !== '' && ai === undefined) {
+      ai = null;
+      void aiModule().then((module) => {
+        ai = module.createVideoAi(panelHost, { root: vietnamese.root, frame: vietnameseFrame, text: vietnameseLine, signal, opened: () => openedAt, redraw: reflect });
+        reflect();
+      }, () => {});
+    }
+    const said = ai?.line(plain, !piece && (whole || inside)) ?? plain;
     if (vietnameseLine.textContent !== said) vietnameseLine.textContent = said;
     // A Vietnamese line longer than two lines is cut while the video plays, so the subtitle keeps its height. Paused, it shows whole, and the subtitle moves up
     // by what it needs over the two lines kept for it, so it never runs under the player's controls.
-    const whole = visible && (video.paused || open);
     vietnameseFrame.classList.toggle('whole', whole);
     layer.style.setProperty('--meng-yt-slot', !slot ? '0em' : whole ? `max(2.5em, ${vietnamese.host.offsetHeight}px - .1em)` : '2.5em');
     // The subtitle may have moved under a still pointer: an open card follows its word.
@@ -531,7 +551,7 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   sized.observe(player);
   // A longer sentence, the Vietnamese line or the tools that show on a pause change the subtitle's size: it is kept inside the picture again before it paints.
   const fitted = new ResizeObserver(() => place());
-  for (const one of [box, tools.host, vietnamese.host]) fitted.observe(one);
+  for (const one of [layer, box, tools.host, vietnamese.host]) fitted.observe(one);
   /** The subtitle leaves the open card's word: the card closes for real, and the video stays as the reader has it. */
   const letGo = (): void => {
     pinned = -1;
@@ -627,10 +647,13 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   };
   openButton.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (event.isTrusted) unfold();
+    if (!event.isTrusted) return;
+    unfold();
+    // Pressed from the keyboard: the button is gone now, and the focus with it.
+    if (event.detail === 0) tools.root.querySelectorAll('button')[1]?.focus();
   });
-  /** The pointer has rested on the subtitle: the video pauses, and in the short view the whole sentence opens, unless the video plays on past it. `words`: it rests
-   *  on the words or the line under them, not on the grip or the tools, which would move away from under it. */
+  /** The pointer has rested on the subtitle: the video pauses, and in the short view the whole sentence opens if the pointer is on the words or the line under them
+   *  (`onWords`), unless the video plays on past it. */
   const rest = (): void => {
     if (!inside) return;
     if (prefs.hoverPause && !released && !ad()) pause();
@@ -759,6 +782,8 @@ function openVideo(id: string, surface: Surfaced, player: HTMLElement, video: HT
   drawTools();
   // A key pressed on one of Meng's buttons is for that button: the player would take Space as play and pause as well.
   for (const host of [tools.host, vietnamese.host, menu.host]) host.addEventListener('keydown', (event) => { if (event.key !== 'Escape') event.stopPropagation(); }, { signal });
+  // Esc gives the keys back to the player.
+  for (const { host, root } of [tools, vietnamese, grip]) host.addEventListener('keydown', (event) => { if (event.key === 'Escape') (root.activeElement as HTMLElement | null)?.blur(); }, { signal });
   for (const host of [tools.host, menu.host]) {
     host.addEventListener('click', (event) => event.stopPropagation(), { signal });
     host.addEventListener('dblclick', (event) => event.stopPropagation(), { signal });

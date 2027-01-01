@@ -1,9 +1,9 @@
 import type {
   AppendResult, Capture, Change, ChangeId, ChangeResult, DictionaryEntry, DraftResult, DraftVerdict, Entity, EntityRef, ErrorCode, ExportPage, GrantId, ImportEntity,
   ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, LookupKeys, LookupOutcome, Me, MengError, Open, Page, PageRef, ProviderId, PushDraftsResult, Recall, RecallCandidate,
-  RemoteConfig, ReportDraft, ReportReceipt, Rev, SyncCursor, Timestamp, UsageReport, UserId, VaultHead, WordKey,
+  RemoteConfig, ReportDraft, ReportReceipt, Rev, SentenceDraft, SentenceTranslation, SyncCursor, Timestamp, UsageReport, UserId, VaultHead, WordKey,
 } from '@meng/domain';
-import { SAY_FEATURE, decideRecall, deriveKeys, newChangeId, replacesEntry, sayOf } from '@meng/domain';
+import { SAY_FEATURE, captureOfSentence, decideRecall, deriveKeys, newChangeId, replacesEntry, sayOf } from '@meng/domain';
 import { answerOfWay, parseAnswer } from '@meng/prompt';
 import type { ProviderAdapter } from '@meng/providers';
 import { explain } from '@meng/providers';
@@ -119,6 +119,7 @@ export function createMeng(opts: {
     onChange: (listener) => { listeners.push(listener); },
     sync,
     switchBackend: () => guest.move(),
+    translate: (draft) => translate(deps, draft),
     report: async (draft) => report(await store(), guest, account, draft),
     withdrawReport: async (id) => { await asked(await store(), guest, account, 'DELETE /v1/reports/{id}', { id }, REQUEST_MS); },
     change: async (bodies) => {
@@ -210,6 +211,34 @@ async function report(store: DeviceStore, guest: Guest, account: Account, draft:
     if ((error as Partial<MengError> | null)?.code === 'not_found') throw { code: 'server_too_old', message: 'this server takes no reports' } satisfies MengError;
     throw error;
   }
+}
+
+/** The server gives up at 25 s, and tells it. */
+const TRANSLATE_MS = 29_000;
+async function translate(deps: LookupDeps, draft: SentenceDraft): Promise<SentenceTranslation> {
+  const moves = deps.guest.moves();
+  const prefs = await deps.prefs.read();
+  const capture = captureOfSentence(draft, Date.now() as Timestamp);
+  const keys: LookupKeys = { ...deriveKeys(capture), mode: 'passage' };
+  const explainer = await explainerFor(deps, prefs, keys, false);
+  const store = await deps.store();
+  if (explainer.kind !== 'byok') {
+    if (explainer.kind === 'unusable') throw noAnswer(explainer.code);
+    try {
+      return await asked(store, deps.guest, deps.account, 'POST /v1/translations', draft, TRANSLATE_MS);
+    } catch (error) {
+      if ((error as Partial<MengError> | null)?.code === 'not_found') throw { code: 'server_too_old', message: 'this server translates no sentences' } satisfies MengError;
+      throw error;
+    }
+  }
+  let whole = false;
+  const result = await explained(explainer, capture, keys, () => {}, (_id, complete) => { whole = complete; });
+  if (result.kind !== 'explained') throw noAnswer(result.kind === 'none' && result.aiError !== null ? result.aiError : 'provider_unavailable');
+  const { provider, model, usage } = result.receipt;
+  const used = explainer.keys.find((one) => one.adapter.id === provider && one.model === model);
+  if (used !== undefined && prefs.reportUsage && await store.session.current() === null) await deps.guest.push(moves, { provider: used.adapter.id, model, usage });
+  if (!whole || result.answer.kind !== 'passage') throw noAnswer('provider_refused');
+  return { translation: result.answer.translation, payer: 'byok' };
 }
 
 /** One request with the session's token, or with the guest token on a device with no session, renewed once after a `401`. */
@@ -486,13 +515,13 @@ async function within<T>(ms: number, cut: AbortController, run: (signal: AbortSi
  *  The key that ends the lookup with an error emits `fallback` with `to` null, so the popup can offer the Meng quota. It never switches by itself.
  *  When every key failed before any text and one of them was refused, the lookup ends as `key_rejected` whatever the last key said: the reader has
  *  a key to fix, and a busy last key (429) must not hide that behind "Meng is having trouble". */
-async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void, answered: (id: string) => void): Promise<DraftResult> {
+async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void, answered: (id: string, complete: boolean) => void): Promise<DraftResult> {
   let failed: DraftResult = { kind: 'none', aiError: 'provider_unavailable' };
   let refused = false;
   for (const [index, key] of explainer.keys.entries()) {
     const attempt = await explainedWith(key, capture, keys, emit);
     if (attempt.kind === 'answered') {
-      answered(key.id);
+      answered(key.id, attempt.complete);
       return attempt.result;
     }
     failed = attempt.result;
@@ -509,8 +538,8 @@ async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, captur
   return failed;
 }
 
-/** `spent`: the vendor said the key's account has no money or limit left. */
-type Attempt = { kind: 'answered' | 'streamed' | 'silent'; result: DraftResult; spent: boolean };
+/** `spent`: the vendor said the key's account has no money or limit left. `complete`: the answer was not cut for length. */
+type Attempt = { kind: 'answered'; result: DraftResult; spent: boolean; complete: boolean } | { kind: 'streamed' | 'silent'; result: DraftResult; spent: boolean };
 async function explainedWith(key: ByokKey, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void): Promise<Attempt> {
   const { adapter, apiKey, model } = key;
   const idle = new AbortController();
@@ -531,8 +560,8 @@ async function explainedWith(key: ByokKey, capture: Capture, keys: LookupKeys, e
   for await (const event of explain({ adapter: watched, apiKey, model, capture, keys, signal: idle.signal })) {
     if (event.type === 'section') emit({ type: 'section', key: event.key, label: event.label, append: event.append });
     else if (event.type === 'end') {
-      const { raw, contract, usage } = event;
-      return { kind: 'answered', spent: false, result: { kind: 'explained', raw, contract, answer: parseAnswer(raw, contract), receipt: { payer: 'byok', provider: adapter.id, model, usage, costMicroUsd: adapter.costMicroUsd(model, usage) } } };
+      const { raw, contract, usage, stop } = event;
+      return { kind: 'answered', spent: false, complete: stop === 'complete', result: { kind: 'explained', raw, contract, answer: parseAnswer(raw, contract), receipt: { payer: 'byok', provider: adapter.id, model, usage, costMicroUsd: adapter.costMicroUsd(model, usage) } } };
     } else return failed(idle.signal.aborted ? 'offline' : event.code, event.spent === true);
   }
   return failed('provider_unavailable');

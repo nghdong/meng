@@ -30,7 +30,7 @@ async function look(lane: Lane, token: string, times: number, apart = MINUTE): P
   }
 }
 
-describe('Test 57: the operator hears when lookups on Meng\'s own key stop working', () => {
+describe('Test 58: the operator hears when lookups on Meng\'s own key stop working', () => {
   test('a key the vendor refuses, or one with no money, is told at the third failure in a row', async () => {
     for (const [script, problem] of [[refused, 'key_rejected'], [failing('provider_refused', true), 'no_credit']] as const) {
       const { lane, told } = watched();

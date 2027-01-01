@@ -134,6 +134,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   const reads: OcrTarget[][] = [];
   const captures: boolean[] = [];
   let forgot = 0;
+  let linesForgot = 0;
   let forgotPayer = 0;
   let status = 'leftovers';
   const pruned: Array<PageKey[] | 'all'> = [];
@@ -147,7 +148,7 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
     tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {},
     logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined,
     ocr: { intend: (sender, panel) => { intents.push([sender, panel]); }, capture: async (_sender, click) => { captures.push(click === true); }, read: async (_sender, _width, targets) => { reads.push(targets); return []; } },
-    keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; }, payer: { paid: async () => NO_PAYER, next: async () => NO_PAYER, forget: async () => { forgotPayer++; } },
+    keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => { forgot++; }, translations: async () => ({ lines: {}, own: false }), keepTranslation: async () => {}, forgetTranslations: async () => { linesForgot++; }, signingOut: async () => false, setSigningOut: async () => {}, payer: { paid: async () => NO_PAYER, next: async () => NO_PAYER, forget: async () => { forgotPayer++; } },
     news: async (change) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {},
     pruneOcr: async (pages, alive) => {
       pruned.push(pages);
@@ -171,9 +172,11 @@ test('Test 39: the background takes the sender\'s frame and window, caps the ima
   assert.equal(reads[0]!.length, OCR_TARGETS);
   const panel = senderOf({ id: 'meng', url: 'chrome-extension://meng/options.html' }, ours);
   await send({ type: 'call', method: 'account.signOut', args: [] }, panel);
+  assert.equal(linesForgot, 0);
   assert.equal(forgot, 0, 'a sign-out that stops on leftovers keeps them');
   status = 'signed_out';
   await send({ type: 'call', method: 'account.signOut', args: [] }, panel);
+  assert.equal(linesForgot, 1, 'the AI\'s translations of video sentences go too');
   assert.deepEqual([forgot, forgotPayer], [1, 1]);
   change({ pages: ['https://story.example/a.html' as PageKey] });
   await send({ type: 'ocr_layers', page: 'https://story.example/b.html' }, frame);

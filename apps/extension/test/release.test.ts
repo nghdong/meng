@@ -28,8 +28,8 @@ test('the manifest asks for the permissions of design.md 3.5, never tabs, and fo
   assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'", 'WebAssembly for the bundled text reader, and no other source');
   assert.deepEqual(manifest.web_accessible_resources, [
     { resources: ['layers.js'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true },
-    { resources: ['video-panel.js'], matches: ['https://www.youtube.com/*'], use_dynamic_url: true },
-  ], 'only the image layer and the settings panel on YouTube, which the content scripts load, at an address no page can guess');
+    { resources: ['video-panel.js', 'video-ai.js'], matches: ['https://www.youtube.com/*'], use_dynamic_url: true },
+  ], 'only the image layer, and on YouTube the settings panel and the AI button, which the content scripts load, at an address no page can guess');
   assert.deepEqual((manifest.commands as Record<string, { suggested_key: { default: string } }>)['look-up']?.suggested_key, { default: 'Alt+M' });
 });
 
