@@ -98,12 +98,12 @@ const USAGE = [
   /^dung (.+) (?:nhu the nao|the nao|ra sao|khi nao)$/d,
   /^(.+) dung (?:nhu the nao|the nao|ra sao|khi nao|lam sao)$/d,
 ];
-const HELP = '(?:(?:giup|ho|cho)(?: (?:minh|em|toi|anh|chi))?)';
+const HELP = '(?:(?:giup|ho|cho)(?: (?:minh|em|toi|anh|chi))?(?: voi)?)';
 /** "câu này", "từ:" before the text itself. Without a sign after it, "từ" may open a word of its own ("từ chối"). */
 const NAMED = '(?:(?:cau|doan|cum tu|chu|tu)(?: (?:nay|sau)|(?= ?[:"“‘\']))[ :]*)';
 /** The text is asked for in so many words: in quotes, or after "dịch". `last`: it closes the request, so its own ending is part of it. */
 const putIn = (language: string): { last: RegExp; inside: RegExp[] } => ({
-  last: new RegExp(`^dich ${HELP}? ?${NAMED}?(?:sang|ra|qua|thanh) ${language}(?: ${HELP})?${ASIDE}${NAMED}?${ASIDE}(?![ :]|(?:giup|ho|cho|la|nhu|the nao|duoc|di|thi)(?: |$))(.+)$`, 'd'),
+  last: new RegExp(`^dich ${HELP}? ?${NAMED}?(?:sang|ra|qua|thanh) ${language}(?: ${HELP})?${ASIDE}${NAMED}?${ASIDE}(?![ :]|(?:(?:minh|em|toi|anh|chi) )?voi$|(?:giup|ho|cho|la|nhu|the nao|duoc|di|thi)(?: |$))(.+)$`, 'd'),
   inside: [
     new RegExp(`^(?:(?:lam sao (?:de )?|cach |muon )?(?:dich|noi|viet|goi)(?: [^"“‘']{0,30})?) ?["“‘'](.+)["”’'],? ?(?:(?:trong|bang|sang|ra|qua) )?${language}(?: [^"“”]*)?$`, 'd'),
     new RegExp(`^dich ${HELP}? ?${NAMED}?${ASIDE}(.+?)${ASIDE} (?:sang|ra|qua|thanh) ${language}(?: ${HELP})?$`, 'd'),
@@ -136,8 +136,9 @@ function partsIn(patterns: readonly RegExp[], text: string, unmarked: string): s
   }
   return null;
 }
-function lastIn(pattern: RegExp, text: string): string | undefined {
-  const from = pattern.exec(plain(text))?.indices?.[1]?.[0];
+/** `unmarked`: the question without the "ạ" or "vậy" after it, which alone is no text to translate. */
+function lastIn(pattern: RegExp, text: string, unmarked: string): string | undefined {
+  const from = pattern.test(unmarked) ? pattern.exec(plain(text))?.indices?.[1]?.[0] : undefined;
   const last = from === undefined ? '' : text.slice(from).replace(/["“”'‘’]+$/, '').trim();
   return LETTER_OR_DIGIT.test(last) ? last : undefined;
 }
@@ -166,7 +167,7 @@ function comparedIn(asked: string, unmarked: string): string[] | null {
   const two = partsIn(COMPARE, asked, unmarked)?.flatMap((part) => part.split(/[,/]/)).map(bareOf).filter((part) => part !== '');
   const list = two === undefined ? partsIn([COMPARE_LIST], asked, unmarked)?.[0] : undefined;
   const words = two ?? (list === undefined || maybeVietnamese(list) ? [] : list.split(/[ ,/]+/).map(bareOf));
-  return words.length >= 2 && words.length <= COMPARED_MAX && words.every(isShort) && !isVietnamese(words.join(' ')) ? words : null;
+  return words.length >= 2 && words.length <= COMPARED_MAX && words.every((word) => isShort(word) && !wordsOf(word).some(isMarked)) && !isVietnamese(words.join(' ')) ? words : null;
 }
 const endsOnPersonOrThing = (text: string): boolean => PERSON_OR_THING.has(wordsOf(text).at(-1)!.toLowerCase());
 
@@ -181,7 +182,7 @@ function questionIn(text: string): Guess | null {
     const about = partsIn(patterns, asked, unmarked);
     if (about !== null && !isVietnamese(about[0]!) && (why === 'fix' || isShort(about[0]!))) return { kind: 'soon', why, topics: about };
   }
-  const put = lastIn(PUT_IN_ENGLISH.last, text.slice(lead)) ?? partsIn(PUT_IN_ENGLISH.inside, asked, unmarked)?.[0];
+  const put = lastIn(PUT_IN_ENGLISH.last, text.slice(lead), unmarked) ?? partsIn(PUT_IN_ENGLISH.inside, asked, unmarked)?.[0];
   if (put !== undefined) return endsOnPersonOrThing(put) ? null : sayGuess(put, 'whole');
   const said = partsIn(IN_ENGLISH, asked, unmarked)?.[0];
   if (said !== undefined && (!/english$/.test(unmarked) || isVietnamese(said) || /^how/.test(unmarked))) return sayGuess(said, /^how/.test(unmarked) ? null : 'whole');
@@ -190,7 +191,7 @@ function questionIn(text: string): Guess | null {
     const words = wordsOf(last).map((word) => ABOUT_ENGLISH.has(word.toLowerCase()));
     if (!(/ bang tieng anh$/.test(unmarked) ? words.includes(true) : words.at(-1)!)) return sayGuess(last, 'whole');
   }
-  const named = lastIn(PUT_IN_VIETNAMESE.last, text.slice(lead)) ?? partsIn([...PUT_IN_VIETNAMESE.inside, MEANING_OF], asked, unmarked)?.[0];
+  const named = lastIn(PUT_IN_VIETNAMESE.last, text.slice(lead), unmarked) ?? partsIn([...PUT_IN_VIETNAMESE.inside, MEANING_OF], asked, unmarked)?.[0];
   if (named !== undefined && !isVietnamese(named)) return englishGuess(named);
   const meant = partsIn(MEANS, asked, unmarked)?.[0];
   if (meant === undefined) return null;

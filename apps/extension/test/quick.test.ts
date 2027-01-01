@@ -74,7 +74,7 @@ test('quick lookup: a question about a word is read as the word, and the other r
   guessesAre({
     'dịch "tôi đói" sang tiếng anh': 'phrase, or whole: tôi đói', 'dịch tôi đói sang tiếng anh': 'phrase, or whole: tôi đói', 'nói "tôi đói" bằng tiếng anh': 'phrase, or whole: tôi đói',
     'dịch câu này sang tiếng anh: bạn đang làm gì vậy?': 'sentence, or whole: bạn đang làm gì vậy?', 'dịch từ chối sang tiếng anh': 'phrase, or whole: từ chối',
-    'dịch câu này sang tiếng anh': 'sentence: dịch câu này sang tiếng anh', 'tôi muốn nói chuyện bằng tiếng anh': 'sentence: tôi muốn nói chuyện bằng tiếng anh', 'dịch sang tiếng việt: The dog ran home.': 'passage: The dog ran home.',
+    'dịch câu này sang tiếng anh': 'sentence: dịch câu này sang tiếng anh', 'dịch ra tiếng anh giúp mình với ạ': 'sentence: dịch ra tiếng anh giúp mình với ạ', 'dịch tôi đói ra tiếng anh giúp mình với': 'phrase, or whole: tôi đói', 'tôi muốn nói chuyện bằng tiếng anh': 'sentence: tôi muốn nói chuyện bằng tiếng anh', 'dịch sang tiếng việt: The dog ran home.': 'passage: The dog ran home.',
   });
   for (const unmarked of ['sang', 'cam on', 'xin chao', 'nha', 'ngai qua', 'chuc ngu ngon']) assert.match(guessed(unmarked), /^(?:word|passage), or say: /, unmarked);
   for (const english of ['honest', 'get up', 'run', 'to be or not to be', 'tea', 'put on', 'made', 'machine', 'I can', 'day']) assert.match(guessed(english), /^(?:word|passage): /, english);
@@ -86,7 +86,7 @@ test('quick lookup: what Meng cannot do yet is known before any AI is asked, wit
   guessesAre({
     'affect khác gì effect': 'compare: affect / effect', 'so sánh say với tell': 'compare: say / tell', 'affect vs effect': 'compare: affect / effect',
     'in on at khác nhau': 'compare: in / on / at', 'in, on và at khác nhau thế nào vậy': 'compare: in / on / at', 'sự khác biệt giữa make và do': 'compare: make / do',
-    'chung toi khac nhau': 'passage, or say: chung toi khac nhau', 'anh và em khác nhau': 'sentence: anh và em khác nhau', 'He go to school đúng không vậy': 'fix: He go to school', 'cách dùng make vậy': 'usage: make',
+    'chung toi khac nhau': 'passage, or say: chung toi khac nhau', 'anh và em khác nhau': 'sentence: anh và em khác nhau', 'so sánh giá iPhone với Samsung': 'sentence: so sánh giá iPhone với Samsung', 'He go to school đúng không vậy': 'fix: He go to school', 'cách dùng make vậy': 'usage: make',
     'I very like it, đúng không?': 'fix: I very like it', 'sửa câu này: I very like it': 'fix: I very like it', 'khi nào dùng since': 'usage: since', 'cách dùng present perfect': 'usage: present perfect',
     'I like cats vs dogs because they are cute': 'passage: I like cats vs dogs because they are cute', 'Chúng ta đi đúng không': 'sentence: Chúng ta đi đúng không',
   });
