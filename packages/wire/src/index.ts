@@ -8,7 +8,7 @@ import type {
 import { ERRORS, GROUP, HELD_KEY, INVITE_CODE, LIMITS, REPORT_IMAGE_TYPES, REPORT_KINDS, REPORT_LIMITS, WORD_STATUSES, isLemmaKey, lemmaKey } from '@meng/domain';
 
 export interface Routes {
-  'POST /v1/lookups': { request: { capture: Capture; force: boolean }; response: AsyncIterable<LookupEvent> };
+  'POST /v1/lookups': { request: { capture: Capture; force: boolean; save?: boolean }; response: AsyncIterable<LookupEvent> };
   'POST /v1/translations': { request: SentenceDraft; response: SentenceTranslation };
   'POST /v1/drafts': { request: { drafts: LookupDraft[] }; response: PushDraftsResult };
   'POST /v1/usage': { request: { entries: UsageReport[] }; response: null };
@@ -630,7 +630,7 @@ type RequestCodec<T> = [T] extends [null] ? { in: 'none' }
 type ResponseCodec<T> = [T] extends [null] ? { in: 'none' } : [T] extends [AsyncIterable<LookupEvent>] ? { in: 'stream' } : { in: 'body'; decode: Decoder<T> };
 type RouteCodec<R extends RouteName> = { request: RequestCodec<Routes[R]['request']>; response: ResponseCodec<Routes[R]['response']> };
 const ROUTES: { [R in RouteName]: RouteCodec<R> } = {
-  'POST /v1/lookups': { request: { in: 'body', decode: object({ capture, force: bool }) }, response: { in: 'stream' } },
+  'POST /v1/lookups': { request: { in: 'body', decode: object<Routes['POST /v1/lookups']['request']>({ capture, force: bool, save: optional(bool) }) }, response: { in: 'stream' } },
   'POST /v1/translations': {
     request: { in: 'body', decode: sentenceDraft }, response: { in: 'body', decode: object<SentenceTranslation>({ translation: str(LIMITS.raw), payer: openString }) },
   },

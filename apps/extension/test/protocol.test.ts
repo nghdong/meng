@@ -516,7 +516,8 @@ test('a key refused during a lookup is noted by its id, so Options marks that ro
     { type: 'fallback', from: 'google', to: 'anthropic', code: 'provider_unavailable', key: 'google-2' },
     { type: 'settled', item: {}, recalled: null, error: null, key: 'anthropic' },
   ];
-  const meng = { ...fakeMeng().meng, lookup: async function* () { yield* events; } } as unknown as Meng;
+  const asked: unknown[] = [];
+  const meng = { ...fakeMeng().meng, lookup: async function* (_capture: unknown, options: unknown) { asked.push(options); yield* events; } } as unknown as Meng;
   const refused: string[] = [];
   const answered: string[] = [];
   const hub = createHub(meng, { ...NO_OCR, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, keyRefused: async (id) => { refused.push(id); }, keyAnswered: async (id) => { answered.push(id); }, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
@@ -529,6 +530,10 @@ test('a key refused during a lookup is noted by its id, so Options marks that ro
   assert.deepEqual(refused, ['google'], 'only the refused key, not the busy one');
   assert.deepEqual(answered, ['anthropic']);
   assert.deepEqual(posted, [...events, NO_PAYER], 'then who paid, which here is nothing to say');
+  hub.connect({ onMessage: (listener) => { send = listener; }, onDisconnect: () => {}, post: () => {}, close: () => {} });
+  send({ capture: {}, force: false, save: false });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(asked, [{ force: false }, { force: false, save: false }], 'a lookup that is only shown stays one on its way to the device client');
 });
 
 test('the last word on a lookup\'s port is who paid: after an answer that cost something, or after every device key failed and a better AI than Meng\'s lookups waits; then the port closes', async () => {

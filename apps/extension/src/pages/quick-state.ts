@@ -1,10 +1,12 @@
 import type { Capture, MengError } from '@meng/domain';
-import { LIMITS, deriveKeys, newLookupId } from '@meng/domain';
+import { LIMITS, SAY_URL, deriveKeys, newLookupId } from '@meng/domain';
 import type { Translate } from '@meng/ui/i18n';
 import type { CardEvent, PopupModel, PopupUi, PopupView } from '../content/popup.ts';
 import { partsOf, viewOf } from '../content/popup.ts';
 import { contextOf } from '../content/sentence.ts';
 import { looksLikeCode } from '../content/words.ts';
+import type { Guess } from './quick-guess.ts';
+import { isVietnamese, squash } from './quick-guess.ts';
 
 /** The page every quick lookup is saved under. It is not an address, so the webapp shows its title as plain text, and no content script ever draws its lookups. */
 export const QUICK_URL = 'meng:quick';
@@ -12,13 +14,9 @@ export const QUICK_URL = 'meng:quick';
 /** The paste key as each system writes it. */
 export const pasteShortcut = (platform: string = typeof navigator === 'undefined' ? '' : navigator.platform): string => (platform.startsWith('Mac') ? '⌘V' : 'Ctrl+V');
 
-export const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const clip = (text: string, limit: number): string => (text.length <= limit ? text : text.slice(0, limit));
 
 const LATIN = /\p{Script=Latin}/u;
-const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-/** Letters that Vietnamese writes and English never borrows, unlike the é of "café". */
-const VIETNAMESE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/iu;
 const WORD_MAX = 40;
 const SECRET_MIN = 20;
 /** A word that English would not write, as a password of letters only is: a capital after a small letter inside it ("CorrectHorseBattery", "xKqvTzRw"),
@@ -27,28 +25,29 @@ const SECRET_MIN = 20;
 const unspeakable = (token: string): boolean =>
   /\p{Ll}\p{Lu}/u.test(token) || (token.length >= 5 && !/[aeiouy]/iu.test(token)) || /[b-df-hj-np-tv-xz]{7}/iu.test(token);
 /** One token that people copy to use, not to learn: a link, code, anything with a digit or a sign of a password in it, or letters no English word has. */
-const tokenIsSecret = (token: string): boolean => looksLikeCode(token) || /[\d@#$%^&*+~]/.test(token) || [...token].length > WORD_MAX || unspeakable(token);
+const SECRET_SIGN = /[\d@#$%^&*+~]/;
+const tokenIsSecret = (token: string): boolean => looksLikeCode(token) || SECRET_SIGN.test(token) || [...token].length > WORD_MAX || unspeakable(token);
 /** Inside a sentence, only a long run that mixes letters and digits is held back, such as a key after `KEY=`. */
 const holdsSecret = (text: string): boolean => text.split(' ').some((token) => token.length >= SECRET_MIN && /\d/.test(token) && /\p{L}/u.test(token));
 
-/** What Meng does with the clipboard it read by itself. `held`: it is neither put in the box nor sent anywhere, because it does not read as English to look up
- *  (a password, a code, a link, numbers, Vietnamese), or it is longer than a lookup may be. The person can still paste it by hand. */
-export type Clip = { kind: 'empty' } | { kind: 'ok'; text: string } | { kind: 'held'; why: 'unlikely' | 'long' };
+/** What Meng does with the clipboard it read by itself. `held`: it is neither put in the box nor sent anywhere. `unlikely`: it does not read as something to
+ *  look up (a password, a code, a link, numbers). `vietnamese`: Meng asks first, since people copy Vietnamese to send to others far more often than to put in
+ *  English. `long`: it is longer than a lookup may be. The person can still paste it by hand. */
+export type Clip = { kind: 'empty' } | { kind: 'ok'; text: string } | { kind: 'held'; why: 'unlikely' | 'vietnamese' | 'long' };
 export function clipOf(raw: string): Clip {
-  const text = squash(raw);
+  const text = squash(raw.normalize('NFC'));
   if (text === '') return { kind: 'empty' };
   if (text.length > LIMITS.text) return { kind: 'held', why: 'long' };
-  const unlikely = !LATIN.test(text) || VIETNAMESE.test(text) || (text.includes(' ') ? holdsSecret(text) : tokenIsSecret(text));
-  return unlikely ? { kind: 'held', why: 'unlikely' } : { kind: 'ok', text };
+  if (!LATIN.test(text) || (text.includes(' ') ? holdsSecret(text) : SECRET_SIGN.test(text))) return { kind: 'held', why: 'unlikely' };
+  if (isVietnamese(text)) return { kind: 'held', why: 'vietnamese' };
+  return !text.includes(' ') && tokenIsSecret(text) ? { kind: 'held', why: 'unlikely' } : { kind: 'ok', text };
 }
 
-/** What the box holds when the person asks for a lookup. `bare`: a word or short phrase with no sentence around it. */
-export type Ask = { kind: 'empty' } | { kind: 'long' } | { kind: 'ok'; text: string; bare: boolean };
-export function askOf(raw: string): Ask {
-  const text = squash(raw);
-  if (!LETTER_OR_DIGIT.test(text)) return { kind: 'empty' };
-  if (text.length > LIMITS.text) return { kind: 'long' };
-  return { kind: 'ok', text, bare: deriveKeys(wholeCapture(text, '', 0)).mode === 'word' };
+/** The lookup of what the person meant. Vietnamese to put in English has a page of its own, which says what it asks, and no context. */
+export function captureOf(guess: Exclude<Guess, { kind: 'soon' | 'long' }>, title: string, at: number): Capture {
+  const capture = wholeCapture(guess.topic, title, at);
+  if (guess.kind !== 'say') return capture;
+  return { ...capture, context: { sentence: '', paragraph: '', before: '', after: '' }, page: { kind: 'web', url: SAY_URL[guess.shape], title: capture.page.kind === 'web' ? capture.page.title : '' } };
 }
 
 /** The lookup of everything in the box. A bare word is its own sentence, so the same word asked again finds the same place and is replayed without a new AI call

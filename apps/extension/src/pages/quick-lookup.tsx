@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BookOpen, Check, ChevronDown, CornerDownLeft, Hourglass, KeyRound, Languages, Lightbulb, RotateCw, Search, Trash, TriangleAlert, X } from 'lucide-react';
-import type { Capture, MengError } from '@meng/domain';
+import type { Answer, Capture, MengError } from '@meng/domain';
 import { LIMITS, newLookupId } from '@meng/domain';
 import { AiWait } from '@meng/ui/components/ai-wait';
 import { Button } from '@meng/ui/components/button';
@@ -14,26 +14,54 @@ import type { MessageKey, Translate } from '@meng/ui/i18n';
 import { providerText } from '@meng/ui/i18n';
 import { AI_WAIT_NODE, ICON } from '@meng/ui/icons';
 import { cn } from '@meng/ui/lib/utils';
+import { emphasisOf } from '@meng/ui/lib/emphasis';
 import { LONG_PASSAGE, quoteOf } from '@meng/ui/lib/quote';
 import type { CardEvent, Notice, PopupAction, PopupModel, PopupSignIn } from '../content/popup.ts';
-import { buttonText, dictionaryRows, signInNotice } from '../content/popup.ts';
+import { buttonText, signInNotice } from '../content/popup.ts';
 import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, PopupTab, QuickWake, Reply } from '../protocol.ts';
 import { call, codeOf, logError, openReport } from './call.ts';
-import type { Token } from './quick-state.ts';
-import { answers, applyEvent, askOf, clipOf, failModel, pasteShortcut, quickView, squash, startModel, tokensOf, wholeCapture, wordCapture } from './quick-state.ts';
+import type { Guess, Other } from './quick-guess.ts';
+import { guessOf, sayGuess, squash, wholeGuess } from './quick-guess.ts';
+import { DictionaryLines, KeepButton, Pile, SayCard, discard } from './quick-say.tsx';
+import type { QuickView, Token } from './quick-state.ts';
+import { answers, applyEvent, captureOf, clipOf, failModel, pasteShortcut, quickView, startModel, tokensOf, wordCapture } from './quick-state.ts';
 
-/** One lookup on show: the whole box (`main`), or a word picked in its text (`word`). */
-interface Run { capture: Capture; bare: boolean; token: Token | null; model: PopupModel; selected: PopupTab | null; signing: PopupSignIn }
+/** What the box held when the person asked, and how Meng read it. `read`: the reading the person chose over Meng's guess, and then `before` is the lookup it took
+ *  the place of, which going back shows again at no cost. */
+interface Asked { typed: string; guess: Exclude<Guess, { kind: 'soon' | 'long' }>; read: Other | null; before: Run | null }
+/** The word picked in a text on show: the text of the box (`version` null), or one of the versions that Meng wrote, whose words are only shown until kept. */
+interface Picked { token: Token; version: number | null }
+/** One lookup on show: the whole box (`main`, with `asked`), or a word picked in a text (`word`, with `picked`). `answer`: once it settled. `shown`: nothing keeps
+ *  it, so its card has the button that does and no bin. */
+interface Run {
+  capture: Capture; asked: Asked | null; picked: Picked | null; model: PopupModel; answer: { from: Capture['id']; answer: Answer | null } | null;
+  selected: PopupTab | null; signing: PopupSignIn; shown: boolean;
+}
+type About = Pick<Run, 'asked' | 'picked'>;
+/** A word read as English by mistake is no word the person looked up, so it leaves the word list once its other reading has answered. One they had before stays
+ *  (`from` is then another lookup). Until then it stays too: the other reading may fail, and this is the answer they have. */
+const mistakenIn = (asked: Asked | null): Run | null =>
+  (asked?.read === 'say' && asked.before !== null && !asked.before.shown && asked.before.answer?.from === asked.before.capture.id ? asked.before : null);
 type Slot = 'main' | 'word';
-type Held = 'unlikely' | 'long';
+type Held = 'unlikely' | 'vietnamese' | 'long';
+/** What the box says about its own text instead of looking it up: too long, pasted by hand and not like anything to look up, or a question Meng cannot answer yet. */
+type BoxNote = 'long' | 'pasted' | Extract<Guess, { kind: 'soon' }>;
+const SOON = { compare: 'quick.soon.compare', fix: 'quick.soon.fix', usage: 'quick.soon.usage' } as const satisfies Record<string, MessageKey>;
+/** What the button at the end of the box does with the text in it. */
+const goOf = (guess: Guess | null): MessageKey => {
+  if (guess === null || guess.kind === 'word' || guess.kind === 'long') return 'quick.go';
+  return guess.kind === 'soon' || (guess.kind === 'say' && guess.shape === 'phrase') ? 'quick.go.ask' : 'quick.go.translate';
+};
+const samePlace = (a: Picked | null, b: Picked): boolean => a !== null && a.version === b.version && a.token.start === b.token.start;
+/** An unsaved word is one place in one text. */
+const placeOf = ({ text, context }: Capture): string => JSON.stringify([text, context]);
 
 const INTERRUPTED: MengError = { code: 'interrupted', message: 'the background closed the lookup' };
 /** How many characters of a long passage stand over its translation until the reader asks for the rest: about four lines. */
 const PASSAGE_START = 160;
 const TAB_LABEL: Record<PopupTab, MessageKey> = { explanation: 'popup.ai.explanation', translation: 'popup.ai.translation', dictionary: 'popup.tab.dictionary' };
 const ask = (request: ContentRequest): void => { void chrome.runtime.sendMessage(request).catch(() => {}); };
-/** A lookup the person dropped leaves the server, and so every other device, at once rather than at the next sync. */
-const discard = (id: Capture['id']): void => { void call('discard', id).then(() => call('sync')).catch(() => {}); };
+const drop = (id: Capture['id']): void => { void discard(id).catch(() => {}); };
 /** The same sign-in as the popup of a page: the background sends a guest to Options first when the account would keep fewer lookups than the device holds. */
 async function signIn(): Promise<string | null> {
   const reply = await chrome.runtime.sendMessage({ type: 'sign_in' } satisfies ContentRequest) as Reply<{ status?: unknown } | null> | undefined;
@@ -89,13 +117,14 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
   const [auto, setAuto] = useState<boolean | null>(null);
   const [fromClipboard, setFromClipboard] = useState(false);
   const [held, setHeld] = useState<Held | null>(null);
-  /** What the box says about its own text: too long to look up, or pasted by hand and not looked up because it does not read as English. */
-  const [boxNote, setBoxNote] = useState<'long' | 'pasted' | null>(null);
+  const [boxNote, setBoxNote] = useState<BoxNote | null>(null);
   const [selectTick, setSelectTick] = useState(0);
   const heldText = useRef('');
   const streaming = useRef(new Set<string>());
   const discardOnSettle = useRef(new Set<string>());
   const lastError = useRef<ErrorLogEntry | null>(null);
+  /** The words of Meng's own English already explained here. Nothing keeps them, so the same click again would be paid again. */
+  const shown = useRef(new Map<string, Run>());
   const live = useRef({ t, main });
   live.current = { t, main };
   const paste = useMemo(() => pasteShortcut(), []);
@@ -115,8 +144,9 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
     setFromClipboard(false);
   }, []);
 
-  const look = useCallback((slot: Slot, capture: Capture, about: Pick<Run, 'bare' | 'token'>, options: { force?: boolean; quota?: boolean; signing?: PopupSignIn } = {}): void => {
+  const look = useCallback((slot: Slot, capture: Capture, about: About, options: { force?: boolean; quota?: boolean; signing?: PopupSignIn } = {}): void => {
     const setRun = slot === 'main' ? setMain : setWord;
+    const showOnly = about.picked !== null && about.picked.version !== null;
     const change = (step: (model: PopupModel) => PopupModel, ended: boolean): void => setRun((run) => (run === null || run.capture.id !== capture.id ? run
       : { ...run, model: step(run.model), signing: ended && run.signing === 'done' ? null : run.signing }));
     const noteError = (code: string): void => {
@@ -127,7 +157,7 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
       noteError(String(error.code));
       change((model) => failModel(model, error), true);
     };
-    setRun({ capture, bare: about.bare, token: about.token, model: startModel(capture), selected: null, signing: options.signing ?? null });
+    setRun({ capture, asked: about.asked, picked: about.picked, model: startModel(capture), answer: null, selected: null, signing: options.signing ?? null, shown: showOnly });
     let port: chrome.runtime.Port;
     try {
       port = chrome.runtime.connect({ name: 'lookup' });
@@ -138,40 +168,57 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
     port.onMessage.addListener((event: CardEvent) => {
       change((model) => applyEvent(model, event), event.type === 'settled');
       if (event.type !== 'settled') return;
+      const answer = { from: event.item.id, answer: event.item.answer };
+      const mistaken = event.error === null && event.item.answer !== null ? mistakenIn(about.asked) : null;
+      if (mistaken !== null) drop(mistaken.capture.id);
+      setRun((run) => (run === null || run.capture.id !== capture.id ? run
+        : { ...run, answer, asked: mistaken === null || run.asked === null ? run.asked : { ...run.asked, before: { ...mistaken, shown: true } } }));
       if (event.error !== null) noteError(String(event.error.code));
       streaming.current.delete(capture.id);
       // A discard waits for `settled`, since the lookup is saved only then.
-      if (discardOnSettle.current.delete(capture.id)) discard(capture.id);
+      if (discardOnSettle.current.delete(capture.id)) drop(capture.id);
     });
     port.onDisconnect.addListener(() => {
       if (!streaming.current.delete(capture.id)) return;
       discardOnSettle.current.delete(capture.id);
       fail(INTERRUPTED);
     });
-    port.postMessage({ capture, force: options.force === true, ...(options.quota === true ? { quota: true } : {}) } satisfies LookupPortRequest);
+    port.postMessage({ capture, force: options.force === true, ...(options.quota === true ? { quota: true } : {}), ...(showOnly ? { save: false } : {}) } satisfies LookupPortRequest);
   }, []);
 
   /** A note says Meng did not look something up. The lookup that was on show answers another text, so it leaves with the note's arrival: a card under "not looked up" reads as the answer to what was just pasted. */
-  const drop = useCallback((): void => {
+  const clearCards = useCallback((): void => {
     setMain(null);
     setWord(null);
     setFromClipboard(false);
   }, []);
 
   const submit = useCallback((raw: string, clipboard: boolean): void => {
-    const asked = askOf(raw);
-    setBoxNote(asked.kind === 'long' ? 'long' : null);
-    if (asked.kind === 'long') drop();
-    if (asked.kind !== 'ok') return;
-    setText(asked.text);
+    const guess = guessOf(raw);
+    setBoxNote(guess?.kind === 'long' ? 'long' : guess?.kind === 'soon' ? guess : null);
+    if (guess === null) return;
+    if (guess.kind === 'long') return clearCards();
+    const typed = squash(raw);
+    setText(typed);
     setHeld(null);
-    const shown = live.current.main;
-    if (shown !== null && shown.capture.text === asked.text && answers(shown.model)) return setSelectTick((tick) => tick + 1);
+    setSelectTick((tick) => tick + 1);
+    if (guess.kind === 'soon') return clearCards();
+    const before = live.current.main;
+    if (before !== null && before.asked?.typed === typed && answers(before.model)) return;
     setFromClipboard(clipboard);
     setWord(null);
-    look('main', wholeCapture(asked.text, live.current.t('quick.page'), Date.now()), { bare: asked.bare, token: null });
-    setSelectTick((tick) => tick + 1);
-  }, [look, drop]);
+    look('main', captureOf(guess, live.current.t('quick.page'), Date.now()), { asked: { typed, guess, read: null, before: null }, picked: null });
+  }, [look, clearCards]);
+  /** Reads the text the other way, or goes back to the card that Meng's own reading gave. */
+  const swap = ({ asked, ...run }: Run): void => {
+    if (asked === null) return;
+    setWord(null);
+    if (asked.before !== null) return setMain(asked.before);
+    const read = asked.guess.other;
+    if (read === null) return;
+    const guess = (read === 'whole' ? wholeGuess(asked.typed) : sayGuess(asked.typed)) as Asked['guess'];
+    look('main', captureOf(guess, t('quick.page'), Date.now()), { asked: { typed: asked.typed, guess, read, before: { ...run, asked } }, picked: null });
+  };
 
   /** The shortcut was pressed: the window just opened, or came back to the front. */
   const arrive = useCallback((): void => {
@@ -180,7 +227,7 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
     setAuto(raw !== null);
     const clip = clipOf(raw ?? '');
     if (clip.kind === 'held') {
-      heldText.current = clip.why === 'unlikely' ? squash(raw ?? '') : '';
+      heldText.current = clip.why === 'long' ? '' : squash(raw ?? '');
       setHeld(clip.why);
       setText('');
       setMain(null);
@@ -190,7 +237,7 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
     } else {
       setHeld(null);
       // The same text as the lookup on show: the person came back to read it, not to ask again.
-      if (clip.kind === 'ok' && clip.text !== live.current.main?.capture.text) return submit(clip.text, true);
+      if (clip.kind === 'ok' && clip.text !== live.current.main?.asked?.typed) return submit(clip.text, true);
     }
     setSelectTick((tick) => tick + 1);
   }, [submit]);
@@ -226,6 +273,8 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
     const setRun = slot === 'main' ? setMain : setWord;
     const again = (quota: boolean, signing: PopupSignIn): void => {
       const at = Date.now();
+      // Another answer has other words: one picked in the English of this one has no place in it.
+      if (slot === 'main' && word?.picked?.version != null) setWord(null);
       look(slot, { ...run.capture, id: newLookupId(at as never), capturedAt: at as never }, run, { force: true, quota, signing });
     };
     const setSigning = (signing: PopupSignIn): void => setRun((now) => (now === null || now.capture.id !== run.capture.id ? now : { ...now, signing }));
@@ -235,7 +284,7 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
         return again(action === 'use_quota', null);
       case 'discard':
         if (streaming.current.has(run.capture.id)) discardOnSettle.current.add(run.capture.id);
-        else discard(run.capture.id);
+        else drop(run.capture.id);
         setRun(null);
         if (slot === 'main') {
           setWord(null);
@@ -262,25 +311,48 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
     }
   };
   const select = (slot: Slot, tab: PopupTab): void => (slot === 'main' ? setMain : setWord)((run) => (run === null ? run : { ...run, selected: tab }));
-  const pick = (token: Token): void => {
-    if (main === null || (word !== null && word.token?.start === token.start && answers(word.model))) return;
-    look('word', wordCapture(main.capture.text, token, t('quick.page'), Date.now()), { bare: false, token });
+  const pick = (text: string, picked: Picked): void => {
+    if (word !== null && samePlace(word.picked, picked) && answers(word.model)) return;
+    const capture = wordCapture(text, picked.token, t('quick.page'), Date.now());
+    const before = picked.version === null ? undefined : shown.current.get(placeOf(capture));
+    if (before !== undefined) return setWord({ ...before, picked });
+    look('word', capture, { asked: null, picked });
   };
+  useEffect(() => {
+    if (word !== null && word.picked !== null && word.picked.version !== null && word.model.state === 'settled') shown.current.set(placeOf(word.capture), word);
+  }, [word]);
   const pasteHeld = (): void => {
     setText(heldText.current);
     setHeld(null);
     setSelectTick((tick) => tick + 1);
   };
+  /** Vietnamese on the clipboard: what the button under the bird does with it. */
+  const heldGuess = held === 'vietnamese' ? guessOf(heldText.current) : null;
 
   const pinned = prefs?.pinned ?? null;
-  const passage = main === null || main.bare ? null : main.capture.text;
+  const meant = main?.asked?.guess ?? null;
+  const say = meant?.kind === 'say' ? meant.shape : null;
+  const passage = main === null || meant === null || meant.kind === 'word' || say === 'phrase' ? null : main.capture.text;
   const tokens = useMemo(() => (passage === null ? [] : tokensOf(passage)), [passage]);
+  const guess = useMemo(() => guessOf(text), [text]);
   /** The lookup whose long passage is shown whole. Otherwise its first words stand over the translation, which is what the person came for. */
   const [wholeOf, setWholeOf] = useState<string | null>(null);
   const long = passage !== null && passage.length > LONG_PASSAGE;
   const whole = main !== null && wholeOf === main.capture.id;
   const shownTokens = long && !whole ? tokens.slice(0, tokens.findLastIndex((token) => token.word && token.end <= PASSAGE_START) + 1) : tokens;
   const enter = <Kbd>Enter</Kbd>;
+  const pickable = main !== null && (meant?.kind === 'passage' ? main.model.state !== 'error' && tokens.some((token) => token.word) : say === 'sentence' && main.model.state === 'settled');
+  const words = (text: string, all: Token[], version: number | null): ReactNode => all.map((token) => (!token.word ? <Fragment key={token.start}>{token.text}</Fragment> : (
+    <button key={token.start} type="button" data-meng-quick-token={token.text} aria-pressed={word !== null && samePlace(word.picked, { token, version })}
+      className={cn('cursor-pointer rounded-[4px] text-left outline-none hover:bg-cream focus-visible:bg-cream focus-visible:outline-2 focus-visible:outline-ink',
+        word !== null && samePlace(word.picked, { token, version }) && 'bg-pick text-on-pick hover:bg-pick')}
+      onClick={() => pick(text, { token, version })}>{token.text}</button>
+  )));
+  /** A version as it arrives is plain text: a word can be picked once the whole version is there. */
+  const english = (text: string, version: number): ReactNode => {
+    const plain = emphasisOf(text).map((run) => run.text).join('');
+    return main?.model.state === 'settled' ? words(plain, tokensOf(plain), version) : plain;
+  };
   const state = held !== null ? 'held' : main === null ? 'empty' : main.model.state;
   return (
     <div className={inWindow ? 'isolate flex h-full flex-col bg-paper text-ink' : 'grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5'} data-meng-quick={state} data-meng-auto={auto === null ? '' : String(auto)}>
@@ -312,8 +384,10 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
               if (clip.kind === 'empty') return;
               event.preventDefault();
               if (clip.kind === 'ok') return submit(clip.text, false);
-              // Pasted by habit, perhaps: what does not read as English waits in the box for Enter, and what is too long never fits a lookup.
-              drop();
+              // Pasting Vietnamese by hand is asking, where finding it on the clipboard is not.
+              if (clip.why === 'vietnamese') return submit(raw, false);
+              // Pasted by habit, perhaps: what reads as nothing to look up waits in the box for Enter, and what is too long never fits a lookup.
+              clearCards();
               setHeld(clip.why === 'long' ? 'long' : null);
               setBoxNote(clip.why === 'long' ? null : 'pasted');
               setText(clip.why === 'unlikely' ? squash(raw) : '');
@@ -325,57 +399,69 @@ export function QuickLookup({ t, prefs, surface, onActive, footer }: { t: Transl
                   if (inWindow) { setText(''); setFromClipboard(false); setBoxNote(null); } else reset();
                   setSelectTick((tick) => tick + 1);
                 }}><X /></IconButton>
-              <Button type="submit" variant="secondary" size="sm" data-meng-quick-go>{t('quick.go')}<CornerDownLeft /></Button>
+              <Button type="submit" variant="secondary" size="sm" data-meng-quick-go={goOf(guess)}><Pile labels={[t('quick.go'), t('quick.go.translate'), t('quick.go.ask')]} shown={t(goOf(guess))} /><CornerDownLeft /></Button>
             </>
           )}
         </div>
       </form>
       <div role={inWindow ? 'main' : undefined} className={inWindow ? 'min-h-0 flex-1 overflow-y-auto px-3.5 pt-1.5 pb-4' : active ? undefined : 'hidden'} data-meng-quick-results>
         {boxNote !== null && (
-          <Chat hook={boxNote === 'long' ? 'too-long' : 'pasted'}>
-            <Said pose="think"><Bubble>{boxNote === 'long' ? t('quick.held.long', { max: LIMITS.text }) : withParts(t('quick.pasted'), { enter })}</Bubble></Said>
+          <Chat hook={boxNote === 'long' ? 'too-long' : boxNote === 'pasted' ? 'pasted' : `soon-${boxNote.why}`}>
+            <Said pose="think"><Bubble>{boxNote === 'long' ? t('quick.held.long', { max: LIMITS.text }) : boxNote === 'pasted' ? withParts(t('quick.pasted'), { enter }) : t(SOON[boxNote.why])}</Bubble></Said>
+            {typeof boxNote === 'object' && (
+              <Replies>
+                {boxNote.topics.map((topic) => <Reply key={topic} onClick={() => submit(topic, false)} hook="data-meng-quick-soon">{t(boxNote.why === 'fix' ? 'quick.soon.translate' : 'quick.soon.look', { text: quoteOf(topic) })}</Reply>)}
+              </Replies>
+            )}
           </Chat>
         )}
         {held !== null && (
           <Chat hook={`held-${held}`}>
-            <Said pose="think"><Bubble>{held === 'long' ? t('quick.held.long', { max: LIMITS.text }) : t('quick.held.unlikely')}</Bubble></Said>
-            {held === 'unlikely' && <Reply onClick={pasteHeld} hook="data-meng-quick-paste-held">{t('quick.held.paste')}</Reply>}
+            <Said pose="think"><Bubble>{t(`quick.held.${held}`, { max: LIMITS.text })}</Bubble></Said>
+            {held !== 'long' && (
+              <Replies>
+                {heldGuess?.kind === 'say' ? <Reply onClick={() => submit(heldText.current, true)} hook="data-meng-quick-say-held">{t('quick.held.say')}</Reply>
+                  : <Reply onClick={pasteHeld} hook="data-meng-quick-paste-held">{t('quick.held.paste')}</Reply>}
+              </Replies>
+            )}
           </Chat>
         )}
         {inWindow && !active && (
           <Chat empty>
             <Said pose="normal">
               <Bubble>{auto === true ? t('quick.emptyAuto') : withParts(t('quick.empty'), { paste: <Kbd>{paste}</Kbd> })}</Bubble>
-              <Bubble>{withParts(t('quick.emptyType'), { enter })}</Bubble>
+              <Bubble>{t('quick.emptyType')}</Bubble>
             </Said>
-            {auto === false && <Reply onClick={() => ask({ type: 'open_options', section: 'quick' })} hook="data-meng-quick-offer">{t('quick.offer', { paste })}</Reply>}
+            {auto === false && <Replies><Reply onClick={() => ask({ type: 'open_options', section: 'quick' })} hook="data-meng-quick-offer">{t('quick.offer', { paste })}</Reply></Replies>}
           </Chat>
         )}
         {main !== null && (
-          <div className="rounded-xl border border-hair bg-surface px-3.5 pt-2 pb-3">
-            {!main.bare && (
-              <p className="border-b border-hair-soft pt-1 pb-2.5 text-base leading-[26px] [overflow-wrap:anywhere]" data-meng-quick-text>
-                {shownTokens.map((token) => (!token.word ? <Fragment key={token.start}>{token.text}</Fragment> : (
-                  <button key={token.start} type="button" data-meng-quick-token={token.text} aria-pressed={word?.token?.start === token.start}
-                    className={cn('cursor-pointer rounded-[4px] outline-none hover:bg-cream focus-visible:bg-cream focus-visible:outline-2 focus-visible:outline-ink',
-                      word?.token?.start === token.start && 'bg-pick text-on-pick hover:bg-pick')}
-                    onClick={() => pick(token)}>{token.text}</button>
-                )))}
-                {long && !whole && '…'}
-                {long && (
-                  <Button type="button" variant="ghost" size="sm" aria-expanded={whole} className="-ml-2 flex w-fit text-ink-soft" data-meng-passage-whole={whole}
-                    onClick={() => setWholeOf(whole ? null : main.capture.id)}>
-                    <ChevronDown data-icon="inline-start" className={whole ? 'rotate-180' : ''} />{t(whole ? 'passage.less' : 'passage.whole')}
-                  </Button>
-                )}
-              </p>
-            )}
-            <Card t={t} run={main} slot="main" pinned={pinned} onAct={(action) => act('main', main, action)} onSelect={(tab) => select('main', tab)} />
+          <div className="rounded-xl border border-hair bg-surface">
+            <div className="px-3.5 pt-2 pb-3">
+              {passage !== null && (
+                <p className="border-b border-hair-soft pt-1 pb-2.5 text-base leading-[26px] [overflow-wrap:anywhere]" data-meng-quick-text>
+                  {say === null ? words(passage, shownTokens, null) : shownTokens.map((token) => token.text).join('')}
+                  {long && !whole && '…'}
+                  {long && (
+                    <Button type="button" variant="ghost" size="sm" aria-expanded={whole} className="-ml-2 flex w-fit text-ink-soft" data-meng-passage-whole={whole}
+                      onClick={() => setWholeOf(whole ? null : main.capture.id)}>
+                      <ChevronDown data-icon="inline-start" className={whole ? 'rotate-180' : ''} />{t(whole ? 'passage.less' : 'passage.whole')}
+                    </Button>
+                  )}
+                </p>
+              )}
+              {say === null ? <Card t={t} run={main} slot="main" pinned={pinned} onAct={(action) => act('main', main, action)} onSelect={(tab) => select('main', tab)} /> : (
+                <SayCard key={main.capture.id} t={t} id={main.answer?.from ?? main.capture.id} text={main.capture.text} shape={say} model={main.model} english={english} onAgain={() => act('main', main, 'again')}>
+                  <Notes t={t} run={main} view={quickView(main.model, { selected: null, openPin: null, confirming: false }, false, t)} onAct={(action) => act('main', main, action)} />
+                </SayCard>
+              )}
+            </div>
+            {main.asked !== null && (main.model.state === 'settled' || (main.model.state === 'error' && main.asked.before !== null)) && <Otherwise t={t} asked={main.asked} onSwap={() => swap(main)} />}
           </div>
         )}
         {fromClipboard && main !== null && <Caption hook="data-meng-quick-source">{t('quick.fromClipboard')}</Caption>}
-        {main !== null && main.bare && main.model.state === 'settled' && <Caption hook="data-meng-quick-bare">{t('quick.bare')}</Caption>}
-        {main !== null && !main.bare && word === null && main.model.state !== 'error' && tokens.some((token) => token.word) && <Caption hook="data-meng-quick-pick">{t('quick.pick')}</Caption>}
+        {main !== null && meant?.kind === 'word' && main.model.state === 'settled' && <Caption hook="data-meng-quick-bare">{t('quick.bare')}</Caption>}
+        {pickable && word === null && <Caption hook="data-meng-quick-pick">{t('quick.pick')}</Caption>}
         {word !== null && (
           <div className="mt-2.5 rounded-xl border border-hair bg-surface px-3.5 pt-2 pb-3">
             <Card t={t} run={word} slot="word" pinned={pinned} onAct={(action) => act('word', word, action)} onSelect={(tab) => select('word', tab)} />
@@ -407,9 +493,19 @@ function Bubble({ children }: { children: ReactNode }) {
 
 /** What the person may answer, on their side of the talk. */
 function Reply({ hook, onClick, children }: { hook: string; onClick(): void; children: ReactNode }) {
+  return <Button variant="secondary" onClick={onClick} className="h-auto min-h-8 max-w-full px-3.5 py-1 text-[13px] whitespace-normal [overflow-wrap:anywhere]" {...{ [hook]: '' }}>{children}</Button>;
+}
+const Replies = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap justify-end gap-2">{children}</div>;
+
+/** The foot of the card, only where the guess may be wrong: the other way to read the text, or the way back. */
+function Otherwise({ t, asked, onSwap }: { t: Translate; asked: Asked; onSwap(): void }) {
+  const { guess: { other }, read, typed } = asked;
+  if (read === null && other === null) return null;
+  const said = read !== null ? t(read === 'whole' ? 'quick.nowWhole' : 'quick.nowSay') : other === 'whole' ? t('quick.wrong') : t('quick.isVietnamese', { text: typed });
   return (
-    <div className="flex justify-end">
-      <Button variant="secondary" onClick={onClick} className="px-3.5 text-[13px]" {...{ [hook]: '' }}>{children}</Button>
+    <div className="flex items-center justify-between gap-2.5 rounded-b-xl border-t border-hair bg-well py-2 pr-2.5 pl-3.5 text-[13px] leading-[18px] text-ink-soft" data-meng-otherwise={read === null ? other ?? '' : 'back'}>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{said}</span>
+      <Button type="button" variant="secondary" size="sm" onClick={onSwap}>{t(read === 'whole' ? 'quick.backToWays' : read === 'say' ? 'quick.backToEnglish' : other === 'whole' ? 'quick.whole' : 'quick.say')}</Button>
     </div>
   );
 }
@@ -423,22 +519,17 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
   t: Translate; run: Run; slot: Slot; pinned: PopupTab | null; onAct(action: PopupAction): void; onSelect(tab: PopupTab): void;
 }) {
   /** "Bỏ" asks in place, beside the bin, until answered: no timer. */
-  const { model, signing } = run;
-  const view = quickView(model, { selected: run.selected, openPin: pinned, confirming: false }, run.bare, t);
-  const offered = signing === null || typeof signing === 'string' || view.notice === null ? view.notice : signInNotice(signing, view.notice);
+  const { model } = run;
+  const view = quickView(model, { selected: run.selected, openPin: pinned, confirming: false }, run.asked?.guess.kind === 'word', t);
   const openText = view.open === null || view.open === 'dictionary' ? '' : model.sections.find((section) => section.key === view.open)?.text.trim() ?? '';
   const who = model.payer?.who == null ? [] : [model.payer.who];
   const openBusy = view.tabs.find((one) => one.tab === view.open)?.busy === true;
   const dictionary = (alone: boolean, below = false): ReactNode => {
     if (model.dictionary === 'loading') return <Wait dots>{t('popup.dictionary')}</Wait>;
     if (model.dictionary === null) return null;
-    const { gloss, rows } = dictionaryRows(model.dictionary, alone);
     return (
       <div className="grid gap-1 pt-2" role={alone || below ? 'region' : 'tabpanel'} aria-label={below ? t('popup.tab.dictionary') : undefined} data-meng-panel="dictionary">
-        {gloss !== null && <div className="font-medium [overflow-wrap:anywhere]">{gloss}</div>}
-        {rows.map((row, index) => (
-          <div key={index} className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-2"><span className="text-xs leading-5 text-ink-muted [overflow-wrap:anywhere]">{row.pos}</span><span className="[overflow-wrap:anywhere]">{row.text}</span></div>
-        ))}
+        <DictionaryLines entry={model.dictionary} alone={alone} />
       </div>
     );
   };
@@ -450,7 +541,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
             : <span className="text-[17px] leading-6 font-semibold [overflow-wrap:anywhere]" data-meng-word>{model.text}</span>}
           {view.phonetic !== null && <span className="text-[13px] text-ink-soft">{view.phonetic}</span>}
         </div>
-        {view.icons && (
+        {view.icons && !run.shown && (
           <div className="-mr-1.5 flex flex-none items-center">
             <IconButton type="button" size="icon-sm" label={t('popup.again')} onClick={() => onAct('again')} data-meng-action="again"><RotateCw /></IconButton>
             <ConfirmPopover key={run.capture.id} side="bottom" align="end" confirm={t('popup.discardYes')} cancel={t('erase.cancel')}
@@ -471,12 +562,7 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
           {view.meaning.lead === null ? view.meaning.text : <><span className="font-[650]">{view.meaning.lead}</span>{view.meaning.text.slice(view.meaning.lead.length)}</>}
         </p>
       )}
-      {view.backup !== null && (
-        <p className="flex flex-wrap items-center gap-x-1.5 pt-1 text-xs text-ink-muted" data-meng-backup>
-          <KeyRound className="size-3.5 flex-none text-amber" aria-hidden />{t(view.backup.from === view.backup.to ? 'popup.fallbackSame' : 'popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })}
-          <button type="button" className="font-medium text-red-ink underline underline-offset-2" onClick={() => onAct('open_keys')}>{t('popup.fixKey')}</button>
-        </p>
-      )}
+      <Backup t={t} view={view} onAct={onAct} />
       {view.wait !== null && (
         <Wait dots={view.wait === 'dictionary'} hook={view.wait}>{t(view.wait === 'dictionary' ? 'popup.dictionary' : view.wait === 'ai' ? 'popup.explaining' : 'popup.translating')}</Wait>
       )}
@@ -518,13 +604,35 @@ function Card({ t, run, slot, pinned, onAct, onSelect }: {
         <p className="pt-2 text-[13px] text-ink-soft">{t('popup.noAnswer')}{' '}
           <button type="button" className="font-medium text-red-ink underline underline-offset-2" onClick={() => onAct('again')}>{t('popup.again')}</button></p>
       )}
+      <Notices t={t} run={run} view={view} onAct={onAct} />
+      {run.shown && model.state === 'settled' && run.answer !== null && <div className="pt-2.5"><KeepButton key={run.capture.id} t={t} capture={run.capture} kept={run.answer} /></div>}
+    </section>
+  );
+}
+
+/** What Meng says under an answer: a saved key that failed, and what went wrong with what the person can do about it. */
+function Notes({ t, run, view, onAct }: { t: Translate; run: Run; view: QuickView; onAct(action: PopupAction): void }) {
+  return <><Backup t={t} view={view} onAct={onAct} /><Notices t={t} run={run} view={view} onAct={onAct} /></>;
+}
+function Backup({ t, view, onAct }: { t: Translate; view: QuickView; onAct(action: PopupAction): void }) {
+  return view.backup === null ? null : (
+    <p className="flex flex-wrap items-center gap-x-1.5 pt-1 text-xs text-ink-muted" data-meng-backup>
+      <KeyRound className="size-3.5 flex-none text-amber" aria-hidden />{t(view.backup.from === view.backup.to ? 'popup.fallbackSame' : 'popup.fallback', { from: providerText(t, view.backup.from), to: providerText(t, view.backup.to) })}
+      <button type="button" className="font-medium text-red-ink underline underline-offset-2" onClick={() => onAct('open_keys')}>{t('popup.fixKey')}</button>
+    </p>
+  );
+}
+function Notices({ t, run: { model, signing }, view, onAct }: { t: Translate; run: Run; view: QuickView; onAct(action: PopupAction): void }) {
+  const offered = signing === null || typeof signing === 'string' || view.notice === null ? view.notice : signInNotice(signing, view.notice);
+  return (
+    <>
       {signing === 'done' && model.state === 'loading' ? (
         <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-jade/30 bg-jade-soft px-2.5 py-2 text-[13px] leading-[18px] font-medium text-jade" role="status" data-meng-sign-in="done"><Check className="mt-px flex-none" aria-hidden />{t('popup.signedIn')}</div>
       ) : signing === 'waiting' && offered !== null ? (
         <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-sunk px-2.5 py-2 text-[13px] leading-[18px]" role="status" data-meng-sign-in="waiting"><span className="meng-dots" aria-hidden><i /><i /><i /></span>{t('popup.signingIn')}</div>
       ) : offered !== null && <NoticeBox t={t} notice={offered} model={model} onAct={onAct} />}
       {view.payer !== null && <p className="pt-2 text-xs leading-4 [overflow-wrap:anywhere] text-ink-muted" role="status" data-meng-payer>{view.payer}</p>}
-    </section>
+    </>
   );
 }
 

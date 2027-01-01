@@ -1,3 +1,4 @@
+import { sayOf } from './say.ts';
 import { sha256 } from './sha256.ts';
 
 type Brand<T, B extends string> = T & { readonly __brand: B };
@@ -62,11 +63,11 @@ export type SpotKey = Brand<string, 'SpotKey'>;
 export type LookupKeys =
   | { mode: 'word'; pageKey: PageKey; placeKey: PlaceKey; spotKey: SpotKey; wordKey: WordKey }
   | { mode: 'passage'; pageKey: PageKey; placeKey: PlaceKey; spotKey: SpotKey };
-export const KEYS_VERSION = 1;
+export const KEYS_VERSION = 2;
 export function deriveKeys(capture: Capture): LookupKeys {
   const pageKey = pageKeyOf(capture.page);
   const text = normalizeText(capture.text);
-  if (modeOf(text) === 'word') {
+  if (modeOf(capture) === 'word') {
     const word = nameOf(text) as WordKey;
     const sentence = normalizeText(capture.context.sentence);
     const spotKey = `${word}\u0001${hash(sentence === '' ? capture.id : sentence)}` as SpotKey;
@@ -86,7 +87,9 @@ export function pageKeyOf(page: PageRef): PageKey {
 export const TRACKING_PARAMS = { prefixes: ['utm_'], names: ['fbclid', 'gclid'] } as const;
 const isTracking = (name: string): boolean =>
   TRACKING_PARAMS.prefixes.some((prefix) => name.startsWith(prefix)) || TRACKING_PARAMS.names.some((tracked) => tracked === name);
-function modeOf(normalized: string): 'word' | 'passage' {
+function modeOf(capture: Capture): 'word' | 'passage' {
+  if (sayOf(capture) !== null) return 'passage';
+  const normalized = normalizeText(capture.text);
   const isWord = hasLetterOrDigit(normalized) && normalized.split(' ').length <= 3 && [...normalized].length <= 40 && !/[.!?;:]/.test(normalized);
   return isWord ? 'word' : 'passage';
 }
@@ -248,7 +251,7 @@ export function toImportEntity(entity: Entity): ImportEntity | null {
 }
 export function draftToImportEntity({ capture, result }: LookupDraft): ImportEntity {
   const answer = result.kind === 'none' ? null : result.answer;
-  const mode = answer === null ? modeOf(normalizeText(capture.text)) : answer.contract.startsWith('passage@') ? 'passage' : 'word';
+  const mode = answer === null ? modeOf(capture) : answer.contract.startsWith('passage@') ? 'passage' : 'word';
   return {
     type: 'lookup',
     value: {

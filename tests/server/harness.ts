@@ -118,11 +118,11 @@ export const failed = (sent: boolean, code = 'provider_unavailable'): StreamEnd 
 export const vaultFor = (server: Server, session: Session): Vault =>
   createVault(server.store, { owner: userOf(session), actor: session.actor }, server.deps.clock, server.deps);
 
-export function gate(server: Server, session: Session, source: Capture, force = false): Gate {
-  return server.store.write((tx) => openGate(tx, server.deps, session, source, { force }, server.now));
+export function gate(server: Server, session: Session, source: Capture, force = false, save = true): Gate {
+  return server.store.write((tx) => openGate(tx, server.deps, session, source, { force, save }, server.now));
 }
 export function close(server: Server, session: Session, source: Capture, hold: LedgerEntry, end: StreamEnd): LookupOutcome {
-  return server.store.write((tx) => closeGate(tx, server.deps, session, source, { hold, held: null }, end, server.now));
+  return server.store.write((tx) => closeGate(tx, server.deps, source, { hold, held: null, saver: session.principal.kind === 'user' ? session.principal.user : null }, end, server.now));
 }
 export function call(server: Server, session: Session, source: Capture, end: StreamEnd = answered(), force = false): { gate: Gate; outcome: LookupOutcome | null } {
   const opened = gate(server, session, source, force);

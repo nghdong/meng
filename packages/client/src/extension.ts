@@ -1,15 +1,15 @@
 import type {
   AppendResult, Capture, Change, ChangeId, ChangeResult, DictionaryEntry, DraftResult, DraftVerdict, Entity, EntityRef, ErrorCode, ExportPage, GrantId, ImportEntity,
-  ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, LookupKeys, LookupOutcome, Me, MengError, Open, Page, PageRef, ProviderId, PushDraftsResult, RecallCandidate,
+  ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, LookupKeys, LookupOutcome, Me, MengError, Open, Page, PageRef, ProviderId, PushDraftsResult, Recall, RecallCandidate,
   RemoteConfig, ReportDraft, ReportReceipt, Rev, SyncCursor, Timestamp, UsageReport, UserId, VaultHead, WordKey,
 } from '@meng/domain';
-import { decideRecall, deriveKeys, newChangeId, replacesEntry } from '@meng/domain';
-import { parseAnswer } from '@meng/prompt';
+import { SAY_FEATURE, decideRecall, deriveKeys, newChangeId, replacesEntry, sayOf } from '@meng/domain';
+import { answerOfWay, parseAnswer } from '@meng/prompt';
 import type { ProviderAdapter } from '@meng/providers';
 import { explain } from '@meng/providers';
 import type { RouteName, Routes } from '@meng/wire';
 import { BATCH, buildRequest, chunk, decodeEvents, readResponse } from '@meng/wire';
-import type { ChangeNotice, ChangeOutcome, ClientLookupEvent, HistoryItem, HistoryQuery, LemmaForms, Meng, PageMarks, PageMarksOptions, PendingSummary } from './index.ts';
+import type { ChangeNotice, ChangeOutcome, ClientLookupEvent, HistoryItem, HistoryQuery, Kept, LemmaForms, Meng, PageMarks, PageMarksOptions, PendingSummary } from './index.ts';
 import { draftItem } from './index.ts';
 
 /** `version` goes in the `Meng-Client` header. `config` is the bundled `RemoteConfig`, used when none is stored and the server does not answer. */
@@ -55,7 +55,8 @@ export function createMeng(opts: {
     pushTail = run.catch(() => {});
     return run;
   };
-  const deps: LookupDeps = { store, prefs: opts.prefs, dictionary: opts.dictionary, providers: opts.providers, guest, account, push };
+  const config = configOf(opts, guest);
+  const deps: LookupDeps = { store, prefs: opts.prefs, dictionary: opts.dictionary, providers: opts.providers, guest, account, push, config };
   let pulledAt: Timestamp | null = null;
   const verdicts = new Map<ChangeId, ChangeResult | null>();
   const steps: SyncSteps = {
@@ -90,9 +91,22 @@ export function createMeng(opts: {
   const parkedSeq = async (id: ChangeId): Promise<number | null> => (await (await store()).changes.parked()).find((row) => row.change.id === id)?.seq ?? null;
   return {
     lookup: (capture, options) => {
+      if (options?.save === false) return detached<ClientLookupEvent>((emit) => showOnly(deps, capture, { force: options.force ?? false, quota: options.payer === 'quota' }, emit));
       running.set(capture.id, false);
       const discarded = (): boolean => running.get(capture.id) === true;
       return detached<ClientLookupEvent>((emit) => lookUp(deps, capture, { force: options?.force ?? false, quota: options?.payer === 'quota' }, discarded, emit).finally(() => running.delete(capture.id)));
+    },
+    keep: (capture, kept) => keep(deps, capture, kept),
+    kept: async (capture) => {
+      const keys = deriveKeys(capture);
+      const recall = decideRecall(await (await store()).reads.recall(keys), keys, { force: false, aiAvailable: false });
+      return recall.kind === 'replay' ? recall.id : null;
+    },
+    entryOf: async (capture) => dictionaryOf(await store(), opts.dictionary, deriveKeys(capture), false, NOT_SAVED),
+    gloss: async (text) => {
+      const port = opts.dictionary;
+      if (port?.gloss === undefined || text.length > GLOSS_MAX) return null;
+      return within(REQUEST_MS, new AbortController(), (signal) => port.gloss!(text, signal)).catch(() => null);
     },
     pageMarks: async (page, options) => (await store()).reads.pageMarks(page, options),
     formsOf: async (lemmas) => (await store()).reads.formsOf(lemmas),
@@ -128,7 +142,7 @@ export function createMeng(opts: {
       });
       return { results, entities: [] };
     },
-    exportPage: async (cursor) => (await store()).reads.exportPage(cursor, BATCH.page), importEntities: notImplemented, budget: notImplemented, config: configOf(opts, guest),
+    exportPage: async (cursor) => (await store()).reads.exportPage(cursor, BATCH.page), importEntities: notImplemented, budget: notImplemented, config: config.read,
     heldKey: { status: () => signedIn('GET /v1/held-key', null), send: notImplemented, change: notImplemented, delete: notImplemented },
     group: {
       status: () => signedIn('GET /v1/group', null), create: notImplemented, change: notImplemented, renew: notImplemented, remove: notImplemented, delete: notImplemented,
@@ -237,7 +251,7 @@ const offlineOr = (error: unknown): MengError => ({ code: error instanceof Guest
 const notImplemented = async (): Promise<never> => { throw new Error('not implemented'); };
 const bounded = <Q extends { limit: number }>(query: Q): Q => ({ ...query, limit: Math.min(query.limit, BATCH.page) });
 
-function configOf(opts: { auth: AuthDriver; prefs: PrefsDriver; config?: RemoteConfig }, guest: Guest): () => Promise<RemoteConfig> {
+function configOf(opts: { auth: AuthDriver; prefs: PrefsDriver; config?: RemoteConfig }, guest: Guest): { read(): Promise<RemoteConfig>; refresh(): Promise<RemoteConfig | null> } {
   let refreshing: Promise<RemoteConfig | null> | null = null;
   const refresh = (): Promise<RemoteConfig | null> => {
     refreshing ??= (async () => {
@@ -253,17 +267,29 @@ function configOf(opts: { auth: AuthDriver; prefs: PrefsDriver; config?: RemoteC
     })().finally(() => { refreshing = null; });
     return refreshing;
   };
-  return async () => {
-    const held = await opts.prefs.config.read();
-    if (held !== null) {
-      refresh().catch(() => {});
-      return held;
-    }
-    const fresh = await refresh().catch(() => null);
-    if (fresh !== null) return fresh;
-    if (opts.config !== undefined) return opts.config;
-    throw { code: 'offline', message: 'no RemoteConfig yet, and the server did not answer' } satisfies MengError;
+  return {
+    read: async () => {
+      const held = await opts.prefs.config.read();
+      if (held !== null) {
+        refresh().catch(() => {});
+        return held;
+      }
+      const fresh = await refresh().catch(() => null);
+      if (fresh !== null) return fresh;
+      if (opts.config !== undefined) return opts.config;
+      throw { code: 'offline', message: 'no RemoteConfig yet, and the server did not answer' } satisfies MengError;
+    },
+    refresh,
   };
+}
+type Config = ReturnType<typeof configOf>;
+/** Whether the server says Vietnamese in English and answers without saving. The stored config may be from before the server's update, so a missing feature is
+ *  asked about once more: null when it lists the feature, else why the lookup cannot go on. */
+async function sayRefused(config: Config): Promise<'server_too_old' | 'offline' | null> {
+  const serves = (one: RemoteConfig | null): boolean => one !== null && one.api.features.includes(SAY_FEATURE);
+  if (serves(await config.read().catch(() => null))) return null;
+  const fresh = await config.refresh().catch(() => null);
+  return serves(fresh) ? null : fresh === null ? 'offline' : 'server_too_old';
 }
 function eraseOf(id: LookupId): Extract<Change, { kind: 'lookup.erase' }> {
   const at = Date.now() as Timestamp;
@@ -282,6 +308,7 @@ interface LookupDeps {
   guest: Guest;
   account: Account;
   push(counted: boolean, scope?: Scope): Promise<SyncResult>;
+  config: Config;
 }
 type Explainer =
   | { kind: 'byok'; keys: ByokKey[] }
@@ -330,6 +357,12 @@ async function lookUp(deps: LookupDeps, capture: Capture, { force, quota }: { fo
       }
     }
   }
+  const refused = sayOf(capture) === null || recall.kind === 'reuse' ? null : await sayRefused(deps.config);
+  if (refused !== null) {
+    await dictionary;
+    emit(unsaved(capture, keys, unanswered(refused), null));
+    return;
+  }
   const owner = discarded() ? null : await store.drafts.open(capture);
   aim(owner === null ? null : capture.id);
   if (owner === null || discarded()) {
@@ -339,20 +372,13 @@ async function lookUp(deps: LookupDeps, capture: Capture, { force, quota }: { fo
     emit({ type: 'settled', item: draftItem({ capture, result: none }, keys.mode, 'ready', null), recalled: null, error: errorOf(null, finish(none)) });
     return;
   }
-  let answeredBy: string | null = null;
-  const outcome: Explained = recall.kind === 'reuse' ? finish({ kind: 'reused', from: recall.from, answer: recall.answer })
-    : explainer.kind === 'byok' ? finish(await explained(explainer, capture, keys, emit, (id) => { answeredBy = id; }))
-    : explainer.kind === 'quota' ? (owner === 'guest' ? await quotaExplained(deps.guest, capture, force, emit) : await accountExplained(deps, store, owner, capture, force, emit))
-    : unanswered(explainer.kind === 'unusable' ? explainer.code : null);
+  const question: Question = { owner, capture, keys, recall, explainer, prefs, moves, ask: { capture, force } };
+  const { outcome, answeredBy } = await answered(deps, store, question, emit);
   if (outcome.kind === 'finish') {
     await store.drafts.finish(capture.id, outcome.result);
     if (outcome.saved !== null && !discarded()) await store.replica.adopt(outcome.saved.user, outcome.saved.entities, 'lookup');
   } else if (outcome.kind === 'server') await store.drafts.settle(outcome.user, { verdicts: [outcome.verdict], entities: outcome.entities });
-  if (owner === 'guest' && outcome.kind === 'finish' && outcome.result.kind === 'explained' && explainer.kind === 'byok' && prefs.reportUsage) {
-    const { provider, model, usage } = outcome.result.receipt;
-    const used = explainer.keys.find((one) => one.adapter.id === provider && one.model === model);
-    if (used !== undefined) await deps.guest.push(moves, { provider: used.adapter.id, model, usage });
-  }
+  await reportUsage(deps, question, outcome);
   await dictionary;
   let item = await store.reads.item(outcome.kind === 'server' ? outcome.shown : capture.id);
   if (item !== null && discarded()) {
@@ -368,7 +394,74 @@ async function lookUp(deps: LookupDeps, capture: Capture, { force, quota }: { fo
   if (outcome.kind === 'finish' && item !== null) await deps.push(false).catch(() => {});
 }
 
+interface Question {
+  owner: Owner; capture: Capture; keys: LookupKeys; recall: Recall; explainer: Explainer; prefs: DevicePrefs; moves: ReturnType<Guest['moves']>;
+  ask: Routes['POST /v1/lookups']['request'];
+}
+/** The answer of an older lookup of the word in this sentence, or of whoever explains. `answeredBy`: the id of the saved key that did. */
+async function answered(
+  deps: LookupDeps, store: DeviceStore, { owner, capture, keys, recall, explainer, ask }: Question, emit: (event: ClientLookupEvent) => void,
+): Promise<{ outcome: Explained; answeredBy: string | null }> {
+  let answeredBy: string | null = null;
+  const outcome: Explained = recall.kind === 'reuse' ? finish({ kind: 'reused', from: recall.from, answer: recall.answer })
+    : explainer.kind === 'byok' ? finish(await explained(explainer, capture, keys, emit, (id) => { answeredBy = id; }))
+    : explainer.kind === 'quota' ? (owner === 'guest' ? await quotaExplained(deps.guest, ask, emit) : await accountExplained(deps, store, owner, ask, emit))
+    : unanswered(explainer.kind === 'unusable' ? explainer.code : null);
+  return { outcome, answeredBy };
+}
+/** Tells the server what a guest's own key used. It comes after the answer is saved, so a device that stops here loses the report and not the answer. */
+async function reportUsage({ guest }: LookupDeps, { owner, explainer, prefs, moves }: Question, outcome: Explained): Promise<void> {
+  if (owner !== 'guest' || outcome.kind !== 'finish' || outcome.result.kind !== 'explained' || explainer.kind !== 'byok' || !prefs.reportUsage) return;
+  const { provider, model, usage } = outcome.result.receipt;
+  const used = explainer.keys.find((one) => one.adapter.id === provider && one.model === model);
+  if (used !== undefined) await guest.push(moves, { provider: used.adapter.id, model, usage });
+}
+
+const NOT_SAVED: Promise<LookupId | null> = Promise.resolve(null);
+/** The last event of a lookup that leaves nothing on the device. */
+function unsaved(capture: Capture, keys: LookupKeys, outcome: Explained, answeredBy: string | null): Extract<ClientLookupEvent, { type: 'settled' }> {
+  const result: DraftResult = outcome.kind === 'finish' ? outcome.result : { kind: 'none', aiError: null };
+  const item = draftItem({ capture, result }, keys.mode, outcome.kind === 'finish' ? 'ready' : 'open', null);
+  return { type: 'settled', item, recalled: result.kind === 'reused' ? 'reuse' : null, error: errorOf(item, outcome), ...(answeredBy === null ? {} : { key: answeredBy }) };
+}
+/** A lookup that is only shown: no draft, no dictionary entry and nothing in the vault, here or on the server. A lookup the device already has answers it. */
+async function showOnly(deps: LookupDeps, capture: Capture, { force, quota }: { force: boolean; quota: boolean }, emit: (event: ClientLookupEvent) => void): Promise<void> {
+  const moves = deps.guest.moves();
+  const store = await deps.store();
+  const prefs = await deps.prefs.read();
+  const keys = deriveKeys(capture);
+  const explainer = await explainerFor(deps, prefs, keys, quota);
+  const dictionary = dictionaryOf(store, deps.dictionary, keys, force, NOT_SAVED).then((entry) => emit({ type: 'dictionary', entry }));
+  dictionary.catch(() => {});
+  const recall = decideRecall(await store.reads.recall(keys), keys, { force, aiAvailable: explainer.kind === 'byok' || explainer.kind === 'quota' });
+  const replayed = recall.kind === 'replay' ? await store.reads.item(recall.id) : null;
+  if (replayed !== null) {
+    await dictionary;
+    emit({ type: 'settled', item: replayed, recalled: 'replay', error: null });
+    return;
+  }
+  const refused = recall.kind === 'reuse' || (explainer.kind !== 'quota' && sayOf(capture) === null) ? null : await sayRefused(deps.config);
+  const session = await store.session.current();
+  const question: Question = { owner: session?.user ?? 'guest', capture, keys, recall, explainer, prefs, moves, ask: { capture, force, save: false } };
+  const { outcome, answeredBy } = refused !== null ? { outcome: unanswered(refused), answeredBy: null } : await answered(deps, store, question, emit);
+  await reportUsage(deps, question, outcome);
+  await dictionary;
+  emit(unsaved(capture, keys, outcome, answeredBy));
+}
+
+/** Keeps a word that Meng only showed, as a lookup of its own with the answer it was shown with. */
+async function keep(deps: LookupDeps, capture: Capture, kept: Kept): Promise<void> {
+  const store = await deps.store();
+  const answer = 'way' in kept ? answerOfWay(kept.way) : kept.answer;
+  await store.drafts.open(capture);
+  await store.drafts.finish(capture.id, answer === null ? { kind: 'none', aiError: null } : { kind: 'reused', from: kept.from, answer });
+  await dictionaryOf(store, deps.dictionary, deriveKeys(capture), false, Promise.resolve(capture.id));
+  await deps.push(false).catch(() => {});
+}
+
 const REQUEST_MS = 10_000;
+/** The longest Vietnamese text the dictionary's translator is asked about: it takes the text in an address. */
+const GLOSS_MAX = 600;
 /** A report may carry up to 20 MB of images over a slow line. */
 const REPORT_MS = 120_000;
 const STREAM_IDLE_MS = 30_000;
@@ -550,7 +643,7 @@ function guestOf(opts: { auth: AuthDriver; prefs: PrefsDriver; fetch?: typeof fe
   };
 }
 
-async function quotaExplained(guest: Guest, capture: Capture, force: boolean, emit: (event: ClientLookupEvent) => void): Promise<Explained> {
+async function quotaExplained(guest: Guest, asking: Question['ask'], emit: (event: ClientLookupEvent) => void): Promise<Explained> {
   const tokenOr = async (get: () => Promise<GuestToken>): Promise<GuestToken | Explained> => {
     try {
       return await get();
@@ -560,15 +653,15 @@ async function quotaExplained(guest: Guest, capture: Capture, force: boolean, em
   };
   const first = await tokenOr(() => guest.held());
   if ('kind' in first) return first;
-  const once = await askServer(guest, first, capture, force, emit);
+  const once = await askServer(guest, first, asking, emit);
   if (once.kind !== 'unauthorized') return once.kind === 'done' ? guestOutcome(once.outcome) : once;
   const fresh = await tokenOr(() => guest.renew(first));
   if ('kind' in fresh) return fresh;
-  const twice = await askServer(guest, fresh, capture, force, emit);
+  const twice = await askServer(guest, fresh, asking, emit);
   return twice.kind === 'unauthorized' ? unanswered('unauthenticated') : twice.kind === 'done' ? guestOutcome(twice.outcome) : twice;
 }
 
-async function accountExplained(deps: LookupDeps, store: DeviceStore, user: UserId, capture: Capture, force: boolean, emit: (event: ClientLookupEvent) => void): Promise<Explained> {
+async function accountExplained(deps: LookupDeps, store: DeviceStore, user: UserId, asking: Question['ask'], emit: (event: ClientLookupEvent) => void): Promise<Explained> {
   const session = await store.session.current();
   if (session?.user !== user) return unanswered('unauthenticated');
   if (session.expired) return unanswered('session_expired');
@@ -576,7 +669,7 @@ async function accountExplained(deps: LookupDeps, store: DeviceStore, user: User
     const access = await deps.account.access(session);
     if (access.kind === 'offline') return unanswered('offline');
     if (access.kind === 'refused') return unanswered(access.code);
-    return askServer(deps.guest, access.token, capture, force, emit);
+    return askServer(deps.guest, access.token, asking, emit);
   };
   let asked = await ask();
   if (asked.kind === 'unauthorized') {
@@ -584,15 +677,15 @@ async function accountExplained(deps: LookupDeps, store: DeviceStore, user: User
     asked = await ask();
   }
   if (asked.kind === 'unauthorized') return unanswered('unauthenticated');
-  return asked.kind === 'done' ? accountOutcome(asked.outcome, user, capture.id) : asked;
+  return asked.kind === 'done' ? accountOutcome(asked.outcome, user, asking.capture.id) : asked;
 }
 
 type Asked = Explained | { kind: 'done'; outcome: LookupOutcome } | { kind: 'unauthorized' };
 
-async function askServer(guest: Guest, token: GuestToken, capture: Capture, force: boolean, emit: (event: ClientLookupEvent) => void): Promise<Asked> {
+async function askServer(guest: Guest, token: GuestToken, asking: Question['ask'], emit: (event: ClientLookupEvent) => void): Promise<Asked> {
   const cut = new AbortController();
   const offline: Explained = { kind: 'open', code: 'offline' };
-  const request = buildRequest('POST /v1/lookups', token.origin, { capture, force });
+  const request = buildRequest('POST /v1/lookups', token.origin, asking);
   let response: Response;
   try {
     response = await within(REQUEST_MS, cut, (signal) => guest.send(token, request, signal));
@@ -1189,4 +1282,8 @@ export interface PrefsDriver {
   byokKey(id: string): Promise<string | null>;
   config: { read(): Promise<RemoteConfig | null>; write(config: RemoteConfig | null): Promise<void> };
 }
-export interface DictionaryPort { lookup(word: WordKey, signal?: AbortSignal): Promise<Omit<DictionaryEntry, 'rev'> | null> }
+export interface DictionaryPort {
+  lookup(word: WordKey, signal?: AbortSignal): Promise<Omit<DictionaryEntry, 'rev'> | null>;
+  /** The English of Vietnamese text, or null. */
+  gloss?(text: string, signal?: AbortSignal): Promise<string | null>;
+}

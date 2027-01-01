@@ -1,6 +1,6 @@
 import type {
   AdminOverview, AdminRange, AdminReport, AdminReportDetail, AdminReportsQuery, AdminUser, AdminUsersQuery, Answer, AnswerSection, Budget, Capture, Change, ChangeBody, ChangeId, ChangeResult, DictionaryEntry, Entity, ErrorCode, ExportPage, GrantId, GrantView, GroupChange, GroupDraft, GroupInvite, GroupJoin, GroupStatus, HeldKeyChange, HeldKeyDeposit, HeldKeyStatus,
-  IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MemberId, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig,
+  IgnoreRule, ImportEntity, ImportResult, LemmaKey, LibraryReads, LookupDraft, LookupId, Me, MemberId, MengError, Open, Page, PageKey, PageRef, ProviderId, Receipt, RemoteConfig, SaidWay,
   ReportDraft, ReportId, ReportReceipt, TextQuoteAnchor, Timestamp, WordKey, WordStatus,
 } from '@meng/domain';
 import type { KeyCheck } from '@meng/providers';
@@ -120,7 +120,17 @@ async function* textOf(file: Blob): AsyncIterable<string> {
 
 export interface Meng extends MengLibrary {
   /** `payer: 'quota'` uses the Meng quota for this lookup even when the user has saved keys: the popup offers it after every key failed. */
-  lookup(capture: Capture, opts?: { force?: boolean; payer?: 'quota' }): AsyncIterable<ClientLookupEvent>;
+  /** `save: false` only shows the answer: nothing is kept on the device or in the vault, and the `settled` item is no lookup of the history.
+   *  A lookup that says Vietnamese in English (`sayOf`), or that only shows, ends as 'server_too_old' at a server without `SAY_FEATURE`. */
+  lookup(capture: Capture, opts?: { force?: boolean; payer?: 'quota'; save?: false }): AsyncIterable<ClientLookupEvent>;
+  /** Keeps a word Meng only showed, as the lookup `capture`, without asking the AI again. `discard` takes it back. */
+  keep(capture: Capture, kept: Kept): Promise<void>;
+  /** The lookup this device has of the same word in the same sentence, or null. No network. */
+  kept(capture: Capture): Promise<LookupId | null>;
+  /** The dictionary's entry for the word of a capture, without keeping it. */
+  entryOf(capture: Capture): Promise<Omit<DictionaryEntry, 'rev'> | null>;
+  /** The dictionary's English for Vietnamese text, for when the AI cannot answer; null when it has none. Keeps nothing. */
+  gloss(text: string): Promise<string | null>;
   /** No network. */
   pageMarks(page: PageRef, options?: PageMarksOptions): Promise<PageMarks>;
   /** The surface forms of each lemma, as `MarkView.forms`, for marks read with `details: false`. At most `BATCH.page` lemmas. No network. */
@@ -146,6 +156,9 @@ export interface Meng extends MengLibrary {
   withdrawReport(id: ReportId): Promise<void>;
   onChange(listener: (notice: ChangeNotice) => void): void;
 }
+
+/** What is kept with the word, and the lookup it was shown in (`from`): the answer about a word clicked in Meng's English, or one way to say something. */
+export type Kept = { from: LookupId; answer: Answer | null } | { from: LookupId; way: SaidWay };
 
 export type ClientLookupEvent =
   | { type: 'dictionary'; entry: Omit<DictionaryEntry, 'rev'> | null }   // always sent, even on reuse: the stored entry, else the dictionary source's

@@ -1,7 +1,7 @@
 import type { Capture, LookupKeys, ProviderId, TokenUsage } from '@meng/domain';
 import { LIMITS } from '@meng/domain';
 import type { ExplainEvent } from '@meng/prompt';
-import { CURRENT, buildPrompt, promptInputOf } from '@meng/prompt';
+import { buildPrompt, contractOf, promptInputOf } from '@meng/prompt';
 
 export type ProviderEvent = { type: 'text'; text: string } | { type: 'end'; usage: TokenUsage; stop: 'complete' | 'max_tokens' | 'refused' };
 export interface ProviderAdapter {
@@ -294,7 +294,7 @@ export async function* explain(request: {
   let wrote = false;
   let failure: Extract<ExplainEvent, { type: 'failed' }> = { type: 'failed', code: 'provider_unavailable', sent: true };
   try {
-    const prompt = buildPrompt(CURRENT[keys.mode], promptInputOf(capture, keys));
+    const prompt = buildPrompt(contractOf(capture, keys), promptInputOf(capture, keys));
     let raw = '';
     let room: number = LIMITS.raw;
     let cut = false;
