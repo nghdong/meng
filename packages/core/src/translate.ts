@@ -2,9 +2,9 @@ import type { Capture, LookupKeys, SentenceDraft, SentenceTranslation, Session, 
 import { deriveKeys } from '@meng/domain';
 import type { ExplainEvent } from '@meng/prompt';
 import { parseAnswer } from '@meng/prompt';
-import { release, settle } from './billing.ts';
+import { settle } from './billing.ts';
 import type { Lane, LookupDeps, LookupFailure } from './lookup.ts';
-import { alreadyRan, clearTrouble, errorOf, leaveHeldLane, takeLane } from './lookup.ts';
+import { alreadyRan, clearTrouble, errorOf, giveBack, leaveHeldLane, takeLane } from './lookup.ts';
 
 /** The whole call, every payer it tries included. The reader waits with the video stopped, and the extension gives up a little later than this. */
 export const TRANSLATE_DEADLINE_MS = 25_000;
@@ -50,7 +50,7 @@ export async function translateSentence(deps: LookupDeps, session: Session, draf
     }
     if (end.sent || held === null) {
       if (end.sent && (held !== null || leaving.aborted || end.wrote)) abort();
-      else store.write((tx) => release(tx.ledger, hold.lookupId));
+      else store.write((tx) => giveBack(tx, deps, hold));
       throw errorOf(end.code);
     }
     lane = store.write((tx): Lane => {
