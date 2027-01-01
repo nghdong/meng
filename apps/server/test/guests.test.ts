@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { newLookupId } from '@meng/domain';
+import { SAY_URL, newLookupId } from '@meng/domain';
 import type { Timestamp } from '@meng/domain';
 import { ProviderError } from '@meng/providers';
 import type { Lane } from './kit.ts';
@@ -58,6 +58,21 @@ describe('Test 59: the free lookups of one network', () => {
     assert.deepEqual(taken.slice(0, 4), [400, 320, 256, 204]);
     assert.equal(await takeAll(lane, OTHER, 30), 30);
     assert.equal(await newcomer(lane, '192.0.2.1'), 'anonymous_limit_reached');
+  });
+
+  test('Vietnamese words to say in English take one unit of the share, a sentence three', async () => {
+    const lane = pool(50, 10);
+    const say = async (shape: 'phrase' | 'sentence', text: string) => {
+      const asked = { ...capture(text), page: { kind: 'web', url: SAY_URL[shape], title: 'Meng' } };
+      const { last } = await events(await lane.send('POST', '/v1/lookups', { token: await guestToken(lane), body: { capture: asked, force: false } }));
+      const { kind, error } = last.outcome as Ended;
+      return error?.code ?? kind;
+    };
+    assert.equal(await say('sentence', 'mai mình gặp nhau nhé'), 'answered');
+    assert.equal(await say('sentence', 'mai mình gặp nhau nhé'), 'anonymous_limit_reached');
+    assert.equal(await say('phrase', 'mình xin nghỉ phép'), 'answered');
+    assert.equal(await say('phrase', 'mình xin nghỉ phép'), 'answered');
+    assert.equal(await say('phrase', 'mình xin nghỉ phép'), 'anonymous_limit_reached');
   });
 
   test('a passage and a translation take three units each, and a word still fits where they do not', async () => {

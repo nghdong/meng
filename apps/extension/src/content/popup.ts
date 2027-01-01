@@ -209,7 +209,7 @@ export function dictionaryRows(entry: Omit<DictionaryEntry, 'rev'>, alone: boole
 /** The parts of a settled answer, in the shape the stream brings them. */
 export function partsOf(answer: Answer | null): PopupModel['sections'] | null {
   if (answer === null || answer.kind === 'unparsed') return null;
-  if (answer.kind === 'passage') return [{ key: 'translation', text: answer.translation }];
+  if (answer.kind === 'passage') return [{ key: 'translation', text: answer.translation }, ...answer.sections];
   return [{ key: 'meaning', text: answer.meaning }, ...(answer.lemma === null ? [] : [{ key: 'lemma', text: answer.lemma }]), ...answer.sections.map(({ key, text }) => ({ key, text }))];
 }
 

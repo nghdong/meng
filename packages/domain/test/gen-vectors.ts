@@ -82,6 +82,10 @@ const word = (n: number, name: string, text: string, key: string, sentence = 'x'
   name, mode: 'word', pageKey: 'https://example.com/a', wordKey: key, spotInput,
   capture: { id: id(n), text, context: context(sentence), page: web('https://example.com/a'), anchor: null, capturedAt: 1763800000000 + n },
 });
+const say = (n: number, name: string, text: string, url: string, spotInput: string): Case => ({
+  name, mode: 'passage', pageKey: url, spotInput,
+  capture: { id: id(n), text, context: context(''), page: web(url), anchor: null, capturedAt: 1763800000000 + n },
+});
 const cases: Case[] = [
   {
     name: 'word on a web page', mode: 'word', pageKey: 'https://example.com/article?id=7', wordKey: 'ran', spotInput: 'the dog ran home.',
@@ -162,6 +166,8 @@ const cases: Case[] = [
     name: 'anchorless word on pdf page 5, same sentence', mode: 'word', pageKey: 'pdf:5f1c0a9e7b', wordKey: 'ran', spotInput: 'the dog ran home.',
     capture: { id: id(37), text: 'ran', context: context('The dog ran home.'), page: pdf(null, 5), anchor: null, capturedAt: 1763800000036 },
   },
+  say(38, 'a Vietnamese word to say in English is a passage', 'Th\u1eadt th\u00e0', 'meng:say', 'th\u1eadt th\u00e0'),
+  say(39, 'the same Vietnamese asked as a sentence is another place', 'th\u1eadt th\u00e0', 'meng:say-sentence', 'th\u1eadt th\u00e0'),
 ];
 
 const keysOf = (c: Case) => {
@@ -188,7 +194,7 @@ const refs = [
 
 const vectors = {
   about: 'Frozen outputs of the key rules in docs/design.md section 3.1 and of entityStamp. Changing one changes the contract between stores and versions.',
-  keysVersion: 1,
+  keysVersion: 2,
   names: names.map(({ name, text, key }) => ({ name, text, wordKey: key, lemmaKey: key })),
   pages,
   captures: cases.map((c) => ({ name: c.name, capture: c.capture, keys: keysOf(c) })),

@@ -7,7 +7,7 @@ import { translator } from '@meng/ui/i18n';
 import type { ExtensionPrefs } from '../protocol.ts';
 import { QUICK_COMMAND } from '../protocol.ts';
 import { KEYS, appendErrorLog, clearKeyRefused, askNewsView, changeNews, readNews, countMTip, countOcrTip, markKeyRefused, extensionPrefsOf, forgetOcrLayers, forgetTranslations, keepTranslation, pruneOcrPages, putReportOpening, readDevicePrefs, readPayer, readSecrets, writePayer, readSigningOut, writeSigningOut, readExtensionPrefs, readTranslations, readOcrLayers, writeExtensionPrefs, writeOcrLayer, writeVideoPrefs } from '../storage.ts';
-import { GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, sourceUrlsAt } from './dictionary.ts';
+import { GOOGLE_GLOSS_URLS, GOOGLE_SOURCE_URLS, dictionaryPort, dictionarySources, glossSources, glossUrlsAt, sourceUrlsAt } from './dictionary.ts';
 import { chromeAuth, chromePrefs } from './drivers.ts';
 import { createHub, senderOf } from './hub.ts';
 import { createOcr } from './ocr.ts';
@@ -24,12 +24,14 @@ const BUNDLED: RemoteConfig = {
   contracts: { word: 'word@1', passage: 'passage@1' }, quota: null,
 };
 
+const [SOURCE_URLS, GLOSS_URLS] = __MENG_DICTIONARY__ === null ? [GOOGLE_SOURCE_URLS, GOOGLE_GLOSS_URLS] : [sourceUrlsAt(__MENG_DICTIONARY__), glossUrlsAt(__MENG_DICTIONARY__)];
+
 void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
 const meng = createMeng({
   store: () => openIdbStore(),
   auth: chromeAuth(async () => (await readExtensionPrefs()).locale),
   prefs: chromePrefs(),
-  dictionary: dictionaryPort(() => meng.config(), dictionarySources(__MENG_DICTIONARY__ === null ? GOOGLE_SOURCE_URLS : sourceUrlsAt(__MENG_DICTIONARY__), (input, init) => fetch(input, init))),
+  dictionary: dictionaryPort(() => meng.config(), dictionarySources(SOURCE_URLS, (input, init) => fetch(input, init)), glossSources(GLOSS_URLS, (input, init) => fetch(input, init))),
   providers: { anthropic: anthropicAdapter, google: googleAdapter },
   version: __MENG_VERSION__,
   config: BUNDLED,

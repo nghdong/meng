@@ -3,39 +3,70 @@ import type { DictionaryEntry, DictionarySourceId, RemoteConfig, Timestamp, Word
 
 type Entry = Omit<DictionaryEntry, 'rev'>;
 export type DictionarySource = (word: WordKey, signal: AbortSignal | undefined) => Promise<Entry | null>;
+/** Gives the English of Vietnamese text. */
+export type GlossSource = (text: string, signal: AbortSignal | undefined) => Promise<string | null>;
 
-export function dictionaryPort(config: () => Promise<RemoteConfig>, sources: Partial<Record<string, DictionarySource>>): DictionaryPort {
-  return {
-    async lookup(word, signal) {
-      const order = Object.entries((await config()).dictionary)
-        .filter(([, source]) => source.enabled)
-        .sort(([, a], [, b]) => a.order - b.order);
-      for (const [id] of order) {
-        const source = Object.hasOwn(sources, id) ? sources[id] : undefined;
-        if (source === undefined) continue;
-        try {
-          const entry = await source(word, signal);
-          if (entry !== null) return entry;
-        } catch (error) {
-          if (signal?.aborted) throw error;
-        }
+export function dictionaryPort(
+  config: () => Promise<RemoteConfig>, sources: Partial<Record<string, DictionarySource>>, glosses: Partial<Record<string, GlossSource>> = {},
+): DictionaryPort {
+  /** The first answer, asking the sources the config turns on, in its order. */
+  const first = async <T, R>(from: Partial<Record<string, (asked: T, signal: AbortSignal | undefined) => Promise<R | null>>>, asked: T, signal: AbortSignal | undefined): Promise<R | null> => {
+    const order = Object.entries((await config()).dictionary)
+      .filter(([, source]) => source.enabled)
+      .sort(([, a], [, b]) => a.order - b.order);
+    for (const [id] of order) {
+      const source = Object.hasOwn(from, id) ? from[id] : undefined;
+      if (source === undefined) continue;
+      try {
+        const answer = await source(asked, signal);
+        if (answer !== null) return answer;
+      } catch (error) {
+        if (signal?.aborted) throw error;
       }
-      return null;
-    },
+    }
+    return null;
+  };
+  return {
+    lookup: (word, signal) => first(sources, word, signal),
+    gloss: (text, signal) => first(glosses, text, signal),
   };
 }
 
-export type SourceUrls = Record<DictionarySourceId, (word: WordKey) => string>;
+type GlossId = Extract<DictionarySourceId, 'google_gtx' | 'google_dict'>;
+export type SourceUrls = Record<DictionarySourceId, (word: string) => string>;
+export type GlossUrls = Pick<SourceUrls, GlossId>;
+const google = {
+  google_gtx: (from: 'en' | 'vi', to: 'en' | 'vi') => (text: string) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${from}&tl=${to}&dt=t&dt=bd&dt=rm&q=${encodeURIComponent(text)}`,
+  google_dict: (from: 'en' | 'vi', to: 'en' | 'vi') => (text: string) => `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${from}&tl=${to}&q=${encodeURIComponent(text)}`,
+};
 export const GOOGLE_SOURCE_URLS: SourceUrls = {
-  google_gtx: (word) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&dt=bd&dt=rm&q=${encodeURIComponent(word)}`,
-  google_dict: (word) => `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=vi&q=${encodeURIComponent(word)}`,
+  google_gtx: google.google_gtx('en', 'vi'),
+  google_dict: google.google_dict('en', 'vi'),
   free_dictionary: (word) => `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
 };
+export const GOOGLE_GLOSS_URLS: GlossUrls = { google_gtx: google.google_gtx('vi', 'en'), google_dict: google.google_dict('vi', 'en') };
 export const sourceUrlsAt = (base: string): SourceUrls => ({
   google_gtx: (word) => `${base}/google_gtx?q=${encodeURIComponent(word)}`,
   google_dict: (word) => `${base}/google_dict?q=${encodeURIComponent(word)}`,
   free_dictionary: (word) => `${base}/free_dictionary/${encodeURIComponent(word)}`,
 });
+export const glossUrlsAt = (base: string): GlossUrls => ({
+  google_gtx: (text) => `${base}/google_gtx?sl=vi&q=${encodeURIComponent(text)}`,
+  google_dict: (text) => `${base}/google_dict?sl=vi&q=${encodeURIComponent(text)}`,
+});
+
+const GLOSS_TERMS = 3;
+/** Google's English for Vietnamese text: for a word it knows, the first few words of its dictionary part, which give a choice; else the translation. */
+export function glossSources(urls: GlossUrls, fetcher: typeof fetch): Record<GlossId, GlossSource> {
+  const read = dictionarySources({ ...GOOGLE_SOURCE_URLS, ...urls }, fetcher);
+  const glossOf = (source: DictionarySource): GlossSource => async (text, signal) => {
+    const entry = await source(text as WordKey, signal);
+    if (entry === null) return null;
+    const terms = [...new Set([...(entry.translation === null ? [] : [entry.translation]), ...entry.senses.flatMap((sense) => sense.terms)])];
+    return terms.length === 0 ? null : entry.senses.length === 0 ? terms[0]! : terms.slice(0, GLOSS_TERMS).join(', ');
+  };
+  return { google_gtx: glossOf(read.google_gtx), google_dict: glossOf(read.google_dict) };
+}
 
 export function dictionarySources(urls: SourceUrls, fetcher: typeof fetch, now: () => number = Date.now): Record<DictionarySourceId, DictionarySource> {
   const read = async (url: string, signal: AbortSignal | undefined): Promise<unknown> => {

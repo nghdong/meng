@@ -293,7 +293,7 @@ export function agentRoutes(host: AgentHost): AgentRoutes {
 
 const SERVER_NAME_VERSION = '1';
 const INSTRUCTIONS = 'Meng is the user\'s English vocabulary notebook. It holds every word and passage they looked up while reading web pages and PDFs, the sentence each came from, '
-  + 'and the Vietnamese meaning Meng gave. The user is usually a Vietnamese learner of English: use what they actually read to explain, quiz and give practice, '
+  + 'and the Vietnamese meaning Meng gave. A lookup whose text is Vietnamese asked how to say it in English: its meaning is the English. The user is usually a Vietnamese learner of English: use what they actually read to explain, quiz and give practice, '
   + 'and answer in the language the user writes in.';
 const CONSENT_COOKIE = '__Host-meng-consent';
 

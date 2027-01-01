@@ -16,7 +16,7 @@ bun run test             # bun test on packages/*/test, apps/*/test and tests
 
 Everything in the repo is English: code, identifiers, comments, docs, commit messages and the instructions of the prompt. A comment that says what the code does is deleted, not translated.
 What the user sees may be Vietnamese. The interface comes in two languages, English and Vietnamese, chosen by the user: every string of the webapp and the extension lives in the catalog `MESSAGES` of `@meng/ui/i18n`, under the same key in both languages. Do not write a user-facing string inline in a component; add a key to both languages instead.
-Meng serves Vietnamese readers, so the AI answer is always Vietnamese, whatever the interface language. `buildPrompt` asks for a Vietnamese answer under the Vietnamese labels of `packages/prompt/src/labels.ts`, which `parseAnswer` reads back. Do not tie the prompt to the interface language. Test data may be Vietnamese.
+Meng serves Vietnamese readers, so the AI answer is always Vietnamese, whatever the interface language. `buildPrompt` asks for a Vietnamese answer under the Vietnamese labels of `packages/prompt/src/labels.ts`, which `parseAnswer` reads back. Vietnamese text asked in English (`sayOf`) gets its English, with everything about that English in Vietnamese. Do not tie the prompt to the interface language. Test data may be Vietnamese.
 ## Verify with the dev user
 
 `bun run dev` starts a local Meng at `http://localhost:8787/` with a dev user, so a change can be checked by hand without a real Google account or a paid AI call.

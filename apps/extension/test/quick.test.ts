@@ -4,12 +4,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ClientLookupEvent } from '@meng/client';
 import type { Answer, LookupKeys } from '@meng/domain';
-import { LIMITS, decideRecall, deriveKeys } from '@meng/domain';
+import { LIMITS, SAY_URL, decideRecall, deriveKeys, sayOf } from '@meng/domain';
 import { MESSAGES, translator } from '@meng/ui/i18n';
 import { QUICK_SIZE, quickPlace } from '../src/background/quick.ts';
 import type { PopupUi } from '../src/content/popup.ts';
 import { QUICK_COMMAND } from '../src/protocol.ts';
-import { QUICK_URL, answers, applyEvent, askOf, clipOf, failModel, pasteShortcut, quickView, startModel, tokensOf, wholeCapture, wordCapture } from '../src/pages/quick-state.ts';
+import { guessOf, sayGuess, wholeGuess } from '../src/pages/quick-guess.ts';
+import { saidIn, wayCapture } from '../src/pages/quick-say-state.ts';
+import { QUICK_URL, answers, applyEvent, captureOf, clipOf, failModel, pasteShortcut, quickView, startModel, tokensOf, wholeCapture, wordCapture } from '../src/pages/quick-state.ts';
 
 const t = translator('vi');
 const UI: PopupUi = { selected: null, openPin: 'explanation', confirming: false };
@@ -33,20 +35,90 @@ test('quick lookup: what does not read as English to look up is neither pasted n
   for (const code of ['https://example.com/a?b=1', 'www.example.com', 'someone@example.com', 'snake_case_name', 'a=>b', '/usr/local/bin/', 'x'.repeat(41)]) assert.deepEqual(clipOf(code), held, code);
   assert.deepEqual(clipOf('export ANTHROPIC_API_KEY=sk-ant-api03-AbCdEf123456ZZ'), held, 'a key inside a line');
   assert.deepEqual(clipOf('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9abc123'), held, 'a token inside a line');
-  for (const foreign of ['Hôm nay trời đẹp quá', 'được', '今日は', '12:30', '…']) assert.deepEqual(clipOf(foreign), held, foreign);
+  for (const vietnamese of ['Hôm nay trời đẹp quá', 'được', 'Mai em nghỉ']) assert.deepEqual(clipOf(vietnamese), { kind: 'held', why: 'vietnamese' }, vietnamese);
+  for (const foreign of ['今日は', '12:30', '…']) assert.deepEqual(clipOf(foreign), held, foreign);
   assert.deepEqual(clipOf('word '.repeat(LIMITS.text / 5 + 1)), { kind: 'held', why: 'long' });
   assert.equal(clipOf('w'.repeat(10) + ' ' + 'word '.repeat(LIMITS.text / 5 - 3)).kind, 'ok', 'exactly at the limit still fits');
 });
 
-test('quick lookup: the box asks for whatever the person typed, a bare word or a passage', () => {
-  assert.deepEqual(askOf('  give   up '), { kind: 'ok', text: 'give up', bare: true });
-  assert.deepEqual(askOf('idempotent'), { kind: 'ok', text: 'idempotent', bare: true });
-  assert.deepEqual(askOf(SENTENCE), { kind: 'ok', text: SENTENCE, bare: false });
-  assert.deepEqual(askOf('one two three four'), { kind: 'ok', text: 'one two three four', bare: false });
-  assert.deepEqual(askOf('hunter2'), { kind: 'ok', text: 'hunter2', bare: true }, 'typed by hand and sent with Enter, the person decides');
-  assert.deepEqual(askOf(''), { kind: 'empty' });
-  assert.deepEqual(askOf(' ?! '), { kind: 'empty' });
-  assert.deepEqual(askOf('a'.repeat(LIMITS.text + 1)), { kind: 'long' });
+const guessed = (text: string): string => {
+  const guess = guessOf(text);
+  if (guess === null || guess.kind === 'long') return guess === null ? 'nothing' : 'long';
+  return guess.kind === 'soon' ? `${guess.why}: ${guess.topics.join(' / ')}` : `${guess.kind === 'say' ? guess.shape : guess.kind}${guess.other === null ? '' : `, or ${guess.other}`}: ${guess.topic}`;
+};
+const guessesAre = (cases: Record<string, string>): void => { for (const [text, guess] of Object.entries(cases)) assert.equal(guessed(text), guess, text); };
+
+test('quick lookup: what is typed is read as English to explain or translate, or as Vietnamese to put in English', () => {
+  guessesAre({
+    '  give   up ': 'word: give up', [SENTENCE]: `passage: ${SENTENCE}`, 'one two three four': 'passage: one two three four', hunter2: 'word: hunter2',
+    '': 'nothing', ' ?! ': 'nothing', ['a'.repeat(LIMITS.text + 1)]: 'long',
+    'thật thà': 'phrase: thật thà', 'Mai em nghỉ': 'phrase: Mai em nghỉ', 'in ảnh': 'phrase: in ảnh', 'bình an': 'phrase: bình an', 'toi khong biet noi sao': 'sentence: toi khong biet noi sao',
+    'Hôm nay trời đẹp quá.': 'sentence: Hôm nay trời đẹp quá.', 'check mail chưa': 'phrase: check mail chưa', 'Anh ơi meeting dời sang 3h nhé': 'sentence: Anh ơi meeting dời sang 3h nhé',
+  });
+  assert.equal(guessed('thật thà'.normalize('NFD')), 'phrase: thật thà', 'a Mac may write a mark as a letter of its own');
+  for (const borrowed of ['café', 'crème brûlée', 'São Paulo', 'résumé', 'déjà vu', 'Beyoncé', 'made in Vietnam', 'I met Đông in Hanoi', 'I ate phở in Hà Nội', 'The word là means is']) assert.match(guessed(borrowed), /^(?:word|passage): /, borrowed);
+});
+
+test('quick lookup: a question about a word is read as the word, and the other reading is one press away', () => {
+  guessesAre({
+    'thật thà tiếng anh là gì?': 'phrase, or whole: thật thà', 'that tha tieng anh la gi': 'phrase, or whole: that tha', '"thật thà" trong tiếng Anh nói thế nào': 'phrase, or whole: thật thà',
+    'how do you say xin chào in english': 'phrase: xin chào', 'từ "honest" nghĩa là gì': 'word: honest',
+    'Tôi đang học tiếng Anh': 'sentence: Tôi đang học tiếng Anh', 'tên bạn là gì?': 'sentence: tên bạn là gì?', 'What does it mean?': 'passage: What does it mean?', 'What is love in English': 'passage: What is love in English',
+  });
+  // What stands round the question is not the word it asks about.
+  guessesAre({
+    'serendipity nghĩa là gì vậy': 'word: serendipity', 'serendipity là gì vậy bạn': 'word: serendipity', 'honest la gi the a': 'word: honest', 'cho mình hỏi honest nghĩa là gì ạ': 'word: honest',
+    'honest tiếng việt là gì': 'word: honest', 'nghĩa của từ honest': 'word: honest', 'thật thà tiếng anh là gì vậy': 'phrase, or whole: thật thà',
+    'tên bạn là gì vậy': 'sentence: tên bạn là gì vậy', 'cho mình hỏi đường đến ga': 'sentence: cho mình hỏi đường đến ga', 'bạn đang làm gì vậy': 'sentence: bạn đang làm gì vậy',
+  });
+  guessesAre({
+    'dịch "tôi đói" sang tiếng anh': 'phrase, or whole: tôi đói', 'dịch tôi đói sang tiếng anh': 'phrase, or whole: tôi đói', 'nói "tôi đói" bằng tiếng anh': 'phrase, or whole: tôi đói',
+    'dịch câu này sang tiếng anh: bạn đang làm gì vậy?': 'sentence, or whole: bạn đang làm gì vậy?', 'dịch từ chối sang tiếng anh': 'phrase, or whole: từ chối',
+    'dịch câu này sang tiếng anh': 'sentence: dịch câu này sang tiếng anh', 'dịch ra tiếng anh giúp mình với ạ': 'sentence: dịch ra tiếng anh giúp mình với ạ', 'dịch tôi đói ra tiếng anh giúp mình với': 'phrase, or whole: tôi đói', 'tôi muốn nói chuyện bằng tiếng anh': 'sentence: tôi muốn nói chuyện bằng tiếng anh', 'dịch sang tiếng việt: The dog ran home.': 'passage: The dog ran home.',
+  });
+  for (const unmarked of ['sang', 'cam on', 'xin chao', 'nha', 'ngai qua', 'chuc ngu ngon']) assert.match(guessed(unmarked), /^(?:word|passage), or say: /, unmarked);
+  for (const english of ['honest', 'get up', 'run', 'to be or not to be', 'tea', 'put on', 'made', 'machine', 'I can', 'day']) assert.match(guessed(english), /^(?:word|passage): /, english);
+  assert.deepEqual(wholeGuess('thật thà tiếng anh là gì'), { kind: 'say', shape: 'sentence', topic: 'thật thà tiếng anh là gì', other: null });
+  assert.deepEqual(sayGuess('sang'), { kind: 'say', shape: 'phrase', topic: 'sang', other: null });
+});
+
+test('quick lookup: what Meng cannot do yet is known before any AI is asked, with the words it can look up instead', () => {
+  guessesAre({
+    'affect khác gì effect': 'compare: affect / effect', 'so sánh say với tell': 'compare: say / tell', 'affect vs effect': 'compare: affect / effect',
+    'in on at khác nhau': 'compare: in / on / at', 'in, on và at khác nhau thế nào vậy': 'compare: in / on / at', 'sự khác biệt giữa make và do': 'compare: make / do',
+    'chung toi khac nhau': 'passage, or say: chung toi khac nhau', 'anh và em khác nhau': 'sentence: anh và em khác nhau', 'so sánh giá iPhone với Samsung': 'sentence: so sánh giá iPhone với Samsung', 'He go to school đúng không vậy': 'fix: He go to school', 'cách dùng make vậy': 'usage: make',
+    'I very like it, đúng không?': 'fix: I very like it', 'sửa câu này: I very like it': 'fix: I very like it', 'khi nào dùng since': 'usage: since', 'cách dùng present perfect': 'usage: present perfect',
+    'I like cats vs dogs because they are cute': 'passage: I like cats vs dogs because they are cute', 'Chúng ta đi đúng không': 'sentence: Chúng ta đi đúng không',
+  });
+});
+
+test('quick lookup: a guess at a long text is quick, whatever the text', () => {
+  const started = performance.now();
+  for (const text of ['khác '.repeat(40), 'a khác '.repeat(28), 'là gì '.repeat(33), 'tiếng anh '.repeat(20), '"'.repeat(200), `dịch ${'"a '.repeat(60)}`, 'dịch câu này '.repeat(15), ' vậy'.repeat(49), `gì${' a'.repeat(95)}x`, 'ạ '.repeat(LIMITS.text / 2 - 1)]) guessOf(text);
+  assert.equal(performance.now() - started < 200, true);
+});
+
+test('quick lookup: Vietnamese text is asked on the page of its shape, and English text on the page of the window', () => {
+  const phrase = captureOf({ kind: 'say', shape: 'phrase', topic: 'thật thà', other: null }, 'Tra nhanh', 1);
+  assert.deepEqual([phrase.text, phrase.page.url, sayOf(phrase)], ['thật thà', SAY_URL.phrase, 'phrase']);
+  assert.equal(sayOf(captureOf({ kind: 'say', shape: 'sentence', topic: 'thật thà', other: null }, 'Tra nhanh', 1)), 'sentence');
+  const word = captureOf({ kind: 'word', topic: 'honest', other: null }, 'Tra nhanh', 1);
+  assert.deepEqual([word.page.url, sayOf(word)], [QUICK_URL, null]);
+});
+
+test('quick lookup: a way to say it is kept as a word in its own example, and one too long to be a word cannot be kept', () => {
+  const capture = wayCapture({ text: 'honest', example: "She's **honest**, so people trust her." }, 'Tra nhanh', 1)!;
+  assert.deepEqual([capture.text, capture.page.url, capture.context.sentence, capture.context.before], ['honest', QUICK_URL, "She's honest, so people trust her.", "She's"]);
+  assert.equal(wayCapture({ text: 'honest', example: 'An honest man.' }, '', 1)?.context.before, 'An', 'an example with nothing in bold');
+  assert.equal(wayCapture({ text: 'give up', example: 'He **gave up**.' }, '', 1)?.context.sentence, 'He gave up.');
+  assert.equal(wayCapture({ text: 'honest', example: null }, '', 1)?.context.sentence, 'honest');
+  assert.equal(wayCapture({ text: 'take the whole day off', example: null }, '', 1), null);
+});
+
+test('quick lookup: the ways to say it are read while they arrive, and an empty part is none', () => {
+  const sections = [{ key: 'translation', text: ' honest ' }, { key: 'ipa.1', text: '' }, { key: 'use.1', text: 'Nói về người.' }, { key: 'text.2', text: 'truthful' }];
+  assert.deepEqual(saidIn({ sections }).ways.map(({ text, ipa, use }) => [text, ipa, use]), [['honest', null, 'Nói về người.'], ['truthful', null, null]]);
+  assert.deepEqual(saidIn({ sections: [] }), { ways: [], tip: null });
 });
 
 test('quick lookup: every lookup is saved under one page that is not an address, within the limits of a capture', () => {

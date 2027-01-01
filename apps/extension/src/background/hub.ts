@@ -427,11 +427,11 @@ export function createHub(meng: Meng, chrome: HubChrome, prefs: () => Promise<Ex
       port.onMessage((message) => {
         if (started) return;
         started = true;
-        const { capture, force, quota } = message as LookupPortRequest;
+        const { capture, force, quota, save } = message as LookupPortRequest;
         void (async () => {
           let keysFailed = false;
           let ended: Extract<ClientLookupEvent, { type: 'settled' }> | null = null;
-          for await (const event of meng.lookup(capture, { force, ...(quota === true ? { payer: 'quota' as const } : {}) })) {
+          for await (const event of meng.lookup(capture, { force, ...(quota === true ? { payer: 'quota' as const } : {}), ...(save === false ? { save } : {}) })) {
             if (event.type === 'fallback' && event.code === 'key_rejected') void chrome.keyRefused?.(event.key).catch(() => {});
             if (event.type === 'fallback') keysFailed = event.to === null;
             if (event.type === 'settled') ended = event;

@@ -2,13 +2,18 @@ import { createServer } from 'node:http';
 import type { ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { TokenUsage } from '@meng/domain';
+import { askedFor } from './provider.ts';
 
 export const FAKE_USAGE: TokenUsage = { input: 40, output: 12, cacheRead: 0, cacheWrite: 0 };
 
 export function fakeAnswer(request: { system: string; user: string }): string[] {
   const text = /<(page-[0-9a-f]+)>([\s\S]*?)<\/\1>/.exec(request.user)?.[2] ?? '?';
-  if (!request.system.includes('Nghĩa:')) return [`Bản dịch của `, `"${text}".`];
-  return [`Nghĩa: nghĩa của ${text}\n`, `Từ gốc: ${text.toLowerCase()}\n`, `Giải thích: "${text}" trong câu này.\n`, `Dịch câu: câu có "${text}".`];
+  return {
+    word: [`Nghĩa: nghĩa của ${text}\n`, `Từ gốc: ${text.toLowerCase()}\n`, `Giải thích: "${text}" trong câu này.\n`, `Dịch câu: câu có "${text}".`],
+    passage: [`Bản dịch của `, `"${text}".`],
+    phrase: ['Cách nói: honest\nPhiên âm: /ˈɒnɪst/\nNghĩa: thật thà\n', `Khi dùng: Khi muốn nói "${text}".\n`, "Ví dụ: She's **honest**.\nDịch ví dụ: Cô ấy thật thà.\n"],
+    sentence: ['Bản tiếng Anh: The English of it.\n', `Khi dùng: Khi muốn nói "${text}".`],
+  }[askedFor(request.system)];
 }
 
 export interface ProviderRequest { method: string; path: string; apiKey: string | null; model: string | null; body: unknown }

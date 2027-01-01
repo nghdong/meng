@@ -90,7 +90,8 @@ export interface ReportOpening {
   lookup: { text: string; sentence: string; meaning: string | null } | null;
 }
 
-export interface LookupPortRequest { capture: Capture; force: boolean; quota?: boolean }
+/** `save: false`: the lookup is only shown (`Meng.lookup`). */
+export interface LookupPortRequest { capture: Capture; force: boolean; quota?: boolean; save?: false }
 export type ContentRequest =
   /** The marks of a page, read with `details: false`: what places them and what a card says, with no surface forms and no dictionary (`PageMarksOptions`).
    *  `forms`: with the surface forms filled in, for a frame below the top, which finds few of the page's quotes as they were saved. */

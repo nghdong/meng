@@ -53,7 +53,7 @@ const rejects = (code: 'invalid_request' | 'too_large', run: () => unknown) =>
   assert.throws(run, (error: MengError) => error.code === code && typeof error.message === 'string');
 
 const requests = {
-  'POST /v1/lookups': { capture, force: false },
+  'POST /v1/lookups': { capture, force: false, save: false },
   'POST /v1/drafts': { drafts: [draft, { capture: { ...capture, id: id(3), anchor: null }, result: { kind: 'none', aiError: 'some_future_code' } }] },
   'POST /v1/usage': { entries: [usageReport] },
   'POST /v1/changes': {

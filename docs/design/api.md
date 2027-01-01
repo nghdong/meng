@@ -69,7 +69,7 @@
 
 | Endpoint | Who can call | Request → Response | Calling again |
 |---|---|---|---|
-| `POST /v1/lookups` | guest, user | `{ capture, force }` → a stream of `LookupEvent` | the key is `capture.id`. See "Quota lookups" |
+| `POST /v1/lookups` | guest, user | `{ capture, force, save? }` → a stream of `LookupEvent` | the key is `capture.id`. See "Quota lookups" |
 | `POST /v1/translations` | guest, user | `SentenceDraft` → `SentenceTranslation` | `409` once the id has run. See "Translating a sentence" |
 | `POST /v1/drafts` | user | `{ drafts }` → `PushDraftsResult` | insert-if-absent by id. See "Pushing drafts" |
 | `POST /v1/usage` | guest | `{ entries }` → `204`. Each entry is a `UsageReport`, with no content field and no id. A user token → `403 forbidden` | additive, so the device does not send again. See "Usage reports" |
@@ -144,6 +144,10 @@ In the last two `unanswered` rows, a user still gets a saved lookup with no answ
 
 The first row of the table is the check by id, separate from `decideRecall`. A saved lookup without an answer never runs again under the same id. Looking up again is a new lookup with a new id and `force`.
 
+**A lookup that is only shown.** With `save: false`, the vault of a signed-in user is neither read nor written, as if a guest asked: the rows on the vault do not apply, `entities` is null, and a caller who leaves cancels the call. An account that is gone still gets `unauthenticated`, and the payers, the units and the ledger are those of any lookup. The extension asks this way for a word inside English that Meng itself wrote. When the person keeps that word, the device pushes a `reused` draft with an id of its own and the answer that was on the screen. It carries no receipt: the lookup that paid for the answer has its ledger row already. The field is left out otherwise, and a server takes it when it lists `SAY_FEATURE`.
+
+**Vietnamese text.** The page of the lookup picks the prompt (`contractOf`): a page of `SAY_URL` asks for the English of the text. On the page of a phrase, text longer than `SAY_PHRASE_MAX` is a sentence, in the prompt and in the units.
+
 **Stream** (`text/event-stream`). Each `LookupEvent` is one event, with `event:` set to its `type` and `data:` set to JSON. The order is zero or more `section` events, then exactly one `done`. The server sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` so that proxies do not batch the events. The backend does not forward the raw stream of the provider. It parses that stream and emits one event per section. `done` carries the full outcome (`LookupOutcome`), so a client that misses some `section` events still converges. A stream that breaks before `done` means the client does not know the outcome. The `open` draft stays on the device, and the device asks again with `POST /v1/drafts`.
 
 **Responses outside the stream.** When `POST /v1/lookups` cannot open a stream, or the stream breaks, the device follows this table. The general rule is that a device that knows for certain the AI was not called settles the draft at once, and a device that does not know leaves the draft `open`.
@@ -162,7 +166,8 @@ The first row of the table is the check by id, separate from `decideRecall`. A s
 | Case | User (the server saves) | Guest (the server keeps no content) |
 |---|---|---|
 | The client disconnects mid-stream | the server reads the rest of the stream and saves it, charging the full units. The result reaches the client through sync | the server cancels the provider call and closes the ledger row `aborted`, charging the full units. The device keeps a draft with no answer |
-| The provider does not accept the request | the lookup is saved without an answer. `release` removes the ledger row and gives back every counter | `release` removes the ledger row and gives back every counter. The client keeps a draft with no answer, and it can send the same id again |
+| The provider does not accept the request | the lookup is saved without an answer, with the code of `failureOf`. `release` removes the ledger row and gives back every counter | `release` removes the ledger row and gives back every counter. The client keeps a draft with no answer, and it can send the same id again |
+| The same, because Meng's own key is refused or out of credit | the same, always with `provider_unavailable`. `failureOf` never sends out `key_rejected`, which to the extension names a key on the device | the same |
 | The provider refuses to answer, or cuts off because the answer is too long | the lookup is saved with what arrived. The ledger row closes `completed`, charged in full | the client keeps a draft with what arrived. Charged in full |
 | The stream runs past 120 seconds | the server cancels the provider call. The lookup is saved without an answer, with the error `provider_unavailable`, and the part already received is dropped. The ledger row closes `aborted`, charged in full | the server cancels the provider call. The ledger row closes `aborted`, charged in full |
 | The client resends the same `capture.id` | if it is saved, `replayed`. If it is running, `409 in_progress` | if it is running or its units are charged, `409`. If the earlier lookup went through `release`, it runs again as a new lookup. The client resends the same id only when it has received no bytes |
@@ -186,7 +191,7 @@ The errors are those of "Quota lookups", as the status of the response: `in_prog
 | The AI translated | `200` | `completed`, in full |
 | The AI refused, answered nothing, or was cut for length | `provider_refused` | `completed`, in full |
 | A held key's vendor refused before it did any work | none yet: the next payer is asked | the row goes, as in a lookup |
-| The call failed on Meng's quota, or ran past `TRANSLATE_DEADLINE_MS`, before the AI wrote anything | `provider_unavailable`, or the code of the failure | the row goes, and every counter gets its units back |
+| The call failed on Meng's quota, or ran past `TRANSLATE_DEADLINE_MS`, before the AI wrote anything | the code of `failureOf` | the row goes, and every counter gets its units back |
 | The same, after the AI had started to answer (`wrote`) | the same | `aborted`, in full |
 | A held key's call failed after it was sent | the same | `aborted`, with the cost it may have had |
 | The caller left | nobody reads it. The call to the AI is cancelled | `aborted`, in full |

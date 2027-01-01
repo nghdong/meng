@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BookOpen, ChevronDown, CircleAlert, ExternalLink, Eye, Languages, Lightbulb, Trash2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { Answer, ChangeBody, Lookup, LookupId, PageRef, Timestamp } from '@meng/domain';
+import type { Answer, ChangeBody, Lookup, LookupId, PageRef, Said as SaidAnswer, Timestamp } from '@meng/domain';
+import { saidOf, sayOf } from '@meng/domain';
 import type { Locale, MessageKey, Translate } from '@meng/ui/i18n';
 import { altShortcut, errorText } from '@meng/ui/i18n';
 import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
@@ -259,8 +260,10 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
   lookup: Lookup; head: 'word' | 'sentence'; open: boolean; onToggle: () => void; onChanged: OnChanged;
 }) {
   const t = useT();
-  const answer = answerText(lookup.answer);
-  const sections = lookup.answer !== null && lookup.answer.kind !== 'unparsed' ? lookup.answer.sections : [];
+  const say = sayOf(lookup);
+  const said = say !== null && lookup.answer?.kind === 'passage' ? saidOf(lookup.answer.translation, lookup.answer.sections) : null;
+  const answer = say === 'phrase' && said !== null ? said.ways.map((way) => way.text).join(' · ') : answerText(lookup.answer);
+  const sections = said === null && lookup.answer !== null && lookup.answer.kind !== 'unparsed' ? lookup.answer.sections : [];
   const sentence = lookup.context.sentence;
   const showSentence = head === 'word' && lookup.mode === 'word' && sentence !== '';
   const lemma = lookup.mode === 'word' && head === 'word' ? lookup.lemma : null;
@@ -276,7 +279,7 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
                 <span className={lookup.mode === 'passage' ? `text-[15px] leading-[22px] text-ink ${open ? '' : 'line-clamp-2'}` : 'text-sm leading-5 font-medium'}>
                   {lookup.mode === 'passage' ? `“${lookup.text}”` : lookup.text}
                 </span>
-                {lookup.mode === 'passage' && <Pill>{t('lookup.passage')}</Pill>}
+                {lookup.mode === 'passage' && <Pill>{t(say === null ? 'lookup.passage' : 'say.badge')}</Pill>}
                 {lookup.hidden && <Pill>{t('lookup.hidden')}</Pill>}
               </span>
             )
@@ -287,7 +290,7 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
               </span>
             )}
           {head === 'word'
-            ? answer !== null && <span className={open ? 'text-[15px] leading-[22px] font-medium text-ink' : 'line-clamp-1 text-[13px] leading-[18px] text-ink-soft'}>{answer}</span>
+            ? answer !== null && !(open && say === 'phrase') && <span className={open ? 'text-[15px] leading-[22px] font-medium text-ink' : 'line-clamp-1 text-[13px] leading-[18px] text-ink-soft'}>{answer}</span>
             : <span className="truncate text-[13px] leading-5 text-ink-muted">{sourceText(t, lookup.page)} · {dayWord(t, lookup.capturedAt)}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-2 pt-0.5 text-ink-muted">
@@ -300,6 +303,7 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
           {showSentence && <p className="text-ink-soft">“{withWord(sentence, lookup.text)}”</p>}
           {head === 'sentence' && answer !== null && <p className="font-medium">{answer}</p>}
           {answer === null && <p className="text-ink-soft">{lookup.aiError === null ? t('lookup.noAnswer') : t('lookup.noAnswerBecause', { error: errorText(t, lookup.aiError) })}</p>}
+          {said !== null && <Ways said={said} known={say === 'sentence'} />}
           {sections.map((section) => (
             <div key={section.key}>
               <SectionHead t={t} name={section.key} label={section.label} />
@@ -314,6 +318,30 @@ export function LookupRow({ lookup, head, open, onToggle, onChanged }: {
         </div>
         <LookupFoot lookup={lookup} onChanged={onChanged} />
       </Reveal>
+    </div>
+  );
+}
+
+/** The ways to say a Vietnamese text in English. `known`: the row above already shows the first one in full. */
+function Ways({ said: { ways, tip }, known }: { said: SaidAnswer; known: boolean }) {
+  const t = useT();
+  return (
+    <div className="grid gap-3" data-meng-said>
+      {ways.map((way, index) => (
+        <div key={index} className="grid gap-0.5">
+          {(index > 0 || !known) && (
+            <p className="flex flex-wrap items-baseline gap-x-2">
+              <span lang="en" className="min-w-0 font-semibold whitespace-pre-line [overflow-wrap:anywhere]">{way.text}</span>
+              {way.ipa !== null && <span className="min-w-0 text-[13px] text-ink-muted [overflow-wrap:anywhere]">{way.ipa}</span>}
+              {index === 0 && ways.length > 1 && <Badge className="self-center">{t('say.common')}</Badge>}
+            </p>
+          )}
+          {way.use !== null && <p className="text-ink-soft"><Emphasis text={way.use} /></p>}
+          {way.example !== null && <p lang="en" className="[overflow-wrap:anywhere]"><Emphasis text={way.example} /></p>}
+          {way.exampleTranslation !== null && <p className="text-[13px] leading-5 text-ink-muted"><Emphasis text={way.exampleTranslation} /></p>}
+        </div>
+      ))}
+      {tip !== null && <p className="flex items-start gap-2 text-ink-soft"><Lightbulb size={14} className="mt-1 shrink-0" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]"><Emphasis text={tip} /></span></p>}
     </div>
   );
 }

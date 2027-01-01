@@ -1,4 +1,5 @@
 export * from './model.ts';
+export * from './say.ts';
 export * from './rules.ts';
 export * from './views.ts';
 export * from './library.ts';
