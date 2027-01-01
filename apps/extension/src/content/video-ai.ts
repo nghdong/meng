@@ -75,20 +75,21 @@ export const videoTitle = (tab: string): string => tab.replace(/^\(\d+\+?\)\s+/,
 
 const AI_CSS = `
 ${AI_WAIT_CSS}
-.frame.ai { display: flex; align-items: center; justify-content: center; gap: .5em; box-sizing: border-box; }
+.frame.ai { position: relative; display: flex; align-items: center; justify-content: center; gap: .5em; box-sizing: border-box; }
 .frame.ai .text { flex: 1; min-width: 0; }
 .frame.ai.whole .text { overflow: visible; }
 .text { transition: opacity .12s linear; }
 .text.dim { opacity: .55; }
-.spot { position: relative; flex: none; margin: -.3em -.4em -.3em -.15em; }
+.spot { flex: none; margin: -.3em -.4em -.3em -.15em; }
 .spot button { font-size: inherit; display: grid; place-items: center; width: clamp(28px, 1.85em, 40px); height: clamp(28px, 1.85em, 40px); padding: 0; border-radius: .4em; background: none; color: #fff; }
 .spot button:hover { background: linear-gradient(rgba(255, 255, 255, .22) 0 0) rgba(8, 8, 8, .5); }
 .spot button.on { color: #ffe9a8; }
 .spot button[aria-disabled="true"] { cursor: default; background: none; }
 .spot svg { display: block; width: clamp(16px, 1.15em, 24px); height: clamp(16px, 1.15em, 24px); overflow: visible; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000); }
 .on ${AI_SOLID}
-.tip { position: absolute; right: 0; bottom: calc(100% + 6px); visibility: hidden; width: max-content; max-width: min(280px, calc(var(--meng-yt-wide, 600px) - 24px)); box-sizing: border-box; padding: 5px 9px;
+.tip { position: absolute; right: 0; bottom: calc(100% + 4px); visibility: hidden; width: max-content; max-width: min(280px, calc(var(--meng-yt-wide, 600px) - 24px)); box-sizing: border-box; padding: 5px 9px;
   border-radius: 4px; background: rgba(28, 28, 28, .95); color: #fff; font: 500 13px/18px ${PAGE_FONT}; text-align: left; text-shadow: none; pointer-events: none; }
+.spot.beside { position: relative; }
 .spot.beside .tip { right: auto; left: calc(100% + 10px); bottom: auto; top: 50%; translate: 0 -50%; }
 .spot button:hover + .tip, .spot button:focus-visible + .tip { visibility: visible; }
 .spot.told:not(.beside) .tip { visibility: hidden; }
