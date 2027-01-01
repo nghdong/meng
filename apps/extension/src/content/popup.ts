@@ -24,9 +24,8 @@ export interface PopupModel {
   sections: Array<{ key: string; text: string }>;
   state: 'loading' | 'settled' | 'error' | 'mark';
   error: MengError | null;
-  /** Each key that failed, and the key that took over. `to` null: every key failed. */
-  /** The keys that failed, in order: their provider, the provider that took over, and the key's id. */
-  fallbacks?: Array<{ from: string; to: string | null; key?: string }>;
+  /** The keys that failed, in order: their provider, the provider that took over (null: every key failed), the key's id, and whether its account ran out. */
+  fallbacks?: Array<{ from: string; to: string | null; key?: string; spent?: boolean }>;
   recalled?: 'replay' | 'reuse' | null;
   /** A word Meng read in a picture (the scans of Meng PDF): `read` as it was read, `fixed` when the text looked up is another one. `ask`: Meng was not sure it read
    *  the word right, so the card asks first, with `guess`, the word of the file it most likely is, and looks nothing up yet. */
@@ -118,10 +117,12 @@ export function noticeOf(error: MengError, fallbacks: PopupModel['fallbacks'], t
   }
   if (error.code === EXTENSION_RELOADED) return { kind: 'error', text: 'popup.notice.reloaded', buttons: [['reload', 'popup.reloadPage']] };
   const known = Object.hasOwn(NOTICES, error.code) ? NOTICES[error.code as ErrorCode] : undefined;
-  const keyFailed = (fallbacks ?? []).some((one) => one.to === null);
+  const last = (fallbacks ?? []).find((one) => one.to === null);
+  const keyFailed = last !== undefined;
+  if (last?.spent === true) return { kind: 'error', text: 'popup.keySpent', vars: { name: providerText(t, last.from) }, buttons: [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']] };
   const found = known ?? (keyFailed ? NOTICES.key_rejected! : { text: 'popup.notice.unknown' as const, buttons: [['again', 'action.retry'], ['report', 'popup.report']] as Array<[PopupAction, MessageKey]> });
-  // One key that failed for a reason other than the text or the network: the card asks too before it goes on without the key.
-  const asks = keyFailed && (found === NOTICES.key_rejected || error.code === 'provider_unavailable');
+  // One key that failed for a reason other than the network: the card asks too before it goes on without the key.
+  const asks = keyFailed && (found === NOTICES.key_rejected || error.code === 'provider_unavailable' || error.code === 'provider_refused');
   return { kind: found.limit === true ? 'limit' : 'error', text: found.text, buttons: asks ? [['use_quota', 'popup.useQuota'], ...found.buttons] : found.buttons };
 }
 
@@ -1491,7 +1492,7 @@ export function createPopup(handlers: PopupHandlers) {
       if (model === null) return;
       if (event.type === 'payer') model.payer = event;
       else if (event.type === 'dictionary') model.dictionary = event.entry;
-      else if (event.type === 'fallback') model.fallbacks = [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key }];
+      else if (event.type === 'fallback') model.fallbacks = [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key, ...(event.spent === true ? { spent: true } : {}) }];
       else if (event.type === 'section') {
         const held = model.sections.find((section) => section.key === event.key);
         if (held === undefined) model.sections.push({ key: event.key, text: event.append });

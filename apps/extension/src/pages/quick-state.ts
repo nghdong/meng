@@ -91,7 +91,7 @@ export const startModel = (capture: Capture): PopupModel =>
 export function applyEvent(model: PopupModel, event: CardEvent): PopupModel {
   if (event.type === 'payer') return { ...model, payer: event };
   if (event.type === 'dictionary') return { ...model, dictionary: event.entry };
-  if (event.type === 'fallback') return { ...model, fallbacks: [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key }] };
+  if (event.type === 'fallback') return { ...model, fallbacks: [...(model.fallbacks ?? []), { from: event.from, to: event.to, key: event.key, ...(event.spent === true ? { spent: true } : {}) }] };
   if (event.type === 'section') {
     const held = model.sections.some((section) => section.key === event.key);
     return {

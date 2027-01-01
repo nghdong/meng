@@ -317,6 +317,12 @@ test('keys: a backup key that worked is only a key icon; when every key failed, 
   assert.deepEqual(one, { kind: 'error', text: 'popup.notice.key_rejected', buttons: [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']] }, 'one key that failed asks too');
   const busy = noticeOf({ code: 'provider_unavailable', message: '' }, [{ from: 'anthropic', to: null }], t);
   assert.equal(busy.buttons[0]?.[0], 'use_quota');
+  for (const code of ['provider_refused', 'provider_unavailable']) {
+    const spent = noticeOf({ code, message: '' }, [{ from: 'anthropic', to: null, spent: true }], t);
+    assert.equal(t(spent.text, spent.vars), 'Key Claude đã hết tiền hoặc chạm trần.', 'the text is not to blame');
+    assert.deepEqual(spent.buttons, [['use_quota', 'popup.useQuota'], ['open_keys', 'popup.fixKey']]);
+  }
+  assert.deepEqual(noticeOf({ code: 'provider_refused', message: '' }, [{ from: 'google', to: null }], t).buttons, [['use_quota', 'popup.useQuota']]);
   assert.ok(!noticeOf({ code: 'provider_unavailable', message: '' }, [], t).buttons.some(([action]) => action === 'use_quota'), 'no key of this device failed: nothing to go on without');
   const en = translator('en');
   const allEn = noticeOf({ code: 'key_rejected', message: '' }, [{ from: 'anthropic', to: 'google' }, { from: 'google', to: null }], en);

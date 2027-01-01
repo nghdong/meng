@@ -405,17 +405,19 @@ async function explained(explainer: Extract<Explainer, { kind: 'byok' }>, captur
     failed = attempt.result;
     const code = attempt.result.kind === 'none' ? attempt.result.aiError : null;
     if (code === 'key_rejected') refused = true;
+    const spent = attempt.spent ? { spent: true as const } : {};
     const next = explainer.keys[index + 1];
     if (attempt.kind === 'streamed' || next === undefined) {
-      emit({ type: 'fallback', from: key.adapter.id, to: null, code, key: key.id });
+      emit({ type: 'fallback', from: key.adapter.id, to: null, code, key: key.id, ...spent });
       return attempt.kind === 'silent' && refused ? { kind: 'none', aiError: 'key_rejected' } : failed;
     }
-    emit({ type: 'fallback', from: key.adapter.id, to: next.adapter.id, code, key: key.id });
+    emit({ type: 'fallback', from: key.adapter.id, to: next.adapter.id, code, key: key.id, ...spent });
   }
   return failed;
 }
 
-type Attempt = { kind: 'answered' | 'streamed' | 'silent'; result: DraftResult };
+/** `spent`: the vendor said the key's account has no money or limit left. */
+type Attempt = { kind: 'answered' | 'streamed' | 'silent'; result: DraftResult; spent: boolean };
 async function explainedWith(key: ByokKey, capture: Capture, keys: LookupKeys, emit: (event: ClientLookupEvent) => void): Promise<Attempt> {
   const { adapter, apiKey, model } = key;
   const idle = new AbortController();
@@ -432,13 +434,13 @@ async function explainedWith(key: ByokKey, capture: Capture, keys: LookupKeys, e
       }
     },
   };
-  const failed = (aiError: Open<ErrorCode>): Attempt => ({ kind: streamed ? 'streamed' : 'silent', result: { kind: 'none', aiError } });
+  const failed = (aiError: Open<ErrorCode>, spent = false): Attempt => ({ kind: streamed ? 'streamed' : 'silent', result: { kind: 'none', aiError }, spent });
   for await (const event of explain({ adapter: watched, apiKey, model, capture, keys, signal: idle.signal })) {
     if (event.type === 'section') emit({ type: 'section', key: event.key, label: event.label, append: event.append });
     else if (event.type === 'end') {
       const { raw, contract, usage } = event;
-      return { kind: 'answered', result: { kind: 'explained', raw, contract, answer: parseAnswer(raw, contract), receipt: { payer: 'byok', provider: adapter.id, model, usage, costMicroUsd: adapter.costMicroUsd(model, usage) } } };
-    } else return failed(idle.signal.aborted ? 'offline' : event.code);
+      return { kind: 'answered', spent: false, result: { kind: 'explained', raw, contract, answer: parseAnswer(raw, contract), receipt: { payer: 'byok', provider: adapter.id, model, usage, costMicroUsd: adapter.costMicroUsd(model, usage) } } };
+    } else return failed(idle.signal.aborted ? 'offline' : event.code, event.spent === true);
   }
   return failed('provider_unavailable');
 }
