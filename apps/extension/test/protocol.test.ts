@@ -7,13 +7,15 @@ import type { Sender } from '../src/background/hub.ts';
 import { MARKS_FRESH_MS, createHub, keptForms, senderOf, sharedMarks } from '../src/background/hub.ts';
 import type { Channel, Link, View } from '../src/content/channel.ts';
 import { openChannel } from '../src/content/channel.ts';
-import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupSnapshot, PageState, PanelRequest, ReportOpening, Reply } from '../src/protocol.ts';
+import type { BackgroundNotice, ErrorLogEntry, ExtensionPrefs, FrameStart, LookupSnapshot, PageState, PanelRequest, PayerNote, ReportOpening, Reply } from '../src/protocol.ts';
 import { wordEraseKey } from '../src/protocol.ts';
 import { REPORT_LIMITS } from '@meng/domain';
 import type { NewsState } from '../src/news.ts';
 import { NO_NEWS } from '../src/news.ts';
+import { NO_PAYER } from '../src/background/payer.ts';
+import { extensionPrefsOf } from '../src/storage.ts';
 
-const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {}, news: async (change: (state: NewsState, now: number) => NewsState) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {} };
+const NO_OCR = { ocr: { intend: () => {}, capture: async () => {}, read: async () => [] }, keepOcr: async () => {}, ocrLayers: async () => ({}), forgetOcr: async () => {}, pruneOcr: async () => {}, payer: { paid: async () => NO_PAYER, next: async () => NO_PAYER, forget: async () => {} }, news: async (change: (state: NewsState, now: number) => NewsState) => change(NO_NEWS, 0), panelOpen: async () => false, showNews: async () => {} };
 
 type Listener = (message: unknown, sender: Sender, respond: (reply: unknown) => void) => boolean;
 function world() {
@@ -521,10 +523,39 @@ test('a key refused during a lookup is noted by its id, so Options marks that ro
     async () => ({ snapToWord: true, hoverLookup: false, dot: {}, locale: 'vi', pinned: 'explanation', mTipsLeft: 5, pdfHintsLeft: 3, ocrTipsLeft: 3, video: { meng: true, vietnamese: 'paused', view: 'sentence', size: 1, hoverPause: true, background: 'dark', replay: true } }));
   const posted: unknown[] = [];
   let send: (message: unknown) => void = () => {};
-  hub.connect({ onMessage: (listener) => { send = listener; }, onDisconnect: () => {}, post: (event) => { posted.push(event); } });
+  hub.connect({ onMessage: (listener) => { send = listener; }, onDisconnect: () => {}, post: (event) => { posted.push(event); }, close: () => {} });
   send({ capture: {}, force: false });
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(refused, ['google'], 'only the refused key, not the busy one');
   assert.deepEqual(answered, ['anthropic']);
-  assert.deepEqual(posted, events);
+  assert.deepEqual(posted, [...events, NO_PAYER], 'then who paid, which here is nothing to say');
+});
+
+test('the last word on a lookup\'s port is who paid: after an answer that cost something, or after every device key failed and a better AI than Meng\'s lookups waits; then the port closes', async () => {
+  const PAID = { ...NO_PAYER, who: 'Tra bằng AI của nhóm Lớp 11A2' };
+  const NEXT: PayerNote = { ...NO_PAYER, next: 'Tra bằng AI của nhóm' };
+  const receipt = { payer: 'group_key' };
+  const talk = async (events: unknown[], next = NEXT) => {
+    const asked: string[] = [];
+    const posted: unknown[] = [];
+    const meng = { ...fakeMeng().meng, lookup: async function* () { yield* events; } } as unknown as Meng;
+    const payer = { paid: async (source: string) => { asked.push(source); return PAID; }, next: async () => { asked.push('next'); return next; }, forget: async () => {} };
+    const hub = createHub(meng, { ...NO_OCR, payer, tabIds: async () => [], toTab: () => {}, toPages: () => {}, openPanel: () => {}, openOptions: () => {}, savePin: async () => {}, countMTip: async () => {}, countOcrTip: async () => {}, saveVideo: async () => {}, update: () => {}, logError: async () => {}, openReport: async () => {}, openQuick: () => {}, relay: async () => undefined },
+      async () => extensionPrefsOf(undefined));
+    let send: (message: unknown) => void = () => {};
+    await new Promise<void>((resolve) => {
+      hub.connect({ onMessage: (listener) => { send = listener; }, onDisconnect: () => {}, post: (event) => { posted.push(event); }, close: resolve });
+      send({ capture: {}, force: false });
+    });
+    return { asked, said: posted.slice(events.length) };
+  };
+  const settled = (more: object) => ({ type: 'settled', item: { receipt }, recalled: null, error: null, ...more });
+  const failed = { type: 'fallback', from: 'google', to: null, code: 'key_rejected', key: 'google' };
+  const error = { code: 'key_rejected', message: '' };
+  assert.deepEqual(await talk([settled({})]), { asked: ['group_key'], said: [PAID] });
+  assert.deepEqual(await talk([settled({ recalled: 'reuse' })]), { asked: [], said: [NO_PAYER] }, 'an answer from the vault cost nobody anything');
+  assert.deepEqual(await talk([settled({ item: { receipt: null } })]), { asked: [], said: [NO_PAYER] }, 'nor did the dictionary alone');
+  assert.deepEqual(await talk([failed, settled({ item: {}, error })]), { asked: ['next'], said: [NEXT] });
+  assert.deepEqual(await talk([failed, settled({ item: {}, error })], NO_PAYER), { asked: ['next'], said: [] });
+  assert.deepEqual(await talk([settled({ item: {}, error: { code: 'offline', message: '' } })]), { asked: [], said: [] });
 });
