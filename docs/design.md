@@ -35,7 +35,7 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `LibraryReads`, `SyncPage`, `VaultHead`, `LookupEvent`, `DraftVerdict`, `ImportResult`, `ExportPage`, `UsageReport`, `SentenceDraft`, `SentenceTranslation`, `RemoteConfig`, `AdminOverview`, `AdminUser` | [`packages/domain/src/views.ts`](../packages/domain/src/views.ts) |
 | `Store`, `Tx`, `VaultTx`, `Reads` | [`packages/core/src/store.ts`](../packages/core/src/store.ts) |
 | `Vault`, `VaultRules`, `createVault`, `commitDraft`, `pullPage` | [`packages/core/src/vault.ts`](../packages/core/src/vault.ts) |
-| `runLookup`, `openGate`, `closeGate`, `takeLane`, `leaveHeldLane` | [`packages/core/src/lookup.ts`](../packages/core/src/lookup.ts) |
+| `runLookup`, `openGate`, `closeGate`, `takeLane`, `leaveHeldLane`, `giveBack`, `GuestAllowance` | [`packages/core/src/lookup.ts`](../packages/core/src/lookup.ts) |
 | `translateSentence` | [`packages/core/src/translate.ts`](../packages/core/src/translate.ts) |
 | `LedgerTx`, `chargesOf`, `poolLimits`, `heldLimits`, `groupLimits`, `reserve`, `settle`, `release`, `closeStale`, `recordByok`, `recordGuestUsage` | [`packages/core/src/billing.ts`](../packages/core/src/billing.ts) |
 | `HeldKey`, `HeldTx`, `HeldReads`, `KeySealer`, `HeldLane`, `depositHeldKey`, `changeHeldKey` | [`packages/core/src/held.ts`](../packages/core/src/held.ts) |
@@ -58,6 +58,7 @@ The docs keep only what the code cannot tell you. The signatures of every port a
 | `kmsSealer`, `KMS_KEY_NAME` | [`apps/server/src/kms.ts`](../apps/server/src/kms.ts) |
 | `agentRoutes`, `AGENT_PATHS`, `AgentLogin`, `AgentHost` | [`apps/server/src/agent.ts`](../apps/server/src/agent.ts) |
 | `TOOLS`, `readToolCall`, `readRegistration`, `readAgentTokenRequest`, `readRpc`, `MCP_VERSIONS` | [`packages/wire/src/agent.ts`](../packages/wire/src/agent.ts) |
+| `guestNetworks` | [`apps/server/src/guests.ts`](../apps/server/src/guests.ts) |
 | `ServerConfig`, `ENV`, `parseConfig` | [`apps/server/src/config.ts`](../apps/server/src/config.ts) |
 | `Surface` | [`apps/extension/src/content/surface.ts`](../apps/extension/src/content/surface.ts) |
 | `ExtensionPrefs`, `ContentRequest`, `BackgroundNotice`, `PageCall`, `PanelRequest`, `PageState`, `ReportOpening`, `LookupSnapshot`, `ErrorLogEntry` | [`apps/extension/src/protocol.ts`](../apps/extension/src/protocol.ts) |
@@ -319,7 +320,7 @@ Notes on invariants:
 | `n_<groupId>`, UTC day | the group's `size` times its `perDay` | payer `group_key`, that group, on that day: the number of rows |
 | `n_<groupId>:<quotaKey>`, UTC day | the group's `perDay` | the same rows, owned by that member's `QuotaKey` |
 
-A user's lookup passes two counters, and a guest's lookup passes three. A lookup on a held key passes the two `h_` counters and none of the project's; one on a group's key also passes the two `n_` counters. `chargesOf` returns exactly that list, with the amount for each, from a ledger row. The gate and the close both call it with the time recorded on the row, so a refund goes back to exactly the counters that were charged, even when the lookup spans UTC midnight.
+A user's lookup passes two counters, and a guest's lookup passes three, after the share of its network, which is in memory and not in the ledger ([api.md](design/api.md)). A lookup on a held key passes the two `h_` counters and none of the project's; one on a group's key also passes the two `n_` counters. `chargesOf` returns exactly that list, with the amount for each, from a ledger row. The gate and the close both call it with the time recorded on the row, so a refund goes back to exactly the counters that were charged, even when the lookup spans UTC midnight.
 
 **Two ids derived from the identity.** `QuotaKey` is a one-way hash of the Google identity (`quotaKeyOf`). The personal quota belongs to it, not to the account, so deleting the account and signing in again does not reset the day's quota.
 

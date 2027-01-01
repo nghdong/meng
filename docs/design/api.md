@@ -138,6 +138,8 @@ Every read route of the webapp (`words`, `lookups`, `ignore-rules`) calls the `L
 | `g_<guestId>` or `pool` | `anonymous_limit_reached` |
 | `project` | `budget_paused` |
 
+A guest's lookup also needs room in the share of its network, before any counter of the ledger is asked. `GuestAllowance` says so, and a full share answers `anonymous_limit_reached` with `retryAt` at the next UTC midnight, like a full `pool`. `guestNetworks` counts by client address and lets each network hold at most `MENG_GUEST_NETWORK_PERCENT` percent (20 by default) of the units that other networks have not used today, and an IPv6 /48 one and a half times that. With a pool of 2000, a network alone on a quiet day may take 400, and a network that comes when 1000 are gone may take 200. Only a lookup that gets its ledger row adds to the count, and `giveBack` takes the units off again together with the counters, so a guest with no units left or an AI that is down costs the others on the same wifi nothing. Like the buckets, the count lives in the memory of the process, so the server writes no address down and a restart forgets it. `RemoteConfig` does not show the share.
+
 In the last two `unanswered` rows, a user still gets a saved lookup with no answer. That lookup is the "not understood yet" signal, and it keeps the dictionary entry. The exception is a lookup with `force` at a place that already has an answer. That empty record goes through `commitDraft`, and `commitDraft` returns `replayed`, so nothing is saved and the `entities` of `done` is null. The old answer stays. A guest keeps the draft on the device. In the "vault full" row, the lookup stays on the device as a `rejected` draft.
 
 The first row of the table is the check by id, separate from `decideRecall`. A saved lookup without an answer never runs again under the same id. Looking up again is a new lookup with a new id and `force`.
@@ -308,7 +310,7 @@ The `extension` client must use a redirect `https://<id>.chromiumapp.org/` whose
 
 The `state` check at the callback stops one person from sending their own callback link to someone else, who would then sign in to the sender's account by accident and add their data to it.
 
-**Guests.** A guest token is a stateless JWT whose `sub` is the guest id. Issuing a guest token writes no row. A guest who clears the extension's data, or who signs in and then signs out, becomes a new guest with a new lifetime count of units. The daily cap of the whole guest pool, the monthly cap of the project, and the `guest_grant` bucket limit the damage.
+**Guests.** A guest token is a stateless JWT whose `sub` is the guest id. Issuing a guest token writes no row. A guest who clears the extension's data, or who signs in and then signs out, becomes a new guest with a new lifetime count of units. The share of each network, the daily cap of the whole guest pool, the monthly cap of the project, and the `guest_grant` bucket limit the damage.
 
 **Deleting the account.** `POST /v1/me/delete` deletes the vault, the change log, every session, the identity, and the account row. Three things stay, under `QuotaKey`, a one-way hash of the Google identity: the ledger, the budget counters, and the number of accounts that the identity has deleted. None of the three holds content. When the same Google account signs in again, it gets a new account, with a new `UserId` and an empty vault, and its quota for the day stays as it was before the deletion. An extension that still holds the replica of the old account cannot send it back into the new account.
 
