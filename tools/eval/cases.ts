@@ -270,6 +270,14 @@ export const CASES: readonly EvalCase[] = [
     lemmas: ['give up'], sense: 'stop trying', good: ['bỏ cuộc', 'từ bỏ'], wrong: ['cho lên'],
   },
   {
+    id: 'lone-bought', kind: 'lone', text: 'bought', source: WRITTEN, title: 'Tra nhanh', sentence: 'bought',
+    lemmas: ['buy'], sense: 'past of buy: got something by paying', good: ['mua', 'đã mua'], wrong: ['mang', 'bán'],
+  },
+  {
+    id: 'lone-mice', kind: 'lone', text: 'mice', source: WRITTEN, title: 'Tra nhanh', sentence: 'mice',
+    lemmas: ['mouse'], sense: 'plural of mouse, the small animal', good: ['chuột', 'những con chuột'], wrong: ['gạo'],
+  },
+  {
     id: 'lone-match', kind: 'lone', text: 'match', source: WRITTEN, title: 'Tra nhanh', sentence: 'match',
     lemmas: ['match'], sense: 'a game between two sides, or to go well with or be the same as something; a stick that makes fire is another common one', good: ['trận đấu', 'khớp', 'phù hợp'], wrong: ['cuộc hôn nhân'],
   },
