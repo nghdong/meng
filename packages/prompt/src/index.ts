@@ -186,7 +186,8 @@ const WORD_SECTIONS = [
   { key: 'translation', label: WORD_LABELS.translation, ask: 'a natural Vietnamese translation of the whole sentence that holds the word, as a Vietnamese writer would put it, keeping every detail: names, numbers and each clause.' },
 ] as const;
 /** Whether the word was looked up alone, as one typed in the quick window or the text of a button is: its sentence holds nothing but the word. */
-const isLone = ({ text, sentence }: PromptInput): boolean => ['', lettersOf(text)].includes(lettersOf(sentence));
+const isLone = ({ text, sentence }: PromptInput): boolean => addsNothing(text, sentence);
+const addsNothing = (word: string, text: string): boolean => ['', lettersOf(word)].includes(lettersOf(text));
 const lettersOf = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 /** Asked about "this sentence", the model made one up, or told the reader that the context was missing. There is no sentence to translate either, so no `translation`. */
 const LONE_SECTIONS: readonly string[] = [
@@ -195,7 +196,7 @@ const LONE_SECTIONS: readonly string[] = [
   line(WORD_LABELS.explanation, 'one or two short sentences, about 20 words and never more than 35, in plain Vietnamese a student follows easily: what the word says that the gloss does not, and when people use it. When it has another common sense far from this one, the second sentence names it. Never write about a sentence, a passage or a context, not even to say that there is none.'),
 ];
 function lonePrompt(input: PromptInput, { tag, wrap }: ReturnType<typeof pageTag>): Pick<BuiltPrompt, 'system' | 'user'> {
-  const around = [input.paragraph, input.before, input.after].some((text) => !['', lettersOf(input.text)].includes(lettersOf(text)));
+  const around = [input.paragraph, input.before, input.after].some((text) => !addsNothing(input.text, text));
   return {
     system: [
       'You help a Vietnamese reader of English understand one word or phrase that they looked up on its own, with no sentence around it.',
