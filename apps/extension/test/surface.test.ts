@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { labelLike, layerOfLabels, lineAround } from '../src/content/control.ts';
 import type { Spot } from '../src/content/surface.ts';
-import { EDIT_QUIET_MS, caretAt, editableAt, selectedRange, editingQuiet, findQuote, indexText, likeness, likenessAtMost, movesSelection, nodeAt, onSelection, quietAt } from '../src/content/surface.ts';
+import { EDIT_QUIET_MS, caretAt, copiesOf, editableAt, selectedRange, editingQuiet, findQuote, indexText, likeness, likenessAtMost, movesSelection, nodeAt, onSelection, quietAt } from '../src/content/surface.ts';
 import { looksLikeCode, pick, stray } from '../src/content/words.ts';
 import { onPage } from './page-fake.ts';
 
@@ -102,6 +102,36 @@ test('another form of the lemma in the same sentence is the place', () => {
 test('of two copies of the quote, the one whose surroundings match wins', () => {
   const twice = 'The vote was close.\nThe committee will postpone the vote until next week.';
   assert.equal(around(twice, findQuote(twice, spotAt(PAGE, 'vote'))), 'postpone the [vote]');
+});
+
+test('Test 63: of places that read the same, the one nearest to where the quote was saved is it, also once the text shifted or changed around them', () => {
+  const row = 'The mark is not a question, it is a finger on the page. ';
+  const page = row.repeat(4);
+  const at = (copy: number): number => row.length * copy + row.indexOf('finger');
+  const saved = (copy: number): Spot => ({ anchor: { exact: 'finger', prefix: page.slice(Math.max(0, at(copy) - 32), at(copy)), suffix: page.slice(at(copy) + 6, at(copy) + 38) }, sentence: '', forms: [], near: at(copy) });
+  for (const copy of [0, 1, 2, 3]) {
+    assert.equal(findQuote(page, saved(copy))?.[0], at(copy), `copy ${copy}, unchanged`);
+    assert.equal(findQuote(`Page 7\n${page}`, saved(copy))?.[0], at(copy) + 7, `copy ${copy}, a little further on`);
+    assert.equal(findQuote(page.slice(4), saved(copy))?.[0], at(copy) - 4, `copy ${copy}, a little before`);
+    const changed = page.replaceAll('not a question', 'no question');
+    assert.equal(findQuote(changed, saved(copy))?.[0], at(copy) - 3 * (copy + 1), `copy ${copy}, words changed around every copy`);
+  }
+  const { near: _near, ...unplaced } = saved(2);
+  assert.equal(findQuote(page, unplaced)?.[0], at(0), 'with no saved place, the first');
+  assert.equal(findQuote(row.repeat(40), { ...saved(0), near: row.length * 30 + row.indexOf('finger'), anchor: { ...saved(1).anchor, suffix: ' on the pages' } })?.[0], row.length * 30 + row.indexOf('finger'), 'past the shortlist');
+});
+
+test('Test 63: the surroundings of a quote count before how near it is', () => {
+  const page = 'The vote was close.\nThe committee will postpone the vote until next week.';
+  const at = page.lastIndexOf('vote');
+  assert.equal(findQuote(page, { anchor: { exact: 'vote', prefix: 'The ', suffix: ' was close.' }, sentence: '', forms: [], near: at })?.[0], 4);
+});
+
+test('Test 63: a quote that repeats itself is found where it was saved, also over the match before it', () => {
+  const row = 'Total 10 10 10 10 end';
+  const spot: Spot = { anchor: { exact: '10 10', prefix: 'Total 10 ', suffix: ' 10 end' }, sentence: '', forms: [], near: 9 };
+  assert.deepEqual(findQuote(row, spot), [9, 14]);
+  assert.deepEqual(copiesOf(row, spot.anchor), [6, 12]);
 });
 
 test('likeness is 1 for equal strings and falls with each edit', () => {

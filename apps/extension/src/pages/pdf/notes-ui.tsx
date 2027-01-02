@@ -70,7 +70,7 @@ export function paintNotes(engine: Engine, notes: readonly PdfNote[], container:
     const mine: Range[] = [];
     const others: Range[] = [];
     pieces.forEach((piece, pieceAt) => {
-      for (const { range, page } of engine.locateQuote(piece.pageIndex, piece.anchor)) {
+      for (const { range, page } of engine.locateQuote(piece)) {
         (engine.placeOf(range.startContainer)?.pane === active ? mine : others).push(range);
         const rects = range.getClientRects();
         const box = page.getBoundingClientRect();

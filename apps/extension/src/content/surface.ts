@@ -374,8 +374,9 @@ export function textSurface(
   };
 }
 
-/** What `locate` looks for: the anchor saved at lookup time, the sentence around it, and the other surface forms of its lemma (empty in passage mode). */
-export interface Spot { anchor: TextQuoteAnchor; sentence: string; forms: readonly string[] }
+/** What `locate` looks for: the anchor saved at lookup time, the sentence around it, and the other surface forms of its lemma (empty in passage mode).
+ *  `near`: where the quote began in the text when it was saved, which tells apart the places that read the same. */
+export interface Spot { anchor: TextQuoteAnchor; sentence: string; forms: readonly string[]; near?: number }
 
 const fold = (text: string): string => text.replace(/\s+/g, ' ').toLowerCase();
 /** Whether a character is a letter or a mark set on one. */
@@ -560,11 +561,14 @@ const edgeMatch = (text: string, from: number, step: 1 | -1, folded: string): nu
  * word only where the saved quote did, so the quote "vote" does not match inside "votes". So is every
  * whole-word match of another form of the lemma. A candidate whose surroundings match the saved prefix and suffix exactly is the place. Otherwise the
  * candidates that match them furthest are scored by how much the text around them looks like the prefix and suffix, and how many words of the saved
- * sentence are near them. A candidate below `QUOTE_THRESHOLD` is never returned.
+ * sentence are near them. A candidate below `QUOTE_THRESHOLD` is never returned. Of places that are as good, the one nearest to `near` is it, or the first
+ * one without it.
  */
 export function findQuote(text: string, spot: Spot): [number, number] | null {
   return placeQuote(text, spot).at;
 }
+/** Where each place begins at which `text` holds the quote of `anchor`, whatever stands around it. */
+export const copiesOf = (text: string, anchor: TextQuoteAnchor): number[] => [...quoteMatches(text, anchor.exact, openOf(anchor))].map(([start]) => start);
 /** The words of a text, for `formsMayPlace`, read in steps. */
 export function* wordSet(text: string): Steps<Set<string>> {
   const words = new Set<string>();
@@ -585,12 +589,20 @@ export function formsMayPlace(words: ReadonlySet<string>, sentence: string): boo
   const share = wanted.filter((word) => words.has(word)).length / wanted.length;
   return FORM_PENALTY * (0.6 + 0.4 * share) >= QUOTE_THRESHOLD;
 }
+/** Whether the saved quote starts, and ends, inside a word. */
+const openOf = ({ prefix, suffix }: TextQuoteAnchor): [boolean, boolean] => [isLetter(prefix.slice(-1)), isLetter(suffix.slice(0, 1))];
+/** Whether `text` reads at `start` just as the anchor was saved, letter for letter, its prefix and suffix included. */
+const standsThere = (text: string, { exact, prefix, suffix }: TextQuoteAnchor, start: number): boolean =>
+  exact !== '' && start >= prefix.length && text.startsWith(prefix + exact + suffix, start - prefix.length);
 /** `findQuote`, and whether the place is the saved quote with its saved prefix and suffix around it. Such a place is found before any other form of the lemma
  *  is tried, so the forms change nothing for it: a mark read without forms needs them only when `exact` is false. */
 export function placeQuote(text: string, spot: Spot): { at: [number, number] | null; exact: boolean } {
-  const { anchor, sentence } = spot;
+  const { anchor, sentence, near } = spot;
+  // Where it was saved, before any search: a quote that repeats itself ("10 10" in "10 10 10") has places the search steps over.
+  if (near !== undefined && standsThere(text, anchor, near)) return { at: [near, near + anchor.exact.length], exact: true };
+  const far = (start: number): number => (near === undefined ? start : Math.abs(start - near));
   const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
-    { quote: anchor.exact, open: [isLetter(anchor.prefix.slice(-1)), isLetter(anchor.suffix.slice(0, 1))], weight: 1 },
+    { quote: anchor.exact, open: openOf(anchor), weight: 1 },
   ];
   const seen = new Set([fold(anchor.exact).trim()]);
   for (const form of spot.forms) {
@@ -603,17 +615,22 @@ export function placeQuote(text: string, spot: Spot): { at: [number, number] | n
   // Folded at the first match: in a frame, most lookups of the page have none.
   let sides: { prefix: string; suffix: string } | null = null;
   for (const { quote, open, weight } of quotes) {
+    let same: [number, number] | null = null;
     for (const [start, end] of quoteMatches(text, quote, open)) {
       sides ??= { prefix: fold(anchor.prefix).trimStart(), suffix: fold(anchor.suffix).trimEnd() };
       const { prefix, suffix } = sides;
       const edge = edgeMatch(text, start, -1, prefix) + edgeMatch(text, end, 1, suffix);
-      if (weight === 1 && edge === prefix.length + suffix.length && (edge > 0 || sentence.trim() === '')) return { at: [start, end], exact: true };
-      candidates.push({ start, end, weight, edge });
+      if (weight === 1 && edge === prefix.length + suffix.length && (edge > 0 || sentence.trim() === '')) {
+        // The places come in order: past `near`, none is nearer.
+        if (same === null || far(start) < far(same[0])) same = [start, end];
+        if (near === undefined || start >= near) break;
+      } else if (same === null) candidates.push({ start, end, weight, edge });
     }
+    if (same !== null) return { at: same, exact: true };
   }
   if (sides === null) return { at: null, exact: false };
   const { prefix, suffix } = sides;
-  candidates.sort((a, b) => b.edge * b.weight - a.edge * a.weight || a.start - b.start);
+  candidates.sort((a, b) => b.edge * b.weight - a.edge * a.weight || far(a.start) - far(b.start) || a.start - b.start);
   let best: [number, number] | null = null;
   let bestScore = QUOTE_THRESHOLD;
   const sentenceWords = sentence.trim() === '' ? null : wordsOf(sentence);

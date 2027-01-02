@@ -79,7 +79,7 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
   /** The lookup whose place draws hot: the one under the pointer, or the one whose card is open. */
   let lit: LookupId | null = null;
   /** Where the lookups made on this page since it opened were made. */
-  const fresh = new Map<LookupId, Range>();
+  const fresh = new Map<LookupId, Made>();
   const find = (lookupId: LookupId): Placed | null => placed.get(lookupId) ?? null;
   const show = (target: Placed): void => { target.range?.startContainer.parentElement?.scrollIntoView({ block: 'center' }); };
 
@@ -184,9 +184,10 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
       if (drawing === null) run();
       else waiting.push(run);
     },
-    /** A lookup made at `range`: its underline goes there while the page still holds it, even when another place on the page reads the same. */
+    /** A lookup made at `range`: its underline goes there while the page still holds it, even when another place on the page reads the same, and
+     *  once the page drew that text again, as Meng PDF does far from the page in view, to the place nearest to where it stood. */
     made(lookupId: LookupId, range: Range | null): void {
-      if (range !== null) fresh.set(lookupId, range);
+      if (range !== null) fresh.set(lookupId, { range, near: null });
     },
     /** Draws the place of `lookupId` hot, and every other place at rest. */
     light(lookupId: LookupId | null): void {
@@ -240,6 +241,8 @@ export function createMarker(regions: Regions, elsewhere?: (sets: Elsewhere) => 
 }
 export type Marker = ReturnType<typeof createMarker>;
 
+/** Where a lookup was made, and where that began in the text of its region when it was last found there. */
+interface Made { range: Range; near: number | null }
 /** Where `range` stands in `index`, when it still reads as `exact` there. */
 function standsAt(index: TextIndex | null, range: Range, exact: string): [number, number] | null {
   if (index === null || !range.startContainer.isConnected || !range.endContainer.isConnected) return null;
@@ -248,12 +251,15 @@ function standsAt(index: TextIndex | null, range: Range, exact: string): [number
   return start !== null && end !== null && index.text.slice(start, end) === exact ? [start, end] : null;
 }
 /** Without a lookup to place, the text of the page is not read at all. */
-function* placeAll(marks: readonly MarkView[], regions: Regions, fresh: ReadonlyMap<LookupId, Range>, unsure: (mark: MarkView) => void): Steps<void, Placed[] | undefined> {
+function* placeAll(marks: readonly MarkView[], regions: Regions, fresh: ReadonlyMap<LookupId, Made>, unsure: (mark: MarkView) => void): Steps<void, Placed[] | undefined> {
   if (!marks.some((mark) => mark.anchor !== null)) return;
   const all = yield* regions.all();
-  const known = (mark: MarkView, region: number): [number, number] | null => {
-    const range = fresh.get(mark.lookupId);
-    return range === undefined || mark.anchor === null ? null : standsAt(all[region]?.index ?? null, range, mark.anchor.exact);
+  const known: Known = (mark, region) => {
+    const made = fresh.get(mark.lookupId);
+    if (made === undefined || mark.anchor === null) return null;
+    const at = standsAt(all[region]?.index ?? null, made.range, mark.anchor.exact);
+    if (at !== null) made.near = at[0];
+    return at ?? made.near;
   };
   for (const some of findPlaces(marks, all.map((region) => region.text), regions.regionOf, unsure, known)) {
     yield some?.map((one) => {
@@ -266,14 +272,16 @@ function* placeAll(marks: readonly MarkView[], regions: Regions, fresh: Readonly
 }
 
 export interface FoundPlace { region: number; start: number; end: number; mark: MarkView }
+/** The place of a lookup that needs no search, or where it last stood, which the search goes by (`Spot.near`), or null. */
+type Known = (mark: MarkView, region: number) => [number, number] | number | null;
 /** How many lookups are placed between two places to stop at. */
 const FEW = 4;
 /** The looked-up place of each lookup, in the region its `pageIndex` names, a few at a time, and undefined at the other places to stop at. `unsure` hears, at the
  *  end, of each word read with no surface forms (`details: false`) whose saved quote is not on the page as it was saved and whose sentence is near enough for the
- *  forms of its lemma to find it still (`formsMayPlace`). `known` gives the place of a lookup that needs no search. */
+ *  forms of its lemma to find it still (`formsMayPlace`). `known` says what the page knows of a lookup's place. */
 export function* findPlaces(
   marks: readonly MarkView[], texts: readonly string[], regionOf: (pageIndex: number | null) => number, unsure?: (mark: MarkView) => void,
-  known?: (mark: MarkView, region: number) => [number, number] | null,
+  known?: Known,
 ): Steps<void, FoundPlace[] | undefined> {
   const moved: Array<{ region: number; mark: MarkView }> = [];
   /** The search that waits for its text to be made ready. */
@@ -287,14 +295,15 @@ export function* findPlaces(
       const region = regionOf(mark.pageIndex);
       const text = texts[region];
       if (text === undefined) continue;
-      let place = known?.(mark, region) ?? null;
+      const told = known?.(mark, region) ?? null;
+      let place = typeof told === 'number' ? null : told;
       if (place === null) {
         const forms = mark.mode === 'word' ? mark.forms : [];
         if (!isReady(text, 1 + forms.length)) {
           next = [text, 1 + forms.length];
           break;
         }
-        const quote = placeQuote(text, { anchor: mark.anchor, sentence: mark.sentence, forms });
+        const quote = placeQuote(text, { anchor: mark.anchor, sentence: mark.sentence, forms, ...(typeof told === 'number' ? { near: told } : {}) });
         place = quote.at;
         if (!quote.exact && mark.mode === 'word' && mark.lemma !== null && forms.length === 0) moved.push({ region, mark });
       }

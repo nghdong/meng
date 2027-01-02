@@ -12,6 +12,7 @@ import type { PageSpan } from './across.ts';
 import { spanFits } from './across.ts';
 import type { Box, ImageOps, Pictures } from './images.ts';
 import { imageBoxes, isFigure, textless } from './images.ts';
+import type { NotePiece } from './notes.ts';
 import { readPrinted } from './printed.ts';
 import type { PageScan, ShareBox } from './scan-text.ts';
 import { withScan } from './scan-text.ts';
@@ -95,8 +96,8 @@ export interface Engine {
   quote(range: Range): Quote | null;
   /** The pages a selection runs over in its pane; null when it is not in the text layer of one pane. */
   spanOf(range: Range): PageSpan | null;
-  /** The ranges of a highlight's quote in each pane where its page is rendered, the active pane first, with that pane's page element. */
-  locateQuote(pageIndex: number, anchor: TextQuoteAnchor): { range: Range; page: HTMLElement }[];
+  /** The ranges of a part of a highlight in each pane where its page is rendered, the active pane first, with that pane's page element. */
+  locateQuote(piece: NotePiece): { range: Range; page: HTMLElement }[];
   /** The pane and page of a node inside a text layer. */
   placeOf(node: Node): { pane: PaneId; pageIndex: number } | null;
   /** The page element and the page under a point, in either pane, text layer or not. */
@@ -536,11 +537,11 @@ export async function createEngine(main: HTMLDivElement, listener: EngineListene
       return { ...first, next: { start: second.start, anchor: second.anchor } };
     },
     spanOf,
-    locateQuote(pageIndex, anchor) {
+    locateQuote({ pageIndex, start, anchor }) {
       return [active, other(active)].flatMap((pane) => {
         const index = domOf(pane, pageIndex);
         const page = panes[pane]?.viewer.getPageView(pageIndex)?.div;
-        const at = index === null ? null : findQuote(index.text, { anchor, sentence: '', forms: [] });
+        const at = index === null ? null : findQuote(index.text, { anchor, sentence: '', forms: [], near: start });
         const range = at === null || index === null ? null : rangeOf(index, at[0], at[1]);
         return range === null || page === undefined ? [] : [{ range, page }];
       });

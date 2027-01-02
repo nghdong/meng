@@ -2,8 +2,8 @@ import type { TextQuoteAnchor } from '@meng/domain';
 import { LIMITS } from '@meng/domain';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { findQuote, indexText, rangeOf } from '../../content/surface.ts';
-import type { FileNote, SaveGuard, Written } from './file-notes.ts';
+import { copiesOf, findQuote, indexText, rangeOf } from '../../content/surface.ts';
+import type { FileNote, FoundNote, SaveGuard, Written } from './file-notes.ts';
 import { NOTE_AUTHOR, colorOf, inQuads, isMengColor, quadsOf, rgbOf, signedToEnd } from './file-notes.ts';
 import type { PdfNote, ReadNote } from './notes.ts';
 import { piecesOf, rejoin } from './notes.ts';
@@ -131,7 +131,7 @@ export async function placeNotes(doc: PDFDocumentProxy, notes: readonly PdfNote[
     const page = await layOut(doc, pageIndex);
     try {
       for (const { note, piece, last } of here) {
-        const at = findQuote(page.index.text, { anchor: piece.anchor, sentence: '', forms: [] });
+        const at = findQuote(page.index.text, { anchor: piece.anchor, sentence: '', forms: [], near: piece.start });
         const range = at === null ? null : rangeOf(page.index, at[0], at[1]);
         const boxes = range === null ? [] : [...range.getClientRects()].map((rect) => ({ left: rect.left - page.origin.left, top: rect.top - page.origin.top, right: rect.right - page.origin.left, bottom: rect.bottom - page.origin.top }));
         const place = range === null ? null : quadsOf(boxes, page.toPdf);
@@ -150,9 +150,10 @@ export async function placeNotes(doc: PDFDocumentProxy, notes: readonly PdfNote[
 }
 
 /** Meng's highlights read back from a file as notes: the text under each one's boxes, with its color and comment. The two halves of a highlight over a
- *  page break are one note again (`rejoin`). */
-export async function readNotes(doc: PDFDocumentProxy, found: readonly FileNote[], now: number): Promise<PdfNote[]> {
+ *  page break are one note again (`rejoin`). `copies`: where the page holds the same text. */
+export async function readNotes(doc: PDFDocumentProxy, found: readonly FileNote[], now: number): Promise<FoundNote[]> {
   const notes: ReadNote[] = [];
+  const copies = new Map<string, number[]>();
   const letters = (text: string): number => text.match(/\p{L}/gu)?.length ?? 0;
   for (const pageIndex of [...new Set(found.map((one) => one.pageIndex))].sort((a, b) => a - b)) {
     if (pageIndex >= doc.numPages) continue;
@@ -186,11 +187,13 @@ export async function readNotes(doc: PDFDocumentProxy, found: readonly FileNote[
           suffix: index.text.slice(to, to + LIMITS.anchorContext),
         };
         if (anchor.exact === '') continue;
-        notes.push({ id: crypto.randomUUID(), pageIndex, start: from, anchor, color: one.color, note: one.note, createdAt: now, lead: letters(index.text.slice(0, from)), trail: letters(index.text.slice(to)) });
+        const id = crypto.randomUUID();
+        copies.set(id, copiesOf(index.text, anchor));
+        notes.push({ id, pageIndex, start: from, anchor, color: one.color, note: one.note, createdAt: now, lead: letters(index.text.slice(0, from)), trail: letters(index.text.slice(to)) });
       }
     } finally {
       page.done();
     }
   }
-  return rejoin(notes);
+  return rejoin(notes).map((note) => ({ note, copies: copies.get(note.id)! }));
 }

@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { colorOf, fileKey, fileStateOf, inQuads, isMengColor, knownHere, quadsOf, rgbOf, sameBytes, sameNote, signatureOf, signedToEnd } from '../src/pages/pdf/file-notes.ts';
+import type { FoundNote } from '../src/pages/pdf/file-notes.ts';
 import type { PdfNote } from '../src/pages/pdf/notes.ts';
 
 const note = (exact: string, extra: Partial<PdfNote> = {}): PdfNote =>
   ({ id: exact, pageIndex: 0, start: 0, anchor: { exact, prefix: '', suffix: '' }, color: 'yellow', note: '', createdAt: 0, ...extra });
+/** A highlight as read from the file, on a page that holds its text at `copies`. */
+const read = (one: PdfNote, copies: number[] = [one.start]): FoundNote => ({ note: one, copies });
 
 test('a highlight color read from a file maps to the nearest Meng color, and each Meng color maps to itself', () => {
   for (const color of ['yellow', 'green', 'blue', 'pink'] as const) assert.equal(colorOf(rgbOf(color)), color);
@@ -30,8 +33,8 @@ test('two lists write the same file when they hold the same text, colors and not
   const b = [note('grid', { color: 'blue', id: 'other' }), note('tidal power', { note: 'x' })];
   assert.equal(signatureOf(a), signatureOf(b));
   assert.notEqual(signatureOf(a), signatureOf([note('grid', { color: 'pink' }), note('tidal power', { note: 'x' })]));
-  assert.ok(sameNote(note('tidal\npower'), note('tidal power')));
-  assert.ok(!sameNote(note('grid'), note('grid', { pageIndex: 1 })));
+  assert.ok(sameNote(read(note('tidal\npower')), note('tidal power')));
+  assert.ok(!sameNote(read(note('grid')), note('grid', { pageIndex: 1 })));
 });
 
 test('what a device knows of a file is read back safely', () => {
@@ -53,12 +56,27 @@ test('only the colors Meng writes count as Meng highlights, within the rounding 
 
 test('a highlight this device last knew in the file is told apart, by page and text', () => {
   const state = { saved: signatureOf([note('the  tide', { pageIndex: 2 }), note('moon', { color: 'blue', note: 'x' })]) };
-  assert.equal(knownHere(state, note('the tide', { pageIndex: 2 })), true);
-  assert.equal(knownHere(state, note('moon', { color: 'green' })), true);
-  assert.equal(knownHere(state, note('moon', { pageIndex: 1 })), false);
-  assert.equal(knownHere(state, note('sun')), false);
-  assert.equal(knownHere(null, note('moon')), false);
-  assert.equal(knownHere({ saved: 'not json' }, note('moon')), false);
+  assert.equal(knownHere(state, read(note('the tide', { pageIndex: 2 }))), true);
+  assert.equal(knownHere(state, read(note('moon', { color: 'green' }))), true);
+  assert.equal(knownHere(state, read(note('moon', { pageIndex: 1 }))), false);
+  assert.equal(knownHere(state, read(note('sun'))), false);
+  assert.equal(knownHere(null, read(note('moon'))), false);
+  assert.equal(knownHere({ saved: 'not json' }, read(note('moon'))), false);
+});
+
+test('Test 63: a highlight moved to another copy of its text is a change to the file, and the copies are told apart in it', () => {
+  const [first, third] = [note('hold it', { start: 40 }), note('hold it', { start: 240 })];
+  const copies = [40, 140, 240, 340];
+  assert.notEqual(signatureOf([first]), signatureOf([third]));
+  assert.ok(sameNote(read(third, copies), third));
+  assert.ok(!sameNote(read(third, copies), first), 'the same text highlighted elsewhere, on another device, joins in');
+  assert.ok(sameNote(read(note('hold it', { start: 255 }), copies.map((at) => at + 15)), third), 'the same copy in a text that shifted');
+  assert.ok(sameNote(read(note('hold it', { start: 900 })), first), 'the only copy on the page, however far it moved');
+  const state = { saved: signatureOf([first]) };
+  assert.equal(knownHere(state, read(first, copies)), true);
+  assert.equal(knownHere(state, read(third, copies)), false);
+  const before = { saved: JSON.stringify([[0, 'hold it', 'yellow', '']]) };
+  assert.equal(knownHere(before, read(third, copies)), true, 'a signature of an earlier version holds no place');
 });
 
 test('two files are the same only byte for byte, at any offset into their buffers', () => {

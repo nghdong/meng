@@ -69,11 +69,17 @@ const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
 export const signatureOf = (notes: readonly PdfNote[]): string =>
   JSON.stringify(notes.flatMap((one) => {
     const pieces = piecesOf(one);
-    return pieces.map((piece, at) => [piece.pageIndex, squash(piece.anchor.exact), one.color, at === pieces.length - 1 ? one.note.trim() : '']);
+    return pieces.map((piece, at) => [piece.pageIndex, squash(piece.anchor.exact), one.color, at === pieces.length - 1 ? one.note.trim() : '', piece.start]);
   }).sort());
-/** A highlight read from the file that Meng already holds: the same text on the same page. */
-export const sameNote = (a: Pick<PdfNote, 'pageIndex' | 'anchor'>, b: Pick<PdfNote, 'pageIndex' | 'anchor'>): boolean =>
-  a.pageIndex === b.pageIndex && squash(a.anchor.exact) === squash(b.anchor.exact);
+/** A highlight read from the file, and where its page holds the same text (`copiesOf`). */
+export interface FoundNote { note: PdfNote; copies: readonly number[] }
+const nearest = (places: readonly number[], to: number): number => places.reduce((best, one) => (Math.abs(one - to) < Math.abs(best - to) ? one : best), places[0] ?? 0);
+/** Whether a highlight that began at `start` is on the same copy of its text as the one read. On a page that holds the text once it always is, so a text
+ *  whose offsets shifted since tells nothing apart. */
+const sameCopy = ({ note, copies }: FoundNote, start: number): boolean => nearest(copies, note.start) === nearest(copies, start);
+/** A highlight read from the file that Meng already holds: the same text at the same place of the same page. */
+export const sameNote = (read: FoundNote, held: Pick<PdfNote, 'pageIndex' | 'anchor' | 'start'>): boolean =>
+  read.note.pageIndex === held.pageIndex && squash(read.note.anchor.exact) === squash(held.anchor.exact) && sameCopy(read, held.start);
 
 /** Why a file is not written in place: `signed`, a digital signature covers it as it is (`signedToEnd`), so the notes go to a new file;
  *  `barred`, its permissions forbid adding notes, so they stay on this device; `none`, nothing stands in the way. */
@@ -84,8 +90,9 @@ export interface PdfFileState { saved: string }
 export const fileKey = (fingerprint: string): string => `pdfFile:${fingerprint}`;
 export const fileStateOf = (stored: unknown): PdfFileState | null =>
   typeof stored === 'object' && stored !== null && typeof (stored as { saved?: unknown }).saved === 'string' ? { saved: (stored as PdfFileState).saved } : null;
-/** A highlight read from the file that this device last knew there: dropped on this device since, it is not taken back in from the file. */
-export function knownHere(state: PdfFileState | null, note: Pick<PdfNote, 'pageIndex' | 'anchor'>): boolean {
+/** A highlight read from the file that this device last knew there: dropped on this device since, it is not taken back in from the file. An earlier
+ *  version wrote no place in the signature: there the text alone decides. */
+export function knownHere(state: PdfFileState | null, read: FoundNote): boolean {
   if (state === null) return false;
   let entries: unknown;
   try {
@@ -93,7 +100,8 @@ export function knownHere(state: PdfFileState | null, note: Pick<PdfNote, 'pageI
   } catch {
     return false;
   }
-  return Array.isArray(entries) && entries.some((entry) => Array.isArray(entry) && entry[0] === note.pageIndex && entry[1] === squash(note.anchor.exact));
+  return Array.isArray(entries) && entries.some((entry) => Array.isArray(entry) && entry[0] === read.note.pageIndex && entry[1] === squash(read.note.anchor.exact)
+    && (typeof entry[4] !== 'number' || sameCopy(read, entry[4])));
 }
 
 /** Whether two files hold the same bytes. */

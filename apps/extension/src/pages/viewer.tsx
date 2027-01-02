@@ -918,11 +918,11 @@ function Viewer() {
     const read = found.length === 0 ? [] : await readNotes(doc, found, Date.now());
     const have = fingerprint === null ? [] : await readPdfNotes(fingerprint);
     const known = fingerprint === null ? null : await readPdfFile(fingerprint);
-    const fresh = read.filter((one) => !have.some((other) => sameNote(one, other)) && !knownHere(known, one));
+    const fresh = read.filter((one) => !have.some((other) => sameNote(one, other)) && !knownHere(known, one)).map((one) => one.note);
     const notes = [...have, ...fresh];
     const holds = read.map((one) => {
       const same = notes.find((other) => sameNote(one, other));
-      return same === undefined ? one : { ...same, color: one.color, note: one.note };
+      return same === undefined ? one.note : { ...same, color: one.note.color, note: one.note.note };
     });
     return { notes, fresh, holds, known };
   };
