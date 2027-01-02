@@ -1,6 +1,6 @@
 # The "Release extension" button, from main only: check, test, compute the next version from the ext-v* tags, build the store zip,
 # upload it to the Chrome Web Store, tag ext-v<version> and write the GitHub release with the zip.
-# The upload stays a draft for a person to review and submit, unless the repository variable CWS_AUTO_SUBMIT is true.
+# The upload stays a draft until "Submit extension" or a person in the dashboard submits it, unless the repository variable CWS_AUTO_SUBMIT is true.
 name: release extension
 
 on:
@@ -91,7 +91,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
-          STATE: ${{ vars.CWS_AUTO_SUBMIT == 'true' && 'submitted for review' || 'uploaded as a draft, waiting for review and submit in the dashboard' }}
+          STATE: ${{ vars.CWS_AUTO_SUBMIT == 'true' && 'submitted for review' || 'uploaded as a draft, not submitted for review yet' }}
         run: |
           { echo "Chrome Web Store: $STATE."; echo; cat changes.md; } > notes.md
           gh release edit "$TAG" --prerelease=false --latest=false --notes-file notes.md

@@ -48,5 +48,5 @@ if [ "$submit" = --submit ]; then
   echo '== submit for review'
   call -X POST -H 'Content-Type: application/json' --data '{}' "$API/v2/$item:publish"
 else
-  echo '== left as a draft: open the Chrome Web Store dashboard to review and submit it'
+  echo '== left as a draft: run the "Submit extension" workflow, or submit it in the Chrome Web Store dashboard'
 fi

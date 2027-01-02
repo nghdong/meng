@@ -81,7 +81,7 @@ test('a server release names the contract files that changed, ahead of the chang
   assert.doesNotMatch(releaseNotes('server', 'server-v0.1.0', ['Fix'], null), /wire contract/, 'no section when the contract stayed');
 });
 
-const DRAFT = 'Chrome Web Store: uploaded as a draft, waiting for review and submit in the dashboard.';
+const DRAFT = 'Chrome Web Store: uploaded as a draft, not submitted for review yet.';
 const NOON = new Date('2026-12-20T12:00:00Z');
 const LATER = new Date('2026-12-21T08:30:00Z');
 const live = (version: string, deployPercentage?: number) => ({ state: 'PUBLISHED', distributionChannels: [{ crxVersion: version, deployPercentage }] });
