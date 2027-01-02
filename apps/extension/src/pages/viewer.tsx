@@ -1255,7 +1255,7 @@ function Viewer() {
         return;
       }
       // Esc closes the find field from anywhere, once no card or menu of the reader is open; Meng's lookup card took its own Esc before this.
-      if (event.key === 'Escape' && finding && menu === null && !busy.current && locked === null) {
+      if (event.key === 'Escape' && !event.isComposing && finding && menu === null && !busy.current && locked === null) {
         closeFindRef.current();
         return;
       }
@@ -1395,8 +1395,12 @@ function Viewer() {
       }
       if (!inside(event.target, '[data-meng-note-editor]') && !inside(event.target, '[data-meng-note-bubble]')) setEditing(null);
     };
+    // The composition is over by the time its Esc comes up, so only the keydown of that Esc can tell it was the input method's. Windows names its key Process.
+    let composedEsc = false;
+    const keyDown = (event: KeyboardEvent) => { if (event.code === 'Escape') composedEsc = event.isComposing; };
     const keyUp = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (composedEsc) return;
         setToolbar(null);
         setPicked(null);
         setEditing(null);
@@ -1415,11 +1419,13 @@ function Viewer() {
     };
     const boxes = [container.current, second.current];
     document.addEventListener('mouseup', offer);
+    document.addEventListener('keydown', keyDown, true);
     document.addEventListener('keyup', keyUp);
     document.addEventListener('mousedown', down);
     for (const box of boxes) box?.addEventListener('scroll', scrolled, { passive: true });
     return () => {
       document.removeEventListener('mouseup', offer);
+      document.removeEventListener('keydown', keyDown, true);
       document.removeEventListener('keyup', keyUp);
       document.removeEventListener('mousedown', down);
       for (const box of boxes) box?.removeEventListener('scroll', scrolled);

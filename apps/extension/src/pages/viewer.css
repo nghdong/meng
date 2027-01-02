@@ -38,7 +38,7 @@ body { margin: 0; }
 }
 .meng-note-bubble::after {
   content: ""; position: absolute; left: 4px; bottom: -4px; width: 6px; height: 6px; background: inherit;
-  border-right: 1px solid rgba(31, 11, 5, 0.24); border-bottom: 1px solid rgba(31, 11, 5, 0.24); transform: rotate(45deg);
+  border: solid; border-width: 0 1px 1px 0; border-color: inherit; transform: rotate(45deg);
 }
 /* The drawing stays 21 by 15 so it covers little of the line above; the button it stands for is at least 24 by 24, the least WCAG asks for a target. */
 .meng-note-bubble::before { content: ""; position: absolute; inset: -6px -3px; }

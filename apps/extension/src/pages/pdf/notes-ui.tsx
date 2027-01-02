@@ -279,7 +279,8 @@ export function NoteCard({ t, note, place, where, editing: startEditing, onChang
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation();
-          onClose();
+          // An Esc inside a composition is the input method's: it ends the word, and the card stays.
+          if (!event.nativeEvent.isComposing) onClose();
         }
       }}>
       <IconButton label={t('viewer.closeNote')} size="icon-sm" className="absolute top-1.5 right-1.5" onClick={onClose} data-meng-note-close=""><X /></IconButton>
