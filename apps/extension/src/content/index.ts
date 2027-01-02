@@ -264,7 +264,7 @@ async function startFrame(): Promise<void> {
   };
   const mouseup = (event: MouseEvent): void => {
     if (!event.isTrusted || event.button !== 0 || event.ctrlKey) return;
-    const pointer = { x: event.clientX, y: event.clientY };
+    const pointer = { x: event.clientX, y: event.clientY, under: event.composedPath()[0] };
     const clicks = event.detail;
     setTimeout(() => { if (selected()) wake((channel) => channel.offer(pointer, clicks)); }, 0);
   };
