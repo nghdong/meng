@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Doubled } from '../src/content/images.ts';
 import { asksToRead, bareImageAt } from '../src/content/images.ts';
-import { coveredAt, sameBounds, swapped } from '../src/content/press.ts';
+import type { Press } from '../src/content/press.ts';
+import { coveredAt, pagesOwn, sameBounds, swapped } from '../src/content/press.ts';
 import type { Tree } from './page-fake.ts';
 import { onPage } from './page-fake.ts';
 
@@ -50,15 +51,45 @@ test('Test 64: the picture behind a page with text is not an image to double-cli
 });
 
 test('Test 64: a double click whose first press opened something else ends on text the reader never pointed at', () => {
-  at([['div', { role: 'list' }, ['div', ['p', { role: 'row' }, 'Linh Tran'], ['p', { role: 'next' }, 'An Pham']]], ['div', ['p', { role: 'mail' }, 'Use the extra days to read it again']]], [], (named) => {
-    assert.equal(swapped(named('row'), named('mail'), 'days'), true, 'a mail opened under the pointer');
-    assert.equal(swapped(named('row'), named('row'), 'Linh'), false);
-    assert.equal(swapped(named('row'), named('next'), 'An'), false, 'a hand that moved to the element beside it');
-    assert.equal(swapped(named('list'), named('row'), 'Linh'), false, 'the first press fell between two lines');
-    assert.equal(swapped(null, named('mail'), 'days'), false, 'a first press Meng did not see');
+  const page: Tree[] = [
+    ['div', { role: 'list' }, ['div', ['p', { role: 'row' }, 'Linh Tran'], ['p', { role: 'next' }, 'An Pham']]],
+    ['div', ['p', { role: 'mail' }, 'Use the extra days to ', ['b', { role: 'part' }, 'read it again']]],
+  ];
+  at(page, [], (named) => {
+    const from = (role: string, text: string, under: string, picked: string, still: boolean): boolean => swapped({ on: named(role), text }, named(under), picked, still);
+    assert.equal(from('row', 'Linh Tran', 'mail', 'days', true), true, 'a mail opened under the pointer');
+    assert.equal(from('row', 'Linh Tran', 'mail', 'days', false), true, 'and the hand moved a little');
+    assert.equal(from('row', 'Linh Tran', 'row', 'Linh', true), false);
+    assert.equal(from('row', 'Linh Tran', 'next', 'An', false), false, 'a hand that moved to the element beside it');
+    assert.equal(from('row', 'Linh Tran', 'next', 'An', true), true, 'a button that gave way to the text beside it, under a still pointer');
+    assert.equal(from('list', '', 'row', 'Linh', false), false, 'the first press fell between two lines');
+    assert.equal(from('part', 'read it again', 'part', 'Use the extra days to read it again', true), false, 'a triple click takes the text around the element too');
+    assert.equal(from('row', 'reluctant', 'row', 'Linh', true), true, 'a card that turned to its next word in the same element');
+    assert.equal(from('list', '', 'list', 'Linh', true), false, 'a clear layer over the text');
+    assert.equal(swapped({ on: null, text: '' }, named('mail'), 'days', true), false, 'a first press Meng did not see');
   });
   at([['div', ['p', { role: 'old' }, 'Use the extra  days']], ['div', ['p', { role: 'new' }, 'Use the extra days']]], [], (named) =>
-    assert.equal(swapped(named('old'), named('new'), 'extra days'), false, 'a page that draws the same text again on a click'));
+    assert.equal(swapped({ on: named('old'), text: 'Use the extra  days' }, named('new'), 'extra days', true), false, 'a page that draws the same text again on a click'));
+});
+
+test('Test 64: a selection the page made is told from one the reader made', () => {
+  at([['div', ['p', { role: 'text' }, 'Budget approved yesterday'], ['p', { role: 'row', cursor: 'pointer' }, 'Linh'], ['i', { role: 'bar', cursor: 'col-resize' }]]], [], (named) => {
+    const own = (role: string, by: { to?: number; clicks?: number; picked?: string; editing?: boolean; press?: Partial<Press> }): boolean => {
+      const press: Press = { on: named(role), text: role === 'text' ? 'Budget approved yesterday' : '', edits: false, x: 0, y: 0, shift: false, held: null, ...by.press };
+      return pagesOwn(press, { x: by.to ?? 0, y: 0, under: named(role) }, by.clicks ?? 1, by.picked ?? 'approved', by.editing ?? false);
+    };
+    assert.equal(own('text', {}), true, 'a title or a code box that selects itself on a click');
+    assert.equal(own('text', { to: 80 }), false, 'a drag');
+    assert.equal(own('text', { press: { shift: true } }), false, 'Shift and a click stretch a selection');
+    assert.equal(own('row', { press: { shift: true } }), true, 'or pick rows');
+    assert.equal(own('bar', { to: 80 }), true, 'a drag of a handle over text');
+    assert.equal(own('text', { clicks: 2 }), false);
+    assert.equal(own('text', { clicks: 2, picked: 'Budget approved yesterday' }), true, 'a double click that selects a whole name, to rename it');
+    assert.equal(own('text', { clicks: 2, picked: 'approved yesterday', to: 60 }), false, 'a double click dragged on');
+    assert.equal(own('text', { clicks: 3, picked: 'Budget approved yesterday' }), false);
+    assert.equal(own('text', { clicks: 2, editing: true }), true, 'a field that took the place of the text');
+    assert.equal(own('text', { clicks: 2, editing: true, press: { edits: true } }), false, 'a word in an editor');
+  });
 });
 
 test('Test 64: a dialog over the text covers it; a tooltip, the text\'s own box and its neighbours do not', () => {

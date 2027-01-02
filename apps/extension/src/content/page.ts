@@ -15,7 +15,7 @@ import type { Elsewhere, Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
 import type { Anchor, CardEvent, MarkEntry, PopupAction } from './popup.ts';
 import { createPopup, markDictionary, markModel, wordLookupCount } from './popup.ts';
-import { coveredAt, sameBounds, swapped, watchPress } from './press.ts';
+import { coveredAt, pagesOwn, sameBounds, watchPress } from './press.ts';
 import { retyped } from './retype.ts';
 import { snapshotOf } from './snapshot.ts';
 import { stageOf } from './stage.ts';
@@ -541,8 +541,8 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const offer = (pointer?: Released, clicks = 0): void => {
     const now = read();
     offered = now === null ? null : { capture: now.capture, anchor: now.anchor };
-    const beside = pointer !== undefined && clicks >= 2 && now !== null
-      && (!onSelection(now.anchor, clicks, pointer.x, pointer.y, pointer.under) || swapped(press.on, pointer.under, now.capture.text));
+    const beside = pointer !== undefined && now !== null && ((clicks >= 2 && !onSelection(now.anchor, clicks, pointer.x, pointer.y, pointer.under))
+      || (deps.where === 'popup' && pagesOwn(press, pointer, clicks, now.anchor instanceof Range ? now.anchor.toString() : now.capture.text, now.editing)));
     // The click opened a dialog over the text it fell on.
     const opened = pointer?.under instanceof Element && pointer.under.isConnected && coveredAt(pointer.under, pointer.x, pointer.y);
     if (now === null || now.quiet || beside || opened || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null)) || !stage.may('mDot')) popup.hideBubble();
@@ -557,23 +557,15 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
    *  would be read twice: only the last one counts. */
   const offerSoon = (...at: Parameters<typeof offer>): void => {
     clearTimeout(due);
-    const { held } = press;
-    const [pointer, clicks = 0] = at;
-    // A click, a drag or a key that left the page's selection as it was selected nothing, such as a press on a toolbar that keeps the selection: the M dot does
-    // not come back for it. A drag that took the same text again began at that text.
-    const idle = (): boolean => {
-      const range = clicks >= 2 || deps.images?.selected() != null ? null : selectedRange(document.getSelection());
-      if (range === null || !sameBounds(range, held)) return false;
-      return pointer === undefined || Math.hypot(pointer.x - press.x, pointer.y - press.y) < 4 || !onSelection(range, 3, press.x, press.y, range.commonAncestorContainer);
-    };
+    // A drag or a key that left the page's selection as it was selected nothing, such as a drag of a panel that keeps the selection: the M dot does not come
+    // back for it.
+    const idle = (): boolean => (at[1] ?? 0) < 2 && deps.images?.selected() == null && sameBounds(selectedRange(document.getSelection()), press.held);
     due = setTimeout(() => { if (!idle()) offer(...at); }, 0);
   };
   // On the window and in the capture phase, so a page that stops these events on their way up (an editor, a drag library) does not keep the M dot away.
   window.addEventListener('mouseup', (event) => {
     // A right click, or a Ctrl click that opens the menu on a Mac, selects a word in some browsers: that word is for the menu, not for Meng.
     if (!event.isTrusted || event.button !== 0 || event.ctrlKey || popup.contains(event)) return;
-    // Shift and a click on a row picks the rows between, and the browser selects their text with them.
-    if (event.shiftKey && event.detail < 2 && event.target instanceof Element && getComputedStyle(event.target).cursor === 'pointer') return;
     offerSoon({ x: event.clientX, y: event.clientY, under: event.composedPath()[0] }, event.detail);
   }, true);
   window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) offerSoon(); }, true);

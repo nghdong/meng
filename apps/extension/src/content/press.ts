@@ -1,15 +1,22 @@
 import { ours } from './images.ts';
 import { selectedRange } from './surface.ts';
 
+/** A pointer that moved less than this between a press and its release stayed where it was. */
+const STILL = 4;
 /** Where a selection starts and ends. */
 type Bounds = Pick<Range, 'startContainer' | 'startOffset' | 'endContainer' | 'endOffset'>;
-/** What the page held when the reader last pressed the mouse or a key, before the page or the browser acted on it. */
+/** What the page held when the reader last pressed the mouse or a key, before the page or the browser acted on it. `on` to `shift` are of the first press of
+ *  the last click, double click or triple click. */
 export interface Press {
-  /** The element under the first press of the last click, double click or triple click. */
+  /** The element under it, and the text that stood right in that element then (`textOf`): a page may put other text in the same element on a click. */
   on: EventTarget | null;
+  text: string;
+  /** Whether that element was a field or an editor. */
+  edits: boolean;
   x: number;
   y: number;
-  /** The page's selection at the last press or key, null for none. */
+  shift: boolean;
+  /** The page's selection at the last press or key, null for none, or for a press that let go of it: a drag may take the same text again. */
   held: Bounds | null;
 }
 export const sameBounds = (a: Bounds | null, b: Bounds | null): boolean => a !== null && b !== null
@@ -18,7 +25,10 @@ const bounds = (): Bounds | null => {
   const range = selectedRange(document.getSelection());
   return range === null ? null : { startContainer: range.startContainer, startOffset: range.startOffset, endContainer: range.endContainer, endOffset: range.endOffset };
 };
-const last: Press = { on: null, x: 0, y: 0, held: null };
+/** The text right in an element, not that of the elements in it, a line for each piece. A press on text falls on the element that holds it so. */
+const textOf = (element: EventTarget | null): string =>
+  (element instanceof Element ? [...element.childNodes].filter((node) => node.nodeType === 3).map((node) => (node as Text).data).join('\n') : '');
+const last: Press = { on: null, text: '', edits: false, x: 0, y: 0, shift: false, held: null };
 let watching = false;
 /** The last press of this frame, kept up to date from the first call on. */
 export function watchPress(): Readonly<Press> {
@@ -27,21 +37,44 @@ export function watchPress(): Readonly<Press> {
   window.addEventListener('mousedown', (event) => {
     if (!event.isTrusted) return;
     last.held = bounds();
-    if (event.detail <= 1) Object.assign(last, { on: event.composedPath()[0] ?? null, x: event.clientX, y: event.clientY });
+    setTimeout(() => { if (bounds() === null) last.held = null; }, 0);
+    if (event.detail > 1) return;
+    const on = event.composedPath()[0] ?? null;
+    Object.assign(last, {
+      on, text: textOf(on), edits: on !== null && ('selectionStart' in on || (on as HTMLElement).isContentEditable), x: event.clientX, y: event.clientY, shift: event.shiftKey,
+    });
   }, true);
   window.addEventListener('keydown', (event) => { if (event.isTrusted && !event.repeat) last.held = bounds(); }, true);
   return last;
 }
 
 const bare = (text: string): string => text.replace(/[\s\u00ad]+/g, '');
-/** Whether a double or triple click ended on other text than it began on: its first press opened something, as a mail opens from its row, and the second one
- *  fell on a word of what came up, which the reader never pointed at. `on` and `under`: the elements of the first press and of the last release. A hand that
- *  moved to the element beside it still counts, and so does a page that draws the same text again on a click. */
-export function swapped(on: EventTarget | null, under: EventTarget | null | undefined, text: string): boolean {
-  if (!(on instanceof Element) || !(under instanceof Element) || on === under) return false;
+/** Whether a double or triple click ended on other text than it began on: its first press opened something, as a mail opens from its row or a card turns to its
+ *  next word, and the second one fell on a word of what came up, which the reader never pointed at. `under`: the element of the last release. `still`: the
+ *  pointer stayed where it was, so only the page can have put other text there; a hand that moved to the element beside it still counts. So does a page that
+ *  draws the same text again on a click. */
+export function swapped({ on, text }: Pick<Press, 'on' | 'text'>, under: EventTarget | null | undefined, picked: string, still: boolean): boolean {
+  if (!(on instanceof Element) || !(under instanceof Element)) return false;
+  const now = bare(picked);
+  const before = text.split('\n').map(bare).filter((line) => line !== '');
+  if (before.some((line) => now.includes(line) || line.includes(now.slice(0, 40)))) return false;
+  if (still) return on !== under || before.length > 0;
   const around = on.parentElement;
-  if (under.contains(on) || on.contains(under) || (on.isConnected && around !== null && around !== document.body && around.contains(under))) return false;
-  return !bare(on.textContent ?? '').includes(bare(text).slice(0, 40));
+  return textOf(on) !== text || !on.isConnected
+    || !(under.contains(on) || on.contains(under) || (around !== null && around !== document.body && around.contains(under)));
+}
+/** What is there to drag, by its role. Others say it with their cursor. */
+const HANDLE = '[role="slider"],[role="separator"]';
+/** Whether the page made the selection that stands after a press, or the reader only on the way to something else. A single click selects nothing by itself, so
+ *  a title or a code box that selects itself did it, unless Shift stretched the selection of a text, not of rows to pick. A double click takes one word, so
+ *  more is the page's, as is a field that took the place of the text, to rename it. A drag that began on a handle moved that. */
+export function pagesOwn(press: Press, pointer: { x: number; y: number; under?: EventTarget | undefined }, clicks: number, picked: string, editing: boolean): boolean {
+  const { on, edits, shift } = press;
+  const still = Math.hypot(pointer.x - press.x, pointer.y - press.y) < STILL;
+  if (editing && !edits) return true;
+  if (clicks > 1) return (still && clicks === 2 && /\S\s+\S/.test(picked)) || swapped(press, pointer.under, picked, still);
+  const cursor = on instanceof Element ? getComputedStyle(on).cursor : '';
+  return still ? !shift || cursor === 'pointer' : /resize|grab|move|scroll/.test(cursor) || (on instanceof Element && on.closest(HANDLE) !== null);
 }
 
 /** A dialog or a page that came up over the text, rather than a tooltip or a row of icons beside the pointer. */

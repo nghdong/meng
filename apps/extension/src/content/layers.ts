@@ -173,6 +173,8 @@ export function createLayers(host: LayerHost): Layers {
   let used = false;
   /** The image under the first press of a double click. */
   let pressed: Element | null = null;
+  /** The address of its picture then: a carousel shows its next one in the same element. */
+  let pictured: string | null = null;
   const stage = stageOf();
   const t = (key: MessageKey, params: Record<string, string | number> = {}): string => translator(host.locale())(key, { key: altShortcut('M'), ...params });
 
@@ -804,9 +806,13 @@ export function createLayers(host: LayerHost): Layers {
       return readImages([source], typeof given === 'string' || at === undefined ? 'key' : 'click', at);
   };
 
-  addEventListener('mousedown', (event) => { if (event.isTrusted && event.detail <= 1) pressed = layers.length > 0 || used ? imageAt(event.clientX, event.clientY) : null; }, true);
+  addEventListener('mousedown', (event) => {
+    if (!event.isTrusted || event.detail > 1) return;
+    pressed = layers.length > 0 || used ? imageAt(event.clientX, event.clientY) : null;
+    pictured = pressed === null ? null : keyOf(pressed);
+  }, true);
   const asked = (x: number, y: number): Element | null => {
-    if (pressed === null || scanning || imageAt(x, y) !== pressed || reading.has(pressed)) return null;
+    if (pressed === null || scanning || imageAt(x, y) !== pressed || keyOf(pressed) !== pictured || reading.has(pressed)) return null;
     const layer = heldFor(pressed);
     const held = layer === undefined ? null : layer.live ? 'open' : !layer.covered && wordAt(layer, x, y) !== -1 ? 'word' : 'blank';
     const over = document.elementsFromPoint(x, y).find((element) => !ours(element)) ?? pressed;
