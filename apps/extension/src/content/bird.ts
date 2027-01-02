@@ -10,8 +10,8 @@ import { wear } from './reading.ts';
 import type { PicturesAt } from './tone.ts';
 import { toneBehind } from './tone.ts';
 
-/** What the bird says about one image: reading it, done, nothing found, a failure, or how to start. */
-export type BirdMood = 'reading' | 'done' | 'none' | 'failed' | 'hint';
+/** What the bird says about one image the reader had Meng read: reading it, done, nothing found, or a failure. It never comes by itself. */
+export type BirdMood = 'reading' | 'done' | 'none' | 'failed';
 export interface Bird {
   /** Shows the bird on the image with its words, for `ms`, or until hidden while `reading`, when the image also gets a veil. A press anywhere sends away a
    *  bird that is not reading. */
@@ -24,7 +24,7 @@ export interface Bird {
   cover(image: Element, covered: boolean): void;
 }
 
-const POSE: Record<BirdMood, string> = { reading: thinkSvg, done: happySvg, none: normalSvg, failed: normalSvg, hint: thinkSvg };
+const POSE: Record<BirdMood, string> = { reading: thinkSvg, done: happySvg, none: normalSvg, failed: normalSvg };
 /** The smallest size the outline of the `m` pose files is drawn for (Đông, 18/12/2026: a smaller bird). */
 const SIZE = 56;
 const INSET = 12;

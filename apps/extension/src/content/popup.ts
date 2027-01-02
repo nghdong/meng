@@ -13,6 +13,7 @@ import { DEFAULT_DOT_PREFS, EXTENSION_RELOADED } from '../protocol.ts';
 import { mount, overlayOf } from './float.ts';
 import { ROOT, ours } from './images.ts';
 import { ended, onEnd } from './life.ts';
+import { coveredAt } from './press.ts';
 import type { PicturesAt, ToneBox, ToneReading } from './tone.ts';
 import { toneBehind, watchTone } from './tone.ts';
 
@@ -487,6 +488,10 @@ const TIP_ROOM = 26;
 const TIP_WIDTH = 200;
 /** The tooltip beside the bloomed M waits this long under the pointer, so a pointer that only passes over the dot does not flash it. */
 const TIP_DELAY_MS = 600;
+/** How often the M looks whether its text is still there, while it shows. */
+const GONE_LOOK_MS = 250;
+/** For this long after it shows, the M looks before every frame: a page that the click opened a moment later comes up without it. */
+const GONE_SOON_MS = 1_000;
 
 /** Where the selection ends: the last of its line boxes that has a width, since a selection that runs to the start of the next line ends in an empty one. */
 export function endRect(anchor: Pick<Range, 'getBoundingClientRect' | 'getClientRects'>): DOMRect {
@@ -970,7 +975,10 @@ export function createPopup(handlers: PopupHandlers) {
       hover.left();
     };
   };
+  /** Looks whether the text the M stands by is still there to read: a double click that opens a folder or a dialog leaves the M over what came up. */
+  let looks = 0;
   const unbubble = (): void => {
+    looks++;
     unwatchHover();
     hovering = null;
     bubbleAt = null;
@@ -1552,6 +1560,14 @@ export function createPopup(handlers: PopupHandlers) {
     contains: (target: EventTarget | Event | null): boolean => (target instanceof Event ? ownsPath(target) : target === popup.element || target === bubble.element),
     /** `pointer` is where the mouse was released; a selection made with the keyboard has none. */
     showBubble(anchor: Anchor, pointer?: { x: number; y: number }): void {
+      const near = nearOf(anchor);
+      const buried = (): boolean => {
+        const { left, top, width, height } = endRect(anchor);
+        return near !== null && coveredAt(near, left + width / 2, top + height / 2);
+      };
+      // Text that something covers from the start, such as a clear layer of the page's own, is read through it. Asked before the M is on the page,
+      // which would have the browser lay the page out once more.
+      const clear = !inPicture(anchor) && !buried();
       unwatchHover();
       hovering = null;
       const button = make('button', 'm');
@@ -1593,6 +1609,16 @@ export function createPopup(handlers: PopupHandlers) {
       placeBubble();
       bubble.element.dataset.mengBubble = 'shown';
       attach(bubble.element, anchor);
+      const turn = ++looks;
+      const shownAt = Date.now();
+      const look = (): void => {
+        if (turn !== looks) return;
+        const { width, height } = endRect(anchor);
+        if ((width === 0 && height === 0) || (clear && buried())) unbubble();
+        else if (Date.now() - shownAt < GONE_SOON_MS) requestAnimationFrame(look);
+        else setTimeout(look, GONE_LOOK_MS);
+      };
+      requestAnimationFrame(look);
     },
     bubbleShown: (): boolean => bubbleAt !== null,
     hideBubble: unbubble,

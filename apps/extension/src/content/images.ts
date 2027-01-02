@@ -95,6 +95,26 @@ export function imageAt(x: number, y: number): Element | null {
   }
   return found ?? unreached(stack, x, y);
 }
+/** The image under a point when it is all there is to point at, or null: no text of the page's stands in it or in what the page draws over it there. So the picture
+ *  behind a mail box, a board or a banner is not one the reader double-clicks to read, nor is a video or a canvas (`moving`). */
+export function bareImageAt(x: number, y: number): Element | null {
+  const image = imageAt(x, y);
+  if (image === null || moving(image)) return null;
+  for (const element of document.elementsFromPoint(x, y)) {
+    if (element !== image && element.contains(image)) break;
+    if (!ours(element) && /\p{L}/u.test(element.textContent ?? '')) return null;
+    if (element === image) break;
+  }
+  return image;
+}
+/** A double click whose both presses fell on one image: whether Meng already holds its text, and the word there, if any; whether the reader had Meng read an image
+ *  on this page; and how the page treats the image: with text or a layer over it (`bare` false), or with a cursor of its own. */
+export interface Doubled { held: 'open' | 'word' | 'blank' | null; used: boolean; empty: boolean; bare: boolean; cursor: string }
+/** Whether that double click asks Meng to read the image. Nearly every double click on an image is the page's own: it opens a mail, a file or a card, or zooms a
+ *  map or a photo. So Meng takes it only for a word it has read, or where the reader had it read an image of the page, and never on an image whose cursor (a
+ *  hand, a grab, a magnifier) says that the page acts on a click. It says nothing where it does not. */
+export const asksToRead = ({ held, used, empty, bare, cursor }: Doubled): boolean =>
+  held === null ? used && !empty && bare && /^(auto|default|text)$/.test(cursor) : held === 'word';
 /** Frames, plugins and the like drawn over an image show pixels the page itself may not read, such as another site's page: the words under them are left out. */
 export const foreignAt = (x: number, y: number): boolean =>
   [...document.querySelectorAll('iframe,frame,embed,object,portal,fencedframe')].some((element) => {

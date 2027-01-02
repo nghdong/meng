@@ -10,7 +10,7 @@ import { besideOf } from './drawn.ts';
 import { indexText, offsetOf } from './surface.ts';
 import type { Elsewhere } from './marks.ts';
 import { markCss } from './marks.ts';
-import { ROOT, foreignAt, imageAt, keyOf, lettersOf, moving, ours, textIn } from './images.ts';
+import { ROOT, asksToRead, bareImageAt, foreignAt, imageAt, keyOf, lettersOf, moving, ours, textIn } from './images.ts';
 import type { BirdMood } from './bird.ts';
 import { createBird } from './bird.ts';
 import { floatOf, mount } from './float.ts';
@@ -41,8 +41,9 @@ export interface LayerHost {
   changed(): void;
 }
 export interface Layers {
-  /** Whether a double click would read this image: it has no open frame, or it shows another picture since. */
-  fresh(element: Element): boolean;
+  /** The image a double click at a point asks Meng to read, or null (`asksToRead`). Both presses must have fallen on it: a first one that opened a mail or a
+   *  lightbox left the second on a picture the reader never pointed at. */
+  asked(x: number, y: number): Element | null;
   /** Reads one image, given as the element under the pointer (a double click) or as its address (the image menu), and lays its text over it. An image whose
    *  text Meng already holds, from this visit or an earlier one, is not read again: its frame only opens again. With `at`, the point of a double click, the
    *  word there is picked once the text is in place; the answer is whether one was. */
@@ -51,8 +52,6 @@ export interface Layers {
    *  or the bird says it has no text), or, with no image there, each image Meng can read gets a red dot and a note says so, or a note says there is nothing
    *  to look up. From then on, an image under the pointer that Meng can read shows its red dot. */
   press(image: Element | null, at: { x: number; y: number } | null): void;
-  /** The reader dropped an image they dragged onto itself, as if to select its words: the bird says how. */
-  dragged(image: Element): void;
   /** The words the reader picked in a layer with a double or triple click or a drag, or null. */
   selected(): Range | null;
   /** Draws the marks that fall in the layers. */
@@ -78,8 +77,6 @@ const BIRD_MS = 4_200;
 const AGAIN_MS = 3_600;
 const DONE_MS = 2_600;
 const TAUGHT_MS = 5_200;
-const HINT_MS = 8_000;
-const DRAG_MS = 6_000;
 /** How long the red dots and the note answer an Alt+M away from any image, and the note that there is nothing to look up. */
 const DOTS_MS = 7_000;
 const NOTHING_MS = 4_000;
@@ -172,6 +169,12 @@ export function createLayers(host: LayerHost): Layers {
   let scanning = false;
   /** Alt+M was pressed on this page: Chrome lets Meng picture it, so an image under the pointer shows its red dot. */
   let armed = false;
+  /** The reader had Meng picture an image of this page: a double click on another one asks for the same. */
+  let used = false;
+  /** The image under the first press of a double click. */
+  let pressed: Element | null = null;
+  /** The address of its picture then: a carousel shows its next one in the same element. */
+  let pictured: string | null = null;
   const stage = stageOf();
   const t = (key: MessageKey, params: Record<string, string | number> = {}): string => translator(host.locale())(key, { key: altShortcut('M'), ...params });
 
@@ -550,7 +553,6 @@ export function createLayers(host: LayerHost): Layers {
 
   /** The layer that holds the text of the picture an image shows now, open or not. A canvas or a video has no address to tell its next picture by. */
   const heldFor = (element: Element): Layer | undefined => layers.find((one) => one.source === element && one.key !== null && one.key === keyOf(element));
-  const fresh = (element: Element): boolean => !layers.some((one) => one.source === element && one.live && one.key === keyOf(element));
   const layerOf = (range: Range): Layer | undefined => layers.find((one) => one.element.contains(range.startContainer));
   /** Whether Meng knows this picture has no text. */
   const empty = (element: Element): boolean => {
@@ -635,11 +637,10 @@ export function createLayers(host: LayerHost): Layers {
       } catch {
         ui.veil(false);
         void stage.picturing(false);
-        // Chrome lets a click take a picture only once Alt+M or the image menu opened the page to Meng.
-        if (at !== undefined) tell(first, 'hint', [t('ocr.hint')], HINT_MS);
-        else tell(first, 'failed', [t('ocr.blocked')], BIRD_MS);
+        tell(first, 'failed', [t('ocr.blocked')], BIRD_MS);
         return false;
       }
+      used = true;
       // Only now that the picture is taken: the frame, the bird and its veil must not be read with the image. The note and the other dots have done their part.
       ui.quiet();
       ui.veil(false);
@@ -805,6 +806,19 @@ export function createLayers(host: LayerHost): Layers {
       return readImages([source], typeof given === 'string' || at === undefined ? 'key' : 'click', at);
   };
 
+  addEventListener('mousedown', (event) => {
+    if (!event.isTrusted || event.detail > 1) return;
+    pressed = layers.length > 0 || used ? imageAt(event.clientX, event.clientY) : null;
+    pictured = pressed === null ? null : keyOf(pressed);
+  }, true);
+  const asked = (x: number, y: number): Element | null => {
+    if (pressed === null || scanning || imageAt(x, y) !== pressed || keyOf(pressed) !== pictured || reading.has(pressed)) return null;
+    const layer = heldFor(pressed);
+    const held = layer === undefined ? null : layer.live ? 'open' : !layer.covered && wordAt(layer, x, y) !== -1 ? 'word' : 'blank';
+    const over = document.elementsFromPoint(x, y).find((element) => !ours(element)) ?? pressed;
+    return asksToRead({ held, used, empty: empty(pressed), bare: bareImageAt(x, y) === pressed, cursor: getComputedStyle(over).cursor }) ? pressed : null;
+  };
+
   const clear = (): void => {
     toast?.hide();
     bird.hide();
@@ -814,10 +828,11 @@ export function createLayers(host: LayerHost): Layers {
     ui.clear();
     known.clear();
     armed = false;
+    used = false;
   };
   onEnd(clear);
   return {
-    fresh: (element) => !scanning && !reading.has(element) && fresh(element),
+    asked,
     scan,
     press(image, at) {
       armed = true;
@@ -839,10 +854,6 @@ export function createLayers(host: LayerHost): Layers {
       }
       const anyRead = layers.some((layer) => layer.source.isConnected && layer.live);
       ui.chip(at, t('ocr.nothingTitle'), t(anyRead ? 'ocr.nothingRead' : 'ocr.nothing'), null, NOTHING_MS);
-    },
-    dragged(image) {
-      if (!unread(image)) return;
-      tell(image, 'hint', [t('ocr.dragTitle'), t('ocr.drag')], DRAG_MS);
     },
     restore(kept) {
       const images = [...document.querySelectorAll('img')];

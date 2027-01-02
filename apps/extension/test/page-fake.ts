@@ -187,7 +187,7 @@ export function onPage<T>(trees: Tree[], run: (page: { body: HTMLElement; select
     createTreeWalker: (root: FakeNode, show: number, filter?: (node: FakeNode) => number) => new FakeWalker(root, show, filter),
   };
   const fakes = {
-    document, Range: FakeRange, window: { scrollX: 0, scrollY: 0 }, NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 }, Node: Object.assign(FakeNode, { TEXT_NODE: 3 }), ShadowRoot: class {}, HTMLInputElement: class {},
+    document, Range: FakeRange, window: { scrollX: 0, scrollY: 0 }, NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 }, Node: Object.assign(FakeNode, { TEXT_NODE: 3 }), ShadowRoot: class {}, HTMLInputElement: class {}, Element: FakeElement,
     getComputedStyle: (element: FakeElement) => { const style = styled(element); return { ...style, getPropertyValue: (name: string) => style[name] ?? '' }; },
   };
   const saved = Object.fromEntries(Object.keys(fakes).map((name) => [name, (globalThis as Record<string, unknown>)[name]]));

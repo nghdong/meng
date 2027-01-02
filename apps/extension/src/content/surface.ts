@@ -159,7 +159,7 @@ export const pageShadowOf = (node: Node): ShadowRoot | null => {
   return root instanceof ShadowRoot && root.mode === 'open' && root.host.isConnected ? root : null;
 };
 /** How deep `selectedRange` follows shadow roots inside shadow roots. */
-const SHADOW_DEPTH = 16;
+export const SHADOW_DEPTH = 16;
 type Boundary = Pick<AbstractRange, 'startContainer' | 'startOffset' | 'endContainer' | 'endOffset' | 'collapsed'>;
 /** The range of the selection, followed into the page's open shadow roots. For a selection made inside one, `getRangeAt` answers a collapsed range at its
  *  host, and `getComposedRanges` (Chrome 137) answers the host again for a selection deeper than the roots it is given: each answer names the next root to
