@@ -528,7 +528,7 @@ function Viewer() {
     setGlance(null);
     setBar({
       key: ++bars.current, id: null, place: barAt(dot, buttonSize(), at.m, view()), dot, m: at.m, focus,
-      hover: hoverLookup ? { rest, pointer: pointer.current, released: watch.current.released() } : null,
+      hover: hoverLookup ? { rest, dot: { x: dot.left, y: dot.top }, pointer: pointer.current, released: watch.current.released() } : null,
     });
   }, []);
   /** Puts the bar away. A selection keeps its dot, which a press on the bar may have taken off. */

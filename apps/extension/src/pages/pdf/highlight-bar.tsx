@@ -6,14 +6,15 @@ import { altShortcut } from '@meng/ui/i18n';
 import { MessageSquareText } from 'lucide-react';
 import { hoverPress } from '../../content/popup.ts';
 import type { BarPlace } from './dot-bar.ts';
+import { hoverGate } from './dot-bar.ts';
 import { ColorSwatch, DeleteButton } from './note-buttons.tsx';
 import type { NoteColor } from './notes.ts';
 import { NOTE_COLORS } from './notes.ts';
 
 interface Point { x: number; y: number }
-/** "Rê chuột vào chấm đỏ là tra luôn" in the bar. `rest`: how long the pointer stands still on the M. `pointer`: where it was when the bar opened under it.
+/** "Rê chuột vào chấm đỏ là tra luôn" in the bar. `rest`: how long the pointer stands still on the M. `dot`: where the box of the dot starts. `pointer`: where it was when the bar opened under it.
  *  `released`: where the mouse let the selection go, while the pointer is still beside it. */
-export interface BarHover { rest: number; pointer: Point | null; released: Point | null }
+export interface BarHover { rest: number; dot: Point; pointer: Point | null; released: Point | null }
 
 /** The M of the bar takes a click anywhere from the bar's edge to the button's other side, so one that lands where the dot was is a click on the M. */
 const REACH = 'before:absolute before:-inset-y-1.25 before:content-[""]';
@@ -38,8 +39,9 @@ export function HighlightBar({ t, place, color, made, hover = null, focus = fals
   }, []);
   useEffect(() => {
     const button = m.current;
-    if (rest === null || button === null) return;
-    const { pointer, released } = start.current ?? { pointer: null, released: null };
+    if (rest === null || button === null || start.current === null) return;
+    const { dot, pointer, released } = start.current;
+    const counts = hoverGate({ left: dot.x, top: dot.y }, rest);
     let filling: Animation | undefined;
     let at: Point | null = pointer;
     const press = hoverPress(() => run.current?.(at), {
@@ -50,18 +52,18 @@ export function HighlightBar({ t, place, color, made, hover = null, focus = fals
       },
     });
     /** The M, and the place above it where the dot was: the pointer that came to the dot and stood still there has come to the M. */
-    const onM = ({ x, y }: Point): boolean => {
+    const onFace = ({ x, y }: Point): boolean => {
       const face = button.querySelector('span')!.getBoundingClientRect();
       return x >= face.left && x <= face.right && y >= bar.current!.getBoundingClientRect().top && y <= face.bottom;
     };
-    const moved = (event: Pick<MouseEvent, 'clientX' | 'clientY' | 'movementX' | 'movementY' | 'buttons'>): void => {
+    const moved = (event: Pick<MouseEvent, 'clientX' | 'clientY' | 'movementX' | 'movementY' | 'buttons' | 'timeStamp'>): void => {
       at = { x: event.clientX, y: event.clientY };
       press.travelled(at);
-      if (onM(at)) press.moved(event);
+      if (counts(at, event.timeStamp, onFace(at))) press.moved(event);
       else press.left();
     };
     // The move that opened the bar was made on the dot, so it is the first on the M.
-    if (pointer !== null) moved({ clientX: pointer.x, clientY: pointer.y, movementX: 1, movementY: 0, buttons: 0 });
+    if (pointer !== null) moved({ clientX: pointer.x, clientY: pointer.y, movementX: 1, movementY: 0, buttons: 0, timeStamp: performance.now() });
     const over = new AbortController();
     const { signal } = over;
     window.addEventListener('mousemove', (event) => { if (event.isTrusted) moved(event); }, { capture: true, passive: true, signal });

@@ -1,4 +1,4 @@
-import { HOVER_TRAVEL } from '../../content/popup.ts';
+import { HOVER_STILL, HOVER_TRAVEL, onM, pointerIn } from '../../content/popup.ts';
 import type { NoteColor } from './notes.ts';
 import { NOTE_COLORS } from './notes.ts';
 
@@ -106,6 +106,24 @@ export function barWatch({ state, open, fold, taught }: { state(): BarState; ope
       });
     },
     stop: (): void => clearTimeout(timer),
+  };
+}
+
+/** Which moves count for the hover lookup on the bar's M, which is drawn lower than the dot's. A pointer that comes to the dot and stops under its M looks
+ *  nothing up on a web page, and so neither here, though the bar's M has come under it. From then on the bar's M counts as it is drawn: once the pointer has
+ *  been on the dot's M, has left the dot, or has stood still and moved on. `onBar`: the pointer is on the bar's M. */
+export function hoverGate(dot: { left: number; top: number }, rest: number) {
+  let open = false;
+  let last: Point & { at: number } | null = null;
+  /** The pointer stood still at `last`, so a move away from there is a new one. */
+  let stood = false;
+  return (at: Point, now: number, onBar: boolean): boolean => {
+    if (!open) {
+      stood ||= last !== null && now - last.at >= rest;
+      open = onM(dot, at) || !pointerIn(dot, at) || (stood && last !== null && Math.hypot(at.x - last.x, at.y - last.y) > HOVER_STILL);
+      if (!stood) last = { ...at, at: now };
+    }
+    return open && onBar;
   };
 }
 

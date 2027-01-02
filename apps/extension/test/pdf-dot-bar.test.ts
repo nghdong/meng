@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BarState } from '../src/pages/pdf/dot-bar.ts';
-import { BAR_MS, FIRST_BARS, barAt, barBy, barPrefsOf, barSize, barWatch, noteKey } from '../src/pages/pdf/dot-bar.ts';
+import { BAR_MS, FIRST_BARS, barAt, barBy, barPrefsOf, barSize, barWatch, hoverGate, noteKey } from '../src/pages/pdf/dot-bar.ts';
 
 const view = { width: 1000, height: 700 };
 /** Where the 20px M of a bar stands: past the bar's edge, its padding and the room round the M in its button. */
@@ -102,6 +102,22 @@ test('a bar put away under the pointer stays away until the pointer has left and
   watch.moved(at(80), false, false);
   watch.moved(at(32), true, false);
   assert.equal(seen.opened, 2);
+});
+
+test('the bar\'s M, drawn lower than the dot\'s, looks nothing up under a pointer that came to the dot and stopped below its M, as on a web page', () => {
+  const dot = { left: 100, top: 200 };
+  const under = at(104, 225);
+  const counts = hoverGate(dot, 350);
+  assert.equal(counts(at(102, 227), 0, true), false);
+  assert.equal(counts(under, 20, true), false);
+  assert.equal(counts(at(105, 226), 900, true), false, 'a hand at rest still trembles');
+  assert.equal(counts(at(108, 222), 1_000, true), true, 'it stood still, then moved on');
+  const onDot = hoverGate(dot, 350);
+  assert.equal(onDot(at(104, 205), 0, true), true);
+  assert.equal(onDot(under, 20, true), true, 'it has been on the dot');
+  const back = hoverGate(dot, 350);
+  assert.equal(back(at(140, 220), 0, false), false);
+  assert.equal(back(under, 20, true), true, 'it has left the dot and come back to the M');
 });
 
 test('the bar of a highlight clicked on the page stays until the pointer has been on it, then goes a little later than a dot folds', async () => {
