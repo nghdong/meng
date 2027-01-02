@@ -20,6 +20,8 @@ export type PopupAction = 'details' | 'discard' | 'again' | 'sign_in' | 'open_ke
 export interface PopupModel {
   text: string;
   mode: 'word' | 'passage';
+  /** The word was looked up alone, so no translation of a sentence is on its way. */
+  lone?: boolean;
   dictionary: Omit<DictionaryEntry, 'rev'> | null | 'loading';
   /** The AI's parts as they arrive, `meaning` and `lemma` included. */
   sections: Array<{ key: string; text: string }>;
@@ -178,7 +180,7 @@ export function viewOf(model: PopupModel, ui: PopupUi, t: Translate): PopupView 
   const lemma = partOf(model, 'lemma');
   const started = meaning !== '' || partOf(model, 'explanation') !== '' || partOf(model, 'translation') !== '';
   const busy = (key: 'explanation' | 'translation'): boolean => loading && !WORD_PARTS.slice(WORD_PARTS.indexOf(key) + 1).some((later) => partOf(model, later) !== '');
-  const available = TAB_ORDER.filter((tab) => (tab === 'dictionary' ? hasEntries(entry) || (dictionaryLoading && loading) : partOf(model, tab) !== '' || loading));
+  const available = TAB_ORDER.filter((tab) => (tab === 'dictionary' ? hasEntries(entry) || (dictionaryLoading && loading) : partOf(model, tab) !== '' || (loading && !(tab === 'translation' && model.lone === true))));
   const tabs = started ? available : [];
   const ordered = ui.openPin !== null && tabs.includes(ui.openPin) ? [ui.openPin, ...tabs.filter((tab) => tab !== ui.openPin)] : tabs;
   const chosen = ui.selected ?? ui.openPin;

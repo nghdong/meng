@@ -95,6 +95,11 @@ function modeOf(capture: Capture): 'word' | 'passage' {
   const isWord = hasLetterOrDigit(normalized) && normalized.split(' ').length <= 3 && [...normalized].length <= 40 && !/[.!?;:]/.test(normalized);
   return isWord ? 'word' : 'passage';
 }
+/** Whether the word was looked up alone, as one typed in the quick window or the text of a button is: its sentence holds nothing but the word. */
+export const isLone = ({ text, context }: Pick<Capture, 'text'> & { context: Pick<Capture['context'], 'sentence'> }): boolean => addsNothing(text, context.sentence);
+/** Whether `text` says nothing beside `word`: it is empty, or the word again with other marks or capitals. */
+export const addsNothing = (word: string, text: string): boolean => ['', lettersOf(word)].includes(lettersOf(text));
+const lettersOf = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 function placeKeyOf(pageKey: PageKey, { page, anchor }: Capture, spotKey: SpotKey): PlaceKey {
   if (anchor === null) return hash(JSON.stringify([pageKey, spotKey])) as PlaceKey;
   const pageIndex = page.kind === 'pdf' ? [page.pageIndex] : [];

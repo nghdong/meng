@@ -101,6 +101,10 @@ describe('buildPrompt and parseAnswer', () => {
     const button = alone('Draft', { before: 'Inbox Sent', after: 'Spam Trash' });
     assert.ok(!asksSentence(button));
     assert.match(button.user, /Text just before: Inbox Sent\nText just after: Spam Trash/);
+    assert.match(button.system, /sense that the page title and the text around it point to/);
+    const shout = alone('Fire', { sentence: 'Fire!', paragraph: 'The captain raised his hand. "Fire!" Forty rifles cracked.' });
+    assert.ok(!asksSentence(shout));
+    for (const { system } of [button, shout]) assert.ok(!/sense of the word that people meet most, and write only|Còn có nghĩa là/.test(system), 'the best known sense never wins over the one of the page');
     assert.ok(asksSentence(alone('ran', { sentence: 'Ran home.' })));
     const answer = parseAnswer('Nghĩa: tham vọng\nTừ gốc: ambition\nGiải thích: Mong muốn lớn.', 'word@1');
     assert.ok(answer.kind === 'word');

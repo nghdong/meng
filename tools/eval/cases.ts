@@ -293,4 +293,36 @@ export const CASES: readonly EvalCase[] = [
     id: 'lone-draft-button', kind: 'lone', text: 'Draft', source: WRITTEN, title: 'New message - Mail', sentence: 'Draft', before: 'Inbox 12 Sent', after: 'Spam Trash Compose a new email',
     lemmas: ['draft'], sense: 'an email that is written but not sent yet (a folder of a mail program)', good: ['bản nháp', 'thư nháp'], wrong: ['gió lùa', 'nhập ngũ', 'tuyển chọn'],
   },
+  {
+    id: 'lone-fire-page', kind: 'lone', text: 'Fire', source: WRITTEN, title: 'The Last Stand - Chapter 9', sentence: 'Fire!', paragraph: 'The captain raised his hand. "Fire!" Forty rifles cracked at once.',
+    lemmas: ['fire'], sense: 'the order to shoot', good: ['bắn', 'khai hỏa', 'nổ súng'], wrong: ['lửa', 'cháy', 'đám cháy'],
+  },
+  {
+    id: 'lone-current-page', kind: 'lone', text: 'Current', source: WRITTEN, title: 'Electricity - Physics for beginners', sentence: 'Current', before: 'Voltage Resistance', after: 'Current is the flow of electric charge through a wire. It is measured in amperes.',
+    lemmas: ['current'], sense: 'the flow of electricity', good: ['dòng điện', 'cường độ dòng điện'], wrong: ['hiện tại', 'hiện nay', 'dòng nước'],
+  },
+  {
+    id: 'lone-table-page', kind: 'lone', text: 'Table', source: WRITTEN, title: 'Insert - Document editor', sentence: 'Table', before: 'Insert Picture Chart', after: 'Rows 3 Columns 4 Insert Cancel',
+    lemmas: ['table'], sense: 'rows and columns of data in a document', good: ['bảng', 'bảng biểu'], wrong: ['cái bàn', 'bàn'],
+  },
+  {
+    id: 'lone-spring-page', kind: 'lone', text: 'Springs', source: WRITTEN, title: 'Vehicle suspension - Workshop manual', sentence: 'Springs', before: 'Shock absorbers Axles', after: 'Coil and leaf types. Replace them when they are cracked or sagging.',
+    lemmas: ['spring'], sense: 'metal coils that give way and come back', good: ['lò xo'], wrong: ['mùa xuân', 'con suối'],
+  },
+  {
+    id: 'lone-crane-page', kind: 'lone', text: 'Crane', source: WRITTEN, title: 'Birds of the wetland - Nature guide', sentence: 'Crane', before: 'Heron Stork', after: 'A tall bird with long legs, known for its dance. It nests in marshes.',
+    lemmas: ['crane'], sense: 'a tall long-legged bird', good: ['sếu', 'con sếu', 'chim sếu'], wrong: ['cần cẩu', 'cần trục'],
+  },
+  {
+    id: 'lone-charge-page', kind: 'lone', text: 'Charge', source: WRITTEN, title: 'Battery - Phone settings', sentence: 'Charge', before: 'Battery health 91%', after: 'Plug in the cable until the light turns green. A full charge takes two hours.',
+    lemmas: ['charge'], sense: 'fill a battery with electricity', good: ['sạc', 'sạc pin', 'sạc điện'], wrong: ['tính phí', 'buộc tội', 'cáo buộc'],
+  },
+  {
+    id: 'lone-pitcher-page', kind: 'lone', text: 'Pitcher', source: WRITTEN, title: 'Meet the team - Riverside Baseball Club', sentence: 'Pitcher', before: 'Catcher First base', after: 'Throws the ball to the batter. Number 17 this season.',
+    lemmas: ['pitcher'], sense: 'the baseball player who throws the ball to the batter', good: ['cầu thủ ném bóng', 'người ném bóng'], wrong: ['bình nước', 'cái bình'],
+  },
+  {
+    id: 'lone-book-page', kind: 'lone', text: 'Book', source: WRITTEN, title: 'Hotel Aurora - Rooms', sentence: 'Book', before: 'Double room, 2 nights, breakfast included', after: 'Free cancellation until Friday',
+    lemmas: ['book'], sense: 'reserve a room', good: ['đặt phòng', 'đặt', 'đặt chỗ'], wrong: ['sách', 'quyển sách'],
+  },
 ];
