@@ -23,12 +23,13 @@ export interface BuiltPrompt {
 export function buildPrompt(contract: ContractId, input: PromptInput): BuiltPrompt {
   const page = pageTag(input);
   if (contract === 'word@1') {
+    if (isLone(input)) return { contract, maxTokens: 1024, parser: wordParser(), ...lonePrompt(input, page) };
     return {
       contract, maxTokens: 1024, parser: wordParser(),
       system: [
         'You help a Vietnamese reader of English understand one word in the sentence they are reading.',
         fromThePage(page.tag),
-        'Answer in Vietnamese. Give exactly the four sections below, in this order. Start each section on its own line with its name exactly as written here, then a colon. Do not translate the names. No preamble, no markdown.',
+        sectionsInOrder('four'),
         ...WORD_SECTIONS.map(({ label, ask }) => `${label}: ${ask}`),
       ].join('\n'),
       user: `Word to explain: ${page.wrap(input.text)}\n\n${page.wrap(contextOf(input))}`,
@@ -175,6 +176,8 @@ function saidTexts(say: SayShape, lines: string[]): Map<string, { label: string;
   return texts;
 }
 
+const sectionsInOrder = (count: string): string =>
+  `Answer in Vietnamese. Give exactly the ${count} sections below, in this order. Start each section on its own line with its name exactly as written here, then a colon. Do not translate the names. No preamble, no markdown.`;
 const WORD_SECTIONS = [
   // The popup shows this line at a glance and bolds its first sense, so it is a gloss, not a sentence; the reason goes under the explanation.
   { key: 'meaning', label: WORD_LABELS.meaning, ask: 'the Vietnamese equivalent of the word as used in this exact sentence, written like a dictionary gloss: usually one or two Vietnamese words or short phrases, three only when the third adds a nuance the reader needs, the most precise first, separated by commas, at most 10 words. Every phrase must fit this sentence; leave out senses the word has elsewhere. For an idiom, give the matching Vietnamese idiom first if there is one, otherwise the plain meaning, never a word-for-word rendering. No full sentence, no explanation, no brackets. Do not repeat the English word and do not write phrases such as "ở đây có nghĩa là".' },
@@ -182,6 +185,28 @@ const WORD_SECTIONS = [
   { key: 'explanation', label: WORD_LABELS.explanation, ask: 'one or two short sentences, about 20 words and never more than 35, in plain Vietnamese a student follows easily: which words in the sentence show this meaning. Quote at most one short English phrase; do not copy the sentence back. Do not list other senses of the word. Use only the text given: do not guess who the people are or what happens elsewhere.' },
   { key: 'translation', label: WORD_LABELS.translation, ask: 'a natural Vietnamese translation of the whole sentence that holds the word, as a Vietnamese writer would put it, keeping every detail: names, numbers and each clause.' },
 ] as const;
+/** Whether the word was looked up alone, as one typed in the quick window or the text of a button is: its sentence holds nothing but the word. */
+const isLone = ({ text, sentence }: PromptInput): boolean => ['', lettersOf(text)].includes(lettersOf(sentence));
+const lettersOf = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+/** Asked about "this sentence", the model made one up, or told the reader that the context was missing. There is no sentence to translate either, so no `translation`. */
+const LONE_SECTIONS: readonly string[] = [
+  line(WORD_LABELS.meaning, 'the Vietnamese equivalent of the word, written like a dictionary gloss: usually one or two Vietnamese words or short phrases, three only when the third adds a nuance the reader needs, the most precise first, separated by commas, at most 10 words. All of them give the same sense. For an idiom, give the matching Vietnamese idiom first if there is one, otherwise the plain meaning, never a word-for-word rendering. No full sentence, no explanation, no brackets. Do not repeat the English word.'),
+  line(WORD_LABELS.lemma, WORD_SECTIONS[1].ask),
+  line(WORD_LABELS.explanation, 'one or two short sentences, about 20 words and never more than 35, in plain Vietnamese a student follows easily: what the word says that the gloss does not, and when people use it. When it has another common sense far from this one, the second sentence names it. Never write about a sentence, a passage or a context, not even to say that there is none.'),
+];
+function lonePrompt(input: PromptInput, { tag, wrap }: ReturnType<typeof pageTag>): Pick<BuiltPrompt, 'system' | 'user'> {
+  const around = [input.paragraph, input.before, input.after].some((text) => !['', lettersOf(input.text)].includes(lettersOf(text)));
+  return {
+    system: [
+      'You help a Vietnamese reader of English understand one word or phrase that they looked up on its own, with no sentence around it.',
+      fromThePage(tag),
+      around ? 'It stands alone on its page, as in a heading, a button or a list. When the text around it makes clear which sense is meant, explain that sense, otherwise the one people use most.' : 'Explain the sense people use most.',
+      sectionsInOrder('three'),
+      ...LONE_SECTIONS,
+    ].join('\n'),
+    user: `Word to explain: ${wrap(input.text)}${around ? `\n\n${wrap([`Page title: ${input.title}`, `Text around it: ${input.paragraph}`, `Text just before: ${input.before}`, `Text just after: ${input.after}`].join('\n'))}` : ''}`,
+  };
+}
 const PASSAGE_SECTION = { key: 'translation', label: PASSAGE_LABEL } as const;
 
 function wordTexts(lines: string[]): Map<string, { label: string; text: string }> {

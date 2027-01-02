@@ -6,7 +6,6 @@ import type { KeyCheck, PendingSummary } from '@meng/client';
 import { exportFile } from '@meng/client';
 import type { DevicePrefs } from '@meng/client/extension';
 import type { Me, RemoteConfig } from '@meng/domain';
-import { GROUP_FEATURE, HELD_KEY_FEATURE } from '@meng/domain';
 import { ConfirmPopover } from '@meng/ui/components/confirm-popover';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle } from '@meng/ui/components/alert-dialog';
 import { Badge } from '@meng/ui/components/badge';
@@ -19,6 +18,7 @@ import { Spinner } from '@meng/ui/components/spinner';
 import { Switch } from '@meng/ui/components/switch';
 import type { Locale, Translate } from '@meng/ui/i18n';
 import { LOCALES, LOCALE_NAMES, errorText, providerText, timeText } from '@meng/ui/i18n';
+import { onComeBack } from '@meng/ui/lib/come-back';
 import { cn } from '@meng/ui/lib/utils';
 import type { ContentRequest, DotPrefs, ExtensionPrefs, OptionsSection, VideoPrefs } from '../protocol.ts';
 import { DOT_RANGES, QUICK_COMMAND, VIDEO_SIZES, dotChangesOf, dotOf } from '../protocol.ts';
@@ -34,7 +34,7 @@ import type { Hero, KeyProvider, SavedKey } from './options-state.ts';
 import { KEY_PAGES, KEY_PROVIDERS, KEY_SHAPES, duplicateRow, heroOf, maskOf, moveFirst, newKeyId, savedKeysOf, showsKeyTile, unsentOf } from './options-state.ts';
 import type { Kept } from './payers.tsx';
 import { GroupRow, NOTHING_KEPT, PayerLanes, storyOf } from './payers.tsx';
-import { payersOf } from './payers-state.ts';
+import { payersOf, readKept } from './payers-state.ts';
 import './styles.css';
 
 const SECTIONS: readonly OptionsSection[] = ['keys', 'account', 'lookup', 'advanced', 'help', 'video', 'quick', 'dot'];
@@ -65,15 +65,6 @@ async function exportDevice(): Promise<{ name: string; complete: boolean }> {
   return { name, complete };
 }
 
-/** Null where the server did not answer, or keeps no such thing: the page then says what it says to everyone. */
-async function readKept(features: readonly string[]): Promise<Kept> {
-  const [held, group] = await Promise.all([
-    features.includes(HELD_KEY_FEATURE) ? call('heldKey.status').then((status) => status.key, () => null) : null,
-    features.includes(GROUP_FEATURE) ? call('group.status').catch(() => null) : null,
-  ]);
-  return { held, group };
-}
-
 /** `me` is 'loading' until the first answer, null when it cannot be known. */
 interface Loaded {
   device: DevicePrefs;
@@ -97,7 +88,7 @@ function Options() {
   const [me, setMe] = useState<Me | null | 'loading'>('loading');
   /** The server refused to say, because too many devices behind this address asked for a guest token (`guest_grant`): it answered, so not "cannot reach". */
   const [meLimited, setMeLimited] = useState(false);
-  const [kept, setKept] = useState<Kept>(NOTHING_KEPT);
+  const [kept, setKept] = useState<Kept | null>(NOTHING_KEPT);
   /** The ids of the saved keys the provider refused. */
   const [faults, setFaults] = useState<ReadonlySet<string>>(new Set());
   /** The ids of the keys a provider refused during a lookup, as the background noted them. */
@@ -127,7 +118,7 @@ function Options() {
       setKept(NOTHING_KEPT);
     } else {
       // Both at once, so the status card is drawn once, with the one who really pays.
-      Promise.all([call('account.me'), pending.session === 'active' ? readKept(config?.api.features ?? []) : NOTHING_KEPT]).then(([read, now]) => {
+      Promise.all([call('account.me'), pending.session === 'active' ? readKept({ held: () => call('heldKey.status'), group: () => call('group.status') }) : NOTHING_KEPT]).then(([read, now]) => {
         if (mine !== turn.current) return;
         setMeLimited(false);
         setMe(read);
@@ -166,12 +157,7 @@ function Options() {
   }, [reload]);
   // The key and the group are managed on the web: back from there, the page shows how they stand now.
   const signedIn = loaded?.pending.session === 'active';
-  useEffect(() => {
-    if (!signedIn) return;
-    const back = () => { if (document.visibilityState === 'visible') void reload().catch(() => {}); };
-    document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
-  }, [reload, signedIn]);
+  useEffect(() => (signedIn ? onComeBack(() => void reload().catch(() => {})) : undefined), [reload, signedIn]);
   useEffect(() => { document.title = t('options.title'); }, [t]);
   useEffect(() => {
     const follow = () => {
@@ -199,7 +185,7 @@ function Options() {
   const { device, saved, pending, config, card } = loaded;
   const keys = savedKeysOf(device.byok, saved);
   const failing: ReadonlySet<string> = new Set([...faults, ...refused]);
-  const hero = heroOf({ session: pending.session, keys, faults: failing, me: me === 'loading' ? null : me });
+  const hero = heroOf({ session: pending.session, keys, faults: failing, me: me === 'loading' || kept === null ? null : me });
   const email = me !== 'loading' && me?.principal.kind === 'user' ? me.principal.email : null;
   const quota = config?.quota ?? null;
 
@@ -258,7 +244,7 @@ function Options() {
   };
   const putAway = () => {
     // Leaving also leaves the group this person is in now, which they may have joined on the web since this page last read.
-    call('group.status').then((now) => (now.removed !== null && now.joined === null ? call('group.leave') : now)).then((group) => setKept((now) => ({ ...now, group })), (error: unknown) => setTrouble(codeOf(error)));
+    call('group.status').then((now) => (now.removed !== null && now.joined === null ? call('group.leave') : now)).then((group) => setKept((now) => now && { ...now, group }), (error: unknown) => setTrouble(codeOf(error)));
   };
   const signOut = (leftover?: 'keep' | 'discard') => {
     call('account.signOut', ...(leftover === undefined ? [] : [{ leftover }] as const)).then(async (result) => {
@@ -279,7 +265,7 @@ function Options() {
       className="isolate mx-auto grid max-w-[720px] grid-cols-[minmax(0,1fr)] gap-5 px-6 pt-7 pb-14 max-sm:px-3.5 max-sm:pt-5">
       <Header t={t} prefs={prefs} />
       {open === 'video' ? <VideoPage t={t} video={prefs.video} onBack={() => { history.replaceState(null, '', location.pathname); setOpen(null); }} /> : <>
-        <HeroCard t={t} hero={hero} kept={pending.session === 'active' ? kept : NOTHING_KEPT} library={device.backendUrl} loading={me === 'loading'} card={card} limited={meLimited} keys={keys} faults={failing} quota={quota} sticker={sticker} trouble={trouble}
+        <HeroCard t={t} hero={hero} kept={pending.session === 'active' && kept !== null ? kept : NOTHING_KEPT} library={device.backendUrl} loading={me === 'loading'} card={card} limited={meLimited} keys={keys} faults={failing} quota={quota} sticker={sticker} trouble={trouble}
           open={open === 'keys'} form={form} unchecked={unchecked}
           onSignIn={signIn} onOpenKeys={openKeys} onClose={() => { setOpen(null); setForm(null); }} onForm={setForm} onSave={(current) => void saveKey(current)}
           onMoveFirst={(id) => void saveOrder(moveFirst(keys.map((one) => one.id), id), saved).then(reload)} onRemove={(id) => void removeKey(id)}
@@ -328,7 +314,7 @@ function Options() {
             <AccountBody t={t} pending={pending} email={email} quota={quota} kept={config?.lookupsKept ?? 0} offerSignIn={!heroSignsIn(hero)} onSignIn={signIn} onSignOut={() => signOut()} onSynced={reload}
               library={device.backendUrl} />
           </Fold>
-          {pending.session === 'active' && <GroupRow t={t} kept={kept} ownDevice={keys.length > 0} library={device.backendUrl} onRead={putAway} />}
+          {pending.session === 'active' && <GroupRow t={t} kept={kept ?? NOTHING_KEPT} ownDevice={keys.length > 0} library={device.backendUrl} onRead={putAway} />}
           <Fold id="advanced" icon={<SlidersHorizontal />} title={t('options.advanced')} sub={t('options.advanced.sub')} open={open === 'advanced'} onToggle={fold('advanced')}>
             <AdvancedBody t={t} pending={pending} device={device} onDevice={onDevice} onMoved={reload} />
           </Fold>

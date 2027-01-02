@@ -3,7 +3,7 @@
  * `book` cases are sentences taken word for word from public-domain Project Gutenberg texts; `written` cases were written for the eval,
  * most to hit a known trap and the `plain` ones to check that everyday words still get a full gloss. `good` and `wrong` are Vietnamese glosses a person checked; the judge reads them as a guide, not as the only answers.
  */
-export type CaseKind = 'plain' | 'polysemy' | 'phrasal' | 'inflection' | 'idiom' | 'archaic' | 'split';
+export type CaseKind = 'plain' | 'polysemy' | 'phrasal' | 'inflection' | 'idiom' | 'archaic' | 'split' | 'lone';
 export type CaseSource =
   | { kind: 'book'; title: string; author: string; gutenberg: number }
   | { kind: 'written' };
@@ -14,6 +14,8 @@ export interface EvalCase {
   sentence: string;
   /** Defaults to the sentence. */
   paragraph?: string;
+  before?: string;
+  after?: string;
   title: string;
   source: CaseSource;
   /** Accepted dictionary forms, lowercase. */
@@ -242,5 +244,33 @@ export const CASES: readonly EvalCase[] = [
     id: 'plain-neighbours', kind: 'inflection', text: 'neighbours', source: WRITTEN, title: 'Community newsletter',
     sentence: 'Our neighbours helped us carry the new sofa upstairs.',
     lemmas: ['neighbour', 'neighbor'], sense: 'people who live next to or near us', good: ['hàng xóm', 'người hàng xóm'], wrong: ['khu phố'],
+  },
+  {
+    id: 'lone-ambition', kind: 'lone', text: 'ambition', source: WRITTEN, title: 'Tra nhanh', sentence: 'ambition',
+    lemmas: ['ambition'], sense: 'a strong wish to achieve something', good: ['tham vọng', 'khát vọng', 'hoài bão'], wrong: ['chính sách'],
+  },
+  {
+    id: 'lone-relentless', kind: 'lone', text: 'relentless', source: WRITTEN, title: 'Tra nhanh', sentence: 'relentless',
+    lemmas: ['relentless'], sense: 'never stopping or getting weaker', good: ['không ngừng nghỉ', 'bền bỉ', 'dai dẳng', 'không khoan nhượng'], wrong: ['tàn ác'],
+  },
+  {
+    id: 'lone-bank', kind: 'lone', text: 'bank', source: WRITTEN, title: 'Tra nhanh', sentence: 'bank',
+    lemmas: ['bank'], sense: 'the place that keeps money (the most common sense); the side of a river is another common one', good: ['ngân hàng'], wrong: ['nghiêng cánh'],
+  },
+  {
+    id: 'lone-went', kind: 'lone', text: 'went', source: WRITTEN, title: 'Tra nhanh', sentence: 'went',
+    lemmas: ['go'], sense: 'past of go', good: ['đi', 'đã đi'], wrong: ['muốn'],
+  },
+  {
+    id: 'lone-bucket', kind: 'lone', text: 'kick the bucket', source: WRITTEN, title: 'Tra nhanh', sentence: 'kick the bucket',
+    lemmas: ['kick the bucket'], sense: 'informal idiom: to die', good: ['chết', 'ngỏm', 'qua đời', 'toi đời'], wrong: ['đá cái xô'],
+  },
+  {
+    id: 'lone-give-up', kind: 'lone', text: 'Give up', source: WRITTEN, title: 'Tra nhanh', sentence: 'Give up!',
+    lemmas: ['give up'], sense: 'stop trying', good: ['bỏ cuộc', 'từ bỏ'], wrong: ['cho lên'],
+  },
+  {
+    id: 'lone-draft-button', kind: 'lone', text: 'Draft', source: WRITTEN, title: 'New message - Mail', sentence: 'Draft', before: 'Inbox 12 Sent', after: 'Spam Trash Compose a new email',
+    lemmas: ['draft'], sense: 'an email that is written but not sent yet (a folder of a mail program)', good: ['bản nháp', 'thư nháp'], wrong: ['gió lùa', 'nhập ngũ', 'tuyển chọn'],
   },
 ];

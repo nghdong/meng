@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MengLibrary } from '@meng/client';
 import type { Lookup, LookupId, Page, WordSummary } from '@meng/domain';
+import { onComeBack } from '@meng/ui/lib/come-back';
 
 export interface Web { meng: MengLibrary; signedOut: (code: string | null) => void; places: Places }
 export const WebContext = createContext<Web | null>(null);
@@ -102,12 +103,13 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
     );
   }, [fail]);
 
-  /** Rows drawn from a place may have changed since. A reading that fails leaves them: they are what the reader came back to. */
+  /** Rows on show may have changed since they were read. A reading that fails leaves them: they are what the reader came back to. At least one page is read,
+   *  so a short list shows the rows it gained. */
   const readAgain = useCallback(() => {
     const now = latest.current;
-    const { edits } = now;
-    readRows(now.load, now.state.items.length).then(
-      (page) => { if (edits === now.edits) setState((rows) => ({ ...rows, items: page.items, next: page.next })); },
+    const edits = ++now.edits;
+    readRows(now.load, Math.max(now.state.items.length, now.limit)).then(
+      (page) => { if (edits === now.edits) setState((rows) => ({ ...rows, items: page.items, next: page.next, error: null })); },
       (error: unknown) => { fail(error); },
     );
   }, [fail]);
@@ -118,6 +120,10 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
     else read(key, null);
     restored.current = false;
   }, [key, read, readAgain]);
+
+  // A word saved from the extension while the list was open shows when the reader comes back to it.
+  const keeps = keep !== undefined;
+  useEffect(() => (keeps ? onComeBack(() => { if (latest.current.reading === null) readAgain(); }) : undefined), [keeps, readAgain]);
 
   useLayoutEffect(() => () => {
     const { key: href, state: rows, keep: kept } = latest.current;

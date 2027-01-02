@@ -182,7 +182,7 @@ function captureOf(testCase: EvalCase): Capture {
   const sentence = testCase.sentence;
   return {
     id: crypto.randomUUID() as LookupId, text: testCase.text,
-    context: { sentence, paragraph: testCase.paragraph ?? sentence, before: '', after: '' },
+    context: { sentence, paragraph: testCase.paragraph ?? sentence, before: testCase.before ?? '', after: testCase.after ?? '' },
     page: { kind: 'web', url: `https://example.test/${testCase.id}`, title: testCase.title }, anchor: null, capturedAt: Date.now() as Timestamp,
   };
 }
