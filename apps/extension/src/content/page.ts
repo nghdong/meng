@@ -15,6 +15,7 @@ import type { Elsewhere, Regions } from './marks.ts';
 import { createMarker, litLookup } from './marks.ts';
 import type { Anchor, CardEvent, MarkEntry, PopupAction } from './popup.ts';
 import { createPopup, markDictionary, markModel, wordLookupCount } from './popup.ts';
+import { coveredAt, sameBounds, swapped, watchPress } from './press.ts';
 import { retyped } from './retype.ts';
 import { snapshotOf } from './snapshot.ts';
 import { stageOf } from './stage.ts';
@@ -62,14 +63,12 @@ export interface SurfaceDeps {
   scanAt?(range: Range): { read: string; unsure: boolean; guess(): string | null } | null;
   /** Text in images (`layers.ts`), on web pages only. */
   images?: {
-    /** The image under a point that a double click would read, or null: never a video or a canvas, which only Alt+M reads. */
-    at(x: number, y: number): Element | null;
+    /** The image a double click at a point asks Meng to read, or null, which is nearly always (`Layers.asked`). */
+    asked(x: number, y: number): Element | null;
     /** The image under a point, read or not, or null. */
     under(x: number, y: number): Element | null;
     /** Alt+M with nothing selected, on the image under the pointer or away from any (`Layers.press`). */
     press(image: Element | null, at: { x: number; y: number } | null): void;
-    /** An image the reader dragged and dropped onto itself. */
-    dragged(image: Element): void;
     /** With `at`, the point of a double click: the answer is whether the word there was picked. */
     scan(image: Element, at?: { x: number; y: number }): Promise<boolean>;
     /** The words chosen in the text read in images. Meng keeps that choice itself: a real selection there would let the page read the layer. */
@@ -542,24 +541,39 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const offer = (pointer?: Released, clicks = 0): void => {
     const now = read();
     offered = now === null ? null : { capture: now.capture, anchor: now.anchor };
-    const beside = pointer !== undefined && clicks >= 2 && now !== null && !onSelection(now.anchor, clicks, pointer.x, pointer.y, pointer.under);
-    if (now === null || now.quiet || beside || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null)) || !stage.may('mDot')) popup.hideBubble();
+    const beside = pointer !== undefined && clicks >= 2 && now !== null
+      && (!onSelection(now.anchor, clicks, pointer.x, pointer.y, pointer.under) || swapped(press.on, pointer.under, now.capture.text));
+    // The click opened a dialog over the text it fell on.
+    const opened = pointer?.under instanceof Element && pointer.under.isConnected && coveredAt(pointer.under, pointer.x, pointer.y);
+    if (now === null || now.quiet || beside || opened || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null)) || !stage.may('mDot')) popup.hideBubble();
     else {
       stage.opening('mDot');
       popup.showBubble(now.anchor, pointer);
     }
   };
+  const press = watchPress();
   let due: ReturnType<typeof setTimeout> | undefined;
   /** Offers once the browser has moved the selection. On a busy page both clicks of a double click come before the first timer runs, and the word it selected
    *  would be read twice: only the last one counts. */
   const offerSoon = (...at: Parameters<typeof offer>): void => {
     clearTimeout(due);
-    due = setTimeout(() => offer(...at), 0);
+    const { held } = press;
+    const [pointer, clicks = 0] = at;
+    // A click, a drag or a key that left the page's selection as it was selected nothing, such as a press on a toolbar that keeps the selection: the M dot does
+    // not come back for it. A drag that took the same text again began at that text.
+    const idle = (): boolean => {
+      const range = clicks >= 2 || deps.images?.selected() != null ? null : selectedRange(document.getSelection());
+      if (range === null || !sameBounds(range, held)) return false;
+      return pointer === undefined || Math.hypot(pointer.x - press.x, pointer.y - press.y) < 4 || !onSelection(range, 3, press.x, press.y, range.commonAncestorContainer);
+    };
+    due = setTimeout(() => { if (!idle()) offer(...at); }, 0);
   };
   // On the window and in the capture phase, so a page that stops these events on their way up (an editor, a drag library) does not keep the M dot away.
   window.addEventListener('mouseup', (event) => {
     // A right click, or a Ctrl click that opens the menu on a Mac, selects a word in some browsers: that word is for the menu, not for Meng.
     if (!event.isTrusted || event.button !== 0 || event.ctrlKey || popup.contains(event)) return;
+    // Shift and a click on a row picks the rows between, and the browser selects their text with them.
+    if (event.shiftKey && event.detail < 2 && event.target instanceof Element && getComputedStyle(event.target).cursor === 'pointer') return;
     offerSoon({ x: event.clientX, y: event.clientY, under: event.composedPath()[0] }, event.detail);
   }, true);
   window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) offerSoon(); }, true);
@@ -652,32 +666,23 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
-  // A double click on a word of an image reads that image, as Alt+M would, then picks the word and offers the M dot, as a double click on the page's text does.
+  // On a page where the reader had Meng read an image, a double click on a word of an image reads that image too, as Alt+M would, then picks the word and offers
+  // the M dot, as a double click on the page's text does. Anywhere else a double click on an image is the page's own (it opens a mail, a file, zooms a map).
   window.addEventListener('dblclick', (event) => {
     if (!event.isTrusted || event.button !== 0 || deps.images === undefined || popup.contains(event) || host?.contains(event) === true) return;
     const selection = document.getSelection();
     if (selection !== null && /\p{L}/u.test(selection.toString())) return;
-    const image = deps.images.at(event.clientX, event.clientY);
+    const image = deps.images.asked(event.clientX, event.clientY);
     if (image === null) return;
     const pointer = { x: event.clientX, y: event.clientY };
     popup.hideBubble();
     void deps.images.scan(image, pointer).then((picked) => { if (picked) offer(pointer, 2); });
   }, true);
-  // An image not read yet keeps the page's own drag. Dropped back onto itself, as when the reader tried to select its words, it gets a word from the bird.
-  let dragged: Element | null = null;
-  window.addEventListener('dragstart', (event) => {
-    dragged = event.isTrusted && deps.images !== undefined ? deps.images.at(event.clientX, event.clientY) : null;
-  }, true);
-  window.addEventListener('dragend', (event) => {
-    const image = dragged;
-    dragged = null;
-    if (image === null || !event.isTrusted || !image.isConnected) return;
-    const rect = image.getBoundingClientRect();
-    if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) deps.images?.dragged(image);
-  }, true);
   window.addEventListener('mousedown', (event) => {
     if (!event.isTrusted || popup.contains(event) || host?.contains(event) === true) return;
     popup.hideBubble();
+    // A press on a looked-up place is for the page: the card waits for the pointer to move and rest there again.
+    stopOpening();
     if (card.isOpen()) closeCard();
     host?.close();
     if (cardIn !== null) void frames?.relay(cardIn, { kind: 'close_card' }).catch(() => {});
@@ -704,7 +709,9 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     closing = null;
   };
   let checking = false;
-  const quiet = (): boolean => offered !== null || (deps.busy?.() ?? false) || !stage.may('card');
+  /** A button is down: the reader drags a selection or something of the page across the words, and reads none of them. */
+  let dragging = false;
+  const quiet = (): boolean => dragging || offered !== null || (deps.busy?.() ?? false) || !stage.may('card');
   const check = (onCard: boolean): void => {
     const hit = hoverAt === null || prefs === null || onCard ? null : marker.at(hoverAt.x, hoverAt.y);
     pointed = (hit?.mark.lookupId ?? null) as Capture['id'] | null;
@@ -777,6 +784,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   window.addEventListener('mousemove', (event) => {
     if (!event.isTrusted || stillPointer(lastMove, event)) return;
     hoverAt = lastMove = { x: event.clientX, y: event.clientY };
+    dragging = event.buttons !== 0;
     if (checking) return;
     checking = true;
     const onCard = popup.contains(event);

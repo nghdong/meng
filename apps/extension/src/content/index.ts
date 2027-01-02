@@ -7,12 +7,13 @@ import { EXTENSION_RELOADED } from '../protocol.ts';
 import { pageAddress } from './address.ts';
 import type { FrameMessage } from './frames.ts';
 import { surfaceHost } from './host.ts';
-import { ROOT, imageAt, moving } from './images.ts';
+import { ROOT, imageAt } from './images.ts';
 import type { Layers } from './layers.ts';
 import { endListeners, ended, life, onEnd } from './life.ts';
 import type { Surfaced } from './page.ts';
 import { runSurface } from './page.ts';
 import type { CardEvent } from './popup.ts';
+import { watchPress } from './press.ts';
 import { createPacer } from './redraw.ts';
 import { watchSecrets } from './secret-field.ts';
 import { bringsText, movesSelection, pageShadowOf, selectedRange, textSurface } from './surface.ts';
@@ -82,14 +83,10 @@ function start(self: number, page: () => PageRef, first: { marks: PageMarks | nu
       },
     },
     images: top ? {
-      at: (x, y) => {
-        const image = imageAt(x, y);
-        return image !== null && !moving(image) && (layers?.fresh(image) ?? true) ? image : null;
-      },
+      asked: (x, y) => layers?.asked(x, y) ?? null,
       under: (x, y) => imageAt(x, y),
       scan: (image, at) => loadLayers(surface).then((loaded) => loaded.scan(image, at), () => false),
       press: (image, at) => { void loadLayers(surface).then((loaded) => loaded.press(image, at), () => {}); },
-      dragged: (image) => { void loadLayers(surface).then((loaded) => loaded.dragged(image), () => {}); },
       selected: () => layers?.selected() ?? null,
       paint: (sets) => layers?.paint(sets),
       kept: (lookupId, range) => { if (inLayer(range)) layers?.kept(lookupId, range); },
@@ -220,6 +217,7 @@ const FRAME_DRAW_WAIT_MS = 2000;
  * Pages carry many frames (ads, players, widgets) and most are never read.
  */
 async function startFrame(): Promise<void> {
+  watchPress();
   const told = await ask<FrameStart>({ type: 'frame_start' }).catch(() => null);
   if (told === null) return;
   let page = told.page;
