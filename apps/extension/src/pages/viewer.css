@@ -26,7 +26,7 @@ body { margin: 0; }
 /* A highlight: a band per line under the text layer, multiplied with the page, so its text stays black and the gaps of a justified line are filled. */
 .meng-note-fill { position: absolute; pointer-events: none; mix-blend-mode: multiply; border-radius: 2px; }
 
-/* A highlight being looked at (its card, toolbar or preview is open) gets a thin ring; one an undo brought back flashes once. */
+/* A highlight being looked at (its card, bar or preview is open) gets a thin ring; one an undo brought back flashes once. */
 .meng-note-fill.is-ring { outline: 1.5px solid var(--ink-soft); outline-offset: 1px; }
 .meng-note-fill.is-flash { animation: meng-note-flash 0.9s var(--ease-out) 1; }
 @keyframes meng-note-flash { 0%, 100% { outline: 1.5px solid transparent; outline-offset: 1px; } 25% { outline: 2px solid var(--ink); outline-offset: 2px; } }
@@ -46,16 +46,15 @@ body { margin: 0; }
 .meng-note-bubble:hover { border-color: rgba(31, 11, 5, 0.5); }
 .meng-note-bubble:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-/* The buttons of the note card and the highlight toolbar are the kit's (pdf/note-buttons.tsx). The M of "Tra" is a small red disc. */
-.meng-mdot { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--red); color: #fff; font: 800 9px/1 var(--font-sans); }
-/* The four colors of the toolbar open on a layer of their own, away from the highlight, so the toolbar keeps its size. */
-.meng-swatches-anchor { position: relative; display: inline-grid; }
-.meng-swatches {
-  position: absolute; left: -5px; z-index: 2; display: flex; padding: 4px; border: 1px solid var(--hair); border-radius: 12px; background: var(--surface);
-  box-shadow: var(--float);
+/* The bar of a selection stands in the place of the dot it opened from (pdf/highlight-bar.tsx), which waits under it, so folding the bar leaves the very same dot. */
+:root:has([data-meng-note-toolbar="selection"]) { --meng-dot: hidden; }
+[data-meng-rest-dot] { visibility: var(--meng-dot, visible); }
+/* The dot of a selection Meng looks nothing up in is drawn as the M's dot is (`.mv` in content/popup.ts). */
+.meng-rest-dot {
+  display: block; margin-top: 1px; border-radius: 50%; background: var(--red-deep); box-shadow: 0 0 0 1px #fff, 0 1px 2px rgba(0, 0, 0, 0.2);
+  animation: meng-rest-dot 0.3s ease-out;
 }
-.meng-swatches.is-below { top: calc(100% + 9px); }
-.meng-swatches.is-above { bottom: calc(100% + 9px); }
+@keyframes meng-rest-dot { from { opacity: 0; } }
 
 /* After an undo or a redo: a small dark line that says what came back, and goes by itself. */
 .meng-quiet {
