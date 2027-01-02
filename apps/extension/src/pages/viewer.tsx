@@ -1395,12 +1395,12 @@ function Viewer() {
       }
       if (!inside(event.target, '[data-meng-note-editor]') && !inside(event.target, '[data-meng-note-bubble]')) setEditing(null);
     };
-    // The composition is over by the time its Esc comes up, so only the keydown can tell that the Esc was the input method's.
-    let composing = false;
-    const keyDown = (event: KeyboardEvent) => { composing = event.isComposing; };
+    // The composition is over by the time its Esc comes up, so only the keydown of that Esc can tell it was the input method's. Windows names its key Process.
+    let composedEsc = false;
+    const keyDown = (event: KeyboardEvent) => { if (event.code === 'Escape') composedEsc = event.isComposing; };
     const keyUp = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (composing) return;
+        if (composedEsc) return;
         setToolbar(null);
         setPicked(null);
         setEditing(null);

@@ -621,12 +621,13 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyM' && !event.repeat && altM(event.target)) event.preventDefault();
     // Esc closes one layer of Meng's at a time, from the inside out (`Stage.escape`): a panel, a card, then the frames on images; then the note. Only an Esc
     // that closes none of them goes on to the page, which may close its lightbox with it. So the reader who closes a card can pick the
-    // next word of the same image.
-    if (event.key === 'Escape' && popup.dropQuestion()) {
+    // next word of the same image. An Esc inside a composition is the input method's and closes nothing.
+    if (event.key !== 'Escape' || event.isComposing) return;
+    if (popup.dropQuestion()) {
       escaped = true;
       event.preventDefault();
       event.stopImmediatePropagation();
-    } else if (event.key === 'Escape') {
+    } else {
       const from = card.isOpen() ? writing : null;
       escaped = stage.escape() || (deps.images?.off() ?? false);
       if (!card.isOpen()) giveBack(from);
