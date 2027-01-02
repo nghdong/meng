@@ -20,7 +20,7 @@ const MAX_WORDS = 10;
 const MAX_EXPLANATION_WORDS = 35;
 const PHRASES = /ở đây|nghĩa là|có nghĩa|tức là/iu;
 const QUOTES = /["“”‘’«»]/u;
-const SPEAKS_OF_SENTENCE = /(?:trong|ở) (?:câu|đoạn)|câu (?:này|văn)|đoạn (?:này|văn)|ngữ cảnh|văn cảnh/iu;
+const SPEAKS_OF_SENTENCE = /(?:trong|ở) (?:câu|đoạn)|câu (?:này|văn)|đoạn (?:này|văn)|ngữ cảnh|văn cảnh|tình huống này|ở đây/iu;
 const MARKDOWN = /\*\*|__|`|^\s*#|^\s*[-*•]\s/mu;
 
 export function checkAnswer(input: { raw: string; answer: Answer | null; stop: string }, testCase: EvalCase): RuleResult {

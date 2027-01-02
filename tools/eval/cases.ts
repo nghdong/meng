@@ -270,6 +270,18 @@ export const CASES: readonly EvalCase[] = [
     lemmas: ['give up'], sense: 'stop trying', good: ['bỏ cuộc', 'từ bỏ'], wrong: ['cho lên'],
   },
   {
+    id: 'lone-match', kind: 'lone', text: 'match', source: WRITTEN, title: 'Tra nhanh', sentence: 'match',
+    lemmas: ['match'], sense: 'a game between two sides, or to go well with or be the same as something; a stick that makes fire is another common one', good: ['trận đấu', 'khớp', 'phù hợp'], wrong: ['cuộc hôn nhân'],
+  },
+  {
+    id: 'lone-subtle', kind: 'lone', text: 'subtle', source: WRITTEN, title: 'Tra nhanh', sentence: 'subtle',
+    lemmas: ['subtle'], sense: 'not obvious, hard to notice, delicate', good: ['tinh tế', 'khó nhận ra', 'tế nhị'], wrong: ['lặng lẽ'],
+  },
+  {
+    id: 'lone-look-after', kind: 'lone', text: 'look after', source: WRITTEN, title: 'Tra nhanh', sentence: 'look after',
+    lemmas: ['look after'], sense: 'take care of someone or something', good: ['chăm sóc', 'trông nom'], wrong: ['nhìn theo', 'tìm kiếm'],
+  },
+  {
     id: 'lone-draft-button', kind: 'lone', text: 'Draft', source: WRITTEN, title: 'New message - Mail', sentence: 'Draft', before: 'Inbox 12 Sent', after: 'Spam Trash Compose a new email',
     lemmas: ['draft'], sense: 'an email that is written but not sent yet (a folder of a mail program)', good: ['bản nháp', 'thư nháp'], wrong: ['gió lùa', 'nhập ngũ', 'tuyển chọn'],
   },
