@@ -1,6 +1,7 @@
 # The "Submit extension" button, from main only: submit the draft that "Release extension" uploaded to the Chrome Web Store for review.
-# It uploads nothing. It refuses any version but the newest ext-v* release, and only while that release still says "uploaded as a draft".
-# The boxes of the dashboard (apps/extension/STORE.md) cannot be filled in from here: paste a changed one and save it before the button is pressed.
+# It uploads nothing. It takes only the newest ext-v* release, and only while that release's first line says it is a draft, or that the store
+# rejected it or its submission was cancelled, when the same draft can go again.
+# The boxes of the dashboard (apps/extension/STORE.md) cannot be read or filled in from here: paste a changed one and save it before the button is pressed.
 name: submit extension
 
 on:
@@ -43,8 +44,8 @@ jobs:
             exit 1
           fi
           gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/body.md"
-          if ! head -n 1 "$RUNNER_TEMP/body.md" | grep -q '^Chrome Web Store: uploaded as a draft'; then
-            echo "::error::$TAG is not waiting as a draft: $(head -n 1 "$RUNNER_TEMP/body.md")"
+          if ! head -n 1 "$RUNNER_TEMP/body.md" | grep -qE '^Chrome Web Store: (uploaded as a draft|rejected on|submission cancelled on)'; then
+            echo "::error::$TAG is not waiting to be submitted: $(head -n 1 "$RUNNER_TEMP/body.md")"
             exit 1
           fi
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -60,7 +61,8 @@ jobs:
           CWS_TOKEN: ${{ steps.auth.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID || 'akgeekfdaeghhjnjcdbfoggoomdbhnkh' }}
-        run: deploy/chrome-web-store/upload.sh --submit
+          VERSION: ${{ inputs.version }}
+        run: deploy/chrome-web-store/submit.sh "$VERSION"
       - name: Mark the release submitted
         env:
           GH_TOKEN: ${{ github.token }}
