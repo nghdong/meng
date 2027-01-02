@@ -1,5 +1,5 @@
 import { ours } from './images.ts';
-import { selectedRange } from './surface.ts';
+import { SHADOW_DEPTH, selectedRange } from './surface.ts';
 
 /** A pointer that moved less than this between a press and its release stayed where it was. */
 const STILL = 4;
@@ -25,9 +25,10 @@ const bounds = (): Bounds | null => {
   const range = selectedRange(document.getSelection());
   return range === null ? null : { startContainer: range.startContainer, startOffset: range.startOffset, endContainer: range.endContainer, endOffset: range.endOffset };
 };
-/** The text right in an element, not that of the elements in it, a line for each piece. A press on text falls on the element that holds it so. */
+/** The text right in an element, not that of the elements in it, a line for each piece. A press on text falls on the element that holds it so. None for a field,
+ *  whose node holds only the value it started with. */
 const textOf = (element: EventTarget | null): string =>
-  (element instanceof Element ? [...element.childNodes].filter((node) => node.nodeType === 3).map((node) => (node as Text).data).join('\n') : '');
+  (element instanceof Element && !('selectionStart' in element) ? [...element.childNodes].filter((node) => node.nodeType === 3).map((node) => (node as Text).data).join('\n') : '');
 const last: Press = { on: null, text: '', edits: false, x: 0, y: 0, shift: false, held: null };
 let watching = false;
 /** The last press of this frame, kept up to date from the first call on. */
@@ -49,19 +50,22 @@ export function watchPress(): Readonly<Press> {
 }
 
 const bare = (text: string): string => text.replace(/[\s\u00ad]+/g, '');
+/** The innermost element at a point, inside open shadow roots too, as the path of an event names it. */
+function innermostAt(x: number, y: number): Element | null {
+  let found = document.elementFromPoint(x, y);
+  for (let depth = 0; depth < SHADOW_DEPTH; depth++) found = found?.shadowRoot?.elementFromPoint(x, y) ?? found;
+  return found;
+}
 /** Whether a double or triple click ended on other text than it began on: its first press opened something, as a mail opens from its row or a card turns to its
- *  next word, and the second one fell on a word of what came up, which the reader never pointed at. `under`: the element of the last release. `still`: the
- *  pointer stayed where it was, so only the page can have put other text there; a hand that moved to the element beside it still counts. So does a page that
- *  draws the same text again on a click. */
-export function swapped({ on, text }: Pick<Press, 'on' | 'text'>, under: EventTarget | null | undefined, picked: string, still: boolean): boolean {
+ *  next word, and the second one fell on a word of what came up, which the reader never pointed at. `under`: the element of the last release. What the first
+ *  press fell on, still in its place with its text, says that only the hand moved, to a word beside it. A page that draws the same text again on a click
+ *  changed nothing either, nor does a frame of Meng's own that opens over an image. */
+export function swapped({ on, text, x, y }: Pick<Press, 'on' | 'text' | 'x' | 'y'>, under: EventTarget | null | undefined, picked: string): boolean {
   if (!(on instanceof Element) || !(under instanceof Element)) return false;
   const now = bare(picked);
-  const before = text.split('\n').map(bare).filter((line) => line !== '');
-  if (before.some((line) => now.includes(line) || line.includes(now.slice(0, 40)))) return false;
-  if (still) return on !== under || before.length > 0;
-  const around = on.parentElement;
-  return textOf(on) !== text || !on.isConnected
-    || !(under.contains(on) || on.contains(under) || (around !== null && around !== document.body && around.contains(under)));
+  if (text.split('\n').map(bare).some((line) => line !== '' && (now.includes(line) || line.includes(now.slice(0, 40))))) return false;
+  const top = innermostAt(x, y);
+  return (top !== on && (top === null || !ours(top))) || textOf(on) !== text;
 }
 /** What is there to drag, by its role. Others say it with their cursor. */
 const HANDLE = '[role="slider"],[role="separator"]';
@@ -72,7 +76,7 @@ export function pagesOwn(press: Press, pointer: { x: number; y: number; under?: 
   const { on, edits, shift } = press;
   const still = Math.hypot(pointer.x - press.x, pointer.y - press.y) < STILL;
   if (editing && !edits) return true;
-  if (clicks > 1) return (still && clicks === 2 && /\S\s+\S/.test(picked)) || swapped(press, pointer.under, picked, still);
+  if (clicks > 1) return (still && clicks === 2 && /\S\s+\S/.test(picked)) || swapped(press, pointer.under, picked);
   const cursor = on instanceof Element ? getComputedStyle(on).cursor : '';
   return still ? !shift || cursor === 'pointer' : /resize|grab|move|scroll/.test(cursor) || (on instanceof Element && on.closest(HANDLE) !== null);
 }

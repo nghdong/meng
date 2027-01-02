@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Doubled } from '../src/content/images.ts';
 import { asksToRead, bareImageAt } from '../src/content/images.ts';
 import type { Press } from '../src/content/press.ts';
-import { coveredAt, pagesOwn, sameBounds, swapped } from '../src/content/press.ts';
+import { coveredAt, pagesOwn, sameBounds, swapped, watchPress } from '../src/content/press.ts';
 import type { Tree } from './page-fake.ts';
 import { onPage } from './page-fake.ts';
 
@@ -14,7 +14,7 @@ function at<T>(trees: Tree[], stack: string[], run: (named: (role: string) => El
     const all = (element: Element): Element[] => [element, ...[...element.children].flatMap(all)];
     const named = (role: string): Element => all(body).find((element) => (element as unknown as { style: Record<string, string> }).style['role'] === role)!;
     for (const [role, [width, height]] of Object.entries(sizes)) Object.assign(named(role), { getBoundingClientRect: box(width, height) });
-    Object.assign(document, { elementsFromPoint: () => [...stack.map(named), body] });
+    Object.assign(document, { elementsFromPoint: () => [...stack.map(named), body], elementFromPoint: () => (stack[0] === undefined ? body : named(stack[0])) });
     const media = { HTMLImageElement: class {}, HTMLCanvasElement: class {}, HTMLVideoElement: class {}, innerWidth: 1200, innerHeight: 800 };
     const saved = Object.fromEntries(Object.keys(media).map((name) => [name, (globalThis as Record<string, unknown>)[name]]));
     Object.assign(globalThis, media);
@@ -55,21 +55,40 @@ test('Test 64: a double click whose first press opened something else ends on te
     ['div', { role: 'list' }, ['div', ['p', { role: 'row' }, 'Linh Tran'], ['p', { role: 'next' }, 'An Pham']]],
     ['div', ['p', { role: 'mail' }, 'Use the extra days to ', ['b', { role: 'part' }, 'read it again']]],
   ];
-  at(page, [], (named) => {
-    const from = (role: string, text: string, under: string, picked: string, still: boolean): boolean => swapped({ on: named(role), text }, named(under), picked, still);
-    assert.equal(from('row', 'Linh Tran', 'mail', 'days', true), true, 'a mail opened under the pointer');
-    assert.equal(from('row', 'Linh Tran', 'mail', 'days', false), true, 'and the hand moved a little');
-    assert.equal(from('row', 'Linh Tran', 'row', 'Linh', true), false);
-    assert.equal(from('row', 'Linh Tran', 'next', 'An', false), false, 'a hand that moved to the element beside it');
-    assert.equal(from('row', 'Linh Tran', 'next', 'An', true), true, 'a button that gave way to the text beside it, under a still pointer');
-    assert.equal(from('list', '', 'row', 'Linh', false), false, 'the first press fell between two lines');
-    assert.equal(from('part', 'read it again', 'part', 'Use the extra days to read it again', true), false, 'a triple click takes the text around the element too');
-    assert.equal(from('row', 'reluctant', 'row', 'Linh', true), true, 'a card that turned to its next word in the same element');
-    assert.equal(from('list', '', 'list', 'Linh', true), false, 'a clear layer over the text');
-    assert.equal(swapped({ on: null, text: '' }, named('mail'), 'days', true), false, 'a first press Meng did not see');
+  /** `top`: what lies now where the first press fell, on `on`, which held `text`. */
+  const from = (on: string, text: string, top: string, under: string, picked: string): boolean =>
+    at(page, [top], (named) => swapped({ on: named(on), text, x: 10, y: 10 }, named(under), picked));
+  assert.equal(from('row', 'Linh Tran', 'mail', 'mail', 'days'), true, 'a mail opened under the pointer');
+  assert.equal(from('row', 'Linh Tran', 'row', 'row', 'Linh'), false);
+  assert.equal(from('mail', 'Use the extra days to ', 'mail', 'part', 'again'), false, 'a hand that drifted onto the bold words beside it');
+  assert.equal(from('row', 'Linh Tran', 'row', 'next', 'An'), false, 'or onto the element beside it');
+  assert.equal(from('row', 'Linh Tran', 'next', 'next', 'An'), true, 'a button that gave way to the text beside it');
+  assert.equal(from('list', '', 'list', 'row', 'Linh'), false, 'the first press fell between two lines');
+  assert.equal(from('list', '', 'row', 'row', 'Linh'), true, 'text that came up where there was none');
+  assert.equal(from('part', 'read it again', 'part', 'part', 'Use the extra days to read it again'), false, 'a triple click takes the text around the element too');
+  assert.equal(from('row', 'reluctant', 'row', 'row', 'Linh'), true, 'a card that turned to its next word in the same element');
+  assert.equal(from('list', '', 'list', 'list', 'Linh'), false, 'a clear layer over the text');
+  at([['img', { role: 'image' }], ['meng-ocr', { role: 'frame' }]], ['frame'], (named) =>
+    assert.equal(swapped({ on: named('image'), text: '', x: 10, y: 10 }, named('image'), 'abandoned'), false, 'an image whose frame Meng opened again'));
+  at(page, ['mail'], (named) => assert.equal(swapped({ on: null, text: '', x: 0, y: 0 }, named('mail'), 'days'), false, 'a first press Meng did not see'));
+  at([['div', ['p', { role: 'old' }, 'Use the extra  days']], ['div', ['p', { role: 'new' }, 'Use the extra days']]], ['new'], (named) =>
+    assert.equal(swapped({ on: named('old'), text: 'Use the extra  days', x: 0, y: 0 }, named('new'), 'extra days'), false, 'a page that draws the same text again on a click'));
+});
+
+test('Test 64: a double click on a word typed in a field is the reader\'s, though the node of the field holds its first value', () => {
+  const heard = new Map<string, (event: unknown) => void>();
+  at([['textarea', { role: 'field' }, 'Draft']], ['field'], (named) => {
+    const field = Object.assign(named('field'), { selectionStart: 4 });
+    Object.assign(window, { addEventListener: (type: string, listener: (event: unknown) => void) => heard.set(type, listener) });
+    Object.assign(document, { getSelection: () => null });
+    const press = watchPress();
+    const { setTimeout } = globalThis;
+    Object.assign(globalThis, { setTimeout: () => 0 });
+    heard.get('mousedown')!({ isTrusted: true, detail: 1, clientX: 10, clientY: 10, shiftKey: false, composedPath: () => [field] });
+    Object.assign(globalThis, { setTimeout });
+    assert.deepEqual([press.on, press.text, press.edits], [field, '', true]);
+    assert.equal(pagesOwn(press, { x: 10, y: 10, under: field }, 2, 'postponed', true), false);
   });
-  at([['div', ['p', { role: 'old' }, 'Use the extra  days']], ['div', ['p', { role: 'new' }, 'Use the extra days']]], [], (named) =>
-    assert.equal(swapped({ on: named('old'), text: 'Use the extra  days' }, named('new'), 'extra days', true), false, 'a page that draws the same text again on a click'));
 });
 
 test('Test 64: a selection the page made is told from one the reader made', () => {
