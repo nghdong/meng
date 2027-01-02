@@ -1,5 +1,5 @@
 import type { Answer, AnswerSection, Capture, ContractId, LookupKeys, SaidField, SaidWay, SayShape, TokenUsage } from '@meng/domain';
-import { SAID_MAX, lemmaKey, saidKey, sayOf } from '@meng/domain';
+import { SAID_MAX, addsNothing, isLone, lemmaKey, saidKey, sayOf } from '@meng/domain';
 import { MARKED_LABEL, PASSAGE_LABEL, SAID_LABELS, WORD_LABELS } from './labels.ts';
 
 export const CURRENT: { word: ContractId; passage: ContractId } = { word: 'word@1', passage: 'passage@1' };
@@ -23,12 +23,13 @@ export interface BuiltPrompt {
 export function buildPrompt(contract: ContractId, input: PromptInput): BuiltPrompt {
   const page = pageTag(input);
   if (contract === 'word@1') {
+    if (isLone({ text: input.text, context: input })) return { contract, maxTokens: 1024, parser: wordParser(), ...lonePrompt(input, page) };
     return {
       contract, maxTokens: 1024, parser: wordParser(),
       system: [
         'You help a Vietnamese reader of English understand one word in the sentence they are reading.',
         fromThePage(page.tag),
-        'Answer in Vietnamese. Give exactly the four sections below, in this order. Start each section on its own line with its name exactly as written here, then a colon. Do not translate the names. No preamble, no markdown.',
+        sectionsInOrder('four'),
         ...WORD_SECTIONS.map(({ label, ask }) => `${label}: ${ask}`),
       ].join('\n'),
       user: `Word to explain: ${page.wrap(input.text)}\n\n${page.wrap(contextOf(input))}`,
@@ -175,6 +176,8 @@ function saidTexts(say: SayShape, lines: string[]): Map<string, { label: string;
   return texts;
 }
 
+const sectionsInOrder = (count: string): string =>
+  `Answer in Vietnamese. Give exactly the ${count} sections below, in this order. Start each section on its own line with its name exactly as written here, then a colon. Do not translate the names. No preamble, no markdown.`;
 const WORD_SECTIONS = [
   // The popup shows this line at a glance and bolds its first sense, so it is a gloss, not a sentence; the reason goes under the explanation.
   { key: 'meaning', label: WORD_LABELS.meaning, ask: 'the Vietnamese equivalent of the word as used in this exact sentence, written like a dictionary gloss: usually one or two Vietnamese words or short phrases, three only when the third adds a nuance the reader needs, the most precise first, separated by commas, at most 10 words. Every phrase must fit this sentence; leave out senses the word has elsewhere. For an idiom, give the matching Vietnamese idiom first if there is one, otherwise the plain meaning, never a word-for-word rendering. No full sentence, no explanation, no brackets. Do not repeat the English word and do not write phrases such as "ở đây có nghĩa là".' },
@@ -182,6 +185,31 @@ const WORD_SECTIONS = [
   { key: 'explanation', label: WORD_LABELS.explanation, ask: 'one or two short sentences, about 20 words and never more than 35, in plain Vietnamese a student follows easily: which words in the sentence show this meaning. Quote at most one short English phrase; do not copy the sentence back. Do not list other senses of the word. Use only the text given: do not guess who the people are or what happens elsewhere.' },
   { key: 'translation', label: WORD_LABELS.translation, ask: 'a natural Vietnamese translation of the whole sentence that holds the word, as a Vietnamese writer would put it, keeping every detail: names, numbers and each clause.' },
 ] as const;
+/** Asked about "this sentence", the model made one up, or told the reader that the context was missing. There is no sentence to translate either, so no `translation`. */
+const loneSections = (around: boolean): readonly string[] => [
+  line(WORD_LABELS.meaning, around
+    ? `the Vietnamese equivalent of the word in the one sense that the page title and the text around it point to, also when the word is better known in another sense: "Nails" on the page of a beauty salon is "móng tay", never "cái đinh". Only when they point to no sense, the sense that people meet most. Write it like a dictionary gloss: ${GLOSS} Leave out every other sense of the word. ${GLOSS_END}`
+    : `choose the one sense of the word that people meet most, and write only that sense, like a dictionary gloss: ${GLOSS} Every phrase could stand in for the others: for "spring" write "mùa xuân", never "mùa xuân, lò xo", because "lò xo" is another sense and belongs in the explanation. ${GLOSS_END}`),
+  line(WORD_LABELS.lemma, 'the entry a dictionary lists the English text under (not a synonym), in lowercase, one word or one phrase and nothing else. A past form, a plural or an -ing form goes under its base word: "took" under "take", "children" under "child".'),
+  line(WORD_LABELS.explanation, `one short sentence of at most 20 words, in plain Vietnamese a student follows easily: ${around
+    ? 'what the word says in that sense that the gloss does not, or what people use it for. Keep to that one sense and name no other'
+    : 'what the word says that the gloss does not, or what people use it for. Most words need no more. Only when the word has another sense that people meet just as often, as "spring" has, add a second sentence of at most 12 words that starts with "Còn có nghĩa là". Never name a rare sense'}, and never say what the word does not mean. The reader sees only the word, so never write "câu này", "ngữ cảnh này", "tình huống này" or "ở đây".`),
+];
+const GLOSS = 'usually one or two Vietnamese words or short phrases, three only when the third adds a nuance the reader needs, the most precise first, separated by commas, at most 10 words.';
+const GLOSS_END = 'For an idiom, give the matching Vietnamese idiom first if there is one, otherwise the plain meaning, never a word-for-word rendering. No full sentence, no explanation, no brackets. Do not repeat the English word.';
+function lonePrompt(input: PromptInput, { tag, wrap }: ReturnType<typeof pageTag>): Pick<BuiltPrompt, 'system' | 'user'> {
+  const around = [input.paragraph, input.before, input.after].some((text) => !addsNothing(input.text, text));
+  return {
+    system: [
+      'You help a Vietnamese reader of English understand one word or phrase that they looked up on its own, with no sentence around it.',
+      fromThePage(tag),
+      around ? 'It stands alone on its page, as a heading, a button, an item of a list or a cry of one word does. The page title and the text around it are there only to show which sense is meant. Explain that sense.' : 'Explain the sense people use most.',
+      sectionsInOrder('three'),
+      ...loneSections(around),
+    ].join('\n'),
+    user: `Word to explain: ${wrap(input.text)}${around ? `\n\n${wrap([`Page title: ${input.title}`, `Text around it: ${input.paragraph}`, `Text just before: ${input.before}`, `Text just after: ${input.after}`].join('\n'))}` : ''}`,
+  };
+}
 const PASSAGE_SECTION = { key: 'translation', label: PASSAGE_LABEL } as const;
 
 function wordTexts(lines: string[]): Map<string, { label: string; text: string }> {

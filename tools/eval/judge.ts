@@ -42,7 +42,10 @@ export async function judge(options: {
   const entries = [...answers].sort(() => Math.random() - 0.5);
   const labels = entries.map((_, index) => String.fromCharCode(65 + index));
   const user = [
-    `Sentence: ${testCase.sentence}`,
+    testCase.kind === 'lone'
+      ? 'The student looked the selection up alone: there is no sentence. Grade the meaning as a dictionary would give it, in the sense the text around it on the page points to where there is such text, and the explanation by whether it helps to understand and use the word; one that speaks of a sentence or a context gets at most 1. Give every translation 2, also when there is none.'
+      : `Sentence: ${testCase.sentence}`,
+    ...(testCase.before === undefined && testCase.after === undefined ? [] : [`Text around it on the page: ${testCase.before ?? ''} [${testCase.text}] ${testCase.after ?? ''}`]),
     ...(testCase.paragraph === undefined ? [] : [`Paragraph: ${testCase.paragraph}`]),
     `Selection: ${testCase.text}`,
     `Intended sense: ${testCase.sense}`,

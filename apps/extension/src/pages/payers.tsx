@@ -12,7 +12,7 @@ import type { Hero, KeyProvider, SavedKey } from './options-state.ts';
 import { maskOf } from './options-state.ts';
 import type { Lane, LaneState, Payers, PayersStory } from './payers-state.ts';
 
-/** How the account's own AI at Meng and its group stand. Null when the server could not say, or keeps neither. */
+/** How the account's own AI at Meng and its group stand. Null when the server keeps neither. */
 export interface Kept { held: HeldKeyView | null; group: GroupStatus | null }
 export const NOTHING_KEPT: Kept = { held: null, group: null };
 interface PayersProps { t: Translate; payers: Payers; kept: Kept; hero: Hero; library: string }

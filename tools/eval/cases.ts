@@ -3,7 +3,7 @@
  * `book` cases are sentences taken word for word from public-domain Project Gutenberg texts; `written` cases were written for the eval,
  * most to hit a known trap and the `plain` ones to check that everyday words still get a full gloss. `good` and `wrong` are Vietnamese glosses a person checked; the judge reads them as a guide, not as the only answers.
  */
-export type CaseKind = 'plain' | 'polysemy' | 'phrasal' | 'inflection' | 'idiom' | 'archaic' | 'split';
+export type CaseKind = 'plain' | 'polysemy' | 'phrasal' | 'inflection' | 'idiom' | 'archaic' | 'split' | 'lone';
 export type CaseSource =
   | { kind: 'book'; title: string; author: string; gutenberg: number }
   | { kind: 'written' };
@@ -14,6 +14,8 @@ export interface EvalCase {
   sentence: string;
   /** Defaults to the sentence. */
   paragraph?: string;
+  before?: string;
+  after?: string;
   title: string;
   source: CaseSource;
   /** Accepted dictionary forms, lowercase. */
@@ -242,5 +244,85 @@ export const CASES: readonly EvalCase[] = [
     id: 'plain-neighbours', kind: 'inflection', text: 'neighbours', source: WRITTEN, title: 'Community newsletter',
     sentence: 'Our neighbours helped us carry the new sofa upstairs.',
     lemmas: ['neighbour', 'neighbor'], sense: 'people who live next to or near us', good: ['hàng xóm', 'người hàng xóm'], wrong: ['khu phố'],
+  },
+  {
+    id: 'lone-ambition', kind: 'lone', text: 'ambition', source: WRITTEN, title: 'Tra nhanh', sentence: 'ambition',
+    lemmas: ['ambition'], sense: 'a strong wish to achieve something', good: ['tham vọng', 'khát vọng', 'hoài bão'], wrong: ['chính sách'],
+  },
+  {
+    id: 'lone-relentless', kind: 'lone', text: 'relentless', source: WRITTEN, title: 'Tra nhanh', sentence: 'relentless',
+    lemmas: ['relentless'], sense: 'never stopping or getting weaker', good: ['không ngừng nghỉ', 'bền bỉ', 'dai dẳng', 'không khoan nhượng'], wrong: ['tàn ác'],
+  },
+  {
+    id: 'lone-bank', kind: 'lone', text: 'bank', source: WRITTEN, title: 'Tra nhanh', sentence: 'bank',
+    lemmas: ['bank'], sense: 'the place that keeps money (the most common sense); the side of a river is another common one', good: ['ngân hàng'], wrong: ['nghiêng cánh'],
+  },
+  {
+    id: 'lone-went', kind: 'lone', text: 'went', source: WRITTEN, title: 'Tra nhanh', sentence: 'went',
+    lemmas: ['go'], sense: 'past of go', good: ['đi', 'đã đi'], wrong: ['muốn'],
+  },
+  {
+    id: 'lone-bucket', kind: 'lone', text: 'kick the bucket', source: WRITTEN, title: 'Tra nhanh', sentence: 'kick the bucket',
+    lemmas: ['kick the bucket'], sense: 'informal idiom: to die', good: ['chết', 'ngỏm', 'qua đời', 'toi đời'], wrong: ['đá cái xô'],
+  },
+  {
+    id: 'lone-give-up', kind: 'lone', text: 'Give up', source: WRITTEN, title: 'Tra nhanh', sentence: 'Give up!',
+    lemmas: ['give up'], sense: 'stop trying', good: ['bỏ cuộc', 'từ bỏ'], wrong: ['cho lên'],
+  },
+  {
+    id: 'lone-bought', kind: 'lone', text: 'bought', source: WRITTEN, title: 'Tra nhanh', sentence: 'bought',
+    lemmas: ['buy'], sense: 'past of buy: got something by paying', good: ['mua', 'đã mua'], wrong: ['mang', 'bán'],
+  },
+  {
+    id: 'lone-mice', kind: 'lone', text: 'mice', source: WRITTEN, title: 'Tra nhanh', sentence: 'mice',
+    lemmas: ['mouse'], sense: 'plural of mouse, the small animal', good: ['chuột', 'những con chuột'], wrong: ['gạo'],
+  },
+  {
+    id: 'lone-match', kind: 'lone', text: 'match', source: WRITTEN, title: 'Tra nhanh', sentence: 'match',
+    lemmas: ['match'], sense: 'a game between two sides, or to go well with or be the same as something; a stick that makes fire is another common one', good: ['trận đấu', 'khớp', 'phù hợp'], wrong: ['cuộc hôn nhân'],
+  },
+  {
+    id: 'lone-subtle', kind: 'lone', text: 'subtle', source: WRITTEN, title: 'Tra nhanh', sentence: 'subtle',
+    lemmas: ['subtle'], sense: 'not obvious, hard to notice, delicate', good: ['tinh tế', 'khó nhận ra', 'tế nhị'], wrong: ['lặng lẽ'],
+  },
+  {
+    id: 'lone-look-after', kind: 'lone', text: 'look after', source: WRITTEN, title: 'Tra nhanh', sentence: 'look after',
+    lemmas: ['look after'], sense: 'take care of someone or something', good: ['chăm sóc', 'trông nom'], wrong: ['nhìn theo', 'tìm kiếm'],
+  },
+  {
+    id: 'lone-draft-button', kind: 'lone', text: 'Draft', source: WRITTEN, title: 'New message - Mail', sentence: 'Draft', before: 'Inbox 12 Sent', after: 'Spam Trash Compose a new email',
+    lemmas: ['draft'], sense: 'an email that is written but not sent yet (a folder of a mail program)', good: ['bản nháp', 'thư nháp'], wrong: ['gió lùa', 'nhập ngũ', 'tuyển chọn'],
+  },
+  {
+    id: 'lone-fire-page', kind: 'lone', text: 'Fire', source: WRITTEN, title: 'The Last Stand - Chapter 9', sentence: 'Fire!', paragraph: 'The captain raised his hand. "Fire!" Forty rifles cracked at once.',
+    lemmas: ['fire'], sense: 'the order to shoot', good: ['bắn', 'khai hỏa', 'nổ súng'], wrong: ['lửa', 'cháy', 'đám cháy'],
+  },
+  {
+    id: 'lone-current-page', kind: 'lone', text: 'Current', source: WRITTEN, title: 'Electricity - Physics for beginners', sentence: 'Current', before: 'Voltage Resistance', after: 'Current is the flow of electric charge through a wire. It is measured in amperes.',
+    lemmas: ['current'], sense: 'the flow of electricity', good: ['dòng điện', 'cường độ dòng điện'], wrong: ['hiện tại', 'hiện nay', 'dòng nước'],
+  },
+  {
+    id: 'lone-table-page', kind: 'lone', text: 'Table', source: WRITTEN, title: 'Insert - Document editor', sentence: 'Table', before: 'Insert Picture Chart', after: 'Rows 3 Columns 4 Insert Cancel',
+    lemmas: ['table'], sense: 'rows and columns of data in a document', good: ['bảng', 'bảng biểu'], wrong: ['cái bàn', 'bàn'],
+  },
+  {
+    id: 'lone-spring-page', kind: 'lone', text: 'Springs', source: WRITTEN, title: 'Vehicle suspension - Workshop manual', sentence: 'Springs', before: 'Shock absorbers Axles', after: 'Coil and leaf types. Replace them when they are cracked or sagging.',
+    lemmas: ['spring'], sense: 'metal coils that give way and come back', good: ['lò xo'], wrong: ['mùa xuân', 'con suối'],
+  },
+  {
+    id: 'lone-crane-page', kind: 'lone', text: 'Crane', source: WRITTEN, title: 'Birds of the wetland - Nature guide', sentence: 'Crane', before: 'Heron Stork', after: 'A tall bird with long legs, known for its dance. It nests in marshes.',
+    lemmas: ['crane'], sense: 'a tall long-legged bird', good: ['sếu', 'con sếu', 'chim sếu'], wrong: ['cần cẩu', 'cần trục'],
+  },
+  {
+    id: 'lone-charge-page', kind: 'lone', text: 'Charge', source: WRITTEN, title: 'Battery - Phone settings', sentence: 'Charge', before: 'Battery health 91%', after: 'Plug in the cable until the light turns green. A full charge takes two hours.',
+    lemmas: ['charge'], sense: 'fill a battery with electricity', good: ['sạc', 'sạc pin', 'sạc điện'], wrong: ['tính phí', 'buộc tội', 'cáo buộc'],
+  },
+  {
+    id: 'lone-pitcher-page', kind: 'lone', text: 'Pitcher', source: WRITTEN, title: 'Meet the team - Riverside Baseball Club', sentence: 'Pitcher', before: 'Catcher First base', after: 'Throws the ball to the batter. Number 17 this season.',
+    lemmas: ['pitcher'], sense: 'the baseball player who throws the ball to the batter', good: ['cầu thủ ném bóng', 'người ném bóng'], wrong: ['bình nước', 'cái bình'],
+  },
+  {
+    id: 'lone-book-page', kind: 'lone', text: 'Book', source: WRITTEN, title: 'Hotel Aurora - Rooms', sentence: 'Book', before: 'Double room, 2 nights, breakfast included', after: 'Free cancellation until Friday',
+    lemmas: ['book'], sense: 'reserve a room', good: ['đặt phòng', 'đặt', 'đặt chỗ'], wrong: ['sách', 'quyển sách'],
   },
 ];

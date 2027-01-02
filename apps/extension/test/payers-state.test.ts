@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Me, Timestamp } from '@meng/domain';
 import { heroOf } from '../src/pages/options-state.ts';
 import type { LaneId, LaneState } from '../src/pages/payers-state.ts';
-import { heldStory, payersOf } from '../src/pages/payers-state.ts';
+import { heldStory, payersOf, readKept } from '../src/pages/payers-state.ts';
 import { HELD, JOINED, LED, groupOf } from './payers-kit.ts';
 
 const user = (used: number): Me => ({ principal: { kind: 'user', email: 'linh@example.test' }, funds: [{ owner: 'personal', used, limit: 1000, resetsAt: 1 as Timestamp }] });
@@ -77,4 +77,17 @@ test('the button to the web is there only when the owner can do something', () =
   assert.equal(fix({ state: 'stopped' }), null);
   assert.equal(heldStory(HELD), null);
   assert.equal(heldStory({ ...HELD, state: 'resting', trouble: 'toString' })?.why, 'options.held.why.other', 'a trouble of a newer server');
+});
+
+test('a server that keeps no keys holds neither, and one that fails to answer is not read as "no group"', async () => {
+  const says = <T>(value: T) => async (): Promise<T> => value;
+  const fails = (code: string) => async (): Promise<never> => { throw { code, message: '' }; };
+  const held = says({ accepting: 'open', key: HELD, offers: [], backupDays: 14 });
+  const group = says(groupOf({ joined: JOINED }));
+  assert.deepEqual(await readKept({ held, group }), { held: HELD, group: groupOf({ joined: JOINED }) });
+  assert.deepEqual(await readKept({ held: fails('not_found'), group: fails('not_found') }), { held: null, group: null });
+  for (const code of ['offline', 'internal', 'rate_limited']) {
+    assert.equal(await readKept({ held, group: fails(code) }), null, code);
+    assert.equal(await readKept({ held: fails(code), group }), null, code);
+  }
 });

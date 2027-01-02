@@ -1,8 +1,18 @@
-import type { GroupStatus, HeldKeyView, JoinedGroup } from '@meng/domain';
+import type { GroupStatus, HeldKeyStatus, HeldKeyView, JoinedGroup } from '@meng/domain';
 import { HELD_KEY } from '@meng/domain';
 import type { MascotPose } from '@meng/ui/components/mascot';
 import type { MessageKey } from '@meng/ui/i18n';
 import type { Hero } from './options-state.ts';
+import type { Kept } from './payers.tsx';
+
+/** A server that keeps no keys has neither route. Its `api.features` is not asked: the stored config may be from before the server had them. */
+const unlessMissing = (error: unknown): null => {
+  if ((error as { code?: unknown } | null)?.code === 'not_found') return null;
+  throw error;
+};
+/** Null when the server did not say: the page must not name Meng as the payer then. */
+export const readKept = (ask: { held(): Promise<HeldKeyStatus>; group(): Promise<GroupStatus> }): Promise<Kept | null> =>
+  Promise.all([ask.held().then(({ key }) => key).catch(unlessMissing), ask.group().catch(unlessMissing)]).then(([held, group]) => ({ held, group }), () => null);
 
 /** What can pay for a lookup, in the order Meng uses it: the keys on this device, the account's own AI kept at Meng, the AI of its group, Meng's lookups. */
 export type LaneId = 'device' | 'held' | 'group' | 'meng';
