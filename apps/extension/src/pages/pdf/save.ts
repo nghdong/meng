@@ -150,10 +150,10 @@ export async function placeNotes(doc: PDFDocumentProxy, notes: readonly PdfNote[
 }
 
 /** Meng's highlights read back from a file as notes: the text under each one's boxes, with its color and comment. The two halves of a highlight over a
- *  page break are one note again (`rejoin`). `copies`: where the page holds the same text. */
+ *  page break are one note again (`rejoin`). */
 export async function readNotes(doc: PDFDocumentProxy, found: readonly FileNote[], now: number): Promise<FoundNote[]> {
   const notes: ReadNote[] = [];
-  const copies = new Map<string, number[]>();
+  const texts = new Map<string, Omit<FoundNote, 'note'>>();
   const letters = (text: string): number => text.match(/\p{L}/gu)?.length ?? 0;
   for (const pageIndex of [...new Set(found.map((one) => one.pageIndex))].sort((a, b) => a - b)) {
     if (pageIndex >= doc.numPages) continue;
@@ -188,12 +188,12 @@ export async function readNotes(doc: PDFDocumentProxy, found: readonly FileNote[
         };
         if (anchor.exact === '') continue;
         const id = crypto.randomUUID();
-        copies.set(id, copiesOf(index.text, anchor));
+        texts.set(id, { text: index.text, copies: copiesOf(index.text, anchor) });
         notes.push({ id, pageIndex, start: from, anchor, color: one.color, note: one.note, createdAt: now, lead: letters(index.text.slice(0, from)), trail: letters(index.text.slice(to)) });
       }
     } finally {
       page.done();
     }
   }
-  return rejoin(notes).map((note) => ({ note, copies: copies.get(note.id)! }));
+  return rejoin(notes).map((note) => ({ note, ...texts.get(note.id)! }));
 }

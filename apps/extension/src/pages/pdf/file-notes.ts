@@ -1,3 +1,4 @@
+import { findQuote } from '../../content/surface.ts';
 import type { NoteColor, PdfNote } from './notes.ts';
 import { FILLS, NOTE_COLORS, piecesOf } from './notes.ts';
 
@@ -71,8 +72,8 @@ export const signatureOf = (notes: readonly PdfNote[]): string =>
     const pieces = piecesOf(one);
     return pieces.map((piece, at) => [piece.pageIndex, squash(piece.anchor.exact), one.color, at === pieces.length - 1 ? one.note.trim() : '', piece.start]);
   }).sort());
-/** A highlight read from the file, and where its page holds the same text (`copiesOf`). */
-export interface FoundNote { note: PdfNote; copies: readonly number[] }
+/** A highlight read from the file, with the text of its page and where that holds the same words (`copiesOf`). */
+export interface FoundNote { note: PdfNote; text: string; copies: readonly number[] }
 const nearest = (places: readonly number[], to: number): number => places.reduce((best, one) => (Math.abs(one - to) < Math.abs(best - to) ? one : best), places[0] ?? 0);
 /** Whether a highlight that began at `start` is on the same copy of its text as the one read. On a page that holds the text once it always is, so a text
  *  whose offsets shifted since tells nothing apart. */
@@ -90,18 +91,79 @@ export interface PdfFileState { saved: string }
 export const fileKey = (fingerprint: string): string => `pdfFile:${fingerprint}`;
 export const fileStateOf = (stored: unknown): PdfFileState | null =>
   typeof stored === 'object' && stored !== null && typeof (stored as { saved?: unknown }).saved === 'string' ? { saved: (stored as PdfFileState).saved } : null;
-/** A highlight read from the file that this device last knew there: dropped on this device since, it is not taken back in from the file. An earlier
- *  version wrote no place in the signature: there the text alone decides. */
-export function knownHere(state: PdfFileState | null, read: FoundNote): boolean {
-  if (state === null) return false;
-  let entries: unknown;
+/** What `signatureOf` wrote of each highlight. An earlier version wrote no place (`start`). */
+type Entry = [pageIndex: unknown, text: unknown, color: unknown, note: unknown, start?: unknown];
+function entriesOf(state: PdfFileState | null): Entry[] {
+  if (state === null) return [];
   try {
-    entries = JSON.parse(state.saved);
+    const entries: unknown = JSON.parse(state.saved);
+    return Array.isArray(entries) ? entries.filter((entry): entry is Entry => Array.isArray(entry)) : [];
   } catch {
-    return false;
+    return [];
   }
-  return Array.isArray(entries) && entries.some((entry) => Array.isArray(entry) && entry[0] === read.note.pageIndex && entry[1] === squash(read.note.anchor.exact)
-    && (typeof entry[4] !== 'number' || sameCopy(read, entry[4])));
+}
+/** Where an earlier version, which searched without the saved start, drew a highlight and wrote it into the file. */
+const firstPlace = (text: string, { anchor }: PdfNote): number | null => findQuote(text, { anchor, sentence: '', forms: [] })?.[0] ?? null;
+
+/** The highlights read from a file (`read`) beside those this device has (`have`) and what it last knew of the file (`state`). `notes`: what the device has
+ *  from now on; `changed`: whether that differs from `have`; `holds`: what the file holds, in this device's words where it has them.
+ *  A highlight this device knew in the file and dropped since is not taken back in.
+ *  An earlier version wrote a highlight on the first copy of its text, whichever it was made on. Read there while this device has it on another copy, it is no
+ *  second highlight, and the file waits for the next save. Had here on the first copy, as read from such a file, while the file now holds it on another, it
+ *  moves there. What tells that the two are one is the text, the color and a note, or that this device knew it in the file before places were written.
+ *  In doubt a highlight is taken in: one too many can be deleted, one left out is gone from the file with the next save. */
+export function learnNotes(read: readonly FoundNote[], have: readonly PdfNote[], state: PdfFileState | null): { notes: PdfNote[]; changed: boolean; holds: PdfNote[] } {
+  const entries = entriesOf(state);
+  const keyOf = ({ pageIndex, anchor }: PdfNote): string => JSON.stringify([pageIndex, squash(anchor.exact)]);
+  const entriesFor = (note: PdfNote): Entry[] => entries.filter((entry) => entry[0] === note.pageIndex && entry[1] === squash(note.anchor.exact));
+  const unread = new Set(have.filter((held) => !read.some((one) => sameNote(one, held))));
+  const moved = new Map<PdfNote, PdfNote>();
+  const left: FoundNote[] = [];
+  /** How many highlights of a text on a page are matched, each of which an entry without a place may stand for. */
+  const matched = new Map<string, number>();
+  for (const one of read) {
+    const { note, text, copies } = one;
+    const key = keyOf(note);
+    const known = entriesFor(note);
+    const match = (): void => { matched.set(key, (matched.get(key) ?? 0) + 1); };
+    if (have.some((held) => sameNote(one, held))) {
+      match();
+      continue;
+    }
+    if (known.some((entry) => typeof entry[4] === 'number' && sameCopy(one, entry[4]))) continue;
+    const words = note.note.trim();
+    const alike = [...unread].filter((held) => keyOf(held) === key && held.color === note.color && held.note.trim() === words);
+    const entry = known.filter((each) => each[2] === note.color && each[3] === words);
+    const unplaced = entry.some((each) => typeof each[4] !== 'number');
+    const astray = alike.find((held) => {
+      const drawn = words !== '' || unplaced ? firstPlace(text, held) : null;
+      return drawn !== null && sameCopy(one, drawn);
+    });
+    const first = firstPlace(text, note);
+    const behind = astray ?? alike.find((held) => {
+      const at = nearest(copies, held.start);
+      return first !== null && at === nearest(copies, first) && (unplaced || (words !== '' && entry.some((each) => nearest(copies, each[4] as number) === at)));
+    });
+    if (behind === undefined) {
+      left.push(one);
+      continue;
+    }
+    match();
+    unread.delete(behind);
+    if (astray === undefined) moved.set(behind, { ...behind, start: note.start, anchor: note.anchor });
+  }
+  // Entries without a place say how many highlights of a text the file held, not which. With more left than they stand for, one is new, and none is left out.
+  const fresh = left.filter(({ note }) => {
+    const key = keyOf(note);
+    const dropped = entriesFor(note).filter((entry) => typeof entry[4] !== 'number').length - (matched.get(key) ?? 0);
+    return left.filter((other) => keyOf(other.note) === key).length > dropped;
+  });
+  const notes = [...have.map((held) => moved.get(held) ?? held), ...fresh.map((one) => one.note)];
+  const holds = read.map((one) => {
+    const same = notes.find((held) => sameNote(one, held));
+    return same === undefined ? one.note : { ...same, color: one.note.color, note: one.note.note };
+  });
+  return { notes, changed: fresh.length + moved.size > 0, holds };
 }
 
 /** Whether two files hold the same bytes. */

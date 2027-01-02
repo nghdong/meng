@@ -458,8 +458,9 @@ function* startsOf(seen: NonNullable<typeof searched>, lower: string, first: str
  *  The pattern runs only where the quote's first word stands in the lower-case text (`indexOf`): scanning a 70,000-word page with a case-insensitive Unicode
  *  pattern for each of 500 lookups took about 100 ms in one task. A match always starts with the first word, so the matches are the same, in the same order.
  *  A quote of one word, as most are, needs no pattern there: V8 would build one for each.
- *  A text or a quote with a letter of `FOLDS_APART` is scanned with the pattern alone. */
-function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): Generator<[number, number]> {
+ *  A text or a quote with a letter of `FOLDS_APART` is scanned with the pattern alone.
+ *  The next match starts after this one, or, with `over`, may start inside it: a quote that repeats itself ("10 10" in "10 10 10") has places over each other. */
+function* quoteMatches(text: string, quote: string, open: [boolean, boolean], over = false): Generator<[number, number]> {
   const words = quote.trim().split(/\s+/).filter((part) => part !== '');
   if (words.length === 0) return;
   const source = words.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
@@ -472,8 +473,9 @@ function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): G
     for (let found = pattern.exec(text); found !== null; found = pattern.exec(text)) {
       const start = found.index;
       const end = start + found[0].length;
-      if (edges(start, end)) yield [start, end];
-      else pattern.lastIndex = start + pointAt(text, start).length;
+      const fits = edges(start, end);
+      if (fits) yield [start, end];
+      if (!fits || over) pattern.lastIndex = start + pointAt(text, start).length;
     }
     return;
   }
@@ -490,7 +492,7 @@ function* quoteMatches(text: string, quote: string, open: [boolean, boolean]): G
     } else if (!lower.startsWith(first, start)) end = -1;
     if (end !== -1 && edges(start, end)) {
       yield [start, end];
-      next = starts.next(end);
+      next = starts.next(over ? start + pointAt(text, start).length : end);
     } else next = starts.next(start + (end === -1 ? 1 : pointAt(text, start).length));
   }
 }
@@ -568,7 +570,7 @@ export function findQuote(text: string, spot: Spot): [number, number] | null {
   return placeQuote(text, spot).at;
 }
 /** Where each place begins at which `text` holds the quote of `anchor`, whatever stands around it. */
-export const copiesOf = (text: string, anchor: TextQuoteAnchor): number[] => [...quoteMatches(text, anchor.exact, openOf(anchor))].map(([start]) => start);
+export const copiesOf = (text: string, anchor: TextQuoteAnchor): number[] => [...quoteMatches(text, anchor.exact, openOf(anchor), true)].map(([start]) => start);
 /** The words of a text, for `formsMayPlace`, read in steps. */
 export function* wordSet(text: string): Steps<Set<string>> {
   const words = new Set<string>();
@@ -598,7 +600,7 @@ const standsThere = (text: string, { exact, prefix, suffix }: TextQuoteAnchor, s
  *  is tried, so the forms change nothing for it: a mark read without forms needs them only when `exact` is false. */
 export function placeQuote(text: string, spot: Spot): { at: [number, number] | null; exact: boolean } {
   const { anchor, sentence, near } = spot;
-  // Where it was saved, before any search: a quote that repeats itself ("10 10" in "10 10 10") has places the search steps over.
+  // Most often the text is as it was: no search is needed.
   if (near !== undefined && standsThere(text, anchor, near)) return { at: [near, near + anchor.exact.length], exact: true };
   const far = (start: number): number => (near === undefined ? start : Math.abs(start - near));
   const quotes: { quote: string; open: [boolean, boolean]; weight: number }[] = [
@@ -616,7 +618,7 @@ export function placeQuote(text: string, spot: Spot): { at: [number, number] | n
   let sides: { prefix: string; suffix: string } | null = null;
   for (const { quote, open, weight } of quotes) {
     let same: [number, number] | null = null;
-    for (const [start, end] of quoteMatches(text, quote, open)) {
+    for (const [start, end] of quoteMatches(text, quote, open, near !== undefined)) {
       sides ??= { prefix: fold(anchor.prefix).trimStart(), suffix: fold(anchor.suffix).trimEnd() };
       const { prefix, suffix } = sides;
       const edge = edgeMatch(text, start, -1, prefix) + edgeMatch(text, end, 1, suffix);

@@ -131,7 +131,9 @@ test('Test 63: a quote that repeats itself is found where it was saved, also ove
   const row = 'Total 10 10 10 10 end';
   const spot: Spot = { anchor: { exact: '10 10', prefix: 'Total 10 ', suffix: ' 10 end' }, sentence: '', forms: [], near: 9 };
   assert.deepEqual(findQuote(row, spot), [9, 14]);
-  assert.deepEqual(copiesOf(row, spot.anchor), [6, 12]);
+  assert.deepEqual(copiesOf(row, spot.anchor), [6, 9, 12]);
+  assert.deepEqual(copiesOf(`ſ ${row}`, spot.anchor), [8, 11, 14], 'in a text scanned with the pattern alone');
+  assert.deepEqual(findQuote(`A ${row}`, spot), [11, 16], 'also once the text shifted');
 });
 
 test('likeness is 1 for equal strings and falls with each edit', () => {
