@@ -5,6 +5,8 @@ import type { PdfNote } from './pages/pdf/notes.ts';
 import type { PdfFileState } from './pages/pdf/file-notes.ts';
 import { fileKey, fileStateOf } from './pages/pdf/file-notes.ts';
 import { inReadingOrder, notesKey, notesOf } from './pages/pdf/notes.ts';
+import type { BarPrefs } from './pages/pdf/dot-bar.ts';
+import { BAR_KEY, barPrefsOf } from './pages/pdf/dot-bar.ts';
 import type { PdfView } from './pages/pdf/view.ts';
 import type { PageScan, ScanIndex } from './pages/pdf/scan-text.ts';
 import { SCAN_PREFIX, scanIndexKey, scanIndexOf, scanKey, scanOfStored, storedOf } from './pages/pdf/scan-text.ts';
@@ -129,6 +131,9 @@ export const readPdfFile = async (fingerprint: string): Promise<PdfFileState | n
 export const writePdfFile = async (fingerprint: string, state: PdfFileState): Promise<void> => {
   await chrome.storage.local.set({ [fileKey(fingerprint)]: state });
 };
+/** What the highlight bar of Meng PDF remembers on this device (`BarPrefs`). */
+export const readBarPrefs = async (): Promise<BarPrefs> => barPrefsOf(await read<unknown>(BAR_KEY));
+export const writeBarPrefs = (prefs: BarPrefs): Promise<void> => chrome.storage.local.set({ [BAR_KEY]: prefs });
 export const readPdfView = async (fingerprint: string): Promise<PdfView> => viewOf(await read<unknown>(viewKey(fingerprint)));
 export const writePdfView = async (fingerprint: string, view: PdfView): Promise<void> => {
   await chrome.storage.local.set({ [viewKey(fingerprint)]: view });
