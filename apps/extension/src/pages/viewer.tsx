@@ -13,13 +13,14 @@ import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Surfaced } from '../content/page.ts';
 import { runSurface } from '../content/page.ts';
 import type { CardEvent } from '../content/popup.ts';
-import { endRect } from '../content/popup.ts';
+import { STOPPED, bubbleSpot, endRect, lateClicks, pointerIn } from '../content/popup.ts';
 import { movesSelection, onSelection } from '../content/surface.ts';
 import type { ContentRequest, ErrorLogEntry, PdfRequest, PdfSlice, PdfTab, PdfTabRequest, Reply } from '../protocol.ts';
 import type { RecentFiles, RecentSource } from '@meng/store-idb';
 import { openRecentFiles } from '@meng/store-idb';
+import { DEFAULT_DOT_PREFS, dotOf } from '../protocol.ts';
 import {
-  forgetPdfScans, onPdfScansForgotten, readExtensionPrefs, readPdfFile, readPdfNotes, readPdfScans, readPdfView, readPdfViews, readScanIndex, writePdfFile, writePdfNotes, writePdfScan,
+  forgetPdfScans, onPdfScansForgotten, readBarPrefs, readExtensionPrefs, readPdfFile, readPdfNotes, readPdfScans, readPdfView, readPdfViews, readScanIndex, writeBarPrefs, writePdfFile, writePdfNotes, writePdfScan,
   writePdfView, writeScanIndex,
 } from '../storage.ts';
 import { codeOf, logError, openReport, startPage, usePrefs, useTranslate } from './call.ts';
@@ -30,8 +31,8 @@ import type { Engine, FindResult, PaneId } from './pdf/engine.ts';
 import { createEngine } from './pdf/engine.ts';
 import type { NoteColor, PdfNote } from './pdf/notes.ts';
 import { joinNotes, notesKey, notesOf } from './pdf/notes.ts';
-import type { History, StepKind } from './pdf/history.ts';
-import { changesOf, emptyHistory, focusOf, historyKey, record, redo, undo } from './pdf/history.ts';
+import type { Change, History, StepKind } from './pdf/history.ts';
+import { applyStep, changesOf, emptyHistory, focusOf, historyKey, record, redo, undo } from './pdf/history.ts';
 import { spanFits } from './pdf/across.ts';
 import type { Place } from './pdf/place.ts';
 import { besideNote, peekPlace } from './pdf/place.ts';
@@ -48,8 +49,12 @@ import { urlsOf } from './pdf/url.ts';
 import type { FileNote, SaveGuard } from './pdf/file-notes.ts';
 import { learnNotes, sameBytes, signatureOf, signedToEnd } from './pdf/file-notes.ts';
 import { fingerprintOf, guardOf, headless, placeNotes, readNotes, rewrite, scanFile } from './pdf/save.ts';
+import type { BarPlace, BarPrefs } from './pdf/dot-bar.ts';
+import { BAR_KEY, barAt, barBy, barPrefsOf, barWatch, noteKey } from './pdf/dot-bar.ts';
+import type { BarHover } from './pdf/highlight-bar.tsx';
+import { HighlightBar, RestDot } from './pdf/highlight-bar.tsx';
 import type { Spot } from './pdf/notes-ui.tsx';
-import { HighlightTools, NoteCard, NotePeek, SelectionHint, SelectionToolbar, lightNote, noteAt, noteKeeper, overlaps, paintNotes, spanOf, toolbarSpot } from './pdf/notes-ui.tsx';
+import { NoteCard, NotePeek, SelectionHint, hintSpot, lightNote, noteAt, noteKeeper, overlaps, paintNotes, spanOf } from './pdf/notes-ui.tsx';
 import type { Chapter } from './pdf/outline.ts';
 import { chapterAt, chaptersOf } from './pdf/outline.ts';
 import type { Recent } from './pdf/recent.ts';
@@ -69,7 +74,7 @@ const ask = async <T,>(message: unknown): Promise<T> => {
   if (!reply.ok) throw reply.error;
   return reply.value;
 };
-/** The reader's own cards (the highlight strip and the note editor) and Meng's lookup card take turns: one shows at a time. */
+/** The reader's own cards (the highlight bar and the note card) and Meng's lookup card take turns: one shows at a time. */
 type Cards = { busy(): boolean; onLookup(): void };
 type PictureHost = { on(at: { x: number; y: number }): boolean; altM(at: { x: number; y: number }): void };
 const start = async (engine: Engine, cards: Cards, pictures: PictureHost): Promise<Surfaced> => {
@@ -237,11 +242,28 @@ const INFO_MS = 3_500;
 const SCANNED_MS = 6_000;
 /** How long the line after a delete stays, unless the pointer rests on it or the reader does something else. Undo stays as long as the tab. */
 const DELETED_MS = 4_000;
-/** The sizes the note card, the highlight toolbar and the preview are placed for (`besideNote`, `peekPlace`), and how far past the highlight's end they reach. */
+/** The sizes the note card and the preview are placed for (`besideNote`, `peekPlace`), and how far past the highlight's end the card reaches. */
 const CARD = { width: 300, height: 170, reach: 100 };
-const TOOLS = { width: 236, height: 38, reach: 'start' as const };
 const PEEK = { width: 240, height: 70, rest: 300 };
 const undoKeys = (): string => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z');
+/** The dot of a selection: the M of the lookup, which shows by itself as on a web page, or the one the viewer draws where Meng looks nothing up. */
+const DOT = 'meng-root[data-meng-root="bubble"], [data-meng-rest-dot]';
+const BAR = '[data-meng-note-toolbar]';
+/** What the reader selected, while its dot waits. `m`: the dot is the M's. `spot`: where the viewer draws the dot itself. */
+type Offered = { quote: NonNullable<ReturnType<Engine['quote']>>; range: Range; m: boolean; spot: Spot | null };
+/** The bar: in the place of the dot (`id` null), or for a highlight, one just made in it included. `key` counts the bars opened. */
+type OpenBar = { key: number; id: string | null; place: BarPlace; dot: Spot | null; m: boolean; focus: boolean; hover: BarHover | null };
+/** The size of an icon button, as `Button` draws it. */
+const buttonSize = (): number => (matchMedia('(pointer: coarse)').matches ? 44 : 28);
+/** A click that comes right after the pointer rested on the bar's M was meant for the M. Listening from the start, this hears it before the page and the card do. */
+const late = lateClicks();
+/** A finger has no hover: its first tap on the dot opens the bar, and the rest of that tap goes nowhere. */
+let tapped: (at: { x: number; y: number }) => boolean = () => false;
+addEventListener('pointerdown', (event) => {
+  const at = { x: event.clientX, y: event.clientY };
+  if (event.isTrusted && event.pointerType === 'touch' && tapped(at)) late.spent({ left: at.x, top: at.y }, 50);
+}, true);
+for (const type of STOPPED) addEventListener(type, (event) => late.hold(type, event), true);
 /** What the reader asked of a picture Meng had not read yet (a double click picks the word, Alt+M looks it up), done once its page is read. */
 type ScanWait = { pageIndex: number; x: number; y: number; then: 'pick' | 'lookup' | null };
 /** A line on a page Meng read: done (the first page read in this file), or nothing came out of it, said once per page. Or the whole file is read. */
@@ -336,14 +358,17 @@ function Viewer() {
   const [panePages, setPanePages] = useState<[number, number]>([1, 1]);
   const secondStart = useRef(1);
   const [notes, setNotes] = useState<PdfNote[]>([]);
-  const [toolbar, setToolbar] = useState<{ spot: Spot; quote: NonNullable<ReturnType<Engine['quote']>>; range: Range } | null>(null);
-  /** The note card of a highlight, open from its bubble or the toolbar; `editing`: it opens to write. */
+  const [offered, setOffered] = useState<Offered | null>(null);
+  const [bar, setBar] = useState<OpenBar | null>(null);
+  const bars = useRef(0);
+  const [barPrefs, setBarPrefs] = useState<BarPrefs>(() => barPrefsOf(null));
+  /** The note card of a highlight, open from its bubble or the bar; `editing`: it opens to write. */
   const [editing, setEditing] = useState<{ id: string; place: Place; editing: boolean } | null>(null);
-  /** A highlight clicked on the page: the toolbar under it (color, Ghi chú, Tra, delete). */
-  const [picked, setPicked] = useState<{ id: string; place: Place } | null>(null);
+  /** The highlight Ghi chú made for the note being written, and what making it changed, to take back if nothing gets written. */
+  const madeForNote = useRef<{ id: string; changes: Change[]; history: History } | null>(null);
   /** The note whose bubble the pointer rests on: its first lines show over the bubble. */
   const [glance, setGlance] = useState<{ id: string; place: Place } | null>(null);
-  /** A selection over more than two pages, which neither a highlight nor a lookup takes: a line says so where the strip would be. */
+  /** A selection over more than two pages, which neither a highlight nor a lookup takes: a line says so over its end. */
   const [cross, setCross] = useState<Spot | null>(null);
   /** The line after a delete ("Hoàn tác ⌘Z"), until it fades, the reader does something else, or undoes. */
   const [deleted, setDeleted] = useState<{ withNote: boolean } | null>(null);
@@ -376,16 +401,21 @@ function Viewer() {
   /** "Hiện chữ mờ": the words Meng is not sure it read right get a dotted line. */
   const [unsureShown, setUnsureShown] = useState(false);
   const busy = useRef(false);
-  busy.current = toolbar !== null || picked !== null || editing !== null;
+  busy.current = offered !== null || bar !== null || editing !== null;
   const cards = useRef<Cards>({
     busy: () => busy.current,
     onLookup: () => {
-      setToolbar(null);
-      setPicked(null);
+      setOffered(null);
+      setBar(null);
       setEditing(null);
       setGlance(null);
     },
   });
+  /** The same, for what runs outside a render. */
+  const now = useRef({ offered, bar, barPrefs, editing });
+  now.current = { offered, bar, barPrefs, editing };
+  const dotPrefs = useRef({ ...DEFAULT_DOT_PREFS, hoverLookup: false });
+  if (prefs !== null) dotPrefs.current = { ...dotOf(prefs), hoverLookup: prefs.hoverLookup };
   const live = useRef<{ engine: Engine | null; notes: PdfNote[]; fingerprint: string | null; pages: number; recentId: string | null }>({ engine: null, notes: [], fingerprint: null, pages: 0, recentId: null });
   live.current.notes = notes;
   const ranges = useRef(new Map<string, Range[]>());
@@ -422,7 +452,7 @@ function Viewer() {
   const jump = useCallback(() => { jumpUntil.current = Date.now() + DOCK.jumpQuiet; }, []);
   const dockOpen = pdf === null || dockShown || dockHover || menu !== null || finding;
 
-  /** The pane the reader acts in, whose copy of a highlight its card and toolbar stand by. */
+  /** The pane the reader acts in, whose copy of a highlight its card and bar stand by. */
   const activeBox = (): HTMLElement | null => (live.current.engine?.active() === 1 ? second.current : container.current);
   /** The first and last lines of a highlight in the active pane, as drawn now. */
   const linesOf = (id: string): { first: DOMRect; last: DOMRect } | null => {
@@ -432,24 +462,111 @@ function Viewer() {
     const rects = (mine.length > 0 ? mine : list).flatMap((range) => [...range.getClientRects()]).filter((rect) => rect.width > 0 && rect.height > 0);
     return rects.length === 0 ? null : { first: rects[0]!, last: rects[rects.length - 1]! };
   };
+  /** The text of a highlight in the active pane, over both its pages. */
+  const spanOfNote = (id: string): Range | null => {
+    const list = ranges.current.get(id) ?? [];
+    const box = activeBox();
+    const mine = list.filter((range) => box?.contains(range.startContainer) === true);
+    const last = mine[mine.length - 1];
+    if (last === undefined) return null;
+    const range = mine[0]!.cloneRange();
+    range.setEnd(last.endContainer, last.endOffset);
+    return range;
+  };
   const view = () => ({ width: window.innerWidth, height: window.innerHeight });
   /** The note card of a highlight, under its last line or over its first, never on it. */
   const openCard = useCallback((id: string, write: boolean) => {
     const lines = linesOf(id);
     if (lines === null) return;
-    setPicked(null);
+    setBar(null);
     setGlance(null);
-    setToolbar(null);
+    setOffered(null);
     setEditing({ id, place: besideNote(lines.first, lines.last, CARD, view(), CARD.reach), editing: write });
   }, []);
-  /** A highlight clicked on the page: the toolbar under it. */
+  // A zoom draws the text again at another place and the selection goes with the old text, so the dot goes too, and the bar.
+  useEffect(() => {
+    setBar(null);
+    if (now.current.offered === null) return;
+    setOffered(null);
+    document.getSelection()?.removeAllRanges();
+    void channel.current?.then((one) => one.offer());
+  }, [scale]);
+  const keepBarPrefs = (patch: Partial<BarPrefs>): void => {
+    const next = { ...now.current.barPrefs, ...patch };
+    now.current.barPrefs = next;
+    setBarPrefs(next);
+    void writeBarPrefs(next);
+  };
+  useEffect(() => {
+    void readBarPrefs().then(setBarPrefs);
+    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      const one = changes[BAR_KEY];
+      if (area === 'local' && one !== undefined) setBarPrefs(barPrefsOf(one.newValue));
+    };
+    chrome.storage.onChanged.addListener(changed);
+    return () => chrome.storage.onChanged.removeListener(changed);
+  }, []);
+  /** A highlight clicked on the page: the whole bar, where the dot of its text would be. */
   const openTools = useCallback((id: string) => {
     const lines = linesOf(id);
-    if (lines === null) return;
+    const range = spanOfNote(id);
+    if (lines === null || range === null) return;
+    watch.current.offered(null, false);
     setEditing(null);
     setGlance(null);
-    setPicked({ id, place: besideNote(lines.first, lines.last, TOOLS, view(), TOOLS.reach) });
+    setOffered(null);
+    const m = live.current.engine?.surface.captureSelection(range) != null;
+    setBar({ key: ++bars.current, id, place: barBy(lines.first, lines.last, dotPrefs.current.aside - dotPrefs.current.size / 2, buttonSize(), m, view()), dot: null, m, focus: false, hover: null });
   }, []);
+  /** Opens the bar in the place of the dot, if the dot shows. Its M takes the dot's column, and the dot waits under it (viewer.css). */
+  const openBar = useCallback((by: 'pointer' | 'tab' | 'other'): boolean => {
+    const at = now.current.offered;
+    const box = document.querySelector(DOT)?.getBoundingClientRect();
+    if (at === null || now.current.bar !== null || box === undefined || box.width === 0) return false;
+    const dot = { left: box.left, top: box.top };
+    const { hoverLookup, rest } = dotPrefs.current;
+    setGlance(null);
+    setBar({
+      key: ++bars.current, id: null, place: barAt(dot, buttonSize(), at.m, view()), dot, m: at.m, focus: by === 'tab',
+      hover: hoverLookup ? { rest, dot: { x: dot.left, y: dot.top }, pointer: by === 'pointer' ? pointer.current : null, released: watch.current.released() } : null,
+    });
+    return true;
+  }, []);
+  /** Puts the bar away. A selection keeps its dot, which a press on the bar may have taken off. */
+  const foldBar = useCallback(() => {
+    setBar(null);
+    if (now.current.bar?.id === null && now.current.offered?.m === true && document.querySelector(DOT) === null) void channel.current?.then((one) => one.offer());
+  }, []);
+  /** Where the viewer draws the dot itself, or null while the end of the text is scrolled out of its pane. */
+  const ownSpot = (range: Range): Spot | null => {
+    const pane = range.startContainer.parentElement?.closest('[data-meng-pdf-container]')?.getBoundingClientRect();
+    return bubbleSpot(endRect(range), { ...view(), clips: pane === undefined ? [] : [pane] }, dotPrefs.current);
+  };
+  /** A selection Meng can highlight. Its dot shows already if it is one to look up, as on a web page; for any other the viewer draws it. */
+  const offerDot = useCallback((range: Range, quote: Offered['quote'], at: { x: number; y: number } | null) => {
+    const shown = document.querySelector('meng-root[data-meng-root="bubble"]');
+    const spot = shown !== null ? null : ownSpot(range);
+    const box = shown?.getBoundingClientRect() ?? spot;
+    const inside = at !== null && box !== null && pointerIn(box, at);
+    const next = { quote, range: range.cloneRange(), m: shown !== null, spot };
+    now.current.offered = next;
+    now.current.bar = null;
+    tabbed.current = false;
+    setOffered(next);
+    setBar(null);
+    watch.current.offered(at, inside);
+    if (at !== null && shown !== null && now.current.barPrefs.firstLeft > 0) watch.current.teach();
+  }, []);
+  /** Tab opened the bar of this selection once: the next Tab goes on to the dock. */
+  const tabbed = useRef(false);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const watch = useRef(barWatch({
+    state: () => (now.current.bar !== null ? (now.current.bar.id === null ? 'bar' : 'highlight') : now.current.offered !== null ? 'dot' : 'none'),
+    open: (byPointer) => { openBar(byPointer ? 'pointer' : 'other'); },
+    // The keyboard is on the bar: it stays until the focus leaves.
+    fold: () => { if (document.activeElement?.closest(BAR) == null) foldBar(); },
+    taught: () => keepBarPrefs({ firstLeft: now.current.barPrefs.firstLeft - 1 }),
+  }));
   /** The preview waits until the pointer rests on a bubble (`PEEK.rest`), so a pointer crossing a page full of notes makes nothing flicker. Focus shows it at once. */
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bubbleHooks = useRef({
@@ -522,8 +639,8 @@ function Viewer() {
     });
   }, [paintNow]);
   useEffect(() => { paintNow(); }, [notes, paintNow]);
-  // The highlight whose card, toolbar or preview is open wears a ring.
-  const ring = editing?.id ?? picked?.id ?? glance?.id ?? null;
+  // The highlight whose card, bar or preview is open wears a ring.
+  const ring = editing?.id ?? bar?.id ?? glance?.id ?? null;
   useEffect(() => {
     ringed.current = ring;
     if (panesBox.current !== null) lightNote(panesBox.current, ring, 'ring');
@@ -552,6 +669,8 @@ function Viewer() {
     const note = was === null ? undefined : live.current.notes.find((one) => one.id === was.id);
     if (was === null || note === undefined || fingerprint === null || note.note === was.text) return;
     histories.current.set(fingerprint, record(historyOf(fingerprint), { kind: 'note', changes: [{ before: { ...note, note: was.text }, after: note }] }));
+    // The note was written: from now on Esc takes nothing back, also once its text is erased.
+    madeForNote.current = null;
     hideDeleted();
   };
   /** Saves the highlights at once. `kind` makes the change a step of the file's history, which Cmd/Ctrl+Z takes back; any step but a delete puts the line
@@ -578,7 +697,7 @@ function Viewer() {
     const note = live.current.notes.find((one) => one.id === id);
     if (note === undefined) return;
     setEditing(null);
-    setPicked(null);
+    setBar(null);
     setGlance(null);
     saveNotes(live.current.notes.filter((one) => one.id !== id), 'delete');
     if (quietTimer.current !== null) clearTimeout(quietTimer.current);
@@ -596,9 +715,8 @@ function Viewer() {
     histories.current.set(fingerprint, done.history);
     hideDeleted();
     setEditing(null);
-    setPicked(null);
+    setBar(null);
     setGlance(null);
-    setToolbar(null);
     saveNotes(done.notes);
     say(t(back ? 'viewer.undone' : 'viewer.redone', { what: t(`viewer.step.${done.step.kind}`) }));
     const focus = focusOf(done.step, back);
@@ -842,9 +960,9 @@ function Viewer() {
         setPdf(doc);
         setFinding(false);
         setFound(null);
-        setToolbar(null);
+        setOffered(null);
+        setBar(null);
         setEditing(null);
-        setPicked(null);
         setGlance(null);
         setCross(null);
         hideDeleted();
@@ -1248,7 +1366,7 @@ function Viewer() {
         return;
       }
       // Esc closes the find field from anywhere, once no card or menu of the reader is open; Meng's lookup card took its own Esc before this.
-      if (event.key === 'Escape' && !event.isComposing && finding && menu === null && !busy.current && locked === null) {
+      if (event.key === 'Escape' && !event.isComposing && finding && menu === null && now.current.bar === null && now.current.editing === null && locked === null) {
         closeFindRef.current();
         return;
       }
@@ -1259,11 +1377,22 @@ function Viewer() {
         stepRef.current(history === 'undo');
         return;
       }
+      const note = noteKey(event);
+      if (note !== null && !typingIn(event.target) && locked === null && noteKeyRef.current(note)) {
+        event.preventDefault();
+        return;
+      }
       if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        reveal();
         const active = document.activeElement;
         const dock = document.querySelector<HTMLElement>('[data-meng-toolbar]');
         const free = active === null || active === document.body || active.closest('[data-meng-pdf-container]') !== null;
+        // The dot is the first stop after the selection: the bar opens on its M.
+        if (free && !event.shiftKey && !tabbed.current && now.current.offered !== null && now.current.bar === null && openBar('tab')) {
+          tabbed.current = true;
+          event.preventDefault();
+          return;
+        }
+        reveal();
         if (dock !== null && free && !dock.contains(active)) {
           const stops = [...dock.querySelectorAll<HTMLElement>('button, input')];
           const stop = event.shiftKey ? stops[stops.length - 1] : stops[0];
@@ -1358,10 +1487,11 @@ function Viewer() {
       askScanRef.current(pageIndex, at, event.detail >= 2 ? 'pick' : null);
     };
     const offer = (event: MouseEvent | KeyboardEvent) => setTimeout(() => {
-      if (inside(event.target, 'meng-root') || (event instanceof MouseEvent && (event.button !== 0 || event.ctrlKey))) return;
+      if (inside(event.target, `meng-root, ${BAR}`) || (event instanceof MouseEvent && (event.button !== 0 || event.ctrlKey))) return;
       const selection = document.getSelection();
       if (selection === null || selection.isCollapsed || selection.rangeCount === 0 || !/[\p{L}\p{N}]/u.test(selection.toString())) {
-        setToolbar(null);
+        setOffered(null);
+        setBar(null);
         setCross(null);
         if (event instanceof MouseEvent && inside(event.target, '[data-meng-pdf-container]')) {
           const id = noteAt(ranges.current, event.clientX, event.clientY);
@@ -1373,18 +1503,20 @@ function Viewer() {
       const range = selection.getRangeAt(0);
       const beside = event instanceof MouseEvent && event.detail >= 2 && !onSelection(range, event.detail, event.clientX, event.clientY, event.target);
       const quote = beside ? null : engine.quote(range);
-      setToolbar(quote === null ? null : { spot: toolbarSpot(endRect(range)), quote, range: range.cloneRange() });
+      if (quote !== null) offerDot(range, quote, event instanceof MouseEvent ? { x: event.clientX, y: event.clientY } : null);
+      else {
+        setOffered(null);
+        setBar(null);
+      }
       const span = engine.spanOf(range);
-      // Where the strip would stand, kept in the window: the end of a selection over pages may lie below it.
-      const spot = toolbarSpot(endRect(range));
-      setCross(quote === null && !beside && span !== null && !spanFits(span) ? { left: spot.left, top: Math.max(8, Math.min(spot.top, window.innerHeight - 56)) } : null);
+      setCross(quote === null && !beside && span !== null && !spanFits(span) ? hintSpot(endRect(range)) : null);
     }, 0);
     const down = (event: MouseEvent) => {
       downAt = { x: event.clientX, y: event.clientY };
       setCross(null);
-      if (!inside(event.target, '[data-meng-note-toolbar]')) {
-        setToolbar(null);
-        setPicked(null);
+      if (!inside(event.target, BAR)) {
+        setOffered(null);
+        setBar(null);
       }
       if (!inside(event.target, '[data-meng-note-editor]') && !inside(event.target, '[data-meng-note-bubble]')) setEditing(null);
     };
@@ -1394,8 +1526,9 @@ function Viewer() {
     const keyUp = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (composedEsc) return;
-        setToolbar(null);
-        setPicked(null);
+        // The bar goes back to its dot, which stays as long as the selection does, as on a web page.
+        watch.current.away();
+        foldBar();
         setEditing(null);
         setGlance(null);
         setCross(null);
@@ -1404,56 +1537,140 @@ function Viewer() {
       if (movesSelection(event.key)) offer(event);
     };
     const scrolled = () => {
-      setToolbar(null);
-      setPicked(null);
+      foldBar();
+      // The M's dot follows its text by itself; the one drawn here is put in its place again.
+      setOffered((one) => (one === null || one.m ? one : { ...one, spot: ownSpot(one.range) }));
       setEditing(null);
       setGlance(null);
       setCross(null);
+    };
+    const over = ({ x, y }: { x: number; y: number }): boolean => [...document.querySelectorAll(`${DOT}, ${BAR}`)].some((element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    });
+    // A dot that a scroll or a zoom brings under a pointer at rest opens nothing: only a pointer that moves does.
+    const moved = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      const at = { x: event.clientX, y: event.clientY };
+      pointer.current = at;
+      if (busy.current && event.buttons === 0 && (event.movementX !== 0 || event.movementY !== 0)) watch.current.moved(at, over(at), dotPrefs.current.hoverLookup);
+    };
+    const gone = () => { if (pointer.current !== null) watch.current.moved(pointer.current, false, false); };
+    // The M's dot goes when the window loses the focus (`runSurface`), and the bar with it.
+    const blurred = () => {
+      if (now.current.offered === null) return;
+      setOffered(null);
+      setBar(null);
+    };
+    tapped = (at) => {
+      if (now.current.offered === null || now.current.bar !== null || !over(at)) return false;
+      return openBar('other');
     };
     const boxes = [container.current, second.current];
     document.addEventListener('mouseup', offer);
     document.addEventListener('keydown', keyDown, true);
     document.addEventListener('keyup', keyUp);
     document.addEventListener('mousedown', down);
+    window.addEventListener('pointermove', moved, { capture: true, passive: true });
+    document.documentElement.addEventListener('mouseleave', gone);
+    window.addEventListener('blur', blurred);
+    window.addEventListener('resize', foldBar);
     for (const box of boxes) box?.addEventListener('scroll', scrolled, { passive: true });
     return () => {
+      tapped = () => false;
+      window.removeEventListener('pointermove', moved, true);
+      document.documentElement.removeEventListener('mouseleave', gone);
+      window.removeEventListener('blur', blurred);
+      window.removeEventListener('resize', foldBar);
       document.removeEventListener('mouseup', offer);
       document.removeEventListener('keydown', keyDown, true);
       document.removeEventListener('keyup', keyUp);
       document.removeEventListener('mousedown', down);
       for (const box of boxes) box?.removeEventListener('scroll', scrolled);
     };
-  }, [engine, openTools, split, pictureUnread]);
+  }, [engine, foldBar, offerDot, openBar, openTools, split, pictureUnread]);
   /** A selection over highlights already there joins them into one, so no highlight hides under another with its note out of reach. */
-  const highlight = (color: NoteColor, withNote: boolean) => {
-    if (toolbar === null) return;
+  const highlight = (pick: Pick<Offered, 'quote' | 'range'>, color: NoteColor, withNote: boolean): string => {
     const under = live.current.notes.flatMap((one) => {
-      const hit = (ranges.current.get(one.id) ?? []).filter((range) => overlaps(range, toolbar.range));
+      const hit = (ranges.current.get(one.id) ?? []).filter((range) => overlaps(range, pick.range));
       return hit.length === 0 ? [] : [{ note: one, hit }];
     });
-    const quote = under.length === 0 ? toolbar.quote : engine?.quote(spanOf(toolbar.range, under.flatMap((one) => one.hit))) ?? toolbar.quote;
+    const quote = under.length === 0 ? pick.quote : engine?.quote(spanOf(pick.range, under.flatMap((one) => one.hit))) ?? pick.quote;
     const covered = under.map((one) => one.note);
     const note = joinNotes({ id: crypto.randomUUID(), ...quote, color, note: '', createdAt: Date.now() }, covered);
+    const next = [...live.current.notes.filter((one) => !covered.includes(one)), note];
     document.getSelection()?.removeAllRanges();
-    setToolbar(null);
-    if (withNote) pendingOpen.current = { id: note.id, focus: true, scroll: false };
-    saveNotes([...live.current.notes.filter((one) => !covered.includes(one)), note], 'highlight');
+    setOffered(null);
+    setBar(null);
+    // With the selection gone this takes the M's dot off, which a key on the bar would leave there.
+    void channel.current?.then((one) => one.offer());
+    if (withNote) {
+      pendingOpen.current = { id: note.id, focus: true, scroll: false };
+      const { fingerprint } = live.current;
+      madeForNote.current = { id: note.id, changes: changesOf(live.current.notes, next), history: fingerprint === null ? emptyHistory() : historyOf(fingerprint) };
+    }
+    saveNotes(next, 'highlight');
+    keepBarPrefs({ color });
+    return note.id;
   };
-  /** A new color is a step of its own; the text of a note, saved as it is typed, becomes one when the round of writing ends (`endWriting`). */
-  const editNote = (id: string, patch: Partial<Pick<PdfNote, 'color' | 'note'>>) =>
+  /** The colors of the bar: the first pick highlights the selection, and the bar then stays for the highlight it made; the next ones change its color. */
+  const pickColor = (color: NoteColor) => {
+    if (bar === null) return;
+    if (bar.id !== null) return editNote(bar.id, { color });
+    if (offered === null) return;
+    const id = highlight(offered, color, false);
+    setBar({ ...bar, id, hover: null, place: bar.dot === null ? bar.place : barAt(bar.dot, buttonSize(), bar.m, view(), true) });
+  };
+  /** Ghi chú: the card of a highlight, or of one made for the note in the color used last. */
+  const writeNote = (pick: Pick<Offered, 'quote' | 'range'>) => { highlight(pick, now.current.barPrefs.color, true); };
+  const noteOfBar = (id: string) => openCard(id, live.current.notes.find((one) => one.id === id)?.note.trim() === '');
+  /** Alt+H and Alt+N, on the bar's highlight or on what is selected, its dot showing or not: after a lookup the text stays selected with no dot. */
+  const pressNoteKey = (what: 'highlight' | 'note'): boolean => {
+    if (bar !== null && bar.id !== null) {
+      if (what === 'note') noteOfBar(bar.id);
+      return true;
+    }
+    const selection = document.getSelection();
+    if (selection === null || selection.isCollapsed || selection.rangeCount === 0 || !/[\p{L}\p{N}]/u.test(selection.toString())) return false;
+    const range = selection.getRangeAt(0);
+    const quote = engine?.quote(range) ?? null;
+    if (quote === null) return false;
+    highlight({ quote, range: range.cloneRange() }, now.current.barPrefs.color, what === 'note');
+    if (what === 'note') void channel.current?.then((one) => one.closeCard());
+    return true;
+  };
+  const noteKeyRef = useRef(pressNoteKey);
+  noteKeyRef.current = pressNoteKey;
+  /** Esc with nothing written: a highlight made only for the note goes, as if Ghi chú had not been pressed, and one that was there before stays. */
+  const cancelNote = () => {
+    const made = madeForNote.current;
+    setEditing(null);
+    if (made === null || made.id !== editing?.id) return;
+    writing.current = null;
+    saveNotes(applyStep(live.current.notes, { kind: 'highlight', changes: made.changes }, true));
+    if (live.current.fingerprint !== null) histories.current.set(live.current.fingerprint, made.history);
+  };
+  const editingId = editing?.id;
+  useEffect(() => (editingId === undefined ? undefined : () => { if (madeForNote.current?.id === editingId) madeForNote.current = null; }), [editingId]);
+  /** A new color is a step of its own, and the color the next highlight takes; the text of a note, saved as it is typed, becomes a step when the round of
+   *  writing ends (`endWriting`). */
+  const editNote = (id: string, patch: Partial<Pick<PdfNote, 'color' | 'note'>>) => {
     saveNotes(live.current.notes.map((one) => (one.id === id ? { ...one, ...patch } : one)), patch.color !== undefined ? 'color' : null);
-  /** Looks up the text of a highlight, over both its pages. */
-  const lookUpNote = (id: string) => {
-    const list = ranges.current.get(id) ?? [];
-    const box = activeBox();
-    const mine = list.filter((range) => box?.contains(range.startContainer) === true);
-    const first = mine[0];
-    const last = mine[mine.length - 1];
-    if (first === undefined || last === undefined) return;
-    const range = first.cloneRange();
-    range.setEnd(last.endContainer, last.endOffset);
-    setPicked(null);
-    void channel.current?.then((one) => one.lookUpAt(range));
+    if (patch.color !== undefined) keepBarPrefs({ color: patch.color });
+  };
+  /** The bar's M. After a click it waits for the page to have read the end of that click, which would show the dot again. `rested`: where the pointer stood
+   *  still on it, and a click that comes late is kept from the card. */
+  const lookUpBar = (rested: { x: number; y: number } | null) => {
+    if (bar === null) return;
+    const { id } = bar;
+    if (id !== null) {
+      const range = spanOfNote(id);
+      setBar(null);
+      if (range !== null) void channel.current?.then((one) => one.lookUpAt(range));
+      return;
+    }
+    if (rested !== null) late.spent({ left: rested.x - 14, top: rested.y - 14 });
+    setTimeout(() => { void channel.current?.then((one) => one.lookUpNow()); }, 0);
   };
   const goTo = (number: number) => {
     jump();
@@ -1465,7 +1682,7 @@ function Viewer() {
     paintNow();
   };
   const editingNote = editing === null ? undefined : notes.find((one) => one.id === editing.id);
-  const pickedNote = picked === null ? undefined : notes.find((one) => one.id === picked.id);
+  const barNote = bar?.id == null ? undefined : notes.find((one) => one.id === bar.id);
   const peekNote = glance === null || editing?.id === glance.id ? undefined : notes.find((one) => one.id === glance.id);
 
   const paneDown = (event: ReactMouseEvent) => {
@@ -1497,7 +1714,7 @@ function Viewer() {
       setScanNote({ kind: 'unreadable', pageIndex: page - 1 });
     }
   }, [page, scanOn, scanWait]);
-  /** The word under the point where the reader asked, once its page is read: a double click picks it (with the M dot and the highlight strip), Alt+M looks it up. */
+  /** The word under the point where the reader asked, once its page is read: a double click picks it (with the M dot), Alt+M looks it up. */
   const settleWait = (wait: ScanWait) => {
     if (wait.then === null || engine === null) return;
     const range = scanWordAt(wait.x, wait.y);
@@ -1510,8 +1727,10 @@ function Viewer() {
     selection?.removeAllRanges();
     selection?.addRange(range);
     const quote = engine.quote(range);
-    if (quote !== null) setToolbar({ spot: toolbarSpot(endRect(range)), quote, range: range.cloneRange() });
-    void channel.current?.then((surfaced) => surfaced.offer({ x: wait.x, y: wait.y }, 2));
+    void channel.current?.then((surfaced) => {
+      surfaced.offer({ x: wait.x, y: wait.y }, 2);
+      if (quote !== null) offerDot(range, quote, { x: wait.x, y: wait.y });
+    });
   };
   const settleRef = useRef(settleWait);
   settleRef.current = settleWait;
@@ -1687,15 +1906,18 @@ function Viewer() {
             save={{ state: saveState, inPlace, signed, onSave: () => { void saveToFile(); } }} />
         )}
         <div ref={reading} className="relative flex min-w-0 flex-1 flex-col" onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
-          {toolbar !== null && <SelectionToolbar t={t} spot={toolbar.spot} onColor={(color) => highlight(color, false)} onNote={() => highlight('yellow', true)} />}
-          {cross !== null && toolbar === null && <SelectionHint t={t} spot={cross} />}
-          {picked !== null && pickedNote !== undefined && (
-            <HighlightTools t={t} note={pickedNote} place={picked.place}
-              onColor={(color) => editNote(picked.id, { color })}
-              onNote={() => openCard(picked.id, pickedNote.note.trim() === '')}
-              onLookUp={() => lookUpNote(picked.id)}
-              onDelete={() => deleteNote(picked.id)} />
+          {offered !== null && offered.spot !== null && <RestDot spot={offered.spot} size={dotPrefs.current.size} fade={dotPrefs.current.fade} />}
+          {bar !== null && (bar.id === null ? offered !== null : barNote !== undefined) && (
+            <HighlightBar key={bar.key} t={t} place={bar.place} color={barNote?.color ?? barPrefs.color} made={bar.id !== null} hover={bar.hover} focus={bar.focus}
+              onLookUp={bar.m ? lookUpBar : null}
+              onNote={() => { if (bar.id !== null) noteOfBar(bar.id); else if (offered !== null) writeNote(offered); }}
+              onColor={pickColor}
+              onDelete={() => { if (bar.id !== null) deleteNote(bar.id); }}
+              onLeave={foldBar}
+              // The bar lies outside the pane: the page under it scrolls on all the same.
+              onWheel={(event) => { if (!event.ctrlKey && !event.metaKey) activeBox()?.scrollBy(event.deltaX, event.deltaY); }} />
           )}
+          {cross !== null && offered === null && <SelectionHint t={t} spot={cross} />}
           {editing !== null && editingNote !== undefined && (
             <NoteCard key={editing.id} t={t} note={editingNote} place={editing.place} editing={editing.editing}
               where={t(saveState === 'saved' ? 'viewer.notePageInFile' : 'viewer.notePage', { page: editingNote.pageIndex + 1 })}
@@ -1705,7 +1927,8 @@ function Viewer() {
                 else endWriting();
               }}
               onDelete={() => deleteNote(editing.id)}
-              onClose={() => setEditing(null)} />
+              onClose={() => setEditing(null)}
+              onCancel={cancelNote} />
           )}
           {glance !== null && peekNote !== undefined && peekNote.note.trim() !== '' && <NotePeek text={peekNote.note} place={glance.place} />}
           <div ref={panesBox} className={`absolute inset-0 flex ${pdf === null ? 'invisible' : ''}`} data-meng-split={split ? ratio.toFixed(2) : undefined}>

@@ -4,7 +4,7 @@ import type { Translate } from '@meng/ui/i18n';
 import { Button } from '@meng/ui/components/button';
 import { IconButton } from '@meng/ui/components/icon-button';
 import { Textarea } from '@meng/ui/components/textarea';
-import { Check, HardDrive, Info, MessageSquareText, Save, X } from 'lucide-react';
+import { Check, CornerDownLeft, HardDrive, Info, Save, X } from 'lucide-react';
 import { Spinner } from '@meng/ui/components/spinner';
 import type { SaveWay } from './chrome.tsx';
 import { SignedLine } from './chrome.tsx';
@@ -12,7 +12,7 @@ import { caretAt } from '../../content/surface.ts';
 import type { Engine } from './engine.ts';
 import type { NoteColor, PdfNote } from './notes.ts';
 import { FILLS, NOTE_COLORS, SWATCHES, lineBoxes, piecesOf } from './notes.ts';
-import { ColorDot, ColorSwatch, DeleteButton, ToolButton } from './note-buttons.tsx';
+import { ColorSwatch, DeleteButton } from './note-buttons.tsx';
 import type { Place } from './place.ts';
 
 const BUBBLE = 'data-meng-note-bubble';
@@ -136,7 +136,7 @@ export function paintNotes(engine: Engine, notes: readonly PdfNote[], container:
   return ranges;
 }
 
-/** Rings the bands of one highlight (`ring`, while its card, toolbar or preview is open), or flashes them once (`flash`, after an undo brought it back). */
+/** Rings the bands of one highlight (`ring`, while its card, bar or preview is open), or flashes them once (`flash`, after an undo brought it back). */
 export function lightNote(container: HTMLElement, id: string | null, how: 'ring' | 'flash'): void {
   const name = how === 'ring' ? 'is-ring' : 'is-flash';
   for (const band of container.querySelectorAll(`.${name}`)) if (band.getAttribute(FILL) !== id || how === 'flash') band.classList.remove(name);
@@ -174,28 +174,15 @@ export function spanOf(range: Range, others: readonly Range[]): Range {
 }
 
 export type Spot = { left: number; top: number };
-/** The M button is a dot 3px under the selection's last line, right of its end, and blooms right and down to 20px there, its tooltip under it (`bubbleSpot` in content/popup.ts).
- *  `rect` is that line (`endRect`). The strip stands above that line, anchored by its left edge at the line's start (Meng's button system: a toolbar is
- *  anchored at one edge), so it stays off the line and clear of the button and its tooltip; near the top of the window it goes under the button and its tooltip instead. */
-export const toolbarSpot = (rect: DOMRect): Spot => ({
-  left: Math.max(8, Math.min(rect.left, window.innerWidth - SELECTION_WIDTH - 8)),
-  top: rect.top > 50 ? rect.top - 47 : rect.bottom + 50,
+/** About the width of `SelectionHint`, to keep it inside the window. */
+const HINT_WIDTH = 240;
+/** Where the line about a selection over too many pages stands: over the selection's last line (`endRect`), or under it near the top of the window; kept in
+ *  the window, since the end of a selection over pages may lie below it. */
+export const hintSpot = (rect: DOMRect): Spot => ({
+  left: Math.max(8, Math.min(rect.left, window.innerWidth - HINT_WIDTH - 8)),
+  top: Math.max(8, Math.min(rect.top > 50 ? rect.top - 47 : rect.bottom + 50, window.innerHeight - 56)),
 });
-/** About the width of the selection toolbar, to keep it inside the window. */
-const SELECTION_WIDTH = 240;
-/** After a selection: four colors and Ghi chú, right above the selection's last line. */
-export function SelectionToolbar({ t, spot, onColor, onNote }: { t: Translate; spot: Spot; onColor: (color: NoteColor) => void; onNote: () => void }) {
-  return (
-    <div className="fixed z-30 flex items-center gap-0.5 rounded-xl border border-hair bg-surface p-1 whitespace-nowrap shadow-float" style={spot}
-      role="toolbar" aria-label={t('viewer.highlight')} data-meng-note-toolbar onMouseDown={(event) => event.preventDefault()}>
-      {NOTE_COLORS.map((color) => <ColorSwatch key={color} color={color} label={t('viewer.highlightAs', { color: t(`viewer.color.${color}`) })} onPick={() => onColor(color)} />)}
-      <span className="mx-0.5 h-4.5 w-px bg-hair" />
-      <ToolButton onClick={onNote} data-meng-note-add=""><MessageSquareText aria-hidden="true" />{t('viewer.addNote')}</ToolButton>
-    </div>
-  );
-}
-
-/** A selection that runs over more than two pages: neither a highlight nor a lookup takes it, so a line where the strip would stand says so. */
+/** A selection that runs over more than two pages: neither a highlight nor a lookup takes it, so a line says so. */
 export function SelectionHint({ t, spot }: { t: Translate; spot: Spot }) {
   return (
     <div className="fixed z-30 flex h-9 items-center gap-2 rounded-xl border border-hair bg-surface px-3 text-xs font-medium text-ink-soft shadow-float" style={spot}
@@ -214,18 +201,20 @@ export function NotePeek({ text, place }: { text: string; place: Place }) {
   );
 }
 
-/** The note of a highlight, opened from its bubble or the toolbar. It reads first: the note, then the bin at the bottom left, one color dot and where
- *  it is kept. A click on the text writes in place, in a field as tall as the text, saved as it is typed; Xong stands alone at the bottom right, and
- *  nothing else moves. Xong or Cmd/Ctrl+Enter goes back to reading, Esc closes. The card never covers the highlight (`besideNote`).
+/** The note of a highlight, opened from its bubble or the bar. It reads first: the note, then the bin at the bottom left, one color dot and where
+ *  it is kept. A click on the text writes in place, in a field as tall as the text, saved as it is typed, and the four colors stand in the row meanwhile:
+ *  Ghi chú picked one without asking. Xong stands alone at the bottom right, and nothing else moves. Xong or Enter goes back to reading, Shift+Enter starts a
+ *  new line. Esc closes and loses no text; with nothing written it is `onCancel`, which takes back a highlight made only for this note. An Enter or an Esc
+ *  inside a composition is the input method's. The card never covers the highlight (`besideNote`).
  *  `onEditing` says when writing starts and ends, so one round of writing is one step of the history. */
-export function NoteCard({ t, note, place, where, editing: startEditing, onChange, onEditing, onDelete, onClose }: {
+export function NoteCard({ t, note, place, where, editing: startEditing, onChange, onEditing, onDelete, onClose, onCancel }: {
   t: Translate; note: PdfNote; place: Place; where: string; editing: boolean;
-  onChange: (patch: Partial<Pick<PdfNote, 'color' | 'note'>>) => void; onEditing: (editing: boolean) => void; onDelete: () => void; onClose: () => void;
+  onChange: (patch: Partial<Pick<PdfNote, 'color' | 'note'>>) => void; onEditing: (editing: boolean) => void; onDelete: () => void; onClose: () => void; onCancel: () => void;
 }) {
   const [editing, setEditing] = useState(startEditing || note.note.trim() === '');
   const [text, setText] = useState(note.note);
-  const [saved, setSaved] = useState(false);
-  const [colors, setColors] = useState(false);
+  /** The four colors opened from the one dot, while the note is read. */
+  const [picking, setPicking] = useState(false);
   /** Writing a note that has no text yet gets room for two lines. Writing one that has text is done in a field as tall as the text read, so the card keeps
    *  its height: worked out each time writing starts, since a note written and read in the same card has text the second time. */
   const [fresh, setFresh] = useState(note.note.trim() === '');
@@ -251,10 +240,7 @@ export function NoteCard({ t, note, place, where, editing: startEditing, onChang
   useEffect(() => {
     latest.current.text = text;
     if (text === latest.current.saved) return;
-    const timer = setTimeout(() => {
-      flush();
-      setSaved(true);
-    }, 400);
+    const timer = setTimeout(flush, 400);
     return () => clearTimeout(timer);
   }, [text]);
   useEffect(() => () => {
@@ -271,7 +257,6 @@ export function NoteCard({ t, note, place, where, editing: startEditing, onChang
     setFresh(note.note.trim() === '');
     setText(note.note);
     latest.current.saved = note.note;
-    setSaved(false);
     setEditing(true);
   };
   return (
@@ -279,16 +264,17 @@ export function NoteCard({ t, note, place, where, editing: startEditing, onChang
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation();
-          // An Esc inside a composition is the input method's: it ends the word, and the card stays.
-          if (!event.nativeEvent.isComposing) onClose();
+          if (event.nativeEvent.isComposing) return;
+          if (editing && text.trim() === '') onCancel();
+          else onClose();
         }
       }}>
       <IconButton label={t('viewer.closeNote')} size="icon-sm" className="absolute top-1.5 right-1.5" onClick={onClose} data-meng-note-close=""><X /></IconButton>
       {editing ? (
-        <Textarea ref={area} value={text} placeholder={t('viewer.notePlaceholder')} onChange={(event) => { setText(event.target.value); setSaved(false); }}
+        <Textarea ref={area} value={text} placeholder={`${t('viewer.notePlaceholder')}\n${t('viewer.noteNewLine')}`} onChange={(event) => setText(event.target.value)}
           className={`mt-1 ml-1 block max-h-60 w-[calc(100%-44px)] resize-none border-hair px-[11px] py-[7px] text-sm leading-[21px] [overflow-wrap:anywhere] md:text-sm ${fresh ? 'min-h-[58px]' : 'min-h-0'}`} data-meng-note-text=""
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               read();
             }
@@ -303,39 +289,22 @@ export function NoteCard({ t, note, place, where, editing: startEditing, onChang
       <div className="flex h-9.5 items-center gap-1 px-1.5 pt-1 pb-1.5">
         <DeleteButton label={t('viewer.deleteNote')} onClick={onDelete} />
         <span className="mx-1 h-4.5 w-px shrink-0 bg-hair" aria-hidden="true" />
-        <ColorSwatch color={note.color} label={t('viewer.pickColor')} pressed={colors} onPick={() => setColors(!colors)} />
-        {colors ? (
+        {!editing && <ColorSwatch color={note.color} label={t('viewer.pickColor')} pressed={picking} onPick={() => setPicking(!picking)} />}
+        {editing || picking ? (
           <span className="flex min-w-0 flex-1 items-center" role="group" aria-label={t('viewer.pickColor')} data-meng-note-colors="">
             {NOTE_COLORS.map((one) => (
               <ColorSwatch key={one} color={one} label={t('viewer.highlightAs', { color: t(`viewer.color.${one}`) })} pressed={one === note.color}
                 onPick={() => {
-                  setColors(false);
+                  setPicking(false);
                   if (one !== note.color) onChange({ color: one });
                 }} />
             ))}
           </span>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-xs leading-4 text-ink-muted" data-meng-note-meta="">{editing ? (saved ? t('viewer.noteSaved') : '') : where}</span>
+          <span className="min-w-0 flex-1 truncate text-xs leading-4 text-ink-muted" data-meng-note-meta="">{where}</span>
         )}
-        {editing && <Button variant="secondary" size="sm" onClick={read} data-meng-note-done="">{t('viewer.noteDone')}</Button>}
+        {editing && <Button variant="secondary" size="sm" onClick={read} data-meng-note-done="">{t('viewer.noteDone')}<CornerDownLeft data-icon="inline-end" aria-hidden="true" /></Button>}
       </div>
-    </div>
-  );
-}
-
-/** A highlight clicked on the page: its color as one dot, Ghi chú, Tra and the bin, under its last line. */
-export function HighlightTools({ t, note, place, onColor, onNote, onLookUp, onDelete }: {
-  t: Translate; note: PdfNote; place: Place; onColor: (color: NoteColor) => void; onNote: () => void; onLookUp: () => void; onDelete: () => void;
-}) {
-  return (
-    <div className="fixed z-30 flex items-center gap-0.5 rounded-xl border border-hair bg-surface p-1 whitespace-nowrap shadow-float" style={place as CSSProperties}
-      role="toolbar" aria-label={t('viewer.highlight')} data-meng-note-toolbar="" onMouseDown={(event) => event.preventDefault()}>
-      <ColorDot t={t} color={note.color} side={'top' in place ? 'below' : 'above'} onPick={onColor} />
-      <span className="mx-0.5 h-4.5 w-px bg-hair" />
-      <ToolButton onClick={onNote} data-meng-note-add=""><MessageSquareText aria-hidden="true" />{t('viewer.addNote')}</ToolButton>
-      <ToolButton onClick={onLookUp} data-meng-note-lookup=""><span className="meng-mdot" aria-hidden="true">M</span>{t('viewer.lookUp')}</ToolButton>
-      <span className="mx-0.5 h-4.5 w-px bg-hair" />
-      <DeleteButton label={t('viewer.deleteNote')} onClick={onDelete} />
     </div>
   );
 }

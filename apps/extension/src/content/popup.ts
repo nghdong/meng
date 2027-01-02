@@ -509,6 +509,25 @@ export const pointerIn = (spot: { left: number; top: number }, pointer: { x: num
 
 /** A click that lands on the M's place this soon after the hover looked up was meant for the M: it must not reach the page, where it would close the card. */
 export const LATE_CLICK_MS = 600;
+/** Keeps such a click to itself: `spent` says where the M stood when the hover looked up, and every mouse event of the page is shown to `hold`. */
+export function lateClicks() {
+  let spot: { left: number; top: number; until: number } | null = null;
+  /** The press under way is a late click on the M: its release and its click stay from the page too, and from the card, which opens over the M's place. */
+  let late = false;
+  return {
+    spent(at: { left: number; top: number }, ms = LATE_CLICK_MS): void { spot = { ...at, until: performance.now() + ms }; },
+    hold(type: string, event: Event): void {
+      if (!(event instanceof MouseEvent) || !event.isTrusted) return;
+      if (type === 'pointerdown') late = spot !== null && performance.now() < spot.until && pointerIn(spot, { x: event.clientX, y: event.clientY });
+      // A click with no count comes from the keyboard.
+      const held = late && !(type === 'click' && event.detail === 0);
+      if (type === 'click') late = false;
+      if (!held) return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+    },
+  };
+}
 
 /** The hand still slips a little after a drag: the pointer must first go this far from where the mouse was released. */
 export const HOVER_TRAVEL = 5;
@@ -709,7 +728,7 @@ const TAB_HOVER_MS = 100;
 
 /** The presses on Meng's card and M that the page never hears. Many pages close a menu or a popover on a press outside it (a mousedown, a pointerdown or a
  *  click on the document), and a press on the M for a word of that menu is no press outside it. */
-const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu'];
+export const STOPPED = ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu'];
 
 export interface PopupHandlers {
   action(action: PopupAction): void; bubble(): void; pin(tab: PopupTab | null): void; mTipShown(): void;
@@ -752,25 +771,11 @@ export function createPopup(handlers: PopupHandlers) {
   };
   /** The hover on the M on the page, with `hoverLookup` on. A press on the M ends it: the click then looks up. */
   let hovering: ReturnType<typeof hoverPress> | null = null;
-  /** Where the M stood when a hover on it looked up, for `LATE_CLICK_MS`. */
-  let spent: { left: number; top: number; until: number } | null = null;
-  /** The press under way is a late click on the M: its release and its click stay from the page too, and from the card, which opens over the M's place. */
-  let late = false;
-  const lateClick = (type: string, event: Event): boolean => {
-    if (!(event instanceof MouseEvent) || !event.isTrusted) return false;
-    if (type === 'pointerdown') late = spent !== null && performance.now() < spent.until && pointerIn(spent, { x: event.clientX, y: event.clientY });
-    // A click with no count comes from the keyboard.
-    const held = late && !(type === 'click' && event.detail === 0);
-    if (type === 'click') late = false;
-    return held;
-  };
+  const late = lateClicks();
   for (const type of STOPPED) {
     addEventListener(type, (event) => {
       if (event.composedPath().includes(bubble.element)) press(type, event);
-      else if (lateClick(type, event)) {
-        event.stopImmediatePropagation();
-        event.preventDefault();
-      }
+      else late.hold(type, event);
     }, true);
     bubble.element.addEventListener(type, (event) => press(type, event));
   }
@@ -934,7 +939,7 @@ export function createPopup(handlers: PopupHandlers) {
     const hover = hoverPress(() => {
       if (!button.isConnected || !button.matches('.m:hover')) return;
       const { left, top } = button.getBoundingClientRect();
-      spent = { left, top, until: performance.now() + LATE_CLICK_MS };
+      late.spent({ left, top });
       handlers.bubble();
     }, {
       released, inside, rest: dot.rest,
@@ -1010,7 +1015,8 @@ export function createPopup(handlers: PopupHandlers) {
     if (bubbleAt === null) return;
     const spot = bubbleSpot(endRect(bubbleAt.anchor), viewport(bubbleAt.clippers), dot);
     // An `!important` shadow rule beats the page's rules and the element's `style`.
-    bubble.place.replaceSync(spot === null ? ':host { display: none !important; }' : `:host { display: block !important; position: fixed !important; left: ${spot.left}px !important; top: ${spot.top}px !important;
+    // `--meng-dot` is how Meng PDF hides the dot while its bar stands there (viewer.css).
+    bubble.place.replaceSync(spot === null ? ':host { display: none !important; }' : `:host { display: block !important; visibility: var(--meng-dot, visible) !important; position: fixed !important; left: ${spot.left}px !important; top: ${spot.top}px !important;
         width: ${BUBBLE_BOX}px !important; height: ${BUBBLE_BOX}px !important; z-index: 2147483647 !important; }`);
     bubble.root.firstElementChild?.classList.toggle('flip', spot !== null && spot.left > window.innerWidth - 220);
     bubble.root.firstElementChild?.classList.toggle('up', spot !== null && spot.top + BUBBLE_BOX + TIP_ROOM > window.innerHeight);
