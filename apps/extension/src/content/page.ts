@@ -540,7 +540,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   const offer = (pointer?: { x: number; y: number }, clicks = 0): void => {
     const now = read();
     offered = now === null ? null : { capture: now.capture, anchor: now.anchor };
-    const beside = pointer !== undefined && clicks >= 2 && now !== null && !onSelection(now.anchor.getClientRects(), pointer.x, pointer.y);
+    const beside = pointer !== undefined && clicks >= 2 && now !== null && !onSelection(now.anchor, clicks, pointer.x, pointer.y);
     if (now === null || now.quiet || beside || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null)) || !stage.may('mDot')) popup.hideBubble();
     else {
       stage.opening('mDot');

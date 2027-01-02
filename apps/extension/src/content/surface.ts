@@ -209,10 +209,14 @@ export const EDIT_QUIET_MS = 4000;
  *  `EDIT_QUIET_MS` of the last edit. A selection made with the mouse after a pause, to read, gets the dot. */
 export const editingQuiet = (byPointer: boolean, now: number, lastEdit: number | null): boolean =>
   !byPointer || (lastEdit !== null && now - lastEdit < EDIT_QUIET_MS);
+/** How far above its first line and under its last a triple click still counts as on the paragraph: the room a tall line leaves around its letters. */
+const LINE_ROOM = 16;
 /** Whether a point lies on the text a double or triple click selected. Chrome answers a double click on a blank spot (the space between two words, the margin
- *  between paragraphs) with the word nearest to it, and the pointer then rests beside the selection, not on it. */
-export function onSelection(rects: Iterable<{ left: number; right: number; top: number; bottom: number }>, x: number, y: number, slack = 1): boolean {
-  for (const rect of rects) if (x >= rect.left - slack && x <= rect.right + slack && y >= rect.top - slack && y <= rect.bottom + slack) return true;
+ *  between paragraphs) with the word nearest to it, and the pointer then rests beside the selection, not on it. The boxes of a text hold its letters only, so
+ *  a triple click counts anywhere in the box around the whole paragraph: between two lines, or after the end of a short one. */
+export function onSelection(text: Pick<Range, 'getClientRects' | 'getBoundingClientRect'>, clicks: number, x: number, y: number): boolean {
+  const [rects, room] = clicks > 2 ? [[text.getBoundingClientRect()], LINE_ROOM] : [text.getClientRects(), 1];
+  for (const rect of rects) if (x >= rect.left - 1 && x <= rect.right + 1 && y >= rect.top - room && y <= rect.bottom + room) return true;
   return false;
 }
 /** Keys that move or grow a selection. Any other key, with Shift held to type a capital, leaves it where it was. */

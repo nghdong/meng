@@ -333,13 +333,35 @@ test('only keys that move a selection offer the M dot again, not a capital typed
   for (const key of ['A', 'Shift', 'Tab', 'Enter', 'm']) assert.equal(movesSelection(key), false, key);
 });
 
+type Edges = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+const textAt = (...rects: Edges[]): Parameters<typeof onSelection>[0] => ({
+  getClientRects: () => rects as unknown as DOMRectList,
+  getBoundingClientRect: () => ({
+    left: Math.min(...rects.map((one) => one.left)), right: Math.max(...rects.map((one) => one.right)),
+    top: Math.min(...rects.map((one) => one.top)), bottom: Math.max(...rects.map((one) => one.bottom)),
+  }) as DOMRect,
+});
+
 test('a double click counts only when the pointer rests on the text it selected', () => {
-  const brown = [{ left: 100, right: 150, top: 10, bottom: 34 }];
-  assert.equal(onSelection(brown, 120, 20), true);
-  assert.equal(onSelection(brown, 150.5, 20), true, 'on the last pixel of the word');
-  assert.equal(onSelection(brown, 97, 20), false, 'on the space before it');
-  assert.equal(onSelection(brown, 120, 60), false, 'in the margin under the line');
-  assert.equal(onSelection([...brown, { left: 0, right: 40, top: 34, bottom: 58 }], 20, 40), true, 'on the second line of a selection');
+  const brown = { left: 100, right: 150, top: 10, bottom: 34 };
+  assert.equal(onSelection(textAt(brown), 2, 120, 20), true);
+  assert.equal(onSelection(textAt(brown), 2, 150.5, 20), true, 'on the last pixel of the word');
+  assert.equal(onSelection(textAt(brown), 2, 97, 20), false, 'on the space before it');
+  assert.equal(onSelection(textAt(brown), 2, 120, 40), false, 'in the margin under the line');
+  assert.equal(onSelection(textAt(brown, { left: 0, right: 40, top: 34, bottom: 58 }), 2, 20, 40), true, 'on the second line of a selection');
+});
+
+test('a triple click counts anywhere on the lines of its paragraph, the gaps between them included', () => {
+  const paragraph = textAt({ left: 20, right: 500, top: 26, bottom: 44 }, { left: 20, right: 510, top: 56, bottom: 74 }, { left: 20, right: 90, top: 86, bottom: 104 });
+  assert.equal(onSelection(paragraph, 3, 100, 35), true, 'on a word');
+  assert.equal(onSelection(paragraph, 3, 100, 50), true, 'between two lines');
+  assert.equal(onSelection(paragraph, 2, 100, 50), false, 'a double click there took the nearest word');
+  assert.equal(onSelection(paragraph, 3, 100, 21), true, 'above the letters of the first line');
+  assert.equal(onSelection(paragraph, 3, 60, 109), true, 'under the letters of the last line');
+  assert.equal(onSelection(paragraph, 3, 400, 95), true, 'after the end of a short last line');
+  assert.equal(onSelection(paragraph, 4, 100, 50), true, 'a fourth click keeps the paragraph');
+  assert.equal(onSelection(paragraph, 3, 700, 50), false, 'in the margin of the page');
+  assert.equal(onSelection(paragraph, 3, 100, 140), false, 'well under the paragraph');
 });
 
 test('the first letter taken belongs to the node that holds it, not to the line the selection started on', () => {
