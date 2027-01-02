@@ -303,7 +303,7 @@ function FindField({ t, engine, result, focusKey, onClose, onJump }: { t: Transl
             if (event.key === 'Enter') {
               event.preventDefault();
               run(event.shiftKey, true);
-            } else if (event.key === 'Escape') onClose();
+            } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) onClose();
           }} />
       </span>
       <span className="min-w-19 text-center text-[13px] font-medium text-ink-soft tabular-nums" data-meng-find-count>

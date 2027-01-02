@@ -1255,7 +1255,7 @@ function Viewer() {
         return;
       }
       // Esc closes the find field from anywhere, once no card or menu of the reader is open; Meng's lookup card took its own Esc before this.
-      if (event.key === 'Escape' && finding && menu === null && !busy.current && locked === null) {
+      if (event.key === 'Escape' && !event.isComposing && finding && menu === null && !busy.current && locked === null) {
         closeFindRef.current();
         return;
       }
