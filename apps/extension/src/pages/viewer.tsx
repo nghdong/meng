@@ -1395,8 +1395,12 @@ function Viewer() {
       }
       if (!inside(event.target, '[data-meng-note-editor]') && !inside(event.target, '[data-meng-note-bubble]')) setEditing(null);
     };
+    // The composition is over by the time its Esc comes up, so only the keydown can tell that the Esc was the input method's.
+    let composing = false;
+    const keyDown = (event: KeyboardEvent) => { composing = event.isComposing; };
     const keyUp = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (composing) return;
         setToolbar(null);
         setPicked(null);
         setEditing(null);
@@ -1415,11 +1419,13 @@ function Viewer() {
     };
     const boxes = [container.current, second.current];
     document.addEventListener('mouseup', offer);
+    document.addEventListener('keydown', keyDown, true);
     document.addEventListener('keyup', keyUp);
     document.addEventListener('mousedown', down);
     for (const box of boxes) box?.addEventListener('scroll', scrolled, { passive: true });
     return () => {
       document.removeEventListener('mouseup', offer);
+      document.removeEventListener('keydown', keyDown, true);
       document.removeEventListener('keyup', keyUp);
       document.removeEventListener('mousedown', down);
       for (const box of boxes) box?.removeEventListener('scroll', scrolled);
