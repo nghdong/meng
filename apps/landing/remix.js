@@ -103,7 +103,7 @@
       ctx: ['Năm bảy nghĩa, tôi chọn đúng một. Không cần cảm ơn đâu. Cảm ơn cũng được.', 'Dịch từng chữ là đoán. Tôi không đoán. Tôi đọc.', 'Một từ, hai câu, hai nghĩa. Tôi làm cái này cả ngày không chán.'],
       steps: ['Thật ra có bước bốn: khoe Meng với bạn bè. Không bắt buộc. Nhưng tôi sẽ nhớ ai không khoe.', 'Ba bước. Tôi đếm bằng cánh vẫn còn dư.', 'Bấm nút M là xong. Tôi lo phần khó.'],
       feat: ['Năm tính năng, không cái nào bắt trả tiền. Tôi kiểm tra kỹ rồi.', 'Tôi thích nhất cái PDF. Đừng nói với mấy cái kia.', 'Mất mạng vẫn rê chuột xem nghĩa được. Tôi cũng không hiểu sao tôi giỏi thế.'],
-      free: ['Tôi đi tìm gói Pro khắp nơi rồi. Không có thật. Tôi cũng sốc.', 'Ai trả tiền AI? Người làm Meng. Còn tôi trả bằng sự dễ thương.', 'Hết 1.000 lượt một ngày? Bạn học chăm thật. Dùng AI riêng là tra tiếp.'],
+      free: ['Tôi đi tìm gói Pro khắp nơi rồi. Không có thật. Tôi cũng sốc.', 'Ai trả tiền AI? Người làm Meng. Còn tôi trả bằng sự dễ thương.', 'Hết 1.000 lượt một ngày? Bạn học chăm thật. Dùng AI cá nhân là tra tiếp.'],
       key: ['Phần này hơi kỹ thuật. Đừng cuộn qua. Tôi dỗi đấy.', 'Key nằm trên máy bạn. Đến tôi còn không được nhìn.', 'Key 1 lỗi thì key 2 vào thay. Còn tôi thì không ai thay được.'],
       lac: ['Gà con á? Nhìn kỹ cái trống này đi.', 'Cụ tổ tôi đấy. Cổ dài, cánh như răng lược, đuôi xoè. Giống gà chỗ nào?', 'Hơn 2.000 năm bay trên trống đồng. Rồi tôi ngồi xuống, tròn ra. Chuyện dài lắm.', 'Bấm nút vàng đi. Tôi kể từ đầu, có cả sổ hộ khẩu.'],
       faq: ['Câu nào khó quá thì… tôi tra.', 'Hỏi gì cũng được. Trừ “có phải gà con không”.', 'Câu cuối cùng là về tôi. Đọc đi.'],
