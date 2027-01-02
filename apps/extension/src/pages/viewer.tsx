@@ -47,7 +47,7 @@ import { scanRead, scanWordAt } from './pdf/scan-layer.ts';
 import { OPEN_CANCELLED } from './pdf/open-error.ts';
 import { urlsOf } from './pdf/url.ts';
 import type { FileNote, SaveGuard } from './pdf/file-notes.ts';
-import { knownHere, sameBytes, sameNote, signatureOf, signedToEnd } from './pdf/file-notes.ts';
+import { learnNotes, sameBytes, signatureOf, signedToEnd } from './pdf/file-notes.ts';
 import { fingerprintOf, guardOf, headless, placeNotes, readNotes, rewrite, scanFile } from './pdf/save.ts';
 import type { BarPlace, BarPrefs } from './pdf/dot-bar.ts';
 import { BAR_KEY, barAt, barBy, barPrefsOf, barWatch, noteKey } from './pdf/dot-bar.ts';
@@ -1030,24 +1030,17 @@ function Viewer() {
       if (mine === opens.current && file.kept.inFile === null) file.kept.inFile = [];
     }
   };
-  /** Meng's highlights found in a file (`found`, read on `doc`) that this device lacks join its notes, unless this device knew them in the file
-   *  and dropped them since. Returns the notes as the file holds them, in this device's words where it has them. */
+  /** Meng's highlights found in a file (`found`, read on `doc`) beside the notes of this device (`learnNotes`). */
   const learnFile = async (fingerprint: string | null, doc: PDFDocumentProxy, found: readonly FileNote[]) => {
     const read = found.length === 0 ? [] : await readNotes(doc, found, Date.now());
     const have = fingerprint === null ? [] : await readPdfNotes(fingerprint);
     const known = fingerprint === null ? null : await readPdfFile(fingerprint);
-    const fresh = read.filter((one) => !have.some((other) => sameNote(one, other)) && !knownHere(known, one));
-    const notes = [...have, ...fresh];
-    const holds = read.map((one) => {
-      const same = notes.find((other) => sameNote(one, other));
-      return same === undefined ? one : { ...same, color: one.color, note: one.note };
-    });
-    return { notes, fresh, holds, known };
+    return { ...learnNotes(read, have, known), known };
   };
   const takeNotes = async (mine: number, file: NonNullable<typeof held.current>, doc: PDFDocumentProxy) => {
-    const { notes: next, fresh, holds, known } = await learnFile(file.fingerprint, doc, file.kept.inFile ?? []);
+    const { notes: next, changed, holds, known } = await learnFile(file.fingerprint, doc, file.kept.inFile ?? []);
     if (mine !== opens.current) return;
-    if (fresh.length > 0) {
+    if (changed) {
       setNotes(next);
       if (file.fingerprint !== null) await writePdfNotes(file.fingerprint, next);
     }
@@ -1121,7 +1114,7 @@ function Viewer() {
         if (open === null) throw { code: 'viewer_save_locked' };
         try {
           const learned = await learnFile(file.fingerprint, open.doc, inside);
-          if (learned.fresh.length > 0) {
+          if (learned.changed) {
             notesNow = learned.notes;
             setNotes(notesNow);
             if (file.fingerprint !== null) await writePdfNotes(file.fingerprint, notesNow);

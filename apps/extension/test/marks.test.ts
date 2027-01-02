@@ -36,6 +36,7 @@ test('findPlaces: a lookup whose place is known goes there, not to the first of 
   assert.deepEqual(placesOf([looked], [text], () => 0).map((one) => one.start), [6]);
   assert.deepEqual(placesOf([looked], [text], () => 0, undefined, () => [24, 29]).map((one) => one.start), [24]);
   assert.deepEqual(placesOf([looked], [text], () => 0, undefined, () => null).map((one) => one.start), [6], 'gone from there, it is searched for');
+  assert.deepEqual(placesOf([looked], [text], () => 0, undefined, () => 24).map((one) => one.start), [24], 'nearest to where it stood');
 });
 
 test('findPlaces: a word with no forms whose quote is not on the page as saved is unsure, and its forms find it the same as when they came with the mark', () => {
