@@ -88,6 +88,29 @@ describe('buildPrompt and parseAnswer', () => {
     for (const size of [1, 4, raw.length]) assert.equal(streamed(buildPrompt('word@1', inputOf(word)), raw, size).get('meaning')?.trim(), 'a', `chunks of ${size}`);
   });
 
+  test('a word looked up alone is asked about with no sentence and no translation of one', () => {
+    const alone = (text: string, context: Partial<Capture['context']> = {}): BuiltPrompt =>
+      buildPrompt('word@1', inputOf({ ...word, text, context: { sentence: text, paragraph: text, before: '', after: '', ...context } }));
+    const asksSentence = ({ system, user }: BuiltPrompt): boolean => /word in the sentence they are reading/.test(system) || /Dịch câu:/.test(system) || /Sentence that holds it/.test(user);
+    assert.ok(asksSentence(buildPrompt('word@1', inputOf(word))));
+    for (const built of [alone('ambition'), alone('ambition', { sentence: 'Ambition!' }), alone('kick the bucket'), alone('ambition', { sentence: '', paragraph: '' })]) {
+      assert.ok(!asksSentence(built), built.system);
+      assert.ok(!/Page title|Text around/.test(built.user), built.user);
+      for (const label of ['Nghĩa:', 'Từ gốc:', 'Giải thích:']) assert.ok(built.system.includes(`\n${label}`), label);
+    }
+    const button = alone('Draft', { before: 'Inbox Sent', after: 'Spam Trash' });
+    assert.ok(!asksSentence(button));
+    assert.match(button.user, /Text just before: Inbox Sent\nText just after: Spam Trash/);
+    assert.match(button.system, /sense that the page title and the text around it point to/);
+    const shout = alone('Fire', { sentence: 'Fire!', paragraph: 'The captain raised his hand. "Fire!" Forty rifles cracked.' });
+    assert.ok(!asksSentence(shout));
+    for (const { system } of [button, shout]) assert.ok(!/sense of the word that people meet most, and write only|Còn có nghĩa là/.test(system), 'the best known sense never wins over the one of the page');
+    assert.ok(asksSentence(alone('ran', { sentence: 'Ran home.' })));
+    const answer = parseAnswer('Nghĩa: tham vọng\nTừ gốc: ambition\nGiải thích: Mong muốn lớn.', 'word@1');
+    assert.ok(answer.kind === 'word');
+    assert.deepEqual(answer.sections.map(({ key }) => key), ['explanation']);
+  });
+
   test('the page of a lookup of Vietnamese text picks its prompt, and a long text never gets the one for a phrase', () => {
     const contractFor = (source: Capture) => contractOf(source, deriveKeys(source));
     assert.equal(contractFor(word), 'word@1');

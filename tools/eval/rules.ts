@@ -10,8 +10,9 @@ import type { EvalCase } from './cases.ts';
  * short: the meaning has at most 10 words. noPhrase, noQuotes, noEcho: the meaning has no "ở đây"-style lead-in, no quotes, no English word.
  * brackets: the meaning has no bracket. (The popup still bolds a bracket after one bare word, for answers stored before the prompt said so.)
  * brief: the explanation has at most two sentences and 35 words. The limits are the prompt's own.
+ * lone: a word looked up alone gets no translation, and its answer never speaks of a sentence or a context it does not have.
  */
-export const ANSWER_RULES = ['parsed', 'complete', 'sections', 'format', 'lead', 'short', 'noPhrase', 'noQuotes', 'noEcho', 'brackets', 'brief'] as const;
+export const ANSWER_RULES = ['parsed', 'complete', 'sections', 'format', 'lead', 'short', 'noPhrase', 'noQuotes', 'noEcho', 'brackets', 'brief', 'lone'] as const;
 export type AnswerRule = (typeof ANSWER_RULES)[number];
 export interface RuleResult { failed: AnswerRule[]; words: number; lemmaOk: boolean }
 
@@ -19,6 +20,7 @@ const MAX_WORDS = 10;
 const MAX_EXPLANATION_WORDS = 35;
 const PHRASES = /ở đây|nghĩa là|có nghĩa|tức là/iu;
 const QUOTES = /["“”‘’«»]/u;
+const SPEAKS_OF_SENTENCE = /(?:trong|ở) (?:câu|đoạn)|câu (?:này|văn)|đoạn (?:này|văn)|ngữ cảnh|văn cảnh|tình huống này|ở đây/iu;
 const MARKDOWN = /\*\*|__|`|^\s*#|^\s*[-*•]\s/mu;
 
 export function checkAnswer(input: { raw: string; answer: Answer | null; stop: string }, testCase: EvalCase): RuleResult {
@@ -29,7 +31,9 @@ export function checkAnswer(input: { raw: string; answer: Answer | null; stop: s
   const words = countWords(meaning);
   if (word === null) failed.push('parsed');
   if (input.stop !== 'complete') failed.push('complete');
-  if (word !== null && (word.lemma === null || section('explanation') === '' || section('translation') === '')) failed.push('sections');
+  const lone = testCase.kind === 'lone';
+  if (word !== null && (word.lemma === null || section('explanation') === '' || (!lone && section('translation') === ''))) failed.push('sections');
+  if (lone && (section('translation') !== '' || SPEAKS_OF_SENTENCE.test(section('explanation')))) failed.push('lone');
   if (MARKDOWN.test(input.raw) || !/^\s*Nghĩa\s*:/u.test(input.raw)) failed.push('format');
   if (word !== null && leadOf(meaning) === null) failed.push('lead');
   if (words > MAX_WORDS) failed.push('short');

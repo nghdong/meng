@@ -4,7 +4,7 @@ import type {
   Answer, Capture, Digest, Entity, LemmaKey, LoggedChange, Lookup, LookupDraft, LookupId, Receipt, Rev, Timestamp, WordKey,
 } from '../src/index.ts';
 import {
-  DIGEST_MODULUS, ERRORS, actionsFor, captureOf, deriveKeys, draftToImportEntity, entityBytes, entityStamp, moveDigest, newChangeId, newLookupId, nextDay, refOf,
+  DIGEST_MODULUS, ERRORS, actionsFor, captureOf, deriveKeys, draftToImportEntity, entityBytes, entityStamp, isLone, moveDigest, newChangeId, newLookupId, nextDay, refOf,
   revOf, toImportEntity,
 } from '../src/index.ts';
 
@@ -132,4 +132,10 @@ test('entityBytes is 128 plus the UTF-8 length of the JSON and of raw, and a tom
   assert.ok(entityBytes({ type: 'lookup', value: lookup }) > entityBytes({ type: 'lookup.erased', value: { id: capture.id, rev: 1 as Rev, erasedAt: at } }));
   assert.equal(entityBytes({ type: 'lookup', value: lookup }, 'ễ'), entityBytes({ type: 'lookup', value: lookup }) + 3, 'raw adds its UTF-8 length');
   assert.equal(entityBytes({ type: 'lookup', value: lookup }, null), entityBytes({ type: 'lookup', value: lookup }));
+});
+
+test('a word was looked up alone when its sentence holds nothing beside it', () => {
+  const lone = (text: string, sentence: string): boolean => isLone({ text, context: { ...capture.context, sentence } });
+  for (const [text, sentence] of [['ambition', 'ambition'], ['Give up', 'Give up!'], ['fire', '“Fire!”'], ['café', 'cafe\u0301'], ['ran', '']] as const) assert.ok(lone(text, sentence), sentence);
+  for (const [text, sentence] of [['ran', 'Ran home.'], ['ran', 'The dog ran home.'], ['ran', 'ran ran'], ['ran', '跑']] as const) assert.ok(!lone(text, sentence), sentence);
 });

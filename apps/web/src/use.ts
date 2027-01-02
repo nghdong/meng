@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MengLibrary } from '@meng/client';
 import type { Lookup, LookupId, Page, WordSummary } from '@meng/domain';
+import { onComeBack } from '@meng/ui/lib/come-back';
 
 export interface Web { meng: MengLibrary; signedOut: (code: string | null) => void; places: Places }
 export const WebContext = createContext<Web | null>(null);
@@ -76,8 +77,9 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
       ? { key, items: place.items as T[], next: place.next, loading: false, error: null }
       : { key, items: [], next: null, loading: true, error: null };
   });
-  /** `turn`: the reading from the top that counts. `edits`: how often the rows on show changed, so a quiet reading never undoes a newer change. */
-  const latest = useRef({ key, load, limit, state, keep, turn: 0, edits: 0, reading: null as 'top' | 'more' | null });
+  /** `turn`: the reading from the top that counts. `edits`: how often the rows on show changed, so a quiet reading never undoes a newer change.
+   *  `quiet`: the quiet reading that counts. `owed`: one is due, because the last did not count or the list was being read. */
+  const latest = useRef({ key, load, limit, state, keep, turn: 0, edits: 0, quiet: 0, owed: false, reading: null as 'top' | 'more' | null });
   Object.assign(latest.current, { key, load, limit, state, keep });
 
   const read = useCallback((from: string, cursor: string | null) => {
@@ -86,6 +88,7 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
     const turn = cursor === null ? ++now.turn : now.turn;
     now.reading = cursor === null ? 'top' : 'more';
     now.edits++;
+    if (cursor === null) { now.quiet++; now.owed = false; }
     setState((rows) => ({ ...rows, loading: true, error: null }));
     now.load(cursor, now.limit).then(
       (page) => {
@@ -102,12 +105,20 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
     );
   }, [fail]);
 
-  /** Rows drawn from a place may have changed since. A reading that fails leaves them: they are what the reader came back to. */
+  /** Rows on show may have changed since they were read. A reading that fails leaves them: they are what the reader came back to. At least one page is read,
+   *  so a short list shows the rows it gained. */
   const readAgain = useCallback(() => {
     const now = latest.current;
-    const { edits } = now;
-    readRows(now.load, now.state.items.length).then(
-      (page) => { if (edits === now.edits) setState((rows) => ({ ...rows, items: page.items, next: page.next })); },
+    const edits = now.edits;
+    const quiet = ++now.quiet;
+    now.owed = false;
+    readRows(now.load, Math.max(now.state.items.length, now.limit)).then(
+      (page) => {
+        if (quiet !== now.quiet) return;
+        if (edits === now.edits) setState((rows) => ({ ...rows, items: page.items, next: page.next, error: null }));
+        else if (now.reading === null) readAgain();
+        else now.owed = true;
+      },
       (error: unknown) => { fail(error); },
     );
   }, [fail]);
@@ -118,6 +129,14 @@ export function usePaged<T>(key: string, limit: number, load: (cursor: string | 
     else read(key, null);
     restored.current = false;
   }, [key, read, readAgain]);
+
+  // A word saved from the extension while the list was open shows when the reader comes back to it.
+  const keeps = keep !== undefined;
+  useEffect(() => (keeps ? onComeBack(() => {
+    if (latest.current.reading === null) readAgain();
+    else latest.current.owed = true;
+  }) : undefined), [keeps, readAgain]);
+  useEffect(() => { if (latest.current.owed && latest.current.reading === null && state.error === null) readAgain(); }, [state, readAgain]);
 
   useLayoutEffect(() => () => {
     const { key: href, state: rows, keep: kept } = latest.current;

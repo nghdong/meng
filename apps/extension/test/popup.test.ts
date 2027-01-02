@@ -232,6 +232,11 @@ test('one lookup, beat by beat: a placeholder while the dictionary works, its gl
 
   const writing = viewOf(fresh({ dictionary: ENTRY, sections: [{ key: 'meaning', text: 'dồn dập' }, { key: 'explanation', text: 'Từ này.' }, { key: 'translation', text: 'Ít' }] }), PINNED, t);
   assert.deepEqual(writing.tabs.map((one) => one.busy), [false, true, false], 'a part is done once the next one starts');
+
+  const lone = (sections: PopupModel['sections']): unknown => viewOf(fresh({ lone: true, dictionary: ENTRY, sections }), PINNED, t).tabs.map((one) => one.tab);
+  const begun = [{ key: 'meaning', text: 'dồn dập' }];
+  assert.deepEqual(lone(begun), ['explanation', 'dictionary'], 'no translation is on its way for a word looked up alone');
+  assert.deepEqual(lone([...begun, { key: 'translation', text: 'Dồn dập!' }]), ['explanation', 'translation', 'dictionary'], 'a server that still sends one is shown');
 });
 
 test('the pinned tab stands first and opens; the order changes only when the card opens again; no pin shows the word and the meaning only', () => {

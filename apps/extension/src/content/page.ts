@@ -1,6 +1,6 @@
 import type { MarkView, PageMarks } from '@meng/client';
 import type { Capture, LookupId } from '@meng/domain';
-import { deriveKeys, newLookupId, pageKeyOf } from '@meng/domain';
+import { deriveKeys, isLone, newLookupId, pageKeyOf } from '@meng/domain';
 import { PAGE_STYLE } from '@meng/ui/themes';
 import type { ContentRequest, ErrorLogEntry, ExtensionPrefs, LookupPortRequest, LookupSnapshot, NewsLine, Relayed } from '../protocol.ts';
 import { EXTENSION_RELOADED, INTENT_MS, dotOf } from '../protocol.ts';
@@ -286,7 +286,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     const place = takenAt(capture.anchor);
     marker.made(capture.id, place);
     shown = { capture, lookupId: capture.id, anchor };
-    openCard(anchor, { text: capture.text, mode: deriveKeys(capture).mode, dictionary: 'loading', sections: [], state: 'loading', error: null }, capture.anchor?.exact);
+    openCard(anchor, { text: capture.text, mode: deriveKeys(capture).mode, lone: isLone(capture), dictionary: 'loading', sections: [], state: 'loading', error: null }, capture.anchor?.exact);
     lightUp();
     cut = false;
     let port: PortLike;
