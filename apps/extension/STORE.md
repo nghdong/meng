@@ -171,11 +171,26 @@ Requested at run time only when the user turns on "Paste what I copied by itself
 
 ### Host permission justification
 
-One box for every host and content script.
+One box for every host and content script. It states the purpose and the rules, and leaves the details to the privacy policy, so that a small change needs no new paste (Đông, 02/01/2027).
 
 ```text
-Content script on all http/https/file pages and their frames: the user selects words to look up on any page they read, and sees saved words underlined. It sends nothing unless the user looks something up. It checks on the device which fields hold a password, to keep out of them; none of it is saved or sent. Host access to the same pages: after an install or update, chrome.scripting puts the same packaged script into open tabs, with no reload; also a self-hosted Meng server the user sets. www.youtube.com: while the video's captions are on, Meng shows them as whole sentences; they stay on the device, except what the user looks up, reports or has AI translate (with nearby lines and the title). youtube-page.js runs in the main world only to list the player's caption tracks. meng-app.nguyenhuydong.com: Meng server. api.anthropic.com, generativelanguage.googleapis.com: users' own AI keys. translate.googleapis.com, clients5.google.com, api.dictionaryapi.dev: translation, dictionary.
+Meng looks up English on whatever page the user reads, so sites cannot be listed in advance. On http, https and file pages and their frames, its packaged scripts see what the user selects, underline the words the user saved, and show text to look up, such as a video's captions. One script runs in YouTube's main world, only to list a video's caption tracks.
+
+Page content leaves the device only when the user asks for something, such as a lookup, a translation or a report, and then only what that needs. Scripts check on the device which fields hold a password; what those hold is never looked up, saved or sent.
+
+The same access puts these scripts into open tabs after an install or update, reads a PDF the user opens in Meng, and reaches a self-hosted Meng server the user sets.
+
+Named hosts: Meng's server (lookups, sign-in, sync); AI providers, called only with the user's own key; translation and dictionary services. The privacy policy lists each one, what it gets and when.
 ```
+
+Write it again, and paste it, only when a sentence of it stops being true:
+
+- page content leaves the device without the user asking for it, or a password field is treated in another way;
+- the access to all pages is used for something the box does not name;
+- a named host has a role the box does not name, or gets called without what the box says it needs, such as an AI provider without the user's own key;
+- another script runs in a page's main world, or the one on YouTube does more.
+
+Anything else needs no paste: a new feature that the user starts, another provider in a role already named, or a change in what a lookup sends. Those go into the privacy policy and [the table below](#why-each-host-and-content-script).
 
 ### Are you using remote code?
 
@@ -256,15 +271,15 @@ A PR that changes the extension's permissions, host permissions, content scripts
 
 ## Why each host and content script
 
-The host permission box has room for the short version only. This is the long one.
+The host permission box keeps to the purpose and the rules. These are the details.
 
 | Host or script | Why |
 |---|---|
 | Host permissions api.anthropic.com and generativelanguage.googleapis.com | Users who bring their own Anthropic or Google Gemini API key call the AI directly from the extension. |
 | Host permissions translate.googleapis.com, clients5.google.com and api.dictionaryapi.dev | Fetch the quick Vietnamese translation of the selected word from Google Translate, with a second Google endpoint as the first fallback and the English definition from Free Dictionary API as the last. In the quick lookup box, Google also gives the English of Vietnamese text when the user has no lookups left. |
 | Host permission meng-app.nguyenhuydong.com | The Meng server: AI lookups on the free quota, sign-in, and sync. |
-| Host permissions for all http, https and file pages | The same pages the content script already runs on, needed by `chrome.scripting` to put a new version of that script into the tabs that are open when Meng is installed or updated. They also cover a self-hosted Meng server, whose address the user sets in Options. Meng makes no request to a page because of them, and still takes a picture of a tab only on the user's press (`activeTab`). |
-| Content script on all http and https pages | The user can look up a word on any page they read, by double-clicking or selecting it. The script also underlines words the user saved. It sends nothing unless the user looks something up. It also runs in the frames of those pages, including `about:blank` and srcdoc frames that a matching page creates (`match_origin_as_fallback`, no new permission), so a word in an embedded article, a mail body or an editor can be looked up; a frame takes no text until the user selects some in it. In the page and its frames, the script also checks on the device which fields hold a password, to keep out of them; nothing of that check is saved or sent. |
+| Host permissions for all http, https and file pages | The same pages the content script already runs on, needed by `chrome.scripting` to put a new version of that script into the tabs that are open when Meng is installed or updated. They also cover a self-hosted Meng server, whose address the user sets in Options, and a PDF on disk that the user opens in Meng PDF (`file:///*`). Meng makes no request to a website because of them, and still takes a picture of a tab only on the user's press (`activeTab`). |
+| Content script on all http and https pages | The user can look up a word on any page they read, by double-clicking or selecting it. The script also underlines words the user saved. It sends nothing unless the user looks something up. It also runs in the frames of those pages, including `about:blank` and srcdoc frames that a matching page creates (`match_origin_as_fallback`, no new permission), so a word in an embedded article, a mail body or an editor can be looked up; a frame takes no text until the user selects some in it. In the page and its frames, the script also checks on the device which fields hold a password, to keep out of them; nothing of that check is saved or sent. When the user opens in Meng PDF a web PDF that a tab shows, the script of that tab reads the file and hands it to Meng PDF on the device. |
 | Content scripts on www.youtube.com (`youtube.js`, and `youtube-page.js` in the page's main world) | Meng subtitles: while the video's own captions are on (its CC button or the C key), Meng shows them as whole sentences the user can pause on and look words up in. Meng never turns captions on; while they are off it reads nothing of the video. The M button in the player opens Meng's settings panel (`video-panel.js`, loaded on first use). `youtube-page.js` runs in the main world because only there can a script ask the YouTube player which caption tracks the video has; it answers that one question with the list of tracks and does nothing else. The captions and the Vietnamese (the video's own Vietnamese captions, or YouTube's translation) are fetched from www.youtube.com by the page itself (same origin, no host permission) and joined into sentences on the device. Meng sends them nowhere by itself. Three things the user starts send a sentence: looking a word up sends the word, its sentence, the video's title and its address, like a lookup on any page; the AI button at the end of the Vietnamese line (`video-ai.js`, loaded when that line first shows) sends the sentence on screen, a few sentences around it and the video's title to the AI for a better translation, the way a lookup goes, without the video's address; and "Báo phụ đề sai" (report wrong subtitles) in the panel shows, then sends on the user's click, a report with the video's address and time and the sentence on screen in English and Vietnamese. Both scripts ship in the package. |
 
 ## Why no remote code
