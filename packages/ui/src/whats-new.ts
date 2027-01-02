@@ -81,6 +81,14 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: '0.6.1', date: 'news.r061.date', features: [], also: ['news.r061.also.group', 'news.r061.also.esc'],
+    cards: [
+      { icon: 'pointer', title: 'news.r061.triple', text: 'news.r061.tripleText' },
+      { icon: 'again', title: 'news.r061.list', text: 'news.r061.listText' },
+      { icon: 'bulb', title: 'news.r061.lone', text: 'news.r061.loneText' },
+    ],
+  },
+  {
     version: '0.6.0', date: 'news.r060.date', features: [], also: ['news.r060.also.fullscreen', 'news.r060.also.reset', 'news.r060.also.tidy'],
     cards: [
       { icon: 'captions', title: 'news.r060.video', text: 'news.r060.videoText' },
