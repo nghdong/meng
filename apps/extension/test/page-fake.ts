@@ -137,7 +137,20 @@ class FakeRange {
   getBoundingClientRect(): Box {
     return this.startContainer instanceof FakeText ? boxOf([this.startContainer], this.startOffset, this.endOffset) : boxOf(texts(this.startContainer, isText) as FakeText[], 0, Infinity);
   }
-  getClientRects(): Box[] { return [this.getBoundingClientRect()]; }
+  /** As in a browser, a range over more than one node also answers the boxes of the elements it holds whole (the style `box`: left, top, right, bottom). */
+  getClientRects(): Box[] {
+    const { startContainer: first, endContainer: last } = this;
+    if (first === last) return [this.getBoundingClientRect()];
+    return texts(top(first), (node) => this.comparePoint(node, 0) === 0 || node === first).flatMap((node) => {
+      if (node instanceof FakeText) return node.x.length > 1 ? [boxOf([node], node === first ? this.startOffset : 0, node === last ? this.endOffset : Infinity)] : [];
+      const edges = (node as FakeElement).style['box']?.split(',').map(Number);
+      return edges === undefined ? [] : [{ left: edges[0]!, top: edges[1]!, right: edges[2]!, bottom: edges[3]!, width: edges[2]! - edges[0]!, height: edges[3]! - edges[1]! }];
+    });
+  }
+  comparePoint(node: FakeNode, offset: number): number {
+    const from = (other: FakeNode, at: number): number => order(node) - order(other) || offset - at;
+    return from(this.startContainer, this.startOffset) < 0 ? -1 : from(this.endContainer, this.endOffset) > 0 ? 1 : 0;
+  }
 }
 class FakeWalker {
   currentNode: FakeNode;
@@ -164,8 +177,9 @@ const build = (tree: Tree): Child => {
   const style = Object.assign({}, ...rest.filter((one) => typeof one === 'object' && !Array.isArray(one))) as Style;
   return new FakeElement(tag, style, rest.filter((one): one is string | Branch => typeof one === 'string' || Array.isArray(one)).map(build));
 };
-/** Runs `run` on a page made of `trees`. `select` answers the range from the first letter of `from` to the last of `to`, each looked for in one text node. */
-export function onPage<T>(trees: Tree[], run: (page: { body: HTMLElement; select: (from: string, to?: string) => Range }) => T): T {
+/** Runs `run` on a page made of `trees`. `select` answers the range from the first letter of `from` to the last of `to`, each looked for in one text node, and
+ *  `tripleClick` the range Chrome makes: from `from` to the start of the next text, `to`. */
+export function onPage<T>(trees: Tree[], run: (page: { body: HTMLElement; select: (from: string, to?: string) => Range; tripleClick: (from: string, to: string) => Range }) => T): T {
   const body = new FakeElement('body', {}, trees.map(build));
   lay(body);
   const document = {
@@ -173,7 +187,7 @@ export function onPage<T>(trees: Tree[], run: (page: { body: HTMLElement; select
     createTreeWalker: (root: FakeNode, show: number, filter?: (node: FakeNode) => number) => new FakeWalker(root, show, filter),
   };
   const fakes = {
-    document, window: { scrollX: 0, scrollY: 0 }, NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 }, Node: { TEXT_NODE: 3 }, ShadowRoot: class {}, HTMLInputElement: class {},
+    document, Range: FakeRange, window: { scrollX: 0, scrollY: 0 }, NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 }, Node: Object.assign(FakeNode, { TEXT_NODE: 3 }), ShadowRoot: class {}, HTMLInputElement: class {},
     getComputedStyle: (element: FakeElement) => { const style = styled(element); return { ...style, getPropertyValue: (name: string) => style[name] ?? '' }; },
   };
   const saved = Object.fromEntries(Object.keys(fakes).map((name) => [name, (globalThis as Record<string, unknown>)[name]]));
@@ -191,6 +205,12 @@ export function onPage<T>(trees: Tree[], run: (page: { body: HTMLElement; select
         const [first, last] = [find(from), find(to)];
         range.setStart(first, first.data.indexOf(from));
         range.setEnd(last, last.data.indexOf(to) + to.length);
+        return range as unknown as Range;
+      },
+      tripleClick: (from, to) => {
+        const range = new FakeRange(body);
+        range.setStart(find(from), 0);
+        range.setEnd(find(to), 0);
         return range as unknown as Range;
       },
     });

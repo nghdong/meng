@@ -84,10 +84,12 @@ export interface SurfaceDeps {
     pictures: PicturesAt;
   };
 }
+/** Where the mouse was released, and on which element (`onSelection`). */
+interface Released { x: number; y: number; under?: EventTarget | undefined }
 /** What a frame below the top that started on the user's first selection replays: the M dot for that selection, or the lookup Alt+M asked for.
  *  `lookUpAt` and `cardOpen` are what a second content script that draws text of its own asks of the surface (`host.ts`). */
 export interface Surfaced extends Channel {
-  offer(pointer?: { x: number; y: number }, clicks?: number): void; lookUpNow(): boolean; lookUpAt(range: Range): void; cardOpen(): boolean;
+  offer(pointer?: Released, clicks?: number): void; lookUpNow(): boolean; lookUpAt(range: Range): void; cardOpen(): boolean;
   /** The looked-up places drawn on the page that have a range, in no set order. */
   places(): Array<{ lookupId: string; text: string; meaning: string | null; range: Range }>;
   /** Opens the card of a looked-up place, as a hover would, and keeps it open until a click elsewhere. False when the place is not drawn. */
@@ -537,10 +539,10 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
     return { capture, anchor: surface.anchorOf?.(range) ?? range.cloneRange(), quiet: quietAt(range), editing: deps.where === 'popup' && editableAt(range) };
   };
   /** `clicks` is the click count of the mouseup: after a double or triple click away from the text it selected, the selection stays without the M dot. */
-  const offer = (pointer?: { x: number; y: number }, clicks = 0): void => {
+  const offer = (pointer?: Released, clicks = 0): void => {
     const now = read();
     offered = now === null ? null : { capture: now.capture, anchor: now.anchor };
-    const beside = pointer !== undefined && clicks >= 2 && now !== null && !onSelection(now.anchor, clicks, pointer.x, pointer.y);
+    const beside = pointer !== undefined && clicks >= 2 && now !== null && !onSelection(now.anchor, clicks, pointer.x, pointer.y, pointer.under);
     if (now === null || now.quiet || beside || (now.editing && editingQuiet(pointer !== undefined, Date.now(), deps.lastEdit?.() ?? null)) || !stage.may('mDot')) popup.hideBubble();
     else {
       stage.opening('mDot');
@@ -558,7 +560,7 @@ export async function runSurface(deps: SurfaceDeps): Promise<Surfaced> {
   window.addEventListener('mouseup', (event) => {
     // A right click, or a Ctrl click that opens the menu on a Mac, selects a word in some browsers: that word is for the menu, not for Meng.
     if (!event.isTrusted || event.button !== 0 || event.ctrlKey || popup.contains(event)) return;
-    offerSoon({ x: event.clientX, y: event.clientY }, event.detail);
+    offerSoon({ x: event.clientX, y: event.clientY, under: event.composedPath()[0] }, event.detail);
   }, true);
   window.addEventListener('keyup', (event) => { if (event.isTrusted && movesSelection(event.key)) offerSoon(); }, true);
   /** The image under the pointer that Alt+M would read. */

@@ -4,6 +4,7 @@ import { labelLike, layerOfLabels, lineAround } from '../src/content/control.ts'
 import type { Spot } from '../src/content/surface.ts';
 import { EDIT_QUIET_MS, caretAt, editableAt, selectedRange, editingQuiet, findQuote, indexText, likeness, likenessAtMost, movesSelection, nodeAt, onSelection, quietAt } from '../src/content/surface.ts';
 import { looksLikeCode, pick, stray } from '../src/content/words.ts';
+import { onPage } from './page-fake.ts';
 
 interface Fake { nodeType: number; parentNode: Fake | null; tagName?: string; data?: string; firstChild: Fake | null; nextSibling: Fake | null }
 type Tree = string | [string, ...Tree[]];
@@ -351,17 +352,46 @@ test('a double click counts only when the pointer rests on the text it selected'
   assert.equal(onSelection(textAt(brown, { left: 0, right: 40, top: 34, bottom: 58 }), 2, 20, 40), true, 'on the second line of a selection');
 });
 
+// On the page of `onPage` a letter is 8px wide and 16px high, and a line starts 40px under the one before: the gap between two lines is 24px. The first line lies from 164 to 180.
 test('a triple click counts anywhere on the lines of its paragraph, the gaps between them included', () => {
-  const paragraph = textAt({ left: 20, right: 500, top: 26, bottom: 44 }, { left: 20, right: 510, top: 56, bottom: 74 }, { left: 20, right: 90, top: 86, bottom: 104 });
-  assert.equal(onSelection(paragraph, 3, 100, 35), true, 'on a word');
-  assert.equal(onSelection(paragraph, 3, 100, 50), true, 'between two lines');
-  assert.equal(onSelection(paragraph, 2, 100, 50), false, 'a double click there took the nearest word');
-  assert.equal(onSelection(paragraph, 3, 100, 21), true, 'above the letters of the first line');
-  assert.equal(onSelection(paragraph, 3, 60, 109), true, 'under the letters of the last line');
-  assert.equal(onSelection(paragraph, 3, 400, 95), true, 'after the end of a short last line');
-  assert.equal(onSelection(paragraph, 4, 100, 50), true, 'a fourth click keeps the paragraph');
-  assert.equal(onSelection(paragraph, 3, 700, 50), false, 'in the margin of the page');
-  assert.equal(onSelection(paragraph, 3, 100, 140), false, 'well under the paragraph');
+  onPage([['p', 'The harbour town was resilient', ['br'], 'after every ', ['b', 'storm']], ['h2', 'Next']], ({ body, tripleClick }) => {
+    const range = tripleClick('The harbour', 'Next');
+    const on = (x: number, y: number, clicks = 3): boolean => onSelection(range, clicks, x, y, body.querySelector('p'));
+    assert.equal(on(50, 170), true, 'on a word');
+    assert.equal(on(50, 190), true, 'between two lines');
+    assert.equal(on(50, 190, 2), false, 'a double click there took the nearest word');
+    assert.equal(on(50, 190, 4), true, 'a fourth click keeps the paragraph');
+    assert.equal(on(50, 152), true, 'above the letters of the first line');
+    assert.equal(on(50, 232), true, 'under the letters of the last line');
+    assert.equal(on(220, 215), true, 'after the end of a short last line');
+    assert.equal(on(400, 170), false, 'in the margin of the page');
+    assert.equal(on(50, 140), false, 'well above the paragraph');
+  });
+});
+
+test('quick clicks on an icon near a text show no dot, though they take the text', () => {
+  onPage([['p', ['i', { box: '0,120,20,140' }], 'The harbour town', ['br'], 'was resilient'], ['h2', 'Next']], ({ body, tripleClick }) => {
+    const range = tripleClick('The harbour', 'Next');
+    assert.equal(onSelection(range, 3, 50, 190, body.querySelector('i')), false, 'the pointer is on the icon');
+    assert.equal(onSelection(range, 3, 50, 190, body.querySelector('p')), true, 'the pointer is on the paragraph');
+  });
+});
+
+test('the elements between a paragraph and the next text are no part of it', () => {
+  onPage([['p', 'OK, got it'], ['div', { box: '0,0,10,10' }, ['ul', { visibility: 'hidden' }, 'A hidden menu that is much wider than the button'], ['li', { userSelect: 'none' }, 'A label that is much wider than the button, and not for selecting']], ['h2', 'Next']], ({ body, tripleClick }) => {
+    const range = tripleClick('OK', 'Next');
+    assert.equal(onSelection(range, 3, 40, 150, body), true, 'just above its letters');
+    assert.equal(onSelection(range, 3, 140, 170, body), false, 'beside it, in the blank of a wider box');
+    assert.equal(onSelection(range, 3, 40, 240, body), false, 'under it, over what cannot be selected');
+  });
+});
+
+test('a triple click in a field, whose text is no range of the page, counts in the box around its lines', () => {
+  onPage([['p', 'A page']], () => {
+    const text = textAt({ left: 20, right: 500, top: 26, bottom: 44 }, { left: 20, right: 90, top: 56, bottom: 74 });
+    assert.equal(onSelection(text, 3, 100, 50), true, 'between two lines');
+    assert.equal(onSelection(text, 3, 700, 50), false, 'beside them');
+  });
 });
 
 test('the first letter taken belongs to the node that holds it, not to the line the selection started on', () => {

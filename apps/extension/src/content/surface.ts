@@ -209,15 +209,48 @@ export const EDIT_QUIET_MS = 4000;
  *  `EDIT_QUIET_MS` of the last edit. A selection made with the mouse after a pause, to read, gets the dot. */
 export const editingQuiet = (byPointer: boolean, now: number, lastEdit: number | null): boolean =>
   !byPointer || (lastEdit !== null && now - lastEdit < EDIT_QUIET_MS);
+type Edges = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+const within = (rects: Iterable<Edges>, x: number, y: number, room: number): boolean => {
+  for (const rect of rects) if (x >= rect.left - 1 && x <= rect.right + 1 && y >= rect.top - room && y <= rect.bottom + room) return true;
+  return false;
+};
+/** The box around the letters a triple click took. Its range runs on to the next text the reader can select, so the boxes of the elements on the way, as wide as
+ *  the window, and the text in them that is hidden or cannot be selected, are no part of the paragraph. */
+function paragraphBox(range: Range): Edges {
+  const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+  const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  const { startContainer: first, endContainer: last } = range;
+  const part = document.createRange();
+  walker.currentNode = first;
+  for (let node = first.nodeType === 3 ? first : walker.nextNode(); node !== null && range.comparePoint(node, 0) < 1; node = walker.nextNode()) {
+    const { length } = (node as Text).data;
+    // A text right under a shadow root has no parent element.
+    const style = node.parentElement === null ? null : getComputedStyle(node.parentElement);
+    if (range.comparePoint(node, length) < 0 || style?.userSelect === 'none' || style?.visibility === 'hidden') continue;
+    part.setStart(node, node === first ? range.startOffset : 0);
+    part.setEnd(node, node === last ? range.endOffset : length);
+    for (const rect of part.getClientRects()) {
+      if (rect.width === 0) continue;
+      box.left = Math.min(box.left, rect.left);
+      box.right = Math.max(box.right, rect.right);
+      box.top = Math.min(box.top, rect.top);
+      box.bottom = Math.max(box.bottom, rect.bottom);
+    }
+  }
+  return box;
+}
 /** How far above its first line and under its last a triple click still counts as on the paragraph: the room a tall line leaves around its letters. */
 const LINE_ROOM = 16;
 /** Whether a point lies on the text a double or triple click selected. Chrome answers a double click on a blank spot (the space between two words, the margin
  *  between paragraphs) with the word nearest to it, and the pointer then rests beside the selection, not on it. The boxes of a text hold its letters only, so
- *  a triple click counts anywhere in the box around the whole paragraph: between two lines, or after the end of a short one. */
-export function onSelection(text: Pick<Range, 'getClientRects' | 'getBoundingClientRect'>, clicks: number, x: number, y: number): boolean {
-  const [rects, room] = clicks > 2 ? [[text.getBoundingClientRect()], LINE_ROOM] : [text.getClientRects(), 1];
-  for (const rect of rects) if (x >= rect.left - 1 && x <= rect.right + 1 && y >= rect.top - room && y <= rect.bottom + room) return true;
-  return false;
+ *  a triple click also counts between two lines or after the end of a short one, where the element under the pointer holds the paragraph. An icon or an arrow
+ *  near the text does not hold it: quick clicks there take the text too. The text of a field has no element of its own. `under` is where the mouse was released:
+ *  looked for again a moment later, pdf.js may have laid its own element there. */
+export function onSelection(text: Pick<Range, 'getClientRects' | 'getBoundingClientRect'>, clicks: number, x: number, y: number, under?: EventTarget | null): boolean {
+  if (within(text.getClientRects(), x, y, 1)) return true;
+  if (clicks < 3) return false;
+  if (!(text instanceof Range)) return within([text.getBoundingClientRect()], x, y, LINE_ROOM);
+  return under instanceof Node && under.contains(text.startContainer) && within([paragraphBox(text)], x, y, LINE_ROOM);
 }
 /** Keys that move or grow a selection. Any other key, with Shift held to type a capital, leaves it where it was. */
 export const movesSelection = (key: string): boolean => /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/.test(key);

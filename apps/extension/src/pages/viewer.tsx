@@ -1378,7 +1378,7 @@ function Viewer() {
         return;
       }
       const range = selection.getRangeAt(0);
-      const beside = event instanceof MouseEvent && event.detail >= 2 && !onSelection(range, event.detail, event.clientX, event.clientY);
+      const beside = event instanceof MouseEvent && event.detail >= 2 && !onSelection(range, event.detail, event.clientX, event.clientY, event.target);
       const quote = beside ? null : engine.quote(range);
       setToolbar(quote === null ? null : { spot: toolbarSpot(endRect(range)), quote, range: range.cloneRange() });
       const span = engine.spanOf(range);
