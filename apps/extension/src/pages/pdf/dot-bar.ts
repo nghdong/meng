@@ -56,11 +56,14 @@ export const BAR_MS = { fold: 220, leave: 450, first: { wait: 400, show: 2_000 }
 /** What shows: nothing, the dot, the bar in its place, or the bar of a highlight. */
 export type BarState = 'none' | 'dot' | 'bar' | 'highlight';
 /** Opens the bar as the pointer comes onto the dot, and folds it once the pointer has left. By the dot's own rules: a dot under the mouse that made the
- *  selection waits until the pointer has left it once, or, with "Rê chuột vào chấm đỏ là tra luôn" on, until it has gone `HOVER_TRAVEL`. */
-export function barWatch({ state, open, fold, taught }: { state(): BarState; open(): void; fold(): void; taught(): void }) {
+ *  selection waits until the pointer has left it once, or, with "Rê chuột vào chấm đỏ là tra luôn" on, until it has gone `HOVER_TRAVEL`. `byPointer`: the pointer
+ *  came onto the dot; a bar that opened by itself is no sign that the hand is on the M. */
+export function barWatch({ state, open, fold, taught }: { state(): BarState; open(byPointer: boolean): void; fold(): void; taught(): void }) {
   let waiting = false;
   let released: Point | null = null;
   let on = false;
+  /** The bar opened by itself: a pointer that waits on the dot may use it all the same. */
+  let alone = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const after = (ms: number, run: () => void): void => {
     clearTimeout(timer);
@@ -70,7 +73,7 @@ export function barWatch({ state, open, fold, taught }: { state(): BarState; ope
     /** A new selection, let go at `at` (null from the keyboard), `inside` the dot or not. */
     offered(at: Point | null, inside: boolean): void {
       clearTimeout(timer);
-      on = false;
+      on = alone = false;
       waiting = inside;
       released = at;
     },
@@ -82,11 +85,12 @@ export function barWatch({ state, open, fold, taught }: { state(): BarState; ope
       }
       if (!over) waiting = false;
       const now = state();
-      if (now === 'none' || over === on || (over && waiting)) return;
+      if (now === 'none' || over === on || (over && waiting && !alone)) return;
       on = over;
+      if (over) alone = false;
       if (!over) return after(now === 'highlight' ? BAR_MS.leave : BAR_MS.fold, fold);
       clearTimeout(timer);
-      if (now === 'dot') open();
+      if (now === 'dot') open(true);
     },
     /** Where the mouse let the selection go, while the pointer has not gone `HOVER_TRAVEL` from there. */
     released: (): Point | null => released,
@@ -94,15 +98,19 @@ export function barWatch({ state, open, fold, taught }: { state(): BarState; ope
     away(): void {
       clearTimeout(timer);
       waiting = on;
-      on = false;
+      on = alone = false;
     },
     /** Shows the bar to a new reader, then folds it, unless the pointer comes onto it. `taught` counts it. */
     teach(): void {
       after(BAR_MS.first.wait, () => {
         if (state() !== 'dot') return;
-        open();
+        alone = true;
+        open(false);
         taught();
-        after(BAR_MS.first.show, fold);
+        after(BAR_MS.first.show, () => {
+          alone = false;
+          fold();
+        });
       });
     },
     stop: (): void => clearTimeout(timer),

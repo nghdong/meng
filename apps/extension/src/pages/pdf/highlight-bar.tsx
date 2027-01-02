@@ -12,7 +12,7 @@ import type { NoteColor } from './notes.ts';
 import { NOTE_COLORS } from './notes.ts';
 
 interface Point { x: number; y: number }
-/** "Rê chuột vào chấm đỏ là tra luôn" in the bar. `rest`: how long the pointer stands still on the M. `dot`: where the box of the dot starts. `pointer`: where it was when the bar opened under it.
+/** "Rê chuột vào chấm đỏ là tra luôn" in the bar. `rest`: how long the pointer stands still on the M. `dot`: where the box of the dot starts. `pointer`: where it was when it opened the bar; null when something else did, as Tab.
  *  `released`: where the mouse let the selection go, while the pointer is still beside it. */
 export interface BarHover { rest: number; dot: Point; pointer: Point | null; released: Point | null }
 

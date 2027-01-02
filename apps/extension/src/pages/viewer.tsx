@@ -518,29 +518,34 @@ function Viewer() {
     const m = live.current.engine?.surface.captureSelection(range) != null;
     setBar({ key: ++bars.current, id, place: barBy(lines.first, lines.last, dotPrefs.current.aside - dotPrefs.current.size / 2, buttonSize(), m, view()), dot: null, m, focus: false, hover: null });
   }, []);
-  /** Opens the bar in the place of the dot. Its M takes the dot's column, and the dot waits under it (viewer.css). */
-  const openBar = useCallback((focus: boolean) => {
+  /** Opens the bar in the place of the dot, if the dot shows. Its M takes the dot's column, and the dot waits under it (viewer.css). */
+  const openBar = useCallback((by: 'pointer' | 'tab' | 'other'): boolean => {
     const at = now.current.offered;
     const box = document.querySelector(DOT)?.getBoundingClientRect();
-    if (at === null || now.current.bar !== null || box === undefined || box.width === 0) return;
+    if (at === null || now.current.bar !== null || box === undefined || box.width === 0) return false;
     const dot = { left: box.left, top: box.top };
     const { hoverLookup, rest } = dotPrefs.current;
     setGlance(null);
     setBar({
-      key: ++bars.current, id: null, place: barAt(dot, buttonSize(), at.m, view()), dot, m: at.m, focus,
-      hover: hoverLookup ? { rest, dot: { x: dot.left, y: dot.top }, pointer: pointer.current, released: watch.current.released() } : null,
+      key: ++bars.current, id: null, place: barAt(dot, buttonSize(), at.m, view()), dot, m: at.m, focus: by === 'tab',
+      hover: hoverLookup ? { rest, dot: { x: dot.left, y: dot.top }, pointer: by === 'pointer' ? pointer.current : null, released: watch.current.released() } : null,
     });
+    return true;
   }, []);
   /** Puts the bar away. A selection keeps its dot, which a press on the bar may have taken off. */
   const foldBar = useCallback(() => {
     setBar(null);
     if (now.current.bar?.id === null && now.current.offered?.m === true && document.querySelector(DOT) === null) void channel.current?.then((one) => one.offer());
   }, []);
+  /** Where the viewer draws the dot itself, or null while the end of the text is scrolled out of its pane. */
+  const ownSpot = (range: Range): Spot | null => {
+    const pane = range.startContainer.parentElement?.closest('[data-meng-pdf-container]')?.getBoundingClientRect();
+    return bubbleSpot(endRect(range), { ...view(), clips: pane === undefined ? [] : [pane] }, dotPrefs.current);
+  };
   /** A selection Meng can highlight. Its dot shows already if it is one to look up, as on a web page; for any other the viewer draws it. */
   const offerDot = useCallback((range: Range, quote: Offered['quote'], at: { x: number; y: number } | null) => {
     const shown = document.querySelector('meng-root[data-meng-root="bubble"]');
-    const pane = range.startContainer.parentElement?.closest('[data-meng-pdf-container]')?.getBoundingClientRect();
-    const spot = shown !== null ? null : bubbleSpot(endRect(range), { ...view(), clips: pane === undefined ? [] : [pane] }, dotPrefs.current);
+    const spot = shown !== null ? null : ownSpot(range);
     const box = shown?.getBoundingClientRect() ?? spot;
     const inside = at !== null && box !== null && pointerIn(box, at);
     const next = { quote, range: range.cloneRange(), m: shown !== null, spot };
@@ -557,7 +562,7 @@ function Viewer() {
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const watch = useRef(barWatch({
     state: () => (now.current.bar !== null ? (now.current.bar.id === null ? 'bar' : 'highlight') : now.current.offered !== null ? 'dot' : 'none'),
-    open: () => openBar(false),
+    open: (byPointer) => { openBar(byPointer ? 'pointer' : 'other'); },
     // The keyboard is on the bar: it stays until the focus leaves.
     fold: () => { if (document.activeElement?.closest(BAR) == null) foldBar(); },
     taught: () => keepBarPrefs({ firstLeft: now.current.barPrefs.firstLeft - 1 }),
@@ -664,6 +669,8 @@ function Viewer() {
     const note = was === null ? undefined : live.current.notes.find((one) => one.id === was.id);
     if (was === null || note === undefined || fingerprint === null || note.note === was.text) return;
     histories.current.set(fingerprint, record(historyOf(fingerprint), { kind: 'note', changes: [{ before: { ...note, note: was.text }, after: note }] }));
+    // The note was written: from now on Esc takes nothing back, also once its text is erased.
+    madeForNote.current = null;
     hideDeleted();
   };
   /** Saves the highlights at once. `kind` makes the change a step of the file's history, which Cmd/Ctrl+Z takes back; any step but a delete puts the line
@@ -1387,8 +1394,7 @@ function Viewer() {
         const dock = document.querySelector<HTMLElement>('[data-meng-toolbar]');
         const free = active === null || active === document.body || active.closest('[data-meng-pdf-container]') !== null;
         // The dot is the first stop after the selection: the bar opens on its M.
-        if (free && !event.shiftKey && !tabbed.current && now.current.offered !== null && now.current.bar === null) {
-          openBar(true);
+        if (free && !event.shiftKey && !tabbed.current && now.current.offered !== null && now.current.bar === null && openBar('tab')) {
           tabbed.current = true;
           event.preventDefault();
           return;
@@ -1540,7 +1546,7 @@ function Viewer() {
     const scrolled = () => {
       foldBar();
       // The M's dot follows its text by itself; the one drawn here is put in its place again.
-      setOffered((one) => (one === null || one.m ? one : { ...one, spot: bubbleSpot(endRect(one.range), view(), dotPrefs.current) }));
+      setOffered((one) => (one === null || one.m ? one : { ...one, spot: ownSpot(one.range) }));
       setEditing(null);
       setGlance(null);
       setCross(null);
@@ -1565,8 +1571,7 @@ function Viewer() {
     };
     tapped = (at) => {
       if (now.current.offered === null || now.current.bar !== null || !over(at)) return false;
-      openBar(false);
-      return true;
+      return openBar('other');
     };
     const boxes = [container.current, second.current];
     document.addEventListener('mouseup', offer);
@@ -1604,6 +1609,8 @@ function Viewer() {
     document.getSelection()?.removeAllRanges();
     setOffered(null);
     setBar(null);
+    // With the selection gone this takes the M's dot off, which a key on the bar would leave there.
+    void channel.current?.then((one) => one.offer());
     if (withNote) {
       pendingOpen.current = { id: note.id, focus: true, scroll: false };
       const { fingerprint } = live.current;
@@ -1636,11 +1643,7 @@ function Viewer() {
     const quote = engine?.quote(range) ?? null;
     if (quote === null) return false;
     highlight({ quote, range: range.cloneRange() }, now.current.barPrefs.color, what === 'note');
-    void channel.current?.then((one) => {
-      // With the selection gone this takes the M's dot off.
-      one.offer();
-      if (what === 'note') one.closeCard();
-    });
+    if (what === 'note') void channel.current?.then((one) => one.closeCard());
     return true;
   };
   const noteKeyRef = useRef(pressNoteKey);

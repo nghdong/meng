@@ -44,10 +44,10 @@ test('the bar of a highlight stands where the dot of its text would be, or over 
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const watching = () => {
-  const seen = { state: 'dot' as BarState, opened: 0, folded: 0, taught: 0 };
+  const seen = { state: 'dot' as BarState, opened: 0, folded: 0, taught: 0, byPointer: [] as boolean[] };
   const watch = barWatch({
     state: () => seen.state,
-    open: () => { seen.opened += 1; seen.state = 'bar'; },
+    open: (byPointer) => { seen.byPointer.push(byPointer); seen.opened += 1; seen.state = 'bar'; },
     fold: () => { seen.folded += 1; seen.state = 'dot'; },
     taught: () => { seen.taught += 1; },
   });
@@ -149,6 +149,35 @@ test('a new reader sees the bar open by itself and fold, and a selection taken b
   assert.deepEqual([seen.opened, seen.taught, seen.folded], [1, 1, 0]);
   await sleep(BAR_MS.first.show);
   assert.equal(seen.folded, 1);
+});
+
+test('a bar that opened by itself over the mouse that made the selection stays once the pointer uses it, and says that no pointer opened it', async () => {
+  const { seen, watch } = watching();
+  watch.offered(at(30), true);
+  watch.teach();
+  await sleep(BAR_MS.first.wait * 1.2);
+  assert.deepEqual(seen.byPointer, [false]);
+  watch.moved(at(60), true, false);
+  await sleep(BAR_MS.first.show * 1.1);
+  assert.equal(seen.folded, 0);
+  watch.moved(at(200), false, false);
+  await sleep(BAR_MS.fold * 1.5);
+  assert.equal(seen.folded, 1);
+  watch.moved(at(30), true, false);
+  assert.deepEqual(seen.byPointer, [false, true]);
+});
+
+test('a bar that opened by itself and folded unused leaves the dot waiting for the pointer to leave it, as before', async () => {
+  const { seen, watch } = watching();
+  watch.offered(at(30), true);
+  watch.teach();
+  await sleep(BAR_MS.first.wait + BAR_MS.first.show * 1.1);
+  assert.equal(seen.folded, 1);
+  watch.moved(at(33), true, false);
+  assert.equal(seen.opened, 1);
+  watch.moved(at(80), false, false);
+  watch.moved(at(33), true, false);
+  assert.equal(seen.opened, 2);
 });
 
 test('the bar remembers the last color and how many times it still opens by itself, and reads anything else as new', () => {
