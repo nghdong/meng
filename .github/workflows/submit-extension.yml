@@ -1,0 +1,70 @@
+# The "Submit extension" button, from main only: submit the draft that "Release extension" uploaded to the Chrome Web Store for review.
+# It uploads nothing. It refuses any version but the newest ext-v* release, and only while that release still says "uploaded as a draft".
+# The boxes of the dashboard (apps/extension/STORE.md) cannot be filled in from here: paste a changed one and save it before the button is pressed.
+name: submit extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version waiting as a draft, such as 0.6.0'
+        required: true
+
+# The same group as the release, so that the draft is not replaced while it is being submitted.
+concurrency:
+  group: release-extension
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only this environment may act as meng-cws (deploy/gcp/setup-ci.sh).
+    environment: chrome-web-store
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check that this version is the draft in the store
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ext-v${{ inputs.version }}
+        run: |
+          newest=$(git tag -l 'ext-v*' --sort=-v:refname | head -n 1)
+          if [ "$TAG" != "$newest" ]; then
+            echo "::error::$TAG is not the newest extension release, which is $newest"
+            exit 1
+          fi
+          gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/body.md"
+          if ! head -n 1 "$RUNNER_TEMP/body.md" | grep -q '^Chrome Web Store: uploaded as a draft'; then
+            echo "::error::$TAG is not waiting as a draft: $(head -n 1 "$RUNNER_TEMP/body.md")"
+            exit 1
+          fi
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: auth
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CWS_SA }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+      - name: Submit the draft for review
+        env:
+          CWS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID || 'akgeekfdaeghhjnjcdbfoggoomdbhnkh' }}
+        run: deploy/chrome-web-store/upload.sh --submit
+      - name: Mark the release submitted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ext-v${{ inputs.version }}
+        run: |
+          { echo 'Chrome Web Store: submitted for review.'; tail -n +2 "$RUNNER_TEMP/body.md"; } > "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
